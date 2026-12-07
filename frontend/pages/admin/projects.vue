@@ -47,6 +47,9 @@
         <el-table-column prop="processing_period" label="办理周期" width="120">
           <template #default="{ row }">{{ row.processing_period || '—' }}</template>
         </el-table-column>
+        <el-table-column prop="sort_order" label="排序" width="70">
+          <template #default="{ row }">{{ row.sort_order ?? '—' }}</template>
+        </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
             <span :class="['status-pill', row.status === 1 ? 'published' : 'draft']">
@@ -496,6 +499,9 @@
               <template #default="{ row }">
                 <span>{{ row.title || '—' }}</span>
               </template>
+            </el-table-column>
+            <el-table-column prop="sort_order" label="排序" width="60">
+              <template #default="{ row }">{{ row.sort_order ?? '—' }}</template>
             </el-table-column>
             <el-table-column label="状态" width="80">
               <template #default="{ row }">

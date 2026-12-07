@@ -79,24 +79,13 @@
       </div>
 
       <div v-else-if="items.length" ref="grid" class="projects-grid">
-        <article
+        <ProjectCard
           v-for="(project, index) in items"
           :key="project.slug"
-          class="project-result"
-        >
-          <ProjectCard v-bind="project" :image-variant="index" class="result-card" />
-          <label class="compare-choice">
-            <input
-              :id="`compare-choice-${project.slug}`"
-              type="checkbox"
-              :checked="isSelected(project.slug)"
-              :disabled="isFull && !isSelected(project.slug)"
-              :aria-label="`加入对比：${project.title}`"
-              @change="toggle({ slug: project.slug, title: project.title })"
-            />
-            {{ isSelected(project.slug) ? '已加入对比' : '加入对比' }}
-          </label>
-        </article>
+          v-bind="project"
+          :image-variant="index"
+          show-comparison
+        />
       </div>
 
       <div v-else class="empty-state">
@@ -104,27 +93,7 @@
         <p v-if="hasAppliedFilters">可以更换地区或项目名称再试。</p>
       </div>
 
-      <Transition name="compare-tray" @before-leave="el => el.setAttribute('inert', '')">
-        <aside v-if="selection.length" class="compare-tray" aria-label="项目对比">
-          <strong role="status">已选 {{ selection.length }} 个项目</strong>
-          <ul class="compare-selection" aria-label="已选项目">
-            <li v-for="project in selection" :key="project.slug">
-              <button
-                type="button"
-                class="public-button compare-chip"
-                :aria-label="`移除 ${project.title}`"
-                @click="removeComparisonChoice(project.slug)"
-              >
-                {{ project.title }} <span aria-hidden="true">×</span>
-              </button>
-            </li>
-          </ul>
-          <NuxtLink v-if="isFull" :to="compareTo" class="public-button public-button--dark compare-link">
-            去对比 <span aria-hidden="true">→</span>
-          </NuxtLink>
-          <span v-else class="compare-hint">再选 1 个项目</span>
-        </aside>
-      </Transition>
+      <ProjectComparisonTray />
 
       <div v-if="hasMore" class="more-projects">
         <p v-if="loadError" role="status">{{ loadError }}</p>
@@ -203,7 +172,6 @@ const results = ref<HTMLElement | null>(null)
 const grid = ref<HTMLElement | null>(null)
 const searchForm = ref<HTMLFormElement | null>(null)
 const hasAppliedFilters = computed(() => Boolean(appliedFilters.country || appliedFilters.name))
-const { selection, isSelected, isFull, toggle, remove, compareTo } = useProjectComparison()
 let requestToken = 0
 let requestController: AbortController | undefined
 
@@ -369,15 +337,6 @@ function resetSearch() {
     ?.focus({ preventScroll: true })
 }
 
-async function removeComparisonChoice(slug: string) {
-  remove(slug)
-  await nextTick()
-  const choice = document.getElementById(`compare-choice-${slug}`)
-    ?? results.value?.querySelector<HTMLElement>('.compare-tray:not([inert]) .compare-chip')
-    ?? document.getElementById('project-results-heading')
-  choice?.focus()
-}
-
 async function loadMore() {
   if (loadingMore.value || searching.value || !hasMore.value) return
   const token = requestToken
@@ -504,121 +463,6 @@ async function loadMore() {
   gap: clamp(14px, 2vw, 24px);
 }
 
-.project-result {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-bg-surface);
-  box-shadow: var(--shadow-sm);
-}
-
-.project-result:hover,
-.project-result:focus-within {
-  border-color: var(--color-accent-dark);
-}
-
-.result-card,
-.result-card:hover {
-  flex: 1;
-  height: auto;
-  border: 0;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  box-shadow: none;
-  transform: none;
-}
-
-.compare-choice {
-  display: flex;
-  align-items: center;
-  align-self: stretch;
-  gap: 8px;
-  min-height: 44px;
-  margin-inline: 20px;
-  border-top: 1px solid var(--color-border);
-  color: var(--color-text);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.compare-choice:has(input:disabled) {
-  color: var(--color-text-muted);
-  cursor: not-allowed;
-}
-
-.compare-choice input {
-  width: 16px;
-  height: 16px;
-  accent-color: var(--color-primary);
-  cursor: inherit;
-}
-
-.compare-tray {
-  position: sticky;
-  bottom: var(--public-contact-bar-height);
-  z-index: 5;
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  margin-top: 20px;
-  padding: 12px clamp(12px, 2vw, 20px);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-bg-light);
-}
-
-.compare-tray-enter-active,
-.compare-tray-leave-active {
-  transition-property: opacity, transform;
-}
-
-.compare-tray-enter-active {
-  transition-duration: var(--public-motion-medium);
-  transition-timing-function: var(--ease-out);
-}
-
-.compare-tray-leave-active {
-  transition-duration: var(--public-motion-fast);
-  transition-timing-function: var(--ease-in);
-}
-
-.compare-tray-enter-from,
-.compare-tray-leave-to {
-  opacity: 0;
-  transform: translateY(6px);
-}
-
-.compare-selection {
-  display: flex;
-  flex: 1 1 16rem;
-  flex-wrap: wrap;
-  gap: 6px;
-  min-width: 0;
-}
-
-.compare-selection li {
-  min-width: 0;
-  max-width: 100%;
-}
-
-.compare-chip {
-  justify-content: flex-start;
-  max-width: 100%;
-  padding: 4px 12px;
-  border-radius: var(--radius-full);
-  font: inherit;
-  text-align: start;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.compare-link {
-  margin-inline-start: auto;
-}
-
 .empty-state,
 .more-projects {
   display: grid;
@@ -641,16 +485,6 @@ async function loadMore() {
 @media (max-width: 1023px) {
   .projects-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 767px) {
-  .compare-tray-enter-active {
-    transition-duration: var(--public-motion-slow);
-  }
-
-  .compare-tray-leave-active {
-    transition-duration: var(--public-motion-medium);
   }
 }
 

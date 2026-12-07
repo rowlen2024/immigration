@@ -46,6 +46,9 @@
             <span>{{ row.page_type === 'news' ? '新闻' : '默认' }}</span>
           </template>
         </el-table-column>
+        <el-table-column prop="sort_order" label="排序" width="70">
+          <template #default="{ row }">{{ row.sort_order ?? '—' }}</template>
+        </el-table-column>
         <el-table-column prop="status" label="状态" width="100">
           <template #default="{ row }">
             <span :class="['status-pill', row.status === 'published' ? 'published' : 'draft']">

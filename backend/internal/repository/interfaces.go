@@ -277,6 +277,8 @@ type TestimonialFilter struct {
 type TestimonialOptionRow struct {
 	ID       uint64
 	Nickname string
+	// ProjectName 是评价当前关联的项目名称。
+	ProjectName string
 }
 
 // TestimonialRepository defines the interface for testimonial data access.

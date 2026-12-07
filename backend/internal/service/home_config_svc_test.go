@@ -42,13 +42,61 @@ func (m *mockHomeConfigRepo) FindAllConfigValues() ([]json.RawMessage, error) {
 	return nil, nil
 }
 
-func TestHomeConfigServiceGetAdminSkipsFeaturedDetails(t *testing.T) {
+// TestHomeConfigServiceGetAdminLoadsSelectedItems 验证后台按配置顺序补齐已选项目、案例及评价明细。
+func TestHomeConfigServiceGetAdminLoadsSelectedItems(t *testing.T) {
 	svc := &HomeConfigService{
 		repo: &mockHomeConfigRepo{
 			configs: map[string]json.RawMessage{
-				"project_showcase":     json.RawMessage(`{"featured_project_ids":[21]}`),
-				"case_showcase":        json.RawMessage(`{"featured_case_ids":[12]}`),
+				"project_showcase":     json.RawMessage(`{"featured_project_ids":[621,21]}`),
+				"case_showcase":        json.RawMessage(`{"featured_case_ids":[612,12]}`),
 				"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[34]}`),
+			},
+		},
+		projectRepo: &mockProjectRepo{
+			findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
+				if len(ids) != 2 || ids[0] != 621 || ids[1] != 21 {
+					t.Fatalf("后台只应读取已选项目，实际为 %#v", ids)
+				}
+				return []model.Project{
+					{
+						ID:   21,
+						Name: "项目二",
+					},
+					{
+						ID:   621,
+						Name: "项目一",
+					},
+				}, nil
+			},
+		},
+		caseRepo: &mockCaseRepo{
+			findByIDsFn: func(ids []uint64) ([]model.Case, error) {
+				if len(ids) != 2 || ids[0] != 612 || ids[1] != 12 {
+					t.Fatalf("后台只应读取已选案例，实际为 %#v", ids)
+				}
+				return []model.Case{
+					{
+						ID:   12,
+						Name: "案例二",
+					},
+					{
+						ID:   612,
+						Name: "案例一",
+					},
+				}, nil
+			},
+		},
+		testimonialRepo: &mockTestimonialRepo{
+			findByIDsFn: func(ids []uint64) ([]model.Testimonial, error) {
+				if len(ids) != 1 || ids[0] != 34 {
+					t.Fatalf("后台只应读取已选评价，实际为 %#v", ids)
+				}
+				return []model.Testimonial{
+					{
+						ID:       34,
+						Nickname: "已选客户",
+					},
+				}, nil
 			},
 		},
 	}
@@ -70,24 +118,24 @@ func TestHomeConfigServiceGetAdminSkipsFeaturedDetails(t *testing.T) {
 	if err := json.Unmarshal(projectShowcase["featured_project_ids"], &projectIDs); err != nil {
 		t.Fatalf("expected featured_project_ids in admin response: %v", err)
 	}
-	if len(projectIDs) != 1 || projectIDs[0] != 21 {
+	if len(projectIDs) != 2 || projectIDs[0] != 621 || projectIDs[1] != 21 {
 		t.Fatalf("expected featured project ids to be preserved, got %#v", projectIDs)
 	}
-	if got := data.CaseShowcase.FeaturedCaseIDs; len(got) != 1 || got[0] != 12 {
+	if got := data.CaseShowcase.FeaturedCaseIDs; len(got) != 2 || got[0] != 612 || got[1] != 12 {
 		t.Fatalf("expected featured case ids to be preserved, got %#v", got)
 	}
 	if got := data.TestimonialShowcase.FeaturedTestimonialIDs; len(got) != 1 || got[0] != 34 {
 		t.Fatalf("expected featured testimonial ids to be preserved, got %#v", got)
 	}
 
-	if len(data.ProjectShowcase.FeaturedProjects) != 0 {
-		t.Fatalf("expected admin config to skip featured project details, got %#v", data.ProjectShowcase.FeaturedProjects)
+	if got := data.ProjectShowcase.FeaturedProjects; len(got) != 2 || got[0].Name != "项目一" || got[1].Name != "项目二" {
+		t.Fatalf("后台项目明细应与已选标识顺序一致，实际为 %#v", got)
 	}
-	if len(data.CaseShowcase.FeaturedCases) != 0 {
-		t.Fatalf("expected admin config to skip featured case details, got %#v", data.CaseShowcase.FeaturedCases)
+	if got := data.CaseShowcase.FeaturedCases; len(got) != 2 || got[0].ID != 612 || got[0].Name != "案例一" || got[1].ID != 12 || got[1].Name != "案例二" {
+		t.Fatalf("后台案例明细应与已选标识顺序一致，实际为 %#v", got)
 	}
-	if len(data.TestimonialShowcase.FeaturedTestimonials) != 0 {
-		t.Fatalf("expected admin config to skip featured testimonial details, got %#v", data.TestimonialShowcase.FeaturedTestimonials)
+	if got := data.TestimonialShowcase.FeaturedTestimonials; len(got) != 1 || got[0].Nickname != "已选客户" {
+		t.Fatalf("后台配置应返回已选评价的回显明细，实际为 %#v", got)
 	}
 }
 

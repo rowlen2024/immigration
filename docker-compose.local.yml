@@ -1,0 +1,12 @@
+#  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
+#  深圳市智物联网络有限公司 版权所有
+#
+#  为宿主机运行的开发前端提供 Docker 后台 API 访问端口。
+#
+#  Date: 2026-12-04
+#  Author: mixlinker
+
+services:
+  backend:
+    ports:
+      - "127.0.0.1:8080:8080"

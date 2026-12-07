@@ -12,7 +12,9 @@ import (
 
 // mockCaseRepo implements repository.CaseRepository for testing.
 type mockCaseRepo struct {
-	findByIDFn          func(id uint64) (*model.Case, error)
+	findByIDFn func(id uint64) (*model.Case, error)
+	// findByIDsFn 模拟按已选标识批量读取案例。
+	findByIDsFn         func(ids []uint64) ([]model.Case, error)
 	findBySlugFn        func(slug string) (*model.Case, error)
 	findAllFn           func(filter repository.CaseFilter) ([]model.Case, int64, error)
 	findOptionsFn       func(filter repository.CaseFilter) ([]repository.CaseOptionRow, int64, error)
@@ -78,7 +80,14 @@ func (m *mockCaseRepo) DeleteByProjectID(projectID uint64) error {
 	return nil
 }
 
-func (m *mockCaseRepo) FindByIDs(ids []uint64) ([]model.Case, error)     { return nil, nil }
+// FindByIDs 返回测试约定的已选案例明细。
+func (m *mockCaseRepo) FindByIDs(ids []uint64) ([]model.Case, error) {
+	if m.findByIDsFn != nil {
+		return m.findByIDsFn(ids)
+	}
+	return nil, nil
+}
+
 func (m *mockCaseRepo) FindAllPhotoURLs() ([]string, error)              { return nil, nil }
 func (m *mockCaseRepo) FindAllContents() ([]string, error)               { return nil, nil }
 func (m *mockCaseRepo) Count() (int64, error)                            { return 0, nil }

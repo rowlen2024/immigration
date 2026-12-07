@@ -30,6 +30,7 @@
             </div>
             <div class="tm-meta">
               <span class="tm-name">{{ item.nickname }}</span>
+              <span v-if="item.project_name" class="tm-project">{{ item.project_name }}</span>
               <span class="tm-verified">
                 <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><polyline points="20 6 9 17 4 12"/></svg>
                 已签约客户
@@ -64,6 +65,8 @@ export interface TestimonialItem {
   rating: number;
   avatar_url?: string;
   avatar_variants?: Record<string, ImageVariantInfo>;
+  /** 首页评价显示关联项目名称，项目详情页可省略此字段。 */
+  project_name?: string;
 }
 
 const props = defineProps<{
@@ -281,6 +284,7 @@ defineExpose({ goToPage });
 
 .tm-meta {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -290,6 +294,13 @@ defineExpose({ goToPage });
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text);
+}
+
+.tm-project {
+  color: var(--color-text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
 }
 
 .tm-verified {

@@ -1,30 +1,43 @@
 <template>
-  <NuxtLink :to="link" class="project-card">
-    <div class="card-image" :class="`card-image--${variantIdx}`">
-      <div class="card-image-glow"></div>
-      <div class="card-image-overlay"></div>
-      <ResponsiveImage v-if="image" :src="image" :alt="title" variant="sm" :variants="imageVariants" loading="lazy" />
-    </div>
-    <div class="card-body">
-      <h3 class="card-title">{{ title }}</h3>
-      <p class="card-desc">{{ description }}</p>
-      <dl v-if="keyFacts.length" class="card-facts">
-        <div v-for="fact in keyFacts" :key="fact.label" class="card-fact">
-          <dt>{{ fact.label }}</dt>
-          <dd :title="fact.value">{{ fact.value }}</dd>
-        </div>
-      </dl>
-      <div v-if="audience" class="card-audience">
-        <span class="audience-label">适合人群</span>
-        <p :title="audience">{{ audience }}</p>
+  <article class="project-card">
+    <NuxtLink :to="link" class="card-content">
+      <div class="card-image" :class="`card-image--${variantIdx}`">
+        <div class="card-image-glow"></div>
+        <div class="card-image-overlay"></div>
+        <ResponsiveImage v-if="image" :src="image" :alt="title" variant="sm" :variants="imageVariants" loading="lazy" />
       </div>
-      <span class="card-link">
-        了解详情
-        <span class="link-arrow" v-html="getIconSvg('chevron-right', 14, 'currentColor')"></span>
-      </span>
-    </div>
+      <div class="card-body">
+        <h3 class="card-title">{{ title }}</h3>
+        <p class="card-desc">{{ description }}</p>
+        <dl v-if="keyFacts.length" class="card-facts">
+          <div v-for="fact in keyFacts" :key="fact.label" class="card-fact">
+            <dt>{{ fact.label }}</dt>
+            <dd :title="fact.value">{{ fact.value }}</dd>
+          </div>
+        </dl>
+        <div v-if="audience" class="card-audience">
+          <span class="audience-label">适合人群</span>
+          <p :title="audience">{{ audience }}</p>
+        </div>
+        <span class="card-link">
+          了解详情
+          <span class="link-arrow" v-html="getIconSvg('chevron-right', 14, 'currentColor')"></span>
+        </span>
+      </div>
+    </NuxtLink>
+    <label v-if="showComparison" class="compare-choice">
+      <input
+        :id="`compare-choice-${slug}`"
+        type="checkbox"
+        :checked="selected"
+        :disabled="isFull && !selected"
+        :aria-label="`加入对比：${title}`"
+        @change="toggle({ slug, title })"
+      />
+      {{ selected ? '已加入对比' : '加入对比' }}
+    </label>
     <div class="card-bottom-line"></div>
-  </NuxtLink>
+  </article>
 </template>
 
 <script setup lang="ts">
@@ -40,7 +53,14 @@ const props = defineProps<{
   link: string
   imageVariant?: number
   imageVariants?: Record<string, ImageVariantInfo> | null
+  /** 是否显示项目对比选择入口。 */
+  showComparison?: boolean
 }>()
+
+/** 复用列表页与分类页共享的项目对比状态。 */
+const { isFull, isSelected, toggle } = useProjectComparison()
+/** 当前卡片对应的项目是否已加入对比。 */
+const selected = computed(() => isSelected(props.slug))
 
 const variantIdx = computed(() => (props.imageVariant ?? 0) % 3)
 
@@ -64,6 +84,7 @@ const audience = computed(() => parsedFeatures.value.find(feature => feature.lab
 <style scoped>
 .project-card {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   height: 100%;
   color: inherit;
@@ -85,9 +106,22 @@ const audience = computed(() => parsedFeatures.value.find(feature => feature.lab
   border-color: rgba(200, 150, 62, 0.4);
 }
 
-.project-card:focus-visible {
+.project-card:has(:focus-visible) {
   outline: 2px solid var(--color-accent);
   outline-offset: 3px;
+}
+
+.card-content {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  color: inherit;
+  text-decoration: none;
+}
+
+.card-content:focus-visible {
+  outline: none;
 }
 
 .card-image {
@@ -315,6 +349,31 @@ const audience = computed(() => parsedFeatures.value.find(feature => feature.lab
   transform: scaleX(1);
 }
 
+.compare-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-inline: 24px;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.compare-choice:has(input:disabled) {
+  color: var(--color-text-muted);
+  cursor: not-allowed;
+}
+
+.compare-choice input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--color-primary);
+  cursor: inherit;
+}
+
 @media (max-width: 767px) {
   .card-image {
     height: 180px;
@@ -322,6 +381,10 @@ const audience = computed(() => parsedFeatures.value.find(feature => feature.lab
 
   .card-body {
     padding: 18px 20px;
+  }
+
+  .compare-choice {
+    margin-inline: 20px;
   }
 
   .card-title {

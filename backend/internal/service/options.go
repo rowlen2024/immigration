@@ -79,7 +79,11 @@ func (s *TestimonialService) Options(req dto.TestimonialOptionRequest) ([]dto.Te
 
 	options := make([]dto.TestimonialOption, len(rows))
 	for i, row := range rows {
-		options[i] = dto.TestimonialOption{ID: row.ID, Nickname: row.Nickname}
+		options[i] = dto.TestimonialOption{
+			ID:          row.ID,
+			Nickname:    row.Nickname,
+			ProjectName: row.ProjectName,
+		}
 	}
 	return options, total, nil
 }

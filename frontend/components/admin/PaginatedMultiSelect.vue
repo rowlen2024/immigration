@@ -32,9 +32,8 @@
         <template v-else>{{ emptyText }}</template>
       </div>
     </template>
-    <template #footer>
+    <template v-if="!loadError && total > pageSize" #footer>
       <el-pagination
-        v-if="!loadError"
         :current-page="page"
         :page-size="pageSize"
         :total="total"

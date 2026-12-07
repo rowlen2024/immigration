@@ -78,7 +78,10 @@ func (r *TestimonialRepo) FindOptions(filter TestimonialFilter) ([]TestimonialOp
 		return nil, 0, err
 	}
 
-	q = q.Select("id", "nickname").Order("sort_order asc, id asc")
+	// 评价允许不关联项目，因此使用左连接保留这类选项。
+	q = q.Joins("LEFT JOIN projects ON projects.id = testimonials.project_id AND projects.deleted_at IS NULL").
+		Select("testimonials.id, testimonials.nickname, COALESCE(projects.name, '') AS project_name").
+		Order("testimonials.sort_order asc, testimonials.id asc")
 	if filter.Page > 0 && filter.PerPage > 0 {
 		offset := (filter.Page - 1) * filter.PerPage
 		q = q.Offset(offset).Limit(filter.PerPage)

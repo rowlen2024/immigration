@@ -8,16 +8,16 @@
     <div class="admin-dashboard-body">
       <AdminLoadingOverlay :show="loading" />
 
-      <!-- 5 stat cards -->
+      <!-- 统计卡片链接到对应的管理页面。 -->
       <div class="admin-stat-grid">
-        <div class="admin-stat-card" v-for="card in statCards" :key="card.label">
+        <NuxtLink class="admin-stat-card" v-for="card in statCards" :key="card.label" :to="card.to">
           <div class="admin-stat-top">
             <span class="admin-stat-label">{{ card.label }}</span>
             <span :class="['admin-stat-icon', `admin-stat-icon--${card.tone}`]" v-html="card.icon"></span>
           </div>
           <div class="admin-stat-value">{{ card.value }}</div>
           <div class="admin-stat-trend" :class="card.trendClass">{{ card.trend }}</div>
-        </div>
+        </NuxtLink>
       </div>
 
       <!-- 2-column: recent leads + quick actions -->
@@ -154,6 +154,8 @@ function formatRelativeTime(iso: string): string {
 const statCards = computed(() => [
   {
     label: '项目总数',
+    // 对应项目管理列表。
+    to: '/admin/projects',
     value: stats.totalProjects ?? 0,
     icon: getIconSvg('folder', 20),
     tone: 'primary',
@@ -162,6 +164,8 @@ const statCards = computed(() => [
   },
   {
     label: '咨询总数',
+    // 对应全部咨询列表。
+    to: '/admin/leads',
     value: stats.totalLeads ?? 0,
     icon: getIconSvg('messages-square', 20),
     tone: 'warning',
@@ -170,6 +174,8 @@ const statCards = computed(() => [
   },
   {
     label: '页面总数',
+    // 对应页面管理列表。
+    to: '/admin/pages',
     value: stats.totalPages ?? 0,
     icon: getIconSvg('file-text', 20),
     tone: 'success',
@@ -178,6 +184,8 @@ const statCards = computed(() => [
   },
   {
     label: '案例总数',
+    // 对应案例管理列表。
+    to: '/admin/cases',
     value: stats.totalCases ?? 0,
     icon: getIconSvg('shield', 20),
     tone: 'primary',
@@ -186,6 +194,8 @@ const statCards = computed(() => [
   },
   {
     label: '未读咨询',
+    // 在咨询管理页面处理未读咨询。
+    to: '/admin/leads',
     value: stats.unreadLeads ?? 0,
     icon: getIconSvg('bell', 20),
     tone: 'danger',
@@ -207,6 +217,11 @@ onMounted(async () => {
 <style scoped>
 .admin-dashboard-body {
   position: relative;
+}
+
+.admin-stat-card:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 /* Stat card top row: label + icon side by side */

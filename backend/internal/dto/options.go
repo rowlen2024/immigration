@@ -42,6 +42,8 @@ type CaseOption struct {
 type TestimonialOption struct {
 	ID       uint64 `json:"id"`
 	Nickname string `json:"nickname"`
+	// ProjectName 是评价关联的项目名称，未关联项目时为空。
+	ProjectName string `json:"project_name"`
 }
 
 type PageOption struct {

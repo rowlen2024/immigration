@@ -62,6 +62,23 @@ const loadOptions = async (request: PaginatedSelectRequest): Promise<PaginatedSe
 };
 ```
 
+## 项目与案例展示区
+
+- 首页配置的“项目展示区”和“案例展示区”使用组件的 `single` 模式，保留逐条添加、上移、下移及移除的工作流。
+- 分别调用 `/admin/projects/options` 和 `/admin/cases/options`，通过 `page`、`per_page`、`name` 按名称分页查询；默认每页 20 条，首次展开才请求。
+- `/admin/home-config` 使用已有的 `featured_projects` 和 `featured_cases` 返回已选明细。项目明细与 `featured_project_ids` 顺序一致，案例明细自带 `id`，因此回显不依赖选项是否位于当前页。
+- 保存内容仍为区域标题、副标题和原始 ID 数组，不保存回显明细。
+- 轮播编辑中的原有项目选项改为打开编辑抽屉时加载，与展示区分页选择独立。
+
+## 评价展示区
+
+- 首页配置的“评价展示区”复用组件的 `single` 模式，保留逐条添加、上移、下移及移除的原有工作流。
+- 选项通过 `/admin/testimonials/options` 按 `page`、`per_page`、`nickname` 查询，默认每页 20 条，首次展开才请求数据。
+- 评价选项响应包含 `id`、`nickname` 和 `project_name`，下拉选项与已选列表统一显示“昵称 · 项目名称”；未关联项目的评价仅显示昵称。
+- `/admin/home-config` 附带已选评价的明细，因此不在第一页的已选评价也能回显，不依赖预先查询前 500 条选项。
+- 保存内容仍为区域标题、副标题和原始评价 ID 数组，不保存昵称或项目名称快照。
+- 首页公开配置的 `featured_testimonials` 同步包含 `project_name`，评价卡片展示当前项目名称；关联项目变更会更新首页数据版本。
+
 ## 异常与生命周期
 
 - 请求期间显示加载状态并禁用分页，避免继续选择旧列表。

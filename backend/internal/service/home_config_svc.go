@@ -67,6 +67,17 @@ func (s *HomeConfigService) publicHomeVersion(string) (repository.PublicVersion,
 			return repository.PublicVersion{}, err
 		}
 		versions = append(versions, v)
+		// 首页评价展示项目名称，关联项目的更新也必须触发缓存刷新。
+		projectVersion, err := s.versionRepo.VersionFromQuery(
+			`SELECT MAX(projects.updated_at) AS updated_at, COUNT(*) AS count
+			 FROM projects JOIN testimonials ON testimonials.project_id = projects.id
+			 WHERE projects.deleted_at IS NULL AND testimonials.deleted_at IS NULL AND testimonials.id IN ?`,
+			ids,
+		)
+		if err != nil {
+			return repository.PublicVersion{}, err
+		}
+		versions = append(versions, projectVersion)
 	}
 	return repository.MergePublicVersions(versions...), nil
 }
@@ -173,6 +184,8 @@ type FeaturedTestimonial struct {
 	AvatarURL string `json:"avatar_url"`
 	Rating    uint8  `json:"rating"`
 	Content   string `json:"content"`
+	// ProjectName 是评价关联项目的当前名称。
+	ProjectName string `json:"project_name"`
 
 	AvatarVariants map[string]model.ImageVariantInfo `json:"avatar_variants,omitempty"`
 }
@@ -214,15 +227,16 @@ type HomeConfigData struct {
 
 // Get returns the homepage configuration with parsed sections and embedded featured items.
 func (s *HomeConfigService) Get() (*HomeConfigData, error) {
-	return s.get(true)
+	return s.get()
 }
 
-// GetAdmin returns the homepage configuration without embedded featured item details.
+// GetAdmin 返回后台配置，并附带分页选择器回显所需的已选项目、案例及评价明细。
 func (s *HomeConfigService) GetAdmin() (*HomeConfigData, error) {
-	return s.get(false)
+	return s.get()
 }
 
-func (s *HomeConfigService) get(includeFeaturedItems bool) (*HomeConfigData, error) {
+// get 解析首页配置，并按配置顺序填充已选内容。
+func (s *HomeConfigService) get() (*HomeConfigData, error) {
 	data := &HomeConfigData{}
 
 	if heroCfg, err := s.repo.FindByKey("hero_slides"); err == nil {
@@ -248,9 +262,7 @@ func (s *HomeConfigService) get(includeFeaturedItems bool) (*HomeConfigData, err
 	if projCfg, err := s.repo.FindByKey("project_showcase"); err == nil {
 		var psc ProjectShowcaseConfig
 		if err := json.Unmarshal(projCfg.ConfigValue, &psc); err == nil {
-			if includeFeaturedItems {
-				s.loadFeaturedProjects(&psc)
-			}
+			s.loadFeaturedProjects(&psc)
 			data.ProjectShowcase = &psc
 		} else {
 			logging.Logger.Warn("home_config: failed to unmarshal project_showcase", "error", err)
@@ -261,9 +273,7 @@ func (s *HomeConfigService) get(includeFeaturedItems bool) (*HomeConfigData, err
 	if caseCfg, err := s.repo.FindByKey("case_showcase"); err == nil {
 		var csc CaseShowcaseConfig
 		if err := json.Unmarshal(caseCfg.ConfigValue, &csc); err == nil {
-			if includeFeaturedItems {
-				s.loadFeaturedCases(&csc)
-			}
+			s.loadFeaturedCases(&csc)
 			data.CaseShowcase = &csc
 		} else {
 			logging.Logger.Warn("home_config: failed to unmarshal case_showcase", "error", err)
@@ -274,8 +284,8 @@ func (s *HomeConfigService) get(includeFeaturedItems bool) (*HomeConfigData, err
 	if testimonialCfg, err := s.repo.FindByKey("testimonial_showcase"); err == nil {
 		var tsc TestimonialShowcaseConfig
 		if err := json.Unmarshal(testimonialCfg.ConfigValue, &tsc); err == nil {
-			if includeFeaturedItems {
-				s.loadFeaturedTestimonials(&tsc)
+			if err := s.loadFeaturedTestimonials(&tsc); err != nil {
+				return nil, err
 			}
 			data.TestimonialShowcase = &tsc
 		} else {
@@ -396,14 +406,31 @@ func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig) {
 	csc.FeaturedCases = items
 }
 
-func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseConfig) {
-	if len(tsc.FeaturedTestimonialIDs) == 0 || s.testimonialRepo == nil {
-		return
+// loadFeaturedTestimonials 按配置顺序加载评价，并批量补齐当前关联项目的名称。
+func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseConfig) error {
+	if len(tsc.FeaturedTestimonialIDs) == 0 {
+		return nil
 	}
 	testimonials, err := s.testimonialRepo.FindByIDs(tsc.FeaturedTestimonialIDs)
 	if err != nil {
-		logging.Logger.Warn("home_config: failed to load featured testimonials", "error", err)
-		return
+		return fmt.Errorf("failed to load featured testimonials: %w", err)
+	}
+	// 仅查询这些评价关联的项目，避免逐条查询或加载全部项目。
+	projectIDs := make([]uint64, 0, len(testimonials))
+	for _, testimonial := range testimonials {
+		if testimonial.ProjectID != nil {
+			projectIDs = append(projectIDs, *testimonial.ProjectID)
+		}
+	}
+	projectNames := make(map[uint64]string)
+	if len(projectIDs) > 0 {
+		projects, err := s.projectRepo.FindByIDsLight(projectIDs)
+		if err != nil {
+			return fmt.Errorf("failed to load testimonial project names: %w", err)
+		}
+		for _, project := range projects {
+			projectNames[project.ID] = project.Name
+		}
 	}
 	// Self-healing: remove stale IDs
 	if len(testimonials) < len(tsc.FeaturedTestimonialIDs) {
@@ -428,6 +455,10 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 	}
 	items := make([]FeaturedTestimonial, len(testimonials))
 	for i, t := range testimonials {
+		projectName := ""
+		if t.ProjectID != nil {
+			projectName = projectNames[*t.ProjectID]
+		}
 		items[i] = FeaturedTestimonial{
 			ID:             t.ID,
 			Nickname:       t.Nickname,
@@ -435,6 +466,7 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 			AvatarVariants: ResolveImageVariants(t.AvatarURL, UploadContextTestimonial),
 			Rating:         t.Rating,
 			Content:        t.Content,
+			ProjectName:    projectName,
 		}
 	}
 	sortByOrder(items, func(item FeaturedTestimonial) int {
@@ -444,6 +476,7 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 		return len(orderMap)
 	})
 	tsc.FeaturedTestimonials = items
+	return nil
 }
 
 // removeFromJSONArray removes a uint64 value from a JSON array field within a home_config row.

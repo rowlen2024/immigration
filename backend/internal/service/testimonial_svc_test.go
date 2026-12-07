@@ -10,6 +10,8 @@ import (
 
 type mockTestimonialRepo struct {
 	findOptionsFn func(filter repository.TestimonialFilter) ([]repository.TestimonialOptionRow, int64, error)
+	// findByIDsFn 提供已选评价回显测试所需的批量读取结果。
+	findByIDsFn func(ids []uint64) ([]model.Testimonial, error)
 }
 
 func (m *mockTestimonialRepo) FindByID(id uint64) (*model.Testimonial, error) {
@@ -17,6 +19,9 @@ func (m *mockTestimonialRepo) FindByID(id uint64) (*model.Testimonial, error) {
 }
 
 func (m *mockTestimonialRepo) FindByIDs(ids []uint64) ([]model.Testimonial, error) {
+	if m.findByIDsFn != nil {
+		return m.findByIDsFn(ids)
+	}
 	return nil, nil
 }
 
@@ -60,7 +65,13 @@ func TestTestimonialService_Options(t *testing.T) {
 			if filter.Page != 3 || filter.PerPage != 30 {
 				t.Fatalf("expected pagination 3/30, got %d/%d", filter.Page, filter.PerPage)
 			}
-			return []repository.TestimonialOptionRow{{ID: 11, Nickname: "Li"}}, 1, nil
+			return []repository.TestimonialOptionRow{
+				{
+					ID:          11,
+					Nickname:    "Li",
+					ProjectName: "香港投资移民",
+				},
+			}, 1, nil
 		},
 	}
 	svc := &TestimonialService{repo: repo}
@@ -74,5 +85,8 @@ func TestTestimonialService_Options(t *testing.T) {
 	}
 	if total != 1 || len(items) != 1 || items[0].Nickname != "Li" {
 		t.Fatalf("unexpected options result: total=%d items=%v", total, items)
+	}
+	if items[0].ProjectName != "香港投资移民" {
+		t.Fatalf("评价选项没有保留关联项目名称: %#v", items[0])
 	}
 }

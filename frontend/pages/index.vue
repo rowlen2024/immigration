@@ -458,6 +458,8 @@ interface FeaturedTestimonialData {
   avatar_url: string;
   rating: number;
   content: string;
+  /** 评价关联的项目名称。 */
+  project_name: string;
 }
 
 const featuredTestimonials = computed<FeaturedTestimonialData[]>(() => {

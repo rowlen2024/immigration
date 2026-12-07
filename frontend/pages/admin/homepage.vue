@@ -33,7 +33,7 @@
       <el-tab-pane label="项目展示区" name="showcase">
       <!-- Project Showcase Card -->
       <AdminConfigCard title="项目展示区">
-        <el-form label-width="100px">
+        <el-form label-width="100px" class="showcase-form">
           <el-form-item label="区域标题">
             <el-input v-model="projectShowcase.section_title" placeholder="精选移民项目" />
           </el-form-item>
@@ -55,21 +55,15 @@
                   </div>
                 </div>
               </div>
-              <el-select
-                v-if="availableProjects.length > 0"
-                value=""
-                placeholder="添加项目..."
-                clearable
-                @change="(val: number) => { if (val) addFeatured(val) }"
+              <PaginatedMultiSelect
+                v-model="projectToAdd"
+                single
+                :load-options="loadProjectOptions"
+                placeholder="搜索项目名称..."
+                popper-class="showcase-option-popper"
                 class="add-project-select"
-              >
-                <el-option
-                  v-for="p in availableProjects"
-                  :key="p.id"
-                  :label="p.name"
-                  :value="p.id"
-                />
-              </el-select>
+                @update:model-value="addFeatured"
+              />
             </div>
           </el-form-item>
         </el-form>
@@ -127,7 +121,7 @@
 
       <el-tab-pane label="案例展示区" name="cases">
         <AdminConfigCard title="案例展示区">
-          <el-form label-width="100px">
+          <el-form label-width="100px" class="showcase-form">
             <el-form-item label="区域标题">
               <el-input v-model="caseShowcase.section_title" placeholder="成功案例" />
             </el-form-item>
@@ -149,21 +143,15 @@
                     </div>
                   </div>
                 </div>
-                <el-select
-                  v-if="availableCases.length > 0"
-                  value=""
-                  placeholder="添加案例..."
-                  clearable
-                  @change="(val: number | string) => { if (val) addCaseFeatured(val as number) }"
+                <PaginatedMultiSelect
+                  v-model="caseToAdd"
+                  single
+                  :load-options="loadCaseOptions"
+                  placeholder="搜索案例名称..."
+                  popper-class="showcase-option-popper"
                   class="add-project-select"
-                >
-                  <el-option
-                    v-for="c in availableCases"
-                    :key="c.id"
-                    :label="c.name"
-                    :value="c.id"
-                  />
-                </el-select>
+                  @update:model-value="addCaseFeatured"
+                />
               </div>
             </el-form-item>
           </el-form>
@@ -175,7 +163,7 @@
 
       <el-tab-pane label="评价展示区" name="testimonials">
         <AdminConfigCard title="评价展示区">
-          <el-form label-width="100px">
+          <el-form label-width="100px" class="showcase-form">
             <el-form-item label="区域标题">
               <el-input v-model="testimonialShowcase.section_title" placeholder="客户评价" />
             </el-form-item>
@@ -197,21 +185,15 @@
                     </div>
                   </div>
                 </div>
-                <el-select
-                  v-if="availableTestimonials.length > 0"
-                  value=""
-                  placeholder="添加评价..."
-                  clearable
-                  @change="(val: number | string) => { if (val) addTestimonialFeatured(val as number) }"
+                <PaginatedMultiSelect
+                  v-model="testimonialToAdd"
+                  single
+                  :load-options="loadTestimonialOptions"
+                  placeholder="搜索评价昵称..."
+                  popper-class="showcase-option-popper"
                   class="add-project-select"
-                >
-                  <el-option
-                    v-for="t in availableTestimonials"
-                    :key="t.id"
-                    :label="t.nickname"
-                    :value="t.id"
-                  />
-                </el-select>
+                  @update:model-value="addTestimonialFeatured"
+                />
               </div>
             </el-form-item>
           </el-form>
@@ -255,6 +237,7 @@
       :title="slideEditIndex >= 0 ? '编辑 Slide' : '新增 Slide'"
       size="560px"
       destroy-on-close
+      @open="loadSlideProjects"
     >
       <el-form label-position="top">
         <el-form-item label="背景图" required>
@@ -267,7 +250,7 @@
           <el-input v-model="slideForm.desc" placeholder="描述文案(可选)" />
         </el-form-item>
         <el-form-item label="关联项目">
-          <el-select v-model="slideForm.project_slug" placeholder="(可选)" clearable>
+          <el-select v-model="slideForm.project_slug" placeholder="(可选)" clearable :loading="slideProjectsLoading">
             <el-option v-for="p in allProjects" :key="p.slug" :label="p.name" :value="p.slug" />
           </el-select>
         </el-form-item>
@@ -347,8 +330,10 @@ const notify = useNotify();
 
 import ImageInput from '~/components/admin/ImageInput.vue';
 import IconPicker from '~/components/admin/IconPicker.vue';
+import PaginatedMultiSelect from '~/components/admin/PaginatedMultiSelect.vue';
 import { getIconByName, getIconSvg } from '~/composables/lucideIcons';
 import { useNotify } from '~/composables/useNotify';
+import type { PaginatedSelectRequest, PaginatedSelectResult } from '~/types/paginated-select';
 
 interface HeroSlide {
   title: string;
@@ -370,6 +355,8 @@ interface ProjectShowcase {
   section_title: string;
   section_subtitle: string;
   featured_project_ids: number[];
+  /** 与已选项目标识顺序一致的现有项目明细，仅用于回显。 */
+  featured_projects?: Pick<ProjectOption, 'name'>[];
 }
 
 interface FeaturedCaseData {
@@ -404,6 +391,12 @@ const projectShowcase = ref<ProjectShowcase>({
   featured_project_ids: [],
 });
 const allProjects = ref<ProjectOption[]>([]);
+/** 轮播编辑中的项目选项加载状态。 */
+const slideProjectsLoading = ref(false);
+/** 当前待添加的项目标识，添加完成后清空选择器。 */
+const projectToAdd = ref<number | null>(null);
+/** 缓存配置明细和分页查询中的项目名称，供已选列表回显。 */
+const projectLabels = ref(new Map<number, string>());
 
 const caseShowcase = ref<CaseShowcase>({
   section_title: '',
@@ -419,6 +412,8 @@ interface CaseOption {
 interface FeaturedTestimonialData {
   id: number;
   nickname: string;
+  /** 评价当前关联的项目名称，未关联项目时为空。 */
+  project_name: string;
 }
 
 interface TestimonialShowcase {
@@ -431,6 +426,8 @@ interface TestimonialShowcase {
 interface TestimonialOption {
   id: number;
   nickname: string;
+  /** 用于区分同名客户针对不同项目的评价。 */
+  project_name: string;
 }
 
 interface TrustItem {
@@ -444,7 +441,10 @@ const trustForm = ref<TrustItem>({ number: '', label: '' });
 const trustEditIndex = ref(-1);
 const trustSaving = ref(false);
 
-const allCases = ref<CaseOption[]>([]);
+/** 当前待添加的案例标识，添加完成后清空选择器。 */
+const caseToAdd = ref<number | null>(null);
+/** 缓存配置明细和分页查询中的案例名称，供已选列表回显。 */
+const caseLabels = ref(new Map<number, string>());
 const caseSaving = ref(false);
 
 const testimonialShowcase = ref<TestimonialShowcase>({
@@ -452,7 +452,10 @@ const testimonialShowcase = ref<TestimonialShowcase>({
   section_subtitle: '',
   featured_testimonial_ids: [],
 });
-const allTestimonials = ref<TestimonialOption[]>([]);
+/** 当前待添加的评价标识，添加完成后清空选择器。 */
+const testimonialToAdd = ref<number | null>(null);
+/** 按需缓存已读取评价的标题，供跨页选择和已选列表回显。 */
+const testimonialLabels = ref(new Map<number, string>());
 const testimonialSaving = ref(false);
 
 const loading = ref(true);
@@ -461,20 +464,15 @@ const load = async () => {
   loading.value = true;
   try {
     const api = useApi();
-    const [config, projectsData, casesData, testimonialsData] = await Promise.all([
-      api<{
-        hero_slides: HeroSlide[];
-        advantage_items: AdvantageItem[];
-        advantage_section: { section_title: string; section_subtitle: string; image: string } | null;
-        project_showcase: ProjectShowcase | null;
-        case_showcase: CaseShowcase | null;
-        testimonial_showcase: TestimonialShowcase | null;
-        hero_trust: TrustItem[] | null;
-      }>('/admin/home-config'),
-      api<{ items: ProjectOption[] }>('/admin/projects/options?page=1&per_page=500'),
-      api<{ items: CaseOption[] }>('/admin/cases/options?page=1&per_page=500'),
-      api<{ items: TestimonialOption[] }>('/admin/testimonials/options?page=1&per_page=500'),
-    ]);
+    const config = await api<{
+      hero_slides: HeroSlide[];
+      advantage_items: AdvantageItem[];
+      advantage_section: { section_title: string; section_subtitle: string; image: string } | null;
+      project_showcase: ProjectShowcase | null;
+      case_showcase: CaseShowcase | null;
+      testimonial_showcase: TestimonialShowcase | null;
+      hero_trust: TrustItem[] | null;
+    }>('/admin/home-config');
 
     if (config) {
       heroSlides.value = config.hero_slides || [];
@@ -484,44 +482,37 @@ const load = async () => {
       }
       if (config.project_showcase) {
         projectShowcase.value = config.project_showcase;
+        // 后台已按配置顺序返回项目明细，不依赖下拉选项所在分页。
+        projectLabels.value = new Map((config.project_showcase.featured_projects ?? []).map((item, index) => [
+          config.project_showcase!.featured_project_ids[index],
+          item.name,
+        ]));
       }
       if (config.case_showcase) {
         caseShowcase.value = config.case_showcase;
+        caseLabels.value = new Map((config.case_showcase.featured_cases ?? []).map(item => [
+          item.id,
+          item.name,
+        ]));
       }
       if (config.testimonial_showcase) {
         testimonialShowcase.value = config.testimonial_showcase;
+        testimonialLabels.value = new Map((config.testimonial_showcase.featured_testimonials ?? []).map(item => [
+          item.id,
+          formatTestimonialLabel(item),
+        ]));
       }
       trustItems.value = config.hero_trust || [];
     }
 
-    if (projectsData?.items) {
-      const seen = new Set<number>();
-      allProjects.value = projectsData.items.filter((p) => {
-        if (seen.has(p.id)) return false;
-        seen.add(p.id);
-        return true;
-      });
-    }
-
-    if (casesData?.items) {
-      const seen = new Set<number>();
-      allCases.value = casesData.items.filter((c) => {
-        if (seen.has(c.id)) return false;
-        seen.add(c.id);
-        return true;
-      });
-    }
-
-    if (testimonialsData?.items) {
-      allTestimonials.value = testimonialsData.items;
-    }
   } finally {
     loading.value = false;
   }
 };
 
+/** 读取后台配置或分页查询缓存的项目名称。 */
 function getProjectTitle(id: number): string {
-  return allProjects.value.find((p) => p.id === id)?.name || String(id);
+  return projectLabels.value.get(id)!;
 }
 
 // --- Hero Slides ---
@@ -529,6 +520,20 @@ const slideDialogVisible = ref(false);
 const slideForm = ref<HeroSlide>(blankSlide());
 const slideEditIndex = ref(-1);
 const slideSaving = ref(false);
+
+/** 打开轮播编辑时加载其原有项目选项，不占用展示区的初始加载请求。 */
+async function loadSlideProjects(): Promise<void> {
+  slideProjectsLoading.value = true;
+  try {
+    /** 轮播关联项目继续使用原有的选项查询。 */
+    const data = await useApi()<{ items: ProjectOption[] }>('/admin/projects/options?page=1&per_page=500');
+    allProjects.value = data.items;
+  } catch (e) {
+    notify.error(e, '加载轮播项目失败');
+  } finally {
+    slideProjectsLoading.value = false;
+  }
+}
 
 function blankSlide(): HeroSlide {
   return { title: '', desc: '', project_slug: '', gradient: '', image: '', link: '' };
@@ -591,21 +596,54 @@ async function saveSlides() {
 // --- Project Showcase ---
 const showcaseSaving = ref(false);
 
-const availableProjects = computed(() => {
-  const featured = new Set(projectShowcase.value.featured_project_ids);
-  return allProjects.value.filter((p) => !featured.has(p.id));
-});
+/** 按页和名称查询项目选项，并缓存名称以支持跨页添加。 */
+async function loadProjectOptions(request: PaginatedSelectRequest): Promise<PaginatedSelectResult<number>> {
+  /** 后台返回的当前页项目及筛选后总数。 */
+  const data = await useApi()<{ items: ProjectOption[]; total: number }>('/admin/projects/options', {
+    query: {
+      page: request.page,
+      per_page: request.perPage,
+      name: request.keyword,
+    },
+  });
+  return {
+    items: data.items.map(item => {
+      projectLabels.value.set(item.id, item.name);
+      return {
+        value: item.id,
+        label: item.name,
+      };
+    }),
+    total: data.total,
+  };
+}
 
 // --- Case Showcase ---
-const availableCases = computed(() => {
-  const featured = new Set(caseShowcase.value.featured_case_ids);
-  return allCases.value.filter((c) => !featured.has(c.id));
-});
+/** 按页和名称查询案例选项，并缓存名称以支持跨页添加。 */
+async function loadCaseOptions(request: PaginatedSelectRequest): Promise<PaginatedSelectResult<number>> {
+  /** 后台返回的当前页案例及筛选后总数。 */
+  const data = await useApi()<{ items: CaseOption[]; total: number }>('/admin/cases/options', {
+    query: {
+      page: request.page,
+      per_page: request.perPage,
+      name: request.keyword,
+    },
+  });
+  return {
+    items: data.items.map(item => {
+      caseLabels.value.set(item.id, item.name);
+      return {
+        value: item.id,
+        label: item.name,
+      };
+    }),
+    total: data.total,
+  };
+}
 
+/** 读取后台配置或分页查询缓存的案例名称。 */
 function getCaseTitle(id: number): string {
-  const featured = caseShowcase.value.featured_cases?.find((c) => c.id === id);
-  if (featured?.name) return featured.name;
-  return allCases.value.find((c) => c.id === id)?.name || String(id);
+  return caseLabels.value.get(id)!;
 }
 
 function moveCaseFeatured(index: number, direction: -1 | 1) {
@@ -620,10 +658,15 @@ function removeCaseFeatured(index: number) {
   caseShowcase.value.featured_case_ids.splice(index, 1);
 }
 
-function addCaseFeatured(id: number) {
+/** 添加下拉选择的案例，保持原有顺序及去重行为。 */
+async function addCaseFeatured(id: number | null): Promise<void> {
+  if (id === null) return;
   if (!caseShowcase.value.featured_case_ids.includes(id)) {
     caseShowcase.value.featured_case_ids.push(id);
   }
+  // 等选择值同步后再清空，确保下一次仍可选择同一页的其他案例。
+  await nextTick();
+  caseToAdd.value = null;
 }
 
 async function saveCaseShowcase() {
@@ -632,7 +675,13 @@ async function saveCaseShowcase() {
     const api = useApi();
     await api('/admin/home-config', {
       method: 'PUT',
-      body: { case_showcase: caseShowcase.value },
+      body: {
+        case_showcase: {
+          section_title: caseShowcase.value.section_title,
+          section_subtitle: caseShowcase.value.section_subtitle,
+          featured_case_ids: caseShowcase.value.featured_case_ids,
+        },
+      },
     });
     notify.success('案例展示区已保存');
   } catch (e) {
@@ -642,16 +691,38 @@ async function saveCaseShowcase() {
   }
 }
 
-// --- Testimonial Showcase ---
-const availableTestimonials = computed(() => {
-  const featured = new Set(testimonialShowcase.value.featured_testimonial_ids);
-  return allTestimonials.value.filter((t) => !featured.has(t.id));
-});
+/** 昵称后附上关联项目名称，未关联项目的评价保留昵称。 */
+function formatTestimonialLabel(item: TestimonialOption): string {
+  return item.project_name ? `${item.nickname} · ${item.project_name}` : item.nickname;
+}
 
+/** 按页和昵称查询评价选项，不预取其他分页。 */
+async function loadTestimonialOptions(request: PaginatedSelectRequest): Promise<PaginatedSelectResult<number>> {
+  /** 复用后台客户端解包后的当前页评价。 */
+  const data = await useApi()<{ items: TestimonialOption[]; total: number }>('/admin/testimonials/options', {
+    query: {
+      page: request.page,
+      per_page: request.perPage,
+      nickname: request.keyword,
+    },
+  });
+  return {
+    items: data.items.map(item => {
+      /** 下拉选项和已选列表使用同一份展示文本。 */
+      const label = formatTestimonialLabel(item);
+      testimonialLabels.value.set(item.id, label);
+      return {
+        value: item.id,
+        label,
+      };
+    }),
+    total: data.total,
+  };
+}
+
+/** 读取后台返回或分页查询缓存的评价标题。 */
 function getTestimonialTitle(id: number): string {
-  const featured = testimonialShowcase.value.featured_testimonials?.find((t) => t.id === id);
-  if (featured?.nickname) return featured.nickname;
-  return allTestimonials.value.find((t) => t.id === id)?.nickname || String(id);
+  return testimonialLabels.value.get(id)!;
 }
 
 function moveTestimonialFeatured(index: number, direction: -1 | 1) {
@@ -666,10 +737,15 @@ function removeTestimonialFeatured(index: number) {
   testimonialShowcase.value.featured_testimonial_ids.splice(index, 1);
 }
 
-function addTestimonialFeatured(id: number) {
+/** 添加下拉选择的评价，保持原有顺序及去重行为。 */
+async function addTestimonialFeatured(id: number | null): Promise<void> {
+  if (id === null) return;
   if (!testimonialShowcase.value.featured_testimonial_ids.includes(id)) {
     testimonialShowcase.value.featured_testimonial_ids.push(id);
   }
+  // 等选择值同步到组件后再清空，避免同一轮更新丢失清空动作。
+  await nextTick();
+  testimonialToAdd.value = null;
 }
 
 async function saveTestimonialShowcase() {
@@ -678,7 +754,13 @@ async function saveTestimonialShowcase() {
     const api = useApi();
     await api('/admin/home-config', {
       method: 'PUT',
-      body: { testimonial_showcase: testimonialShowcase.value },
+      body: {
+        testimonial_showcase: {
+          section_title: testimonialShowcase.value.section_title,
+          section_subtitle: testimonialShowcase.value.section_subtitle,
+          featured_testimonial_ids: testimonialShowcase.value.featured_testimonial_ids,
+        },
+      },
     });
     notify.success('评价展示区已保存');
   } catch (e) {
@@ -700,10 +782,15 @@ function removeFeatured(index: number) {
   projectShowcase.value.featured_project_ids.splice(index, 1);
 }
 
-function addFeatured(id: number) {
+/** 添加下拉选择的项目，保持原有顺序及去重行为。 */
+async function addFeatured(id: number | null): Promise<void> {
+  if (id === null) return;
   if (!projectShowcase.value.featured_project_ids.includes(id)) {
     projectShowcase.value.featured_project_ids.push(id);
   }
+  // 等选择值同步后再清空，确保下一次仍可选择同一页的其他项目。
+  await nextTick();
+  projectToAdd.value = null;
 }
 
 async function saveShowcase() {
@@ -917,12 +1004,64 @@ onMounted(load);
   .homepage-tabs :deep(.el-tabs__content) {
     padding: 12px;
   }
+
+  .showcase-form :deep(.el-form-item) {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .showcase-form :deep(.el-form-item__label) {
+    justify-content: flex-start;
+    width: auto !important;
+    height: auto;
+    padding: 0 0 6px;
+    line-height: 1.5;
+  }
+
+  .showcase-form :deep(.el-form-item__content) {
+    min-width: 0;
+    margin-left: 0 !important;
+  }
+
+  .showcase-form .featured-area {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .showcase-form .config-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .showcase-form .config-item-name {
+    min-width: 0;
+    flex-basis: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .showcase-form .config-item-actions {
+    margin-left: auto;
+  }
 }
 
 .sort-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+}
+
+:global(.showcase-option-popper .el-select-dropdown__item) {
+  height: auto;
+  min-height: 34px;
+  padding-block: 8px;
+  line-height: 1.5;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 保留完整分页栏所需的宽度，同时让窄屏弹层保持在视口内。 */
+:global(.el-select-dropdown.showcase-option-popper) {
+  min-width: min(300px, calc(100vw - 24px));
 }
 
 .sort-icon.up {

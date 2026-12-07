@@ -26,7 +26,7 @@
             <template #leading>
               <div class="category-list-tools">
                 <div class="category-list-title">
-                  <h2 id="category-results-title">本类项目</h2>
+                  <h2 id="category-results-title" tabindex="-1">本类项目</h2>
                   <span role="status">{{ filteredProjects.length }} 个项目</span>
                 </div>
                 <label v-if="showRegionFilter" class="category-region">
@@ -44,6 +44,7 @@
                 :key="project.slug"
                 v-bind="project"
                 :image-variant="index"
+                show-comparison
               />
             </div>
             <div v-if="visibleProjects.length < filteredProjects.length" class="category-more">
@@ -54,6 +55,7 @@
             <p>该类目暂无已发布项目。</p>
             <NuxtLink to="/projects" class="public-button">查看全部移民项目</NuxtLink>
           </div>
+          <ProjectComparisonTray />
         </section>
 
         <section v-if="guideQuestions.length && projects.length" class="category-guide" aria-labelledby="category-guide-title">
@@ -215,7 +217,7 @@ async function showMore() {
   const firstNewIndex = visibleProjects.value.length
   browseState.value[slug.value] = { region: selectedRegion.value, limit: visibleCount.value + PAGE_SIZE }
   await nextTick()
-  projectGrid.value?.querySelectorAll<HTMLAnchorElement>(':scope > a')[firstNewIndex]?.focus()
+  projectGrid.value?.querySelectorAll<HTMLAnchorElement>(':scope > .project-card > a')[firstNewIndex]?.focus()
 }
 
 const heroImages = computed(() => {
