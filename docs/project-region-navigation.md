@@ -1,47 +1,64 @@
-# 项目地区导航第一期发布与验收
+# 项目地区、类目与导航
 
-第一期交付页眉按项目地区分组、页脚直链迁移和项目后台地区选择。地区来源是项目关联的字典，导航继续保存项目链接。类目页和项目多类目归属属于后续版本。
+项目通过 `region_id` 关联一个地区，可通过 `category_ids` 归入多个类目。地区用于页眉分组，类目有独立的介绍和项目列表。导航管理单独维护栏目和快捷链接，调整项目归属不会自动增删导航项。
 
-## 开发与验收
+## 地区与筛选
 
-- `backend/database/migrations/000030_add_project_regions.up.sql` 新增地区字典及项目关联，回填明确匹配的旧地区。
-- `/api/v1/project-regions?ids=1,2` 批量返回已发布项目的地区，独立路由可避免占用项目详情的 slug。`Header.vue` 使用现有导航中的项目 ID 关联地区，服务端生成地区标题和项目链接。页脚原有分栏继续从现有导航读取直链。
-- `frontend/pages/admin/projects.vue` 使用后台地区列表。既有 `country` 和 `flag_emoji` 字段仍供旧客户端使用。
-- `backend/cmd/server/navigation_regions_command.go` 提供导航数据的预演、应用和回滚。用实际页眉、页脚目标集合核对迁移结果。
-- 发布前运行 `go build ./...`、`go test ./...`、`npx nuxi typecheck` 和 `npm run build`。检查首页原始 HTML、桌面及移动菜单、地区选择、旧筛选及页脚。
+- 后台 `GET /api/v1/admin/projects/regions` 返回地区字典，包含 `id`、`code`、`name`、`flag_emoji`。新建或改选地区时，后端按 `region_id` 写入标准地区名到 `country`。重复选择同一地区保留已有非空 `country`，项目的 `flag_emoji` 仍单独维护。
+- 公开 `GET /api/v1/project-regions?ids=1,2` 按**项目 ID** 批量查询。一次最多 500 个逗号分隔的正整数，缺少或留空返回空数组，格式错误或超限返回 HTTP 400。`data` 仅包含已发布且未删除的项目，按项目 ID 升序返回。每项包含 `project_id` 和 `region`，后者为 `{code, name, flag_emoji}` 或 `null`。按 ID 对应结果，不能按请求位置取值。
+- [项目总览](../frontend/pages/projects/index.vue) 分页取 `/api/v1/projects/options`，逐批查询地区生成筛选项。若缺少地区关联或请求失败，则回退到 `/api/v1/projects?status=1` 的 `country`。项目筛选使用 `country LIKE '%关键词%'`。旧值“中国（香港特别行政区）”显示为“中国香港”，选择“中国香港”时提交 `country=香港`。
+- [页眉](../frontend/components/global/Header.vue) 读取 `/api/v1/navigation?position=header`，在各顶级栏目内把有链接、无子项的二级项目按地区 `code` 分组。未匹配地区的项目保留原入口。[页脚](../frontend/components/global/Footer.vue) 读取 `position=footer` 的分栏及直接子项，类目标题可链接到类目页。
 
-## 生产发布顺序
+## 类目发布与导航
 
-1. 记录当前镜像版本，备份受影响的项目和导航数据。导出 `/api/v1/navigation?position=header` 和 `/api/v1/navigation?position=footer` 的当前结果。
-2. 上线后端并执行地区迁移。用下面的查询检查缺少地区关联的项目，包含已下架的项目。通过后台为未匹配项确认归属。「中国香港高端人才」的旧地区为“中国”，需要按单个项目确认。
+1. 在「项目类目」中创建草稿。类目状态为 `draft` 或 `published`，slug 需唯一，只能用小写字母、数字及分隔它们的单个连字符。首次发布后，即使改回草稿也不能修改 slug。
+2. 在「项目管理」中为项目选择类目。更新项目时，`category_ids` 传入完整归属列表，省略该字段会保留归属，传 `[]` 会清空。类目内排序单独在「项目类目」的「查看项目」中维护，`PUT /api/v1/admin/project-categories/:id/projects/:projectId` 提交 `sort_order`，仅更新已有归属。
+3. 发布类目后核对 `/projects/category/<slug>`。公开详情 `GET /api/v1/project-categories/:slug` 仅展示已发布的类目和项目，项目按归属的 `sort_order`、项目 ID 升序排列。公开列表 `GET /api/v1/project-categories` 仅收录有已发布项目的已发布类目。已发布的空类目仍可访问详情。后台项目计数包含未发布项目。
+4. 在「导航管理」中选择已发布的类目，保存 `link_type=category` 和 `category_id`。公开导航返回按 slug 生成的链接，保留独立的项目快捷入口。类目转回草稿后，存在可见子项时保留无链接标题，否则隐藏该节点。删除类目前先解除导航引用。
 
-   ```sql
-   SELECT id, slug, country, status
-   FROM projects
-   WHERE deleted_at IS NULL AND region_id IS NULL
-   ORDER BY status DESC, id;
-   ```
+## 存量项目检查
 
-3. 上线能读取旧树及扁平导航的前端。在导航管理下新增顶级「移民项目」，链接类型为自定义，路径为 `/projects`，位置为页眉，排在项目分组前。先确认桌面及手机都能直接点进总览。
-4. 在已确认指向本次目标库的后端环境生成迁移预演。以下候选 ID 来自线上公开快照，应用前要和当前后台节点及预演里的原值核对。使用容器里的 `./server` 时，将命令前缀 `go run ./cmd/server` 替换为 `./server`。将报告保存在容器外或挂载目录，以便回滚。
+后端正常启动时执行 [000030 地区迁移](../backend/database/migrations/000030_add_project_regions.up.sql) 和 [000031 类目迁移](../backend/database/migrations/000031_add_project_categories.up.sql)。前者仅回填明确匹配的地区，后者创建类目、归属表和导航关联字段。[历史类目预演](project-category-backfill-preview.md) 中的业务数据不会自动导入。
+
+用下列只读查询查找仍需确认的项目，包含已下架项。旧地区为“中国”的“中国香港高端人才”项目由运营确认归属。
+
+```sql
+SELECT id, slug, country, status
+FROM projects
+WHERE deleted_at IS NULL AND region_id IS NULL
+ORDER BY status DESC, id;
+```
+
+## 旧地区导航迁移（按需）
+
+只有仍使用“顶级栏目 → 地区节点 → 项目”旧树的环境才需要[折叠工具](../backend/cmd/server/navigation_regions_command.go)。已使用项目直链的环境跳过此步骤。
+
+1. 确认目标库，备份导航数据并保存页眉、页脚的公开结果。逐个核对旧地区节点 ID。节点必须已启用、直属已启用的顶级栏目、包含子项且所有子项都是叶节点。这里使用**导航节点 ID**。
+2. 在 `backend/` 下用 PowerShell 7 生成预演文件，保存在容器外或持久化目录。工具使用后端数据库配置，预演只读。
 
    ```powershell
-   $regionNodeIds = '22,23,24,28,30,32,34,103,37,84,93,94,46,48,50,52,100,55,57,59,61,63,65,67,70,73,78,80,82'
+   $regionNodeIds = Read-Host '请输入核对后的旧地区导航节点 ID，多个用英文逗号分隔'
    go run ./cmd/server flatten-navigation-regions --ids $regionNodeIds > navigation-region-plan.json
    ```
 
-5. 核对预演后应用。工具会重新校验预演内容，拒绝应用已过期的报告。
+3. 检查 `wrapper_ids`、`header_targets`、`footer_targets` 和 `changes` 中每条记录的前后值。工具校验页眉和页脚的目标集合，未单独校验 `category_id`，有类目链接时需另行核对。审核后执行写入。预演与当前数据不一致时会拒绝应用。
 
    ```powershell
    go run ./cmd/server flatten-navigation-regions --apply navigation-region-plan.json
    ```
 
-6. 等待或按线上方式刷新 SSR 缓存，再抓取首份 HTML 和公开导航。检查页脚仍有原 21 条项目直链，热门项目仍按原顺序展示 EB-5、巴拿马、香港。检查同一地区的 L-1、O-1 都可到达，香港的别名归到同一地区。
+4. 如需回滚，使用同一份预演文件。若检测到受影响的导航项后来被编辑，工具会中止事务。其他手工修改、地区和类目数据需单独处理。
 
-## 回滚
+   ```powershell
+   go run ./cmd/server flatten-navigation-regions --rollback navigation-region-plan.json
+   ```
 
-使用保存的预演报告恢复受影响的导航记录。若工具发现上线后编辑，核对冲突后再处理。新增的「移民项目」入口在后台单独回滚。地区表和项目地区列可以与旧版本共存，回滚展示时可保留已确认的地区数据。
+## 验收
 
-```powershell
-go run ./cmd/server flatten-navigation-regions --rollback navigation-region-plan.json
+在 `backend/` 运行不依赖业务数据库的测试。
+
+```bash
+go test ./cmd/server ./internal/service -run '^Test(PlanNavigationRegions|ApplyProjectRegion|ProjectCategorySlug|CategoryNav)' -count=1
 ```
+
+在桌面和手机上核对页眉分组、同地区多个项目、无地区项目、页脚直链和类目内排序。分别核对公开接口、首屏 HTML 和 `/sitemap.xml`。按 [Nuxt 配置](../frontend/nuxt.config.ts)，首页和项目总览使用 300 秒 SWR 缓存，类目页关闭该缓存。[站点地图数据源](../frontend/server/routes/sitemap-urls.ts) 取自公开类目列表，类目请求失败时会跳过这批地址。

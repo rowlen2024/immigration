@@ -1,111 +1,80 @@
-# 后台分页多选组件
+# 后台分页选择组件
 
-## 目标与职责
+[PaginatedMultiSelect.vue](../frontend/components/admin/PaginatedMultiSelect.vue) 支持远程多选和单选。组件负责防抖、翻页、加载、重试和过期响应隔离。调用方负责权限、筛选参数、选项映射、编辑回显和最终保存。每次只查一页，禁止循环拉取全量数据或固定取前 500 条代替分页。
 
-`frontend/components/admin/PaginatedMultiSelect.vue` 用于从大量远程选项中搜索、翻页和多选。默认每页 20 条，首次展开下拉框才发起请求，不循环加载全部分页。
+## 组件契约
 
-- 组件负责关键词输入、分页、加载状态、失败重试和过期响应隔离。
-- 业务页面通过 `loadOptions` 提供当前页选项与总数，负责后台接口、鉴权、业务筛选和字段映射。
-- 后端继续负责 SQL 分页及业务权限。组件不改变接口契约、不转换标识、不清洗关键词、不重复校验业务规则。
-- 当前首个使用场景为项目管理的“添加资讯”，通过原有 `/admin/pages/options` 接口检索已发布新闻，不涉及数据迁移。
+[类型定义](../frontend/types/paginated-select.ts) 中的标识 `T` 为字符串或数字。组件原样传递标识和关键词，不做类型转换或去空格处理。
 
-## 使用契约
-
-类型定义位于 `frontend/types/paginated-select.ts`。
-
-| 属性 | 契约 |
+| 属性或插槽 | 契约 |
 | --- | --- |
-| `v-model` | 原始标识数组，支持字符串或数字；跨页和搜索保留选择 |
-| `load-options` | 接收 `{ page, perPage, keyword }`，返回 `Promise<{ items: [{ value, label }], total }>` |
-| `page-size` | 默认 20，调用方应遵守目标接口允许的分页范围 |
-| `placeholder` | 默认“输入关键词搜索...” |
-| `empty-text` | 默认“未找到匹配项” |
-| `disabled` | 默认 `false`，禁止修改选择 |
+| `v-model` | 必填。默认多选，类型为 `T[]`。跨页和搜索时保留选择 |
+| `single` | 开启后 `v-model` 为单个标识 `T` 或 `null`，清空返回 `null` |
+| `load-options` | 接收 `{ page, perPage, keyword }`，异步返回 `{ items: [{ value, label }], total }`。页码从 1 开始，`total` 为筛选后的总数 |
+| `page-size` | 默认 20，须符合接口上限 |
+| `placeholder`、`empty-text` | 默认“输入关键词搜索...”和“未找到匹配项” |
+| `disabled` | 默认关闭。启用后禁止修改选择 |
+| `#label` | 转发 Element Plus 的标签插槽，可用 `{ label, value }` 补充未加载的已选项标题 |
 
-`total` 是当前关键词筛选后的总数，不能使用当前页条数代替。组件仅保存当前页选项，已选项标题使用 Element Plus 的选项缓存保留。关键词防抖沿用选择器行为，关键词变化时回到第一页。
+首次展开才请求，成功后再次展开保留当前页。更换关键词回到第 1 页。请求期间清空当前页选项并禁用分页，失败时可按原页码和关键词重试。新请求或组件卸载会使旧响应失效。跨页标题由 Element Plus 缓存，首次编辑时未加载过的标题需从业务数据回显。
+
+## 接入示例
+
+[useApi()](../frontend/composables/useApi.ts) 已设置 `/api/v1` 前缀并携带登录令牌。后端分页响应的 `data` 数组与 `pagination: { page, per_page, total }` 位于同一层。客户端会将其转成 `{ items, page, perPage, total }`。下面以添加已发布新闻为例。
 
 ```vue
-<PaginatedMultiSelect
-  v-model="selectedIds"
-  :load-options="loadOptions"
-  placeholder="输入标题搜索新闻页面..."
-/>
-```
-
-```ts
+<script setup lang="ts">
+import PaginatedMultiSelect from '~/components/admin/PaginatedMultiSelect.vue';
 import type { PaginatedSelectRequest, PaginatedSelectResult } from '~/types/paginated-select';
 
-/** 传给业务保存接口的原始新闻标识。 */
 const selectedIds = ref<number[]>([]);
 
-/** 使用原有后台客户端查询一页已发布新闻。 */
-const loadOptions = async (request: PaginatedSelectRequest): Promise<PaginatedSelectResult<number>> => {
-  /** 自动携带鉴权信息并解包分页信封的后台客户端。 */
+async function loadOptions({ page, perPage, keyword }: PaginatedSelectRequest): Promise<PaginatedSelectResult<number>> {
   const api = useApi();
-  /** 后台返回的当前页数据。 */
   const data = await api<{ items: { id: number; title: string }[]; total: number }>('/admin/pages/options', {
-    query: {
-      page: request.page,
-      per_page: request.perPage,
-      title: request.keyword,
-      page_type: 'news',
-      status: 'published',
-    },
+    query: { page, per_page: perPage, title: keyword, page_type: 'news', status: 'published' },
   });
   return {
-    items: data.items.map(item => ({
-      value: item.id,
-      label: item.title,
-    })),
+    items: data.items.map(item => ({ value: item.id, label: item.title })),
     total: data.total,
   };
-};
+}
+</script>
+
+<template>
+  <PaginatedMultiSelect
+    v-model="selectedIds"
+    :load-options="loadOptions"
+    placeholder="输入标题搜索新闻页面..."
+    aria-label="选择新闻页面"
+  />
+</template>
 ```
 
-## 项目与案例展示区
+## 已接入的场景
 
-- 首页配置的“项目展示区”和“案例展示区”使用组件的 `single` 模式，保留逐条添加、上移、下移及移除的工作流。
-- 分别调用 `/admin/projects/options` 和 `/admin/cases/options`，通过 `page`、`per_page`、`name` 按名称分页查询；默认每页 20 条，首次展开才请求。
-- `/admin/home-config` 使用已有的 `featured_projects` 和 `featured_cases` 返回已选明细。项目明细与 `featured_project_ids` 顺序一致，案例明细自带 `id`，因此回显不依赖选项是否位于当前页。
-- 保存内容仍为区域标题、副标题和原始 ID 数组，不保存回显明细。
-- 轮播编辑中的原有项目选项改为打开编辑抽屉时加载，与展示区分页选择独立。
+表中路径相对于 `/api/v1/admin`。所有选项请求均为 GET，显式传入 `page` 和 `per_page`。[类目选项](../backend/internal/handler/project_category_handler.go) 默认每页 10 条，上限 100 条。[其余四类选项](../backend/internal/handler/options_handler.go) 默认每页 500 条，上限 500 条。组件默认请求每页 20 条。
 
-## 评价展示区
+| 页面与场景 | 模式 | 选项路径 | 查询字段 | 保存字段 |
+| --- | --- | --- | --- | --- |
+| [项目管理](../frontend/pages/admin/projects.vue)添加资讯 | 多选 | `/pages/options` | `title`、`page_type=news`、`status=published` | `page_ids` |
+| 项目管理关联类目 | 多选 | `/project-categories/options` | `name`，包含草稿 | `category_ids` |
+| [导航](../frontend/pages/admin/navigation.vue)关联页面 | 单选 | `/pages/options` | `title` | `page_id` |
+| 导航关联类目 | 单选 | `/project-categories/options` | `name`、`status=published` | `category_id` |
+| [首页配置](../frontend/pages/admin/homepage.vue)项目展示区 | 单选逐条添加 | `/projects/options` | `name` | `featured_project_ids` |
+| 案例展示区 | 单选逐条添加 | `/cases/options` | `name` | `featured_case_ids` |
+| 评价展示区 | 单选逐条添加 | `/testimonials/options` | `nickname` | `featured_testimonial_ids` |
 
-- 首页配置的“评价展示区”复用组件的 `single` 模式，保留逐条添加、上移、下移及移除的原有工作流。
-- 选项通过 `/admin/testimonials/options` 按 `page`、`per_page`、`nickname` 查询，默认每页 20 条，首次展开才请求数据。
-- 评价选项响应包含 `id`、`nickname` 和 `project_name`，下拉选项与已选列表统一显示“昵称 · 项目名称”；未关联项目的评价仅显示昵称。
-- `/admin/home-config` 附带已选评价的明细，因此不在第一页的已选评价也能回显，不依赖预先查询前 500 条选项。
-- 保存内容仍为区域标题、副标题和原始评价 ID 数组，不保存昵称或项目名称快照。
-- 首页公开配置的 `featured_testimonials` 同步包含 `project_name`，评价卡片展示当前项目名称；关联项目变更会更新首页数据版本。
+- 添加资讯时，查询页面选项需要 `pages:read`，保存关联需要 `pages:write`。确认后向 `POST /api/v1/admin/projects/:id/news` 提交 `{ page_ids: [...] }`。取消不保存，弹窗关闭时销毁组件，重开时页面清空临时选择。
+- 三个展示区分别保存到 `PUT /api/v1/admin/home-config` 的 `project_showcase`、`case_showcase`、`testimonial_showcase`。每个区只提交标题、副标题和按展示顺序排列的 ID 数组。项目 ID 数组必填，清空传 `[]`，重复或不存在的项目 ID 会被拒绝。
+- 首次回显取自后台首页配置。`featured_projects` 与项目 ID 数组按位置对应，`featured_cases`、`featured_testimonials` 按明细 `id` 匹配。评价显示“昵称 · 项目名称”，无关联项目时仅显示昵称。轮播编辑器仍单独加载项目第一页，未接入此组件。
+- **清空后的官网展示与后台提示有差异。** [首页](../frontend/pages/index.vue)没有精选明细时，项目区使用三张内置卡片，案例区和评价区显示空状态。后台的“展示全部”提示与当前实现不符。
 
-## 异常与生命周期
+## 验收要点
 
-- 请求期间显示加载状态并禁用分页，避免继续选择旧列表。
-- 请求失败时展示“加载失败 / 重试”，保留已有选择；重试当前页及当前关键词。
-- 新搜索或翻页发起后，较早的请求结果不再写入状态。
-- 组件销毁后，未完成请求不再写入状态。弹窗使用 `destroy-on-close` 时，每次重新打开从初始查询开始；父页面负责清空当次临时选择。
-- 取消或关闭弹窗不调用业务保存接口；确认添加继续使用现有新闻关联接口。
+在 `frontend/` 下运行 `npm run build` 和 `npx nuxi typecheck`。交互可使用模拟分页响应验证。
 
-## 验收数据与场景
-
-浏览器验收使用 625 篇模拟已发布新闻，ID 为 1～625，标题为“分页验收新闻 N”，每页 20 篇，共 32 页，末页 5 篇。模拟响应沿用后台 `data + pagination` 信封，不接触实际数据库。
-
-1. 未展开选择器时不请求选项；首次展开仅请求 `page=1&per_page=20`。
-2. 翻至第 2 页显示 ID 21～40，末页显示 ID 621～625。
-3. 从第 1、2 页各选一篇，再搜索“620”并选择 ID 620；三个标题和标识均保留，保存提交三者。
-4. 从后续页输入新标题时回到第 1 页；清空搜索后恢复全量分页，选择仍保留。
-5. 不存在的关键词显示空结果，确认按钮按已选数量启用或禁用。
-6. 先发出的搜索延迟返回，后发搜索先完成时，界面始终保留后发查询结果。
-7. 模拟请求失败，显示重试入口；重试仍使用失败时的页码和关键词。
-8. 请求未完成时关闭弹窗再打开，旧请求不污染新一轮选择。
-9. 取消不写入关联接口；重新打开清空临时选择。
-
-构建与类型检查命令：在 `frontend/` 执行 `npm run build`、`npx nuxi typecheck`。浏览器模拟验收用于确认前端交互，实际数据库及部署环境需另行联调。
-
-### 本次验证结果（2026-11-10）
-
-- Nuxt 生产构建通过，`git diff --check` 通过。
-- 通过 Chrome DevTools MCP 在真实项目管理页注入上述模拟接口数据，完成全部九项浏览器验收；实际提交的跨页选择为 `[1, 21, 620]`，所有选项请求均为每页 20 条，并保留已发布新闻筛选条件。
-- `npx nuxi typecheck` 未通过：现有 `frontend/pages/admin/settings.vue` 存在 `idx`、`field` 未定义错误；本次修改文件未产生类型诊断。
-- 尚未连接实际 MySQL 或部署环境验证。
+1. 用 ID 为 1～625 的已发布新闻测试。首次展开只请求第 1 页，每页 20 条，第 32 页有 5 条。
+2. 前两页分别选择 1、21，再搜索并选择 620。清空关键词后标题保留，确认提交 `[1, 21, 620]`。空结果与请求失败应分别显示，重试保留条件。
+3. 让旧请求晚于新请求返回，再在加载时关闭并重开弹窗。新结果不应被覆盖，取消不写入关联接口。
+4. 编辑时验证首屏之外的已选标题。单选清空应返回 `null`，展示区重复添加应去重，上下移动、移除、保存后重新打开，顺序应一致。

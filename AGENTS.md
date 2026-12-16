@@ -1,177 +1,48 @@
-# AGENTS.md
+# MyGo 移民项目协作规范
 
-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+适用于整个仓库。项目介绍、开发环境和常用命令见 [README](README.md)，发布、证书和备份见[部署指南](DEPLOY.md)。HTTP 请求和响应以[接口契约](docs/api-contracts.md)及对应的路由、DTO 和实现为准。
 
-# MyGo 移民
+## 工作流
 
-投资移民服务全栈 Web 应用 — Go (Gin + GORM) + Nuxt 3 SPA + MySQL 8.0。
+1. 使用中文沟通。动手前查看工作区状态，保留已有改动，先读同类文件再按现有风格编写代码。
+2. 用户未明确要求时，禁止自动执行 `git add`、`git commit`、`git push`。
+3. **修改公共接口前**，必须用 Grep 或 `rg` 搜索全部引用点，列出影响报告并等待用户确认。报告应说明调用方、请求或返回值的变化、兼容性和验证范围。
+4. 新增功能不得破坏已有功能。同步核对前后台调用方、测试、模拟实现和相关文档。
+5. 后端改动后必须在 `backend/` 运行 `go build ./...` 并通过。按改动运行相应测试，涉及数据库时先检查测试库配置。前端在 `frontend/` 运行 `npx nuxi typecheck`，构建用 `npm run build`。验证时区分已通过、跳过和受环境限制的项目。
 
-## 常用命令
+如本机已配置 CodeGraph，先用 `codegraph_status` 核对索引。定位符号可用 `codegraph_search`、`codegraph_context`，追踪调用用 `codegraph_trace`，重构前优先用 `codegraph_impact` 和 `codegraph_callers` 辅助影响分析。索引过期时可用 `codegraph sync`。工具不可用时用文本搜索，公共接口仍须执行上面的引用检查。`.mcp.json` 和索引属于本地配置。
 
-```bash
-make up              # 启动 MySQL (docker-compose, 端口 3307)
-make dev-backend     # Go 后端 (go run, 端口 8080)
-make dev-frontend    # Nuxt 前端 (npm run dev, 端口 3000)
-make test            # 后端测试 (go test ./...)
-make test-cover      # 后端测试覆盖率
-make build           # 前端构建
-make install         # 安装所有依赖
+## 后端
 
-# 精细命令
-cd backend && go build ./...                              # 编译检查
-cd backend && go test ./internal/service -run TestAuth     # 单个测试
-cd frontend && npx nuxi typecheck                         # 前端类型检查
-```
+- 遵循 `Handler → Service → Repository → Model (GORM)`。依赖由 [handler.New](backend/internal/handler/handler.go)、[repository.New](backend/internal/repository/repository.go) 和 [service.New](backend/internal/service/service.go) 组装。跨服务清理、通知和公开数据版本的依赖也在这里接入。
+- 业务查询、排序、计数和分页放在仓储层。通用统计与上传路径提取复用 [repository/helpers.go](backend/internal/repository/helpers.go)，富文本净化参考 [service/sanitizer.go](backend/internal/service/sanitizer.go)。
+- 在 `backend/` 下启动服务。新增 SQL 迁移放入 [backend/database/migrations](backend/database/migrations)，后端按完整文件名登记已执行迁移。根目录的 `database/migrations/` 不在正常启动的扫描路径内。
+- 保留已有 `gorm.DeletedAt` 字段，对此类模型执行硬删除时使用 `Unscoped()`。无软删除字段的关系表可直接删除。不要假定删除只影响主表。
+- [ProjectService.Delete](backend/internal/service/project_svc.go) 先检查导航引用并收集关联 ID，正常路径用 `repository.Tx` 删除子资源和项目，成功后再清理首页引用。`ErrTxNotReady` 时有非事务回退路径。变更级联逻辑要同步核对两条路径及事务外的清理。
 
-## CodeGraph 代码知识图谱（常驻）
+### 路由与鉴权
 
-项目已安装 [CodeGraph](https://github.com/colbymchenry/codegraph)（v0.9.9），提供语义级代码搜索和调用链追踪。MCP Server 已在 `.mcp.json` 配置，Codex 会话启动时自动加载。
+- 在 [router](backend/internal/router) 中按公开、认证、后台分别注册。公开端用 `/api/v1/<resource>`，登录和刷新用 `/api/v1/auth/…`，后台资源用 `/api/v1/admin/…`。前后台禁止交叉调用业务接口，新增接口分开编写处理器。既有站点设置读取共用 `GetSiteConfig`，修改时需检查两端返回字段。
+- 后台经 JWT 与有效权限加载，再按路由检查权限码。角色、角色授权和用户覆盖已存入数据库。JWT 声明复用 `model.JWTClaims`，前端按钮权限不能代替后端授权。
+- 同一路径前缀下先写固定路由，再写参数和通配路由。例如 `/projects/options`、`/projects/compare` 放在 `/projects/:slug` 前。公开页面使用 `/pages/*slug`，相关页面用独立的 `/related-pages?slug=…`。改动路由时核对 [Gin 匹配测试](backend/internal/router/public_test.go)。
 
-**索引状态**: 187 文件 · 2,709 节点 · 6,056 边（Go + Vue + TypeScript）
+### 列表开发
 
-**MCP 工具速查**（前缀 `mcp__codegraph__`）：
+1. 每种资源定义独立的 `XxxListRequest`。普通列表嵌入 `dto.PaginationRequest`，业务筛选放在具体请求中。优先用实际字段名，已有 FAQ 和媒体列表使用 `search`，综合搜索使用 `q`，不要擅自改名。
+2. 前后台列表处理器分别绑定查询参数，复用服务的 `List(req)` 和仓储的 `FindAll(filter)`。项目下的案例、评价等子资源保留独立路由，按路径 ID 构造同一列表请求。轻量选项和公开专用查询单独维护。
+3. 普通列表在 `page` 与 `per_page` 同时为正时做 SQL 分页，使用 `dto.SuccessPaginated`，否则用 `dto.Success`。两种模式均应用筛选，勿新增 `all=true`。默认分页的选项和类目接口、固定全量的公开列表见[接口契约](docs/api-contracts.md)。
+4. 调整筛选或排序时检查 [repository/interfaces.go](backend/internal/repository/interfaces.go)、模拟仓储、选项查询及前端参数。验证分页与非分页、空结果、总数和同值排序。显式 ID 列表应保持配置顺序。
+5. Handler 测试可使用 `httptest.NewRecorder`、`gin.CreateTestContext` 和模拟依赖。全量 `go test ./...` 会涉及真实 MySQL，数据库相关要求见 [README](README.md)。
 
-| 工具 | 用途 | 典型场景 |
-|------|------|---------|
-| `codegraph_search` | 按名称搜索符号 | 快速定位函数/类型定义 |
-| `codegraph_context` | 一站式获取相关符号+关系+源码 | 理解某个任务的代码上下文 |
-| `codegraph_trace` | 追踪两个符号之间的调用路径 | 理解数据流/调用链 |
-| `codegraph_impact` | 分析修改某符号的影响范围 | 重构前评估影响面 |
-| `codegraph_callers` | 查找调用者 | 修改前确认所有引用点 |
-| `codegraph_callees` | 查找被调用者 | 理解函数内部依赖 |
-| `codegraph_explore` | 获取一组相关符号及关系图 | 快速了解一个模块 |
-| `codegraph_node` | 获取单个符号详情（可选源码） | 查看具体实现 |
-| `codegraph_files` | 获取索引中的文件结构 | 替代文件系统扫描 |
-| `codegraph_status` | 检查索引健康和统计 | 确认索引是否最新 |
+## 前端
 
-**使用原则**：
-- 重构公共接口时优先用 `codegraph_impact` + `codegraph_callers`，结果比 grep 更准确（可追踪 interface→impl 动态派发）
-- 理解陌生调用链时优先用 `codegraph_trace`，比手动 grep 效率高 10 倍+
-- 代码改动后索引不会自动更新，必要时跑 `codegraph sync` 增量同步
-- 如果工具返回结果不理想，回退到 Grep/Glob
+- [Nuxt 路由规则](frontend/nuxt.config.ts) 对首页、项目总览和部分详情等启用 300 秒 SWR，`/projects/category/**` 与 `/compare` 关闭缓存，`/admin/**` 关闭 SSR。修改查询参数相关页面时，检查首屏 HTML、缓存键和客户端导航后的数据。
+- 公开页面使用 `useFetch`、`useAsyncData` 或 `$fetch`，按原始响应读取 `data` 和顶层 `pagination`。后台 [useApi()](frontend/composables/useApi.ts) 自动加 `/api/v1`，并将分页结果转换为 `{ items, total, page, perPage }`。
+- 公开数据需要刷新时，使用稳定的数据键并接入 [usePublicDataFreshness](frontend/composables/usePublicDataFreshness.ts)。参考 [useNavigation](frontend/composables/useNavigation.ts) 和 [useMygoSiteConfig](frontend/composables/useSiteConfig.ts) 的版本检查和按键刷新，避免每次挂载重复请求。新增版本键时同步检查后端注册和关联数据变化。
+- 公开页面使用 [PageSkeleton](frontend/components/PageSkeleton.vue) 的 `hero`、`cards`、`list`、`detail` 或 `content`，优先使用取数方法提供的加载状态。选择器、表单、弹层、动画和桌面及手机验收遵循[官网组件规范](docs/public-ui.md)。
+- 后台大数据量远程多选统一复用 [PaginatedMultiSelect](frontend/components/admin/PaginatedMultiSelect.vue)，默认每页 20 条，禁止一次取全量或固定只取前 500 条。业务页用 `useApi()` 实现 `loadOptions({ page, perPage, keyword })`，返回 `{ items: [{ value, label }], total }`，负责权限、筛选和保存。组件负责防抖、翻页、跨页选择、加载、空结果、重试和过期请求隔离。不得写死业务逻辑、裁剪关键词或隐式转换标识。详见[组件契约](docs/admin-paginated-select.md)。
 
-## 架构
+## 跨页面约束
 
-```
-Handler → Service → Repository → Model (GORM)
-```
-
-- 19 个 GORM 模型，16 个 repository 实现文件，16 个 handler 文件
-- **构造函数注入**: `service.New()` 使用 `New*Service()` 构造函数注入依赖，交叉依赖（如 homeConfigSvc）在构造函数后单独赋值
-- **级联删除**: `ProjectService.Delete()` 拆分为 `preDeleteCleanup` / `cascadeDeleteProjectResources` / `postDeleteHomeConfigCleanup` 三个辅助方法，无跨表事务
-- **共享工具**: `repository/helpers.go` 提供 `CountByModel[T]` / `CountByModelRange[T]` / `PluckUploadsByColumn[T]` 泛型辅助；`service/sanitizer.go` 共享 HTML 净化策略
-- **所有分页均为 SQL 分页**: `PageRepo.FindAllPaginated` 已接入 `PageService.AdminList`
-- `.env` 查找顺序: cwd → `../.env`；不覆盖已有环境变量；自定义解析器（`bufio.Scanner`）
-
-## 关键约束与陷阱
-
-### API 信封
-
-后端统一响应 `{code, message, data}`。分页接口 `data` 内含 `{items, total, page, perPage}`。
-
-- **useApi()** (后台): 自动附加 Bearer token + 解包信封 → 直接拿到 `data`
-- **useFetch / $fetch** (前台): 需手动取 `.data`，`$fetch` 不解包
-
-### SPA 缓存陷阱
-
-Nuxt SPA 模式对 `useFetch` 结果做 payload 缓存，客户端导航可能返回过期数据。新增 composable 必须在 `onMounted` 中用 `$fetch` 强制刷新。参考 `composables/useNavigation.ts`、`composables/useSiteConfig.ts`。**关键:** `$fetch` 不解包信封，必须手动 `.data`。
-
-### 骨架屏
-
-公众页面必须接 `PageSkeleton`（5 种 variant: hero/cards/list/detail/content）。`useFetch` 的 `pending` 自动管理加载态，无需手动维护。
-
-### 路由注册顺序
-
-字面量路由必须在参数化路由之前注册。`/projects/compare` 在 `/projects/:slug` 之前，否则 `:slug` 捕获 "compare"。所有 `/:slug` 类路由放在最后。
-
-### 列表接口重构规范（2026-05-30 起执行）
-
-**已重构模块**: case（案例）、lead（咨询）、testimonial（客户评价）、lawyer（律师）、page（页面）、faq（常见问题）、project（项目）。其余模块（media 等）后续按此规范逐一重构。
-
-**核心规则**:
-
-1. **三层各保留一个 List 方法**: Handler → `ListXxx(c *gin.Context)`，Service → `List(req dto.XxxListRequest) ([]model.Xxx, int64, error)`，Repository → `FindAll(filter XxxFilter) ([]model.Xxx, int64, error)`
-
-2. **请求结构体**: 每个资源定义独立的 `XxxListRequest`（放在 `dto/` 下），嵌入通用分页字段。字段名按数据库字段命名（如 `country_from`、`name`），不用泛化的 `search`/`q`。
-
-   ```go
-   type CaseListRequest struct {
-       Page        int     `form:"page" binding:"omitempty,min=1"`
-       PerPage     int     `form:"per_page" binding:"omitempty,min=1,max=100"`
-       ProjectID   *uint64 `form:"project_id"`
-       CountryFrom string  `form:"country_from"`
-       Name        string  `form:"name"` // LIKE 模糊匹配
-   }
-   ```
-
-3. **分页规则**: 传了 `page` + `per_page` → SQL 分页 + `dto.SuccessPaginated`；都没传 → 全量 + `dto.Success`。无论分不分页，所有筛选参数均生效。
-
-4. **废弃 `?all=true`**: 不传分页参数即全量，不再需要 `?all=true` 开关。同步修改前端调用方。
-
-5. **Repository Filter**: 每个资源定义 `XxxFilter` 结构体（放在 `repository/`），Repository 的 `FindAll` 方法内部根据 filter 字段动态构建 GORM 查询，Page>0 时加 LIMIT/OFFSET。
-
-6. **公共 PaginationRequest**: `dto.PaginationRequest` 只保留 `Page` + `PerPage`，不含任何业务字段（已移除 `Status`/`Q`）。
-
-7. **子资源路由保留**: 如 `/admin/projects/:id/cases`，保留独立路由，内部构造 `XxxListRequest` 调用同一个 `List` 方法。
-
-8. **检索字段用 LIKE**: 数据库字段 `name` 等文本检索保持 `LIKE '%xxx%'` 模糊匹配。
-
-**重构检查清单**（每个模块）:
-- [ ] 新建 `dto/xxx_request.go` — `XxxListRequest`
-- [ ] 更新 `repository/interfaces.go` — 接口改为单个 `FindAll(XxxFilter)`
-- [ ] 更新 `repository/xxx_repo.go` — 删除多个 Find 方法，新增 `XxxFilter` + `FindAll`
-- [ ] 更新 `service/xxx_svc.go` — 删除多个 List 方法，新增单个 `List`
-- [ ] 更新 `handler/xxx_handler.go` — List handler 改为 `ShouldBindQuery` + 统一调用
-- [ ] 更新 `handler/lead_handler.go` 等引用 `PaginationRequest.Status` 的地方（如适用）
-- [ ] 如果有 `project_svc.go` 调用 `xxxRepo.FindByProjectID`，改为 `FindAll(XxxFilter{ProjectID: &id})`
-- [ ] 前端：`search` → 实际字段名，去掉 `?all=true`
-- [ ] `go build ./...` + `go test ./...` 通过
-- [ ] 更新 mock 和测试用例
-
-### 后台分页多选规范
-
-- 面向大量远程数据的后台多选控件统一复用 `frontend/components/admin/PaginatedMultiSelect.vue`，默认每页 20 条，按需加载、远程搜索，不得一次拉取全部数据或固定只取前 500 条。
-- 业务页面提供 `loadOptions({ page, perPage, keyword })`，返回当前页 `{ items: [{ value, label }], total }`；接口调用使用 `useApi()`，筛选字段按接口真实字段命名。
-- 组件负责搜索防抖、翻页、跨页选择保留、加载/空结果/失败重试和过期请求隔离；业务页面负责权限、业务筛选、原始标识和最终保存。
-- 不得在组件中写死业务接口、状态或资源类型，不得对关键词、标识做隐式 Trim 或类型转换。完整契约、使用示例与验收场景见 `docs/admin-paginated-select.md`。
-
-### 前后台接口隔离
-
-| 端 | 前缀 | 鉴权 |
-|----|------|------|
-| 前台 | `/api/v1/<resource>` | 无 |
-| 后台 | `/api/v1/admin/<resource>` | JWT + RBAC |
-
-禁止交叉调用，禁止共用 handler。
-
-### RBAC 角色
-
-`admin`(全部) / `editor`(读+内容写+leads读) / `viewer`(只读)
-
-### 导航约束
-
-最大深度 3 层，防循环引用，防自引用。project→`/projects/<slug>`，page→`/pages/<slug>`。
-
-### 对比系统
-
-`/compare` (下拉选择) 和 `/compare/[a]-vs-[b]` (URL 直达) 两种方式，修改时需同步两处。项目详情页在 compare_config 存在时内嵌对比表。
-
-### 其他
-
-- 保留 `gorm.DeletedAt` 字段，但所有 `Delete()` 操作统一使用 `Unscoped()` 硬删除
-- JWT Claims 类型 (`model.JWTClaims`) 由 middleware 和 service 共享
-- 前端无测试，类型检查靠 `npx nuxi typecheck`
-- Handler 测试用 `httptest.NewRecorder` + `gin.CreateTestContext`，连接真实 MySQL
-- JWT 密钥从 `.env` 读取，生产务必更换
-
-### 待办
-
-- **RBAC 动态化**: 角色-权限映射硬编码在 `middleware/rbac.go`，待后续改为数据库配置
-
-## 工作流规则
-
-1. **中文沟通**
-2. **禁止自动 git**: 改代码不自动 add/commit/push，除非明确要求
-3. **变更前影响检查**: 修改公共接口前 Grep 所有引用点，列出影响报告等待确认
-4. **防止回退**: 新功能不得破坏已有功能
-5. **编译验证**: 后端改动后必须 `go build ./...` 通过
+- [导航](docs/project-region-navigation.md) 最多三级，禁止自引用和循环引用，移动时校验整棵子树。项目、页面、类目分别指向 `/projects/<slug>`、`/pages/<slug>`、`/projects/category/<slug>`。项目地区筛选使用 `country` 子串匹配，兼容缺少地区关联的旧数据。
+- 对比变更同时验收 `/compare?a=…&b=…` 和兼容地址 `/compare/[a]-vs-[b]`，二者共用 [Comparison.vue](frontend/components/project/Comparison.vue)。列表对比栏和详情页内嵌表也要检查，内嵌表要求 `compare_config.compare_with` 至少两项。
