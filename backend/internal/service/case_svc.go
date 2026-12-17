@@ -70,7 +70,7 @@ func (s *CaseService) Create(c *model.Case) (*model.Case, error) {
 	if c.Slug == "" {
 		c.Slug = uuid.New().String()
 	}
-	c.Content = HTMLSanitizer.Sanitize(c.Content)
+	c.Content = SanitizeRichText(c.Content)
 	if err := s.repo.Create(c); err != nil {
 		return nil, fmt.Errorf("failed to create case: %w", err)
 	}
@@ -91,7 +91,7 @@ func (s *CaseService) Update(id uint64, req dto.UpdateCaseRequest) (*model.Case,
 	existing.InvestmentAmount = req.InvestmentAmount
 	existing.InvestmentValue = req.InvestmentValue
 	existing.ProcessingPeriod = req.ProcessingPeriod
-	existing.Content = HTMLSanitizer.Sanitize(req.Content)
+	existing.Content = SanitizeRichText(req.Content)
 	existing.PhotoURL = req.PhotoURL
 	existing.SortOrder = req.SortOrder
 	existing.IsPinned = req.IsPinned

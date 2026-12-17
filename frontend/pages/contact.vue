@@ -132,10 +132,9 @@
           <div class="info-section">
             <h3 class="info-title">联系方式</h3>
             <ul class="info-list">
-              <li class="info-item">
+              <li v-if="siteConfig?.contact_phone" class="info-item">
                 <span class="info-label">客服电话</span>
-                <a v-if="siteConfig?.contact_phone" :href="`tel:${siteConfig.contact_phone}`" class="info-value">{{ siteConfig.contact_phone }}</a>
-                <span v-else class="info-value">400-xxx-xxxx</span>
+                <a :href="`tel:${siteConfig.contact_phone}`" class="info-value">{{ siteConfig.contact_phone }}</a>
               </li>
               <li v-if="siteConfig?.contact_phone_2" class="info-item">
                 <span class="info-label">联系电话</span>
@@ -145,12 +144,11 @@
               <li class="info-item">
                 <span class="info-label">邮箱</span>
                 <a v-if="siteConfig?.contact_email" :href="`mailto:${siteConfig.contact_email}`" class="info-value">{{ siteConfig.contact_email }}</a>
-                <span v-else class="info-value">info@mygo-immigration.com</span>
               </li>
               -->
-              <li class="info-item">
+              <li v-if="siteConfig?.contact_address" class="info-item">
                 <span class="info-label">地址</span>
-                <span class="info-value">{{ siteConfig?.contact_address || '上海市浦东新区陆家嘴金融中心' }}</span>
+                <span class="info-value">{{ siteConfig.contact_address }}</span>
               </li>
               <li v-if="siteConfig?.contact_wechat" class="info-item">
                 <span class="info-label">微信</span>
@@ -190,6 +188,7 @@
 
 <script setup lang="ts">
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
+import { buildContactPageJsonLd, toJsonLdScripts } from '~/utils/jsonld'
 
 /** 联系页面的稳定面包屑路径。 */
 const breadcrumbs = [
@@ -205,6 +204,36 @@ useSeo({
 
 const { siteConfig } = useMygoSiteConfig();
 const route = useRoute();
+
+/**
+ * 联系页描述。结构化数据的 description 复用同一份文案，
+ * 保证 JSON-LD 与页面 meta description 一致，也避免两处维护。
+ */
+const contactDescription = '联系北极星移民，获取专业投资移民咨询。电话、微信、邮箱、地址等联系方式一应俱全。';
+
+// 联系页结构化数据：便于本地商户与联系面板富结果。
+useHead(() => {
+  const sc = siteConfig.value;
+  if (!sc) return {};
+
+  return {
+    script: toJsonLdScripts(
+      buildContactPageJsonLd(
+        `联系我们${sc.site_name?.trim() ? ` - ${sc.site_name.trim()}` : ''}`,
+        contactDescription,
+        {
+          '@type': 'ContactPoint',
+          telephone: sc.contact_phone || '',
+          email: sc.contact_email || '',
+          contactType: 'customer service',
+          areaServed: 'CN',
+          availableLanguage: ['zh-CN', 'en'],
+          ...(sc.contact_address ? { address: { '@type': 'PostalAddress', streetAddress: sc.contact_address } } : {}),
+        },
+      ),
+    ),
+  };
+});
 
 interface ProjectOption {
   slug: string;

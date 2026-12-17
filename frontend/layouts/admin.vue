@@ -154,6 +154,9 @@
 </template>
 
 <script setup lang="ts">
+// 后台样式只在后台布局引入：admin.css 有 934 行，占全局 CSS 的 63%，
+// 此前挂在 nuxt.config 的全局 css 数组里，导致所有公开页面都要下载。
+import '~/assets/css/admin.css';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { getIconSvg } from '~/composables/lucideIcons';
 

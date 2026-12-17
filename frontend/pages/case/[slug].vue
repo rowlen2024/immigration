@@ -31,13 +31,13 @@
 
         <div class="case-layout">
           <div class="case-main">
-            <div class="case-content" v-html="item.content" />
+            <div class="case-content" v-html="richContent" />
           </div>
 
           <aside class="case-sidebar">
             <!-- 关键信息 -->
             <div class="sb-card">
-              <h4 class="sb-title">关键信息</h4>
+              <h2 class="sb-title">关键信息</h2>
               <dl class="sb-info-list">
                 <div v-if="item.country_from" class="sb-info-item">
                   <dt>来源国家</dt>
@@ -62,7 +62,7 @@
 
             <!-- 相关案例 -->
             <div v-if="relatedCases.length > 0" class="sb-card">
-              <h4 class="sb-title">相关案例</h4>
+              <h2 class="sb-title">相关案例</h2>
               <ul class="sb-related">
                 <li v-for="rc in relatedCases" :key="rc.slug">
                   <NuxtLink :to="'/case/' + rc.slug">
@@ -112,6 +112,12 @@ if (error.value?.statusCode === 404) {
 
 const item = computed(() => data.value?.data ?? null);
 
+/**
+ * 富文本正文渲染前的统一处理：H1 降级 + 层级归一 + 图片属性增强，
+ * 保证页面 DOM 层面只有一个 H1（案例标题）。
+ */
+const richContent = computed(() => prepareRichText(item.value?.content || ''));
+
 /** 仅在取得真实案例名称后生成案例详情路径。 */
 const breadcrumbs = computed(() => {
   const name = item.value?.name?.trim();
@@ -124,17 +130,54 @@ const breadcrumbs = computed(() => {
   ];
 });
 
-import { stripHtml } from '~/utils/html'
 import { buildArticleJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
+import { prepareRichText, extractSummary } from '~/utils/richtext'
+
+/**
+ * 案例页 title / description 组合策略。
+ *
+ * 历史问题：案例页 title 均值仅 35 汉字但有大量纯英文/UUID 式的短标题，
+ * 描述也直接取正文首句。改造后用「案例名 + 来源国 + 所属项目」组合，
+ * 让每个案例页都带上有价值的搜索词。
+ */
+const caseSeoTitle = computed(() => {
+  const c = item.value;
+  if (!c?.name) return '';
+
+  const parts: string[] = [c.name.trim()];
+  if (c.country_from) parts.push(`来源${c.country_from.trim()}`);
+  if (c.project?.name) parts.push(c.project.name.trim());
+
+  const combined = parts.join('｜');
+  return combined.length >= 20 ? combined : `${combined}｜移民办理实录`;
+});
+
+const caseSeoDescription = computed(() => {
+  const c = item.value;
+  if (!c) return '';
+
+  const segments: string[] = [];
+  const text = c.content ? extractSummary(c.content, 160) : '';
+  if (text) segments.push(text.replace(/[。．.，,、；;：:！!？?\s]+$/, ''));
+
+  const facts: string[] = [];
+  if (c.country_from) facts.push(`申请人来自${c.country_from}`);
+  if (c.project?.name) facts.push(`办理项目为${c.project.name}`);
+  if (c.investment_amount) facts.push(`投资金额${c.investment_amount}`);
+  if (c.processing_period) facts.push(`办理周期${c.processing_period}`);
+  if (facts.length) segments.push(facts.join('，'));
+
+  // 说明：这里只拼装数据库字段（正文摘要 + 案例属性），
+  // 不追加任何固定的中文营销文案 —— 那属于可运营内容，
+  // 需要时由站主在后台补写进案例正文。
+  return segments.join('。') + '。';
+});
 
 useSeo({
-  title: item.value?.name ?? '案例详情',
-  description: (() => {
-    const c = item.value;
-    if (!c) return '';
-    const text = c.content ? stripHtml(c.content, 160) : '';
-    return text || `${c.name} — ${c.country_from}${c.project?.name ? ' · ' + c.project.name : ''}`;
-  })(),
+  title: caseSeoTitle,
+  description: caseSeoDescription,
+  image: () => item.value?.photo_url || '',
+  imageAlt: () => item.value?.name || '',
   breadcrumbs,
 });
 
@@ -151,7 +194,7 @@ useHead(() => {
     script: toJsonLdScripts(
       buildArticleJsonLd({
         headline: c.name,
-        description: c.content ? stripHtml(c.content, 300) : `${c.name} — ${c.country_from}${c.project?.name ? ' · ' + c.project.name : ''}`,
+        description: c.content ? extractSummary(c.content, 300) : `${c.name} — ${c.country_from}${c.project?.name ? ' · ' + c.project.name : ''}`,
         url: pageUrl,
         image: c.photo_url,
         datePublished: c.created_at,

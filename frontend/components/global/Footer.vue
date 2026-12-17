@@ -4,10 +4,10 @@
       <div class="footer-column footer-brand">
         <NuxtLink to="/" class="footer-logo">
           <span v-if="!siteConfig?.site_logo" class="footer-logo-mark">M</span>
-          <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig?.site_name || '北极星移民'" class="footer-logo-img" />
-          <span class="footer-logo-text">{{ siteConfig?.site_name || '北极星移民' }}</span>
+          <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig?.site_name || ''" class="footer-logo-img" />
+          <span class="footer-logo-text">{{ siteConfig?.site_name || '' }}</span>
         </NuxtLink>
-        <p class="footer-tagline">{{ siteConfig?.footer_tagline || '为高净值人群提供美国EB-5、香港投资、巴拿马购房三大精品移民路径的深度决策支持。' }}</p>
+        <p v-if="siteConfig?.footer_tagline" class="footer-tagline">{{ siteConfig.footer_tagline }}</p>
 
         <ul class="footer-brand-contact">
           <li v-if="siteConfig?.contact_phone" class="brand-contact-item">
@@ -113,10 +113,10 @@ const hasQRCodes = computed(() => {
 });
 
 const copyrightText = computed(() => {
-  const template = siteConfig.value?.copyright_text || '© {year} {site_name}. All rights reserved.';
+  const template = siteConfig.value?.copyright_text || '';
   return template
     .replace('{year}', String(new Date().getFullYear()))
-    .replace('{site_name}', siteConfig.value?.site_name || '北极星移民');
+    .replace('{site_name}', siteConfig.value?.site_name || '');
 });
 
 </script>

@@ -44,6 +44,7 @@
 <script setup lang="ts">
 import type { ImageVariantInfo } from '~/utils/image'
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
+import { buildItemListJsonLd, toJsonLdScripts } from '~/utils/jsonld'
 
 /** 案例列表的稳定面包屑路径。 */
 const breadcrumbs = [
@@ -52,6 +53,16 @@ const breadcrumbs = [
 ]
 
 useSeo({ title: '成功案例', breadcrumbs })
+
+// 列表页结构化数据：便于搜索结果以列表富摘要展示案例。
+//
+// ⚠️ 这个 useHead 必须放在 items 声明【之后】。
+//    useHead 传入响应式回调时，客户端（hydration 后）会立即求值一次，
+//    此时若 items 还没声明，会触发 TDZ 错误：
+//      ReferenceError: Cannot access 'items' before initialization
+//    SSR 路径不报错（服务端在 setup 结束后才解析 head），
+//    所以只检查 SSR 输出发现不了这个问题。
+const { siteConfig } = useMygoSiteConfig()
 
 interface ApiCaseItem {
   id: number
@@ -93,6 +104,27 @@ const totalCount = ref(0)
 const loadingMore = ref(false)
 const sentinel = ref<HTMLElement | null>(null)
 let observer: IntersectionObserver | null = null
+
+// items 声明之后再注册列表结构化数据（见上方注释里的 TDZ 说明）。
+useHead(() => {
+  const list = (items.value ?? []).filter(item => item?.name && item?.slug)
+  if (!list.length) return {}
+
+  const base = siteConfig.value?.canonical_base || ''
+
+  return {
+    script: toJsonLdScripts(
+      buildItemListJsonLd({
+        name: `${siteConfig.value?.site_name?.trim() || ''}客户成功案例`.trim(),
+        items: list.map(item => ({
+          name: item.name,
+          url: base ? `${base}/case/${item.slug}` : `/case/${item.slug}`,
+          image: item.image,
+        })),
+      }),
+    ),
+  }
+})
 
 function mapCase(api: ApiCaseItem): CaseItem {
   return {

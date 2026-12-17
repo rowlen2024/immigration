@@ -42,6 +42,19 @@ img {
   padding: 0 20px;
 }
 
+/* 仅屏幕阅读器可见：用于给 landing 等无可见标题的模板补唯一 H1 */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .public-button,
 .btn-primary,
 .btn-outline {

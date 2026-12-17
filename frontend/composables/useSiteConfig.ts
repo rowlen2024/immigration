@@ -7,6 +7,9 @@ interface SiteConfig {
   seo_keywords: string;
   og_image: string;
   canonical_base: string;
+  // hero_title 是首页首屏的 H1 文案，与 seo_title 分开管理：
+  // seo_title 用于搜索结果标题（含品牌后缀），hero_title 是页面主旨。
+  hero_title: string;
   organization_name: string;
   organization_description: string;
   organization_logo: string;

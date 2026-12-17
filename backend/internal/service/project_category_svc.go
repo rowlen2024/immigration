@@ -86,6 +86,7 @@ func applyProjectCategoryRequest(category *model.ProjectCategory, req dto.SavePr
 	category.Intro = strings.TrimSpace(req.Intro)
 	category.SEOTitle = strings.TrimSpace(req.SEOTitle)
 	category.SEODescription = strings.TrimSpace(req.SEODescription)
+	category.GuideQuestions = normalizeCategoryGuideQuestions(req.GuideQuestions)
 	if req.Status != "" {
 		category.Status = req.Status
 	}
@@ -102,6 +103,33 @@ func categoryWriteError(err error) error {
 		return ErrProjectCategorySlugTaken
 	}
 	return err
+}
+
+// normalizeCategoryGuideQuestions 清理后台提交的 FAQ 问答：
+// 去掉空条目与首尾空白，丢弃没有标题或没有答案的条目。
+func normalizeCategoryGuideQuestions(items []dto.CategoryGuideQuestion) model.CategoryGuideQuestions {
+	cleaned := make(model.CategoryGuideQuestions, 0, len(items))
+	for _, item := range items {
+		title := strings.TrimSpace(item.Title)
+		answer := strings.TrimSpace(item.Answer)
+		if title == "" || answer == "" {
+			continue
+		}
+		cleaned = append(cleaned, model.CategoryGuideQuestion{Title: title, Answer: answer})
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	return cleaned
+}
+
+// guideQuestionsForOutput 把存储结构转成对外 DTO 结构，空时返回空数组。
+func guideQuestionsForOutput(items model.CategoryGuideQuestions) []dto.CategoryGuideQuestion {
+	out := make([]dto.CategoryGuideQuestion, 0, len(items))
+	for _, item := range items {
+		out = append(out, dto.CategoryGuideQuestion{Title: item.Title, Answer: item.Answer})
+	}
+	return out
 }
 
 func (s *ProjectCategoryService) Delete(id uint64) error {
@@ -151,7 +179,8 @@ func (s *ProjectCategoryService) PublicDetail(slug string) (*dto.ProjectCategory
 			UpdatedAt: category.UpdatedAt, ProjectCount: int64(len(projects)),
 		},
 		Intro: category.Intro, SEOTitle: category.SEOTitle, SEODescription: category.SEODescription,
-		Projects: make([]dto.ProjectCategoryCard, 0, len(projects)),
+		GuideQuestions: guideQuestionsForOutput(category.GuideQuestions),
+		Projects:       make([]dto.ProjectCategoryCard, 0, len(projects)),
 	}
 	for _, project := range projects {
 		if project.UpdatedAt.After(detail.UpdatedAt) {

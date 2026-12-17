@@ -87,6 +87,7 @@ import { Underline } from '@tiptap/extension-underline';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { UndoRedo } from '@tiptap/extensions';
 import { common, createLowlight } from 'lowlight';
+import { linkRelAttrs } from '~/utils/internal-link';
 
 const lowlight = createLowlight(common);
 
@@ -108,7 +109,9 @@ const editor = useEditor({
     Bold,
     Italic,
     Link,
-    Heading,
+    // 标题层级完全交由运营在后台选择（与主干一致）。
+    // 生产代码不做标题降级/提升，正文写什么层级就渲染什么层级。
+    Heading.configure({ levels: [1, 2, 3] }),
     Blockquote,
     BulletList,
     OrderedList,
@@ -177,7 +180,15 @@ const openImageUpload = () => {
 const openLinkDialog = () => {
   const url = window.prompt('链接地址 (https://...)');
   if (url) {
-    editor.value?.chain().focus().setLink({ href: url }).run();
+    // SEO：站内链接保持可传递权重，外链才补 nofollow + noopener。
+    //
+    // ⚠️ 不能用 location.origin 判断站内：后台跑在 admin.northstarvisa.com，
+    //    官网是 www.northstarvisa.com，粘贴的官网绝对链接会被误判成外链。
+    //    统一走 utils/internal-link.ts 按主域名判定。
+    editor.value?.chain().focus().setLink({
+      href: url,
+      ...linkRelAttrs(url),
+    }).run();
   }
 };
 

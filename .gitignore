@@ -6,6 +6,9 @@
 /backend/uploads
 /backend/.omc
 /backend/*.exe
+# 本地编译产物（scripts/seed-local-*.py 联调时用 docker build 出的二进制）
+/backend/bin-server
+/backend/bin
 /frontend/node_modules
 /frontend/.omc
 /frontend/.nuxt
@@ -17,6 +20,23 @@
 /.codex
 .agents
 .omx
+
+# 运营文档：内容运营由我方代运营，不随仓库交付给站主。
+# 本地保留供内部使用，不要提交。
+/docs/seo-content-guide.md
+/docs/seo-backend-copy-guide.md
+
+# 我方内部工具，不随仓库交付给站主：
+#   seed-local-*  —— 本地联调用（把线上数据拉到本地 MySQL）
+#   seo-audit / seo-linkcheck / seo-nofollow-audit —— 一次性审计脚本
+# 本地保留供内部复检与后续轮次使用。
+/scripts/seed-local-categories.py
+/scripts/seed-local-from-prod.mjs
+/scripts/seed-local-from-prod.py
+/scripts/seed-local-projects.py
+/scripts/seo-audit.mjs
+/scripts/seo-linkcheck.mjs
+/scripts/seo-nofollow-audit.py
 
 # Production environment
 .env.production
