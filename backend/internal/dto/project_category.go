@@ -18,7 +18,18 @@ type SaveProjectCategoryRequest struct {
 	Intro          string `json:"intro"`
 	SEOTitle       string `json:"seo_title" binding:"max=128"`
 	SEODescription string `json:"seo_description" binding:"max=512"`
-	Status         string `json:"status" binding:"omitempty,oneof=draft published"`
+	// GuideQuestions 是类目页的 FAQ 问答，由运营在后台维护。
+	// ⚠️ 必须带 dive：gin 的 binding 校验默认只对切片本身生效，
+	//    不会逐项校验元素。缺 dive 时下面 max=200 / max=2000 形同虚设，
+	//    超长内容会一路入库。
+	GuideQuestions []CategoryGuideQuestion `json:"guide_questions" binding:"omitempty,dive"`
+	Status         string                  `json:"status" binding:"omitempty,oneof=draft published"`
+}
+
+// CategoryGuideQuestion 是类目页 FAQ 问答的一条。
+type CategoryGuideQuestion struct {
+	Title  string `json:"title" binding:"required,max=200"`
+	Answer string `json:"answer" binding:"required,max=2000"`
 }
 
 type ProjectCategoryOption struct {
@@ -38,10 +49,11 @@ type ProjectCategoryPublicSummary struct {
 
 type ProjectCategoryPublicDetail struct {
 	ProjectCategoryPublicSummary
-	Intro          string                `json:"intro"`
-	SEOTitle       string                `json:"seo_title"`
-	SEODescription string                `json:"seo_description"`
-	Projects       []ProjectCategoryCard `json:"projects"`
+	Intro          string                  `json:"intro"`
+	SEOTitle       string                  `json:"seo_title"`
+	SEODescription string                  `json:"seo_description"`
+	GuideQuestions []CategoryGuideQuestion `json:"guide_questions"`
+	Projects       []ProjectCategoryCard   `json:"projects"`
 }
 
 type ProjectCategoryCard struct {

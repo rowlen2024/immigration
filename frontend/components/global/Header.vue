@@ -3,12 +3,12 @@
     <div class="header-gold-line"></div>
     <div class="header-container">
       <NuxtLink to="/" class="header-logo">
-        <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig?.site_name || '北极星移民'" class="logo-img" />
+        <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig?.site_name || ''" class="logo-img" />
         <template v-else>
           <span class="logo-shield">
             <span class="logo-shield-inner">M</span>
           </span>
-          <span class="logo-text">{{ siteConfig?.site_name || '北极星移民' }}</span>
+          <span class="logo-text">{{ siteConfig?.site_name || '' }}</span>
         </template>
       </NuxtLink>
 

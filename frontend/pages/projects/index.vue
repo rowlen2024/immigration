@@ -111,6 +111,7 @@ import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
 import type { ImageVariantInfo } from '~/utils/image'
 import { projectRegionLabel } from '~/utils/project-browse'
 import { toProjectCard, type ProjectCardItem, type ProjectCardSource } from '~/utils/project-card'
+import { buildItemListJsonLd, toJsonLdScripts } from '~/utils/jsonld'
 
 definePageMeta({
   middleware: (to, from) => {
@@ -126,6 +127,15 @@ const breadcrumbs = [
 const description = '按国家或地区、项目名称与移民方式浏览北极星移民的项目，了解全球身份及居留方案。'
 
 useSeo({ title: '移民项目', description, breadcrumbs })
+
+// 列表页结构化数据：便于搜索结果以列表富摘要展示项目。
+//
+// ⚠️ 这个 useHead 必须放在 items 声明【之后】（见下方 items 定义处的注释）。
+//    useHead 传入响应式回调时，客户端会立即求值一次，
+//    若 items 尚未声明会触发 TDZ 错误：
+//      ReferenceError: Cannot access 'items' before initialization
+//    SSR 路径不报错，只看 SSR 输出发现不了。
+const { siteConfig } = useMygoSiteConfig()
 
 interface CatalogProject extends ProjectCardSource {
   country?: string
@@ -174,6 +184,27 @@ const searchForm = ref<HTMLFormElement | null>(null)
 const hasAppliedFilters = computed(() => Boolean(appliedFilters.country || appliedFilters.name))
 let requestToken = 0
 let requestController: AbortController | undefined
+
+// items 声明之后再注册列表结构化数据（见上方注释里的 TDZ 说明）。
+useHead(() => {
+  const list = (items.value ?? []).filter(item => item?.title && item?.slug)
+  if (!list.length) return {}
+
+  const base = siteConfig.value?.canonical_base || ''
+
+  return {
+    script: toJsonLdScripts(
+      buildItemListJsonLd({
+        name: `${siteConfig.value?.site_name?.trim() || ''}项目列表`.trim(),
+        items: list.map(item => ({
+          name: item.title,
+          url: base ? `${base}/projects/${item.slug}` : `/projects/${item.slug}`,
+          image: item.image,
+        })),
+      }),
+    ),
+  }
+})
 
 function buildProjectsUrl(targetPage: number) {
   const params = new URLSearchParams({

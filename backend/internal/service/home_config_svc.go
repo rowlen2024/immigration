@@ -644,6 +644,10 @@ type SiteConfig struct {
 	SeoKeywords             string   `json:"seo_keywords"`
 	OgImage                 string   `json:"og_image"`
 	CanonicalBase           string   `json:"canonical_base"`
+	// HeroTitle 是首页首屏的 H1 文案。
+	// 与 SeoTitle 分开管理：SeoTitle 是搜索结果标题（含品牌后缀、长度受限），
+	// HeroTitle 是页面主旨（页面里唯一且固定的 H1），两者长度与用途都不同。
+	HeroTitle               string   `json:"hero_title"`
 	OrganizationName        string   `json:"organization_name"`
 	OrganizationDescription string   `json:"organization_description"`
 	OrganizationLogo        string   `json:"organization_logo"`
@@ -668,10 +672,13 @@ type SiteConfig struct {
 }
 
 // DefaultSiteConfig returns sensible zero-value defaults.
+//
+// 注意：这里只放【结构性】默认值（站点名、版权声明格式），
+// 不放任何业务文案（SEO 标题、描述、标语等）——
+// 那些属于运营内容，由运营在后台「站点设置」里配置。
 func DefaultSiteConfig() *SiteConfig {
 	return &SiteConfig{
 		SiteName:      "北极星移民",
-		SeoTitle:      "{site_name} - 专业投资移民服务",
 		CopyrightText: "© {year} {site_name}. All rights reserved.",
 	}
 }

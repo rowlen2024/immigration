@@ -50,7 +50,12 @@
                       :alt="page.title"
                     />
                   </header>
-                  <div class="page-content news-content" v-html="page.content"></div>
+                  <div class="page-content news-content" v-html="richContent"></div>
+                  <!-- 内链模块：文章正文下方指向关联项目与相关文章 -->
+                  <ArticleRelatedLinks
+                    :projects="linkedProjects"
+                    :related-pages="relatedPages"
+                  />
                 </div>
                 <aside class="news-sidebar" aria-label="文章相关内容">
                   <section v-if="relatedPages.length" class="related-panel">
@@ -98,7 +103,12 @@
           <template v-else>
             <ProjectBreadcrumb :items="breadcrumbs" />
             <h1 class="page-title">{{ page.title }}</h1>
-            <div class="page-content" v-html="page.content"></div>
+            <div class="page-content" v-html="richContent"></div>
+            <!-- 内链模块：让文章页与项目页、其它文章互连，打破孤岛 -->
+            <ArticleRelatedLinks
+              :projects="linkedProjects"
+              :related-pages="relatedPages"
+            />
           </template>
         </template>
 
@@ -108,15 +118,16 @@
           <div class="container">
             <h1 class="page-title">{{ page.title }}</h1>
           </div>
-          <div class="page-content page-content--fullwidth" v-html="page.content"></div>
+          <div class="page-content page-content--fullwidth" v-html="richContent"></div>
         </template>
 
         <!-- landing layout -->
         <template v-else-if="template === 'landing'">
           <div class="container">
             <ProjectBreadcrumb :items="breadcrumbs" />
+            <h1 class="sr-only">{{ page.title }}</h1>
           </div>
-          <div class="page-content page-content--landing" v-html="page.content"></div>
+          <div class="page-content page-content--landing" v-html="richContent"></div>
         </template>
       </template>
     </div>
@@ -126,6 +137,9 @@
 <script setup lang="ts">
 import type { ImageVariantInfo } from '~/utils/image';
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
+import { prepareRichText, extractSummary, normalizeRoutePath } from '~/utils/richtext'
+import { recommendProjects } from '~/utils/project-recommend'
+import { buildBlogPostingJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
 
 const route = useRoute();
 
@@ -144,6 +158,7 @@ interface CmsPage {
   cover_image_variants?: Record<string, ImageVariantInfo>;
   page_type?: string;
   created_at?: string;
+  updated_at?: string;
   projects?: Array<{ id: number; name: string; slug: string }>;
   tags?: string[];
   meta_title?: string;
@@ -187,6 +202,56 @@ if (fetchError.value?.statusCode === 404) {
 
 const page = computed(() => data.value || null);
 
+/**
+ * 富文本正文渲染前的统一处理。
+ * 历史上编辑器允许输出 H1，导致一页多 H1；这里在渲染层兜底降级为 H2，
+ * 保证 DOM 层面只有一个 H1（模板输出的页面标题）。
+ */
+const richContent = computed(() => prepareRichText(page.value?.content || ''));
+
+/**
+ * 相关项目推荐。
+ *
+ * 数据库里 853 篇文章没有任何一条关联到项目（projects 字段全空），
+ * 文章与项目之间缺少双向内链。这里用前端关键词匹配为每篇文章挑出最相关的
+ * 几个项目，把文章权重导向项目页，同时让项目页获得更多反向内链。
+ */
+const recommendedProjects = ref<Array<{ name: string; slug: string }>>([]);
+
+// ⚠️ 必须用 /api/v1/projects（完整项目对象），不能用 /api/v1/projects/options。
+//    options 接口只返回 id / slug / name 三个字段，
+//    而推荐算法的打分依赖 tagline / country / target_crowd，
+//    用 options 会让所有候选项目都只能靠 name 匹配，
+//    「香港优才」这类文章会匹配不到「香港身份」类项目。
+const { data: projectOptionsResponse } = await useFetch<{ data?: Array<{ slug: string; name: string; tagline?: string; country?: string; target_crowd?: string }> }>(
+  '/api/v1/projects',
+  // ⚠️ per_page 上限是 100（backend/internal/dto/request.go 的 PaginationRequest：
+  //    `binding:"omitempty,min=1,max=100"`），超过会直接 400。
+  //    传 200 会让整页推荐功能失效。线上项目总数 35，100 足够覆盖。
+  { key: 'public:projects:list:related', query: { status: '1', page: 1, per_page: 100 } },
+);
+
+watch(
+  [page, projectOptionsResponse],
+  ([currentPage, options]) => {
+    if (!currentPage || !options?.data?.length) {
+      recommendedProjects.value = [];
+      return;
+    }
+    const articleText = [
+      currentPage.title,
+      ...(currentPage.tags ?? []),
+      extractSummary(currentPage.content ?? '', 600),
+    ].join(' ');
+
+    recommendedProjects.value = recommendProjects(articleText, options.data, 3).map(p => ({
+      name: p.name,
+      slug: p.slug,
+    }));
+  },
+  { immediate: true },
+);
+
 /** 仅在取得真实 CMS 标题后生成页面路径。 */
 const breadcrumbs = computed(() => {
   const title = page.value?.title?.trim();
@@ -206,6 +271,9 @@ const { data: relatedResponse } = await useFetch<RelatedPagesEnvelope>(
   () => `/api/v1/related-pages?slug=${encodeURIComponent(String(slug.value))}`,
   {
     key: relatedDataKey,
+    // 只有资讯页才请求相关文章（与主干一致）：
+    // 后端 FindRelatedBySlug 里有 page_type = 'news' 的硬条件，
+    // 普通 CMS 页面去请求只会拿到 404，白白多一次失败请求并拖慢首屏。
     immediate: isNewsPage.value && template.value === 'default',
     watch: false,
   },
@@ -213,14 +281,33 @@ const { data: relatedResponse } = await useFetch<RelatedPagesEnvelope>(
 
 const relatedPages = computed(() => relatedResponse.value?.data?.slice(0, 4) ?? []);
 
+/**
+ * 文章关联项目：后台手动关联优先，没有则用关键词匹配推荐补齐。
+ * 去重按 slug，避免同一项目重复出现。
+ */
+const linkedProjects = computed(() => {
+  const manual = (page.value?.projects ?? [])
+    .filter(p => p?.name && p?.slug)
+    .map(p => ({ name: p.name, slug: p.slug }));
+
+  const seen = new Set(manual.map(p => p.slug));
+  const recommended = recommendedProjects.value.filter(p => !seen.has(p.slug));
+
+  return [...manual, ...recommended].slice(0, 4);
+});
+
 let relatedRequestToken = 0;
 watch(
-  [slug, isNewsPage, template],
-  async ([currentSlug, currentIsNews, currentTemplate]) => {
+  [slug, template, isNewsPage],
+  async ([currentSlug, currentTemplate, currentIsNews]) => {
     if (!import.meta.client) return;
     const requestToken = ++relatedRequestToken;
     relatedResponse.value = null;
-    if (!currentIsNews || currentTemplate !== 'default') return;
+    if (currentTemplate !== 'default') return;
+    // 只有资讯页才请求相关文章。
+    // 后端 FindRelatedBySlug 里有 page_type = 'news' 的硬条件，
+    // 普通 CMS 页面去请求只会拿到 404，白白多一次失败请求。
+    if (!currentIsNews) return;
     try {
       const response = await $fetch<RelatedPagesEnvelope>(
         `/api/v1/related-pages?slug=${encodeURIComponent(String(currentSlug))}`,
@@ -228,7 +315,6 @@ watch(
       if (
         requestToken !== relatedRequestToken
         || slug.value !== currentSlug
-        || !isNewsPage.value
         || template.value !== currentTemplate
       ) return;
       relatedResponse.value = response;
@@ -269,11 +355,51 @@ const error = computed(() => {
   return '页面加载失败，请稍后重试';
 });
 
+const pageDescription = computed(() => {
+  const meta = page.value?.meta_description?.trim()
+  if (meta) return meta
+  const body = page.value?.content
+  if (body) return extractSummary(body, 160)
+  return ''
+})
+
 useSeo({
-  title: page.value?.meta_title || page.value?.title || '内容页面',
-  description: page.value?.meta_description || '',
+  title: () => page.value?.meta_title || page.value?.title || '',
+  description: pageDescription,
+  image: () => page.value?.cover_image || '',
+  imageAlt: () => page.value?.title || '',
+  datePublished: () => page.value?.created_at || '',
+  dateModified: () => page.value?.updated_at || page.value?.created_at || '',
   breadcrumbs,
 });
+
+// 文章页结构化数据：CMS 文章此前完全没有 JSON-LD，是长尾流量的主要缺口。
+const { siteConfig } = useMygoSiteConfig()
+
+useHead(() => {
+  const p = page.value
+  if (!p?.title) return {}
+
+  const base = siteConfig.value?.canonical_base || ''
+  const pageUrl = base ? base + normalizeRoutePath(route.path) : undefined
+  const bodyText = p.content ? extractSummary(p.content, 100000) : ''
+  const wordCount = bodyText.replace(/\s/g, '').length
+
+  return {
+    script: toJsonLdScripts(
+      buildBlogPostingJsonLd({
+        headline: p.meta_title || p.title,
+        description: pageDescription.value,
+        url: pageUrl,
+        image: p.cover_image,
+        datePublished: p.created_at,
+        dateModified: p.updated_at || p.created_at,
+        keywords: p.tags,
+        wordCount,
+      }, toJsonLdConfig(siteConfig.value)),
+    ),
+  }
+})
 
 </script>
 

@@ -31,10 +31,18 @@
           <div class="hero-badge">
             <span>13 年 运 营 经 验 持 牌 移 民 机 构</span>
           </div>
-          <h1 class="hero-title">北极星移民｜{{ activeHeroSlide.title }}</h1>
-          <p class="hero-subtitle">{{ activeHeroSubtitle }}</p>
+          <!--
+            H1 固定为品牌主词，不随轮播切换。
+            历史实现把轮播标题拼进 H1，导致同一 URL 的 H1 文本在轮播切换时
+            不断变化，搜索引擎抓到的页面主旨不稳定。
+            文案本身来自后台「站点设置 → 首页首屏标题（H1）」，
+            代码里不内置具体文案。
+          -->
+          <h1 class="hero-title">{{ heroTitle }}</h1>
+          <p v-if="activeHeroSubtitle" class="hero-subtitle">{{ activeHeroSubtitle }}</p>
+          <p v-if="activeHeroSlide?.title" class="hero-slide-caption">{{ activeHeroSlide.title }}</p>
           <div class="hero-actions">
-            <NuxtLink v-if="activeHeroSlide.link" :to="activeHeroSlide.link" class="btn-hero-primary">
+            <NuxtLink v-if="activeHeroSlide?.link" :to="activeHeroSlide.link" class="btn-hero-primary">
               查看项目详情
             </NuxtLink>
             <NuxtLink to="/contact" class="btn-hero-secondary">
@@ -43,23 +51,25 @@
           </div>
         </div>
 
-        <button class="carousel-arrow carousel-prev" @click="prevSlide" aria-label="Previous slide">
-          <span v-html="getIconSvg('chevron-left', 20, 'rgba(255,255,255,0.8)')"></span>
-        </button>
-        <button class="carousel-arrow carousel-next" @click="nextSlide" aria-label="Next slide">
-          <span v-html="getIconSvg('chevron-right', 20, 'rgba(255,255,255,0.8)')"></span>
-        </button>
+        <template v-if="heroSlides.length > 1">
+          <button class="carousel-arrow carousel-prev" @click="prevSlide" aria-label="Previous slide">
+            <span v-html="getIconSvg('chevron-left', 20, 'rgba(255,255,255,0.8)')"></span>
+          </button>
+          <button class="carousel-arrow carousel-next" @click="nextSlide" aria-label="Next slide">
+            <span v-html="getIconSvg('chevron-right', 20, 'rgba(255,255,255,0.8)')"></span>
+          </button>
 
-        <div class="carousel-dots">
-          <button
-            v-for="(slide, index) in heroSlides"
-            :key="index"
-            class="carousel-dot"
-            :class="{ active: currentSlide === index }"
-            @click="goToSlide(index)"
-            :aria-label="'Go to slide ' + (index + 1)"
-          ></button>
-        </div>
+          <div class="carousel-dots">
+            <button
+              v-for="(slide, index) in heroSlides"
+              :key="index"
+              class="carousel-dot"
+              :class="{ active: currentSlide === index }"
+              @click="goToSlide(index)"
+              :aria-label="'Go to slide ' + (index + 1)"
+            ></button>
+          </div>
+        </template>
       </div>
     </section>
 
@@ -77,11 +87,11 @@
     </section>
 
     <!-- Project Cards Section -->
-    <section class="section projects-section">
+    <section v-if="sectionTitle || sectionSubtitle || projectCards.length" class="section projects-section">
       <div class="container">
         <div class="section-header">
-          <h2>{{ sectionTitle }}</h2>
-          <p>{{ sectionSubtitle }}</p>
+          <h2 v-if="sectionTitle">{{ sectionTitle }}</h2>
+          <p v-if="sectionSubtitle">{{ sectionSubtitle }}</p>
         </div>
 
         <div v-if="pending.projects" class="page-skeleton-wrapper">
@@ -93,7 +103,7 @@
             <p>加载失败，请刷新重试</p>
           </div>
         </div>
-        <div v-else class="project-cards">
+        <div v-else-if="projectCards.length" class="project-cards">
           <ProjectCard
             v-for="(project, idx) in projectCards"
             :key="project.slug"
@@ -106,6 +116,9 @@
             :image-variant="idx"
             :image-variants="project.imageVariants"
           />
+        </div>
+        <div v-else class="empty-state">
+          暂无精选项目
         </div>
         <div v-if="!pending.projects && projectCards.length > 0" class="section-more">
           <NuxtLink to="/projects" class="btn-outline">
@@ -120,7 +133,7 @@
     <section class="section cases-section">
       <div class="container">
         <div class="section-header">
-          <h2>{{ caseTitle }}</h2>
+          <h2 v-if="caseTitle">{{ caseTitle }}</h2>
           <p v-if="caseSubtitle">{{ caseSubtitle }}</p>
         </div>
 
@@ -164,7 +177,7 @@
     <section class="section testimonial-section">
       <div class="container">
         <div class="section-header">
-          <h2 class="decorate-on">{{ testimonialTitle }}<i class="decorate"></i></h2>
+          <h2 class="decorate-on" v-if="testimonialTitle">{{ testimonialTitle }}<i class="decorate"></i></h2>
           <p v-if="testimonialSubtitle">{{ testimonialSubtitle }}</p>
         </div>
 
@@ -185,11 +198,11 @@
     </section>
 
     <!-- Advantages Section -->
-    <section class="section advantages-section">
+    <section v-if="advantages.length || advantageSection?.image" class="section advantages-section">
       <div class="container">
         <div class="section-header">
-          <h2>{{ advantageTitle }}</h2>
-          <p>{{ advantageSubtitle }}</p>
+          <h2 v-if="advantageTitle">{{ advantageTitle }}</h2>
+          <p v-if="advantageSubtitle">{{ advantageSubtitle }}</p>
         </div>
 
         <div class="advantages-grid">
@@ -221,7 +234,7 @@
           <h2 class="cta-title">开启您的移民之旅</h2>
           <p class="cta-desc">专业顾问一对一咨询，为您定制最佳移民方案。首次咨询不收取任何费用。</p>
           <NuxtLink to="/contact" class="btn-primary cta-button">免费咨询顾问</NuxtLink>
-          <p class="cta-phone">或拨打 {{ siteConfig?.contact_phone || '400-xxx-xxxx' }}</p>
+          <p v-if="siteConfig?.contact_phone" class="cta-phone">或拨打 {{ siteConfig.contact_phone }}</p>
         </div>
       </div>
     </section>
@@ -230,9 +243,20 @@
 
 <script setup lang="ts">
 
-useSeo({});
-
 const { siteConfig } = useMygoSiteConfig();
+
+/**
+ * 首页 SEO。
+ *
+ * title / description / H1 全部来自后台「站点设置」，
+ * 代码里不内置中文文案 —— 运营改一次即可全站生效。
+ */
+useSeo({
+  title: () => siteConfig.value?.seo_title?.trim() || '',
+  description: () => siteConfig.value?.seo_description?.trim() || '',
+  image: () => siteConfig.value?.og_image || '',
+  imageAlt: () => siteConfig.value?.hero_title?.trim() || siteConfig.value?.seo_title?.trim() || '',
+});
 
 import { getIconByName, getIconSvg } from '~/composables/lucideIcons'
 import type { ImageVariantInfo } from '~/utils/image'
@@ -279,40 +303,44 @@ interface HeroSlide {
   project_slug?: string;
 }
 
-const defaultSlides: HeroSlide[] = [
-  {
-    title: '美国EB-5投资移民',
-    subtitle: '投资80万美元，全家获得美国绿卡',
-    image: '',
-  },
-  {
-    title: '香港资本投资者入境计划',
-    subtitle: '投资3000万港元，畅享亚洲金融中心',
-    image: '',
-  },
-  {
-    title: '巴拿马购房移民',
-    subtitle: '30万美元购房，快速获得永久居留权',
-    image: '',
-  },
-];
+/**
+ * 轮播默认数据。
+ * 全部来自后台「首页配置 → 首屏轮播」；后台没配就是空数组，
+ * 代码里不内置假轮播数据。
+ */
+const defaultSlides: HeroSlide[] = [];
+
+/**
+ * 首页首屏 H1 文案。
+ *
+ * 来自后台「站点设置 → 首页首屏标题（H1）」。
+ * 后台未填写时回落到 SEO 标题的业务描述部分（剥离「{site_name} - 」前缀），
+ * 再回落到站点名 —— 代码里不内置具体中文文案。
+ */
+const heroTitle = computed(() => {
+  const configured = siteConfig.value?.hero_title?.trim();
+  if (configured) return configured;
+
+  const seoTitle = siteConfig.value?.seo_title?.trim();
+  if (seoTitle) {
+    // seo_title 是搜索结果标题，形如「{site_name} - 业务描述」，
+    // 直接当 H1 用会又长又带品牌前缀，这里只取业务描述部分。
+    const desc = seoTitle.replace(/^\{site_name\}\s*[-–—|｜]\s*/, '').trim();
+    return desc || seoTitle;
+  }
+
+  return siteConfig.value?.site_name?.trim() || '';
+});
 
 const heroSlides = ref<HeroSlide[]>(defaultSlides);
-const activeHeroSlide = computed(() => heroSlides.value[currentSlide.value] || defaultSlides[0]);
-const activeHeroSubtitle = computed(() => {
-  const subtitle = activeHeroSlide.value.subtitle.trim();
-  if (!subtitle) return '北极星移民专注全球身份规划与投资移民服务';
-  return subtitle.includes('北极星移民')
-    ? subtitle
-    : `北极星移民专注全球身份规划与投资移民服务：${subtitle}`;
-});
+const activeHeroSlide = computed(() => heroSlides.value[currentSlide.value] || defaultSlides[0] || null);
+// 副标题直接用轮播配置里的文案，代码不拼接品牌前缀。
+const activeHeroSubtitle = computed(() => activeHeroSlide.value?.subtitle?.trim() || '');
 
 let trustObserver: IntersectionObserver | null = null;
 
 onMounted(() => {
-  autoTimer = setInterval(() => {
-    currentSlide.value = (currentSlide.value + 1) % heroSlides.value.length;
-  }, 5000);
+  resetAutoPlay();
 });
 
 onUnmounted(() => {
@@ -411,7 +439,7 @@ const caseShowcaseConfig = computed(() => {
   return null;
 });
 
-const caseTitle = computed(() => caseShowcaseConfig.value?.section_title || '成功案例');
+const caseTitle = computed(() => caseShowcaseConfig.value?.section_title || '');
 const caseSubtitle = computed(() => caseShowcaseConfig.value?.section_subtitle || '');
 
 import { stripHtml } from '~/utils/html'
@@ -449,7 +477,7 @@ const testimonialShowcaseConfig = computed(() => {
   return null;
 });
 
-const testimonialTitle = computed(() => testimonialShowcaseConfig.value?.section_title || '客户评价');
+const testimonialTitle = computed(() => testimonialShowcaseConfig.value?.section_title || '');
 const testimonialSubtitle = computed(() => testimonialShowcaseConfig.value?.section_subtitle || '');
 
 interface FeaturedTestimonialData {
@@ -550,11 +578,13 @@ watch(trustItemsSignature, () => {
   trustObserver?.disconnect();
 }, { flush: 'sync' });
 
-const advantageTitle = computed(() => advantageSection.value?.section_title || '为什么选择北极星移民');
-const advantageSubtitle = computed(() => advantageSection.value?.section_subtitle || '专业服务，值得信赖');
+// 各 section 的标题/副标题全部来自后台「首页配置」，
+// 后台没配就是空字符串，代码里不内置业务文案。
+const advantageTitle = computed(() => advantageSection.value?.section_title || '');
+const advantageSubtitle = computed(() => advantageSection.value?.section_subtitle || '');
 
-const sectionTitle = computed(() => showcaseConfig.value?.section_title || '精选移民项目');
-const sectionSubtitle = computed(() => showcaseConfig.value?.section_subtitle || '为您量身定制的移民方案');
+const sectionTitle = computed(() => showcaseConfig.value?.section_title || '');
+const sectionSubtitle = computed(() => showcaseConfig.value?.section_subtitle || '');
 
 interface ProjectCard {
   slug: string;
@@ -593,32 +623,9 @@ const projectCards = computed<ProjectCard[]>(() => {
     }));
   }
 
-  return [
-    {
-      slug: 'eb5',
-      title: '美国EB-5投资移民',
-      description: '投资80万美元到美国政府批准的商业项目，创造10个就业机会，全家获得美国绿卡。',
-      image: '',
-      features: ['投资金额：80万美元起', '办理周期：约24-36个月', '适合人群：高净值投资者'],
-      link: '/projects/eb5',
-    },
-    {
-      slug: 'cies',
-      title: '香港资本投资者入境计划',
-      description: '投资3000万港元到香港获许金融资产，即可获得香港居留权，7年后可申请永久居民。',
-      image: '',
-      features: ['投资金额：3000万港元', '办理周期：约6-12个月', '适合人群：资产雄厚人士'],
-      link: '/projects/cies',
-    },
-    {
-      slug: 'panama',
-      title: '巴拿马购房移民',
-      description: '购买30万美元以上巴拿马房产，快速获得巴拿马永久居留权，享受中美洲优质生活。',
-      image: '',
-      features: ['投资金额：30万美元起', '办理周期：约3-6个月', '适合人群：有海外置业需求者'],
-      link: '/projects/panama',
-    },
-  ];
+  // 项目列表完全来自后台「首页配置 → 精选项目」与接口数据。
+  // 后台没配就是空列表，代码里不内置假项目数据。
+  return [];
 });
 
 const advantages = computed(() => {
@@ -635,21 +642,20 @@ const advantages = computed(() => {
     }
   }
 
-  return [
-    { icon: '\u{1F3C6}', iconType: '', title: '10年行业经验', description: '深耕投资移民领域，拥有丰富的成功案例和行业资源' },
-    { icon: '\u{1F465}', iconType: '', title: '专业顾问团队', description: '资深移民律师、前移民官组成的一流专业团队' },
-    { icon: '\u{1F512}', iconType: '', title: '100%成功率', description: '严格的审核流程确保申请质量，保持行业领先成功率' },
-    { icon: '\u{1F4DE}', iconType: '', title: '一站式服务', description: '从方案定制到成功获批，全程跟踪服务让您无忧' },
-  ];
+  // 优势项完全来自后台「首页配置 → 服务优势」。
+  // 后台没配就是空列表，代码里不内置假优势数据。
+  return [];
 });
 
 // Carousel logic
 const nextSlide = () => {
+  if (!heroSlides.value.length) return;
   currentSlide.value = (currentSlide.value + 1) % heroSlides.value.length;
   resetAutoPlay();
 };
 
 const prevSlide = () => {
+  if (!heroSlides.value.length) return;
   currentSlide.value =
     (currentSlide.value - 1 + heroSlides.value.length) % heroSlides.value.length;
   resetAutoPlay();
@@ -662,6 +668,8 @@ const goToSlide = (index: number) => {
 
 const resetAutoPlay = () => {
   if (autoTimer) clearInterval(autoTimer);
+  // 没有轮播数据时不启动定时器（避免对空数组取模得到 NaN）。
+  if (!heroSlides.value.length) return;
   autoTimer = setInterval(() => {
     currentSlide.value = (currentSlide.value + 1) % heroSlides.value.length;
   }, 5000);
@@ -861,6 +869,15 @@ watch([trustBarRef, trustItems], ([el, items]) => {
   opacity: 0.65;
   line-height: 1.7;
   margin-bottom: 32px;
+  max-width: 420px;
+}
+
+/* 轮播项目名：原 H1 的动态部分降级为普通段落，保持 H1 文本稳定 */
+.hero-slide-caption {
+  font-size: 15px;
+  opacity: 0.55;
+  line-height: 1.6;
+  margin-bottom: 20px;
   max-width: 420px;
 }
 

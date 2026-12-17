@@ -152,7 +152,7 @@ func (s *PageService) Create(req *dto.CreatePageRequest) (*model.Page, error) {
 	if err != nil {
 		return nil, err
 	}
-	page.Content = HTMLSanitizer.Sanitize(page.Content)
+	page.Content = SanitizeRichText(page.Content)
 	if err := s.repo.Create(page); err != nil {
 		return nil, fmt.Errorf("failed to create page: %w", err)
 	}
@@ -194,7 +194,7 @@ func (s *PageService) Update(id uint64, req dto.UpdatePageRequest) (*model.Page,
 	}
 	existing.ProjectID = req.ProjectID
 	existing.Title = req.Title
-	existing.Content = HTMLSanitizer.Sanitize(req.Content)
+	existing.Content = SanitizeRichText(req.Content)
 	existing.CoverImage = req.CoverImage
 	existing.Tags, err = normalizePageTags(req.Tags)
 	if err != nil {

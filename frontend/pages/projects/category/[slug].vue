@@ -103,56 +103,9 @@ interface ProjectCategory {
   intro: string
   seo_title: string
   seo_description: string
+  guide_questions?: { title: string; answer: string }[]
   projects: CategoryProject[]
 }
-
-interface CategoryGuide {
-  intro: string
-  questions?: { title: string; answer: string }[]
-}
-
-const guideByCategory = new Map<string, CategoryGuide>([
-  ['investment', {
-    intro: '通过投资规划海外身份。先按目的地找到相关方案，再查看各项目的投资方式、申请条件与办理流程。',
-    questions: [
-      {
-        title: '选投资项目时，先看哪些信息？',
-        answer: '可以先确认目标地区、可投入预算和家庭成员安排，再逐项查看投资方式、申请条件和办理流程。',
-      },
-      {
-        title: '同一地区有多个项目，怎么选？',
-        answer: '先按地区缩小范围，再进入项目详情，对照各项目的申请条件、投资方式和费用构成。',
-      },
-    ],
-  }],
-  ['property', {
-    intro: '有海外置业计划，可以先了解购房与身份申请的关系，再对照各项目的房产及申请条件。',
-    questions: [
-      {
-        title: '看购房项目时，先确认什么？',
-        answer: '先确认计划置业的地区，再到对应项目详情核对房产要求、申请条件和持有要求。',
-      },
-    ],
-  }],
-  ['entrepreneur', {
-    intro: '从计划经营的国家或地区出发，了解各方案的申请条件和经营要求。',
-  }],
-  ['citizenship-by-donation', {
-    intro: '浏览捐款入籍项目，逐项查看申请条件、办理流程与家庭成员相关要求。',
-  }],
-  ['talent-and-study', {
-    intro: '从职业背景、专业经历或升学计划出发，了解各地的人才及留学方案。',
-  }],
-  ['long-stay-visas', {
-    intro: '从工作或生活的目的地出发，查看各地的长期签证与居留选择。',
-  }],
-  ['cross-border-services', {
-    intro: '浏览面向跨境生活和经营的服务，查看各项服务的办理条件和所需材料。',
-  }],
-  ['hot', {
-    intro: '浏览北极星移民精选项目，了解不同目的地的身份规划选择。',
-  }],
-])
 
 const PAGE_SIZE = 6
 const route = useRoute()
@@ -184,10 +137,10 @@ const category = computed(() => {
   const result = data.value?.data
   return result?.slug === slug.value ? result : undefined
 })
-const guide = computed(() => guideByCategory.get(slug.value))
-const guideQuestions = computed(() => guide.value?.questions ?? [])
-const categoryIntro = computed(() => category.value?.intro.trim() || guide.value?.intro
-  || '浏览本类方案，了解各项目的特点、申请条件与办理流程。')
+// 类目简介与 FAQ 问答全部来自后台「项目类目」配置，
+// 代码里不内置任何业务文案；后台没填就是空。
+const guideQuestions = computed(() => category.value?.guide_questions ?? [])
+const categoryIntro = computed(() => category.value?.intro.trim() || '')
 const projects = computed(() => category.value?.projects ?? [])
 const regions = computed(() => Array.from(new Set(projects.value.map(project => projectRegionLabel(project.country))))
   .filter(Boolean)

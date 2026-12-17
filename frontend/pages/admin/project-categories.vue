@@ -127,6 +127,20 @@
         <el-form-item label="SEO 描述">
           <el-input v-model="form.seo_description" type="textarea" :rows="3" maxlength="512" />
         </el-form-item>
+        <el-form-item label="FAQ 问答">
+          <div class="category-guide-editor">
+            <div v-for="(question, index) in form.guide_questions" :key="index" class="category-guide-item">
+              <div class="category-guide-item-head">
+                <span class="category-guide-item-label">问答 {{ index + 1 }}</span>
+                <el-button link type="danger" @click="removeGuideQuestion(index)">删除</el-button>
+              </div>
+              <el-input v-model="question.title" maxlength="200" placeholder="问题" />
+              <el-input v-model="question.answer" type="textarea" :rows="3" maxlength="2000" placeholder="回答" />
+            </div>
+            <el-button type="primary" plain class="category-guide-add" @click="addGuideQuestion">添加问答</el-button>
+            <div class="admin-row-meta">类目页的「选择该类目前先了解」区块内容。留空则不展示该区块。</div>
+          </div>
+        </el-form-item>
         <el-form-item label="发布状态">
           <el-radio-group v-model="form.status">
             <el-radio value="draft">草稿</el-radio>
@@ -211,6 +225,7 @@ interface Category extends AdminProjectCategoryOption {
   intro: string;
   seo_title: string;
   seo_description: string;
+  guide_questions?: { title: string; answer: string }[];
   project_count: number;
   updated_at: string;
   published_at?: string | null;
@@ -268,7 +283,12 @@ const changePage = (value: number) => {
   loadList();
 };
 
-const defaultForm = () => ({ name: '', slug: '', intro: '', seo_title: '', seo_description: '', status: 'draft' as ProjectCategoryStatus });
+interface GuideQuestion {
+  title: string;
+  answer: string;
+}
+
+const defaultForm = () => ({ name: '', slug: '', intro: '', seo_title: '', seo_description: '', guide_questions: [] as GuideQuestion[], status: 'draft' as ProjectCategoryStatus });
 const form = reactive(defaultForm());
 const formRef = ref<FormInstance>();
 const editorVisible = ref(false);
@@ -292,11 +312,27 @@ const openCreate = () => {
 };
 
 const openEdit = (row: Category) => {
-  const { id, name, slug, intro, seo_title, seo_description, status, published_at } = row;
+  const { id, name, slug, intro, seo_title, seo_description, guide_questions, status, published_at } = row;
   editingId.value = id;
   slugLocked.value = status === 'published' || Boolean(published_at);
-  Object.assign(form, { name, slug, intro, seo_title, seo_description, status });
+  Object.assign(form, {
+    name,
+    slug,
+    intro,
+    seo_title,
+    seo_description,
+    guide_questions: (guide_questions ?? []).map((question) => ({ title: question.title ?? '', answer: question.answer ?? '' })),
+    status,
+  });
   editorVisible.value = true;
+};
+
+const addGuideQuestion = () => {
+  form.guide_questions.push({ title: '', answer: '' });
+};
+
+const removeGuideQuestion = (index: number) => {
+  form.guide_questions.splice(index, 1);
 };
 
 const closeEditor = (done: () => void) => {
