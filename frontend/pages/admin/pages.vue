@@ -126,7 +126,7 @@
           </el-input>
         </el-form-item>
         <el-form-item label="内容" prop="content">
-          <RichEditor v-model="form.content" />
+          <RichEditor ref="bodyEditor" v-model="form.content" body />
         </el-form-item>
         <el-form-item label="封面图片" prop="cover_image">
           <ImageInput v-model="form.cover_image" placeholder="封面图片URL" size-hint="推荐 360×240px (3:2 横向)" context="page-cover" />
@@ -204,6 +204,7 @@ import { useNotify } from '~/composables/useNotify';
 import { formatDateTime } from '~/utils/date';
 import { generateSlugFromText } from '~/utils/slug';
 import ImageInput from '~/components/admin/ImageInput.vue';
+import RichEditor from '~/components/RichEditor.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
@@ -243,6 +244,7 @@ const total = ref(0);
 const drawerVisible = ref(false);
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
+const bodyEditor = ref<InstanceType<typeof RichEditor>>();
 
 const searchQuery = ref('');
 const statusFilter = ref('');
@@ -333,7 +335,7 @@ const openEdit = (row: Page) => {
 
 const handleSave = async () => {
   const valid = await formRef.value?.validate().catch(() => false);
-  if (!valid) return;
+  if (!valid || !await bodyEditor.value?.confirmSave()) return;
 
   const normalizedTags = [...new Set((form.tags ?? []).map(tag => tag.trim()).filter(Boolean))];
   if (normalizedTags.length > 10) {

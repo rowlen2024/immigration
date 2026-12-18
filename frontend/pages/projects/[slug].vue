@@ -349,7 +349,7 @@ interface ApiProject {
   faqs: ApiFAQ[];
   cases: ApiCase[];
   testimonials: ApiTestimonial[];
-  news: ApiNewsPage[];
+  news?: ApiNewsPage[];
   compare_config: ApiCompareConfig | null;
   advantages: ApiAdvantage[];
 }

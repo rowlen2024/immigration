@@ -85,7 +85,7 @@ func publishedLinkSlugs(repo repository.ProjectRepository, slugs []string) (map[
 }
 
 // GetBySlug returns a published project without exposing withdrawn comparison targets.
-func (s *ProjectService) GetBySlug(slug string) (*model.Project, error) {
+func (s *ProjectService) GetBySlug(slug string) (*dto.ProjectPublicDetail, error) {
 	if slug == "" {
 		return nil, errors.New("slug is required")
 	}
@@ -96,12 +96,27 @@ func (s *ProjectService) GetBySlug(slug string) (*model.Project, error) {
 	if !projectVisible(project) {
 		return nil, errors.New("project not found")
 	}
-	project.CompareConfig, err = s.publicCompareConfig(project.CompareConfig)
+	compareConfig, err := s.publicCompareConfig(project.CompareConfig)
 	if err != nil {
 		return nil, fmt.Errorf("failed to check comparison targets: %w", err)
 	}
-	project.CoverImageVariants = ResolveImageVariants(project.CoverImage, UploadContextProject)
-	return project, nil
+	return &dto.ProjectPublicDetail{
+		ID: project.ID, Slug: project.Slug, Name: project.Name,
+		Country: project.Country, FlagEmoji: project.FlagEmoji, Tagline: project.Tagline,
+		InvestmentAmount: project.InvestmentAmount, InvestmentValue: project.InvestmentValue,
+		InvestmentCurrency: project.InvestmentCurrency, ProcessingPeriod: project.ProcessingPeriod,
+		TargetCrowd: project.TargetCrowd, OverviewTitle: project.OverviewTitle, OverviewText: project.OverviewText,
+		PolicyTitle: project.PolicyTitle, PolicyText: project.PolicyText,
+		CostsTotal: project.CostsTotal, CostsNote: project.CostsNote, CtaText: project.CtaText,
+		HeroTitle: project.HeroTitle, HeroDesc: project.HeroDesc, HeroGradient: project.HeroGradient,
+		CoverImage: project.CoverImage, CoverImageVariants: ResolveImageVariants(project.CoverImage, UploadContextProject),
+		SortOrder: project.SortOrder, IsPinned: project.IsPinned, Status: project.Status,
+		CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt,
+		Requirements: project.Requirements, CostItems: project.CostItems, TimelinePhases: project.TimelinePhases,
+		Milestones: project.Milestones, Advantages: project.Advantages, FAQs: project.FAQs,
+		Cases: project.Cases, Testimonials: project.Testimonials, CompareConfig: compareConfig,
+		News: relatedPageCards(project.News),
+	}, nil
 }
 
 // Preserve configuration order without rewriting the stored list. Duplicate

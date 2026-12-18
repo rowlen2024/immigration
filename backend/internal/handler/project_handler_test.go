@@ -188,9 +188,58 @@ func TestProjectHandler_GetProject_Success(t *testing.T) {
 		t.Errorf("expected status 200, got %d, body: %s", w.Code, w.Body.String())
 	}
 
-	var resp dto.Response
+	var resp struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("failed to unmarshal response: %v", err)
+	}
+	if resp.Data["news"] != nil || string(resp.Data["name"]) != `"Test Project"` {
+		t.Fatalf("expected a project without a news key: %s", w.Body.String())
+	}
+}
+
+func TestProjectHandler_PublicNewsCards(t *testing.T) {
+	// Use a full model so the response stays bounded even if a preload changes.
+	news := make([]model.Page, 8)
+	for i := range news {
+		news[i] = model.Page{
+			ID: uint64(i + 1), Title: "Article", Slug: "news", Status: "published",
+			Content: "full article", MetaDescription: "metadata", CreatedAt: time.Unix(1000, 0),
+		}
+	}
+	news[0].CoverImage = "/uploads/article.png"
+	repo := &handlerMockProjectRepo{findBySlug: func(slug string) (*model.Project, error) {
+		return &model.Project{ID: 1, Slug: slug, Status: 1, News: news}, nil
+	}}
+	h := &Handler{svc: &service.Service{Project: service.NewProjectService(repo, nil)}}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = makeGetRequest("/api/v1/projects/news-demo")
+	c.Params = gin.Params{{Key: "slug", Value: "news-demo"}}
+	h.GetProject(c)
+
+	var response struct {
+		Data struct {
+			News []map[string]json.RawMessage `json:"news"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil || w.Code != http.StatusOK || len(response.Data.News) != len(news) {
+		t.Fatalf("expected all cards for client-side pagination: %v, %s", err, w.Body.String())
+	}
+	for i, card := range response.Data.News {
+		fields := []string{"id", "title", "slug", "cover_image", "created_at"}
+		if i == 0 {
+			fields = append(fields, "cover_image_variants")
+		}
+		if len(card) != len(fields) {
+			t.Fatalf("unexpected fields in card %d: %s", i, card)
+		}
+		for _, key := range fields {
+			if card[key] == nil {
+				t.Errorf("card %d is missing %s", i, key)
+			}
+		}
 	}
 }
 

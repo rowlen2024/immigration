@@ -144,6 +144,11 @@ async function checkArticleNavigation(base) {
       })
       const initial = await page.goto(base + '/pages/browser-news', { waitUntil: 'networkidle' })
       assert(!(await initial.text()).includes('excluded-field'))
+      const adminStyles = await page.evaluate(() => Array.from(document.styleSheets)
+        .filter(sheet => !sheet.href || new URL(sheet.href).origin === location.origin)
+        .some(sheet => Array.from(sheet.cssRules).some(rule =>
+          rule.selectorText === '.admin-layout' || rule.selectorText === '.el-table__inner-wrapper')))
+      assert.equal(adminStyles, false, '公开文章不应加载后台主题或整套 Element Plus 样式')
       await page.locator('.related-card[href="/projects/project-101"]').waitFor()
       assert.deepEqual(requests, [], '接管 SSR 结果时重复请求相关文章')
       await page.locator('.related-item[href="/pages/related"]').click()

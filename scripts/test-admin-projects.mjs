@@ -50,8 +50,16 @@ async function checkLogin() {
     return ok({})
   })
   await page.goto(base + path)
+  await page.waitForURL(base + '/admin/login')
+  // 从别的后台页面跳转时可能残留弹窗的样式。刷新后单独验证无布局的登录页。
+  await page.reload()
   await page.getByPlaceholder('请输入用户名').fill('local-user')
   await page.getByPlaceholder('请输入密码').fill('local-test-only')
+  // 缺少组件库样式时表单仍然可以提交，必须检查生产构建的实际渲染。
+  const input = page.locator('.login-card .el-input__wrapper').first()
+  assert.notEqual(await input.evaluate(el => getComputedStyle(el).boxShadow), 'none', '登录输入框缺少 Element Plus 样式')
+  assert.match(await page.locator('.login-btn').evaluate(el => getComputedStyle(el).display),
+    /^(inline-)?flex$/, '登录按钮缺少 Element Plus 样式')
   await page.locator('.login-btn').click()
   await page.waitForURL(base + '/admin', { waitUntil: 'networkidle' })
   assert.deepEqual(authorizations, ['Bearer local-fixture'])
@@ -128,11 +136,18 @@ async function checkNoAccess() {
 
 async function checkReadOnly() {
   const { page, calls, tab, button, visible } = await scenario(['projects:read'])
+  const table = page.locator('.el-table__inner-wrapper').first()
+  await table.waitFor()
+  assert.equal(await table.evaluate(el => getComputedStyle(el).display), 'flex', '直接进入项目管理时表格缺少组件样式')
   await button('查看').first().click()
   await tab('申请条件').waitFor()
+  const drawer = page.getByRole('dialog', { name: '查看项目' })
+  assert.equal(await drawer.evaluate(el => getComputedStyle(el.closest('.el-overlay')).position),
+    'fixed', '抽屉遮罩没有覆盖视口')
   assert.equal(await button('新建项目').count(), 0)
   assert.equal(await button('保存').count(), 0)
-  assert.equal(await page.getByRole('textbox', { name: '项目名称', exact: true }).isDisabled(), true)
+  // 必填标记由 Element Plus 的 CSS 生成，Chrome 会把星号计入可访问名称。
+  assert.equal(await page.getByRole('textbox', { name: /^\*?\s*项目名称$/ }).isDisabled(), true)
   for (const name of ['成功案例', '客户评价', '资讯']) assert.equal(await tab(name).count(), 0)
   assert.equal(calls.some(({ api }) => /^projects\/\d+\//.test(api)), false)
   await tab('申请条件').click()
@@ -184,7 +199,8 @@ async function checkEditing() {
   const queries = () => calls.filter(({ api }) => api === 'projects/options').map(({ query }) => query)
   assert.equal(queries().length, 0)
   const select = page.getByRole('combobox', { name: '选择对比项目' })
-  await select.click()
+  // 未激活的搜索输入框会收窄，点击用户看到的多选框打开选项。
+  await page.locator('.el-select__wrapper').filter({ has: select }).click()
   await page.getByRole('option', { name: '测试项目1', exact: true }).waitFor()
   await page.locator('.el-select-dropdown:visible .el-pager').getByText('26', { exact: true }).click()
   await page.getByRole('option', { name: '测试项目501', exact: true }).click()

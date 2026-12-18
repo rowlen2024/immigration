@@ -10,6 +10,13 @@ type MediaRepo struct {
 	db *gorm.DB
 }
 
+// Include soft-deleted originals so a backfill cannot replace a recoverable file.
+func (r *MediaRepo) FindAllOriginalFilenames() ([]string, error) {
+	var names []string
+	err := r.db.Unscoped().Model(&model.Media{}).Pluck("filename", &names).Error
+	return names, err
+}
+
 func (r *MediaRepo) FindAll(filter MediaFilter) ([]model.Media, int64, error) {
 	var media []model.Media
 	var total int64

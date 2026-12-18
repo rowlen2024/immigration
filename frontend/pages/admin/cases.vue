@@ -109,7 +109,7 @@
           <el-input v-model="form.processing_period" placeholder="如：28个月" />
         </el-form-item>
         <el-form-item label="内容" prop="content">
-          <RichEditor v-model="form.content" />
+          <RichEditor ref="bodyEditor" v-model="form.content" body />
         </el-form-item>
         <el-form-item label="排序" prop="sort_order">
           <el-input-number v-model="form.sort_order" :min="0" />
@@ -168,6 +168,7 @@ const projects = ref<{ id: string; name: string }[]>([]);
 const drawerVisible = ref(false);
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
+const bodyEditor = ref<InstanceType<typeof RichEditor>>();
 
 const searchQuery = ref('');
 
@@ -253,7 +254,7 @@ const openEdit = (row: CaseItem) => {
 
 const handleSave = async () => {
   const valid = await formRef.value?.validate().catch(() => false);
-  if (!valid) return;
+  if (!valid || !await bodyEditor.value?.confirmSave()) return;
 
   saving.value = true;
   try {

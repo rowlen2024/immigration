@@ -30,6 +30,9 @@ export default defineNuxtConfig({
   },
 
   experimental: {
+    // Nuxt 4.7 提前解析组件后，@element-plus/nuxt 1.1.5 无法识别模板里的组件，
+    // 会漏掉表格、弹窗等按需样式。升级模块时用后台浏览器回归验证后再移除。
+    compilerComponentResolution: false,
     appManifest: false,
     // 数据随 HTML 一起返回，避免为 _payload.json 再渲染一遍。
     payloadExtraction: false,

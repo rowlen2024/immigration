@@ -58,4 +58,5 @@ if (args.includes('--build') || browser) {
 if (browser) {
   run('.', process.execPath, 'scripts/test-admin-projects.mjs')
   run('.', process.execPath, 'scripts/test-project-compare.mjs')
+  run('.', process.execPath, 'scripts/test-rich-editor.mjs')
 }

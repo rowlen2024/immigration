@@ -648,7 +648,7 @@
             <el-input v-model="subForm.processing_period" />
           </el-form-item>
           <el-form-item label="内容" prop="content">
-            <RichEditor v-model="subForm.content" />
+            <RichEditor ref="bodyEditor" v-model="subForm.content" body />
           </el-form-item>
           <el-form-item label="封面图片" prop="photo_url">
             <ImageInput v-model="subForm.photo_url" placeholder="图片 URL 或上传" size-hint="推荐 800×450px (16:9 横向)" context="project" />
@@ -938,6 +938,7 @@ const subSaving = ref(false);
 const subType = ref<SubType>('requirement');
 const subEditingId = ref<number | null>(null);
 const subFormRef = ref<FormInstance>();
+const bodyEditor = ref<InstanceType<typeof RichEditor>>();
 const subForm = reactive<Record<string, any>>({});
 const subDialogTitle = computed(() => {
   const prefix = subEditingId.value ? '编辑' : '新增';
@@ -1214,6 +1215,7 @@ const canWriteSubType = (type: SubType) => {
 const handleSubSave = async () => {
   if (!editingId.value || !canWriteSubType(subType.value)) return;
   const session = drawerSession;
+  if (subType.value === 'caseItem' && (!await bodyEditor.value?.confirmSave() || session !== drawerSession)) return;
   const tab = subTabs[subType.value];
   const id = subEditingId.value;
   subSaving.value = true;

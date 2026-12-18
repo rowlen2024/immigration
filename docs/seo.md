@@ -15,7 +15,11 @@
 | 首选域名 | `canonical_base` | 留空时用前端配置的站点域名。修改域名时一并检查 sitemap 和 robots.txt |
 | 项目类目 | `intro`、`guide_questions` | 在类目编辑页维护。核对已发布的关联项目及问答展示 |
 
-文章正文从 H2 开始分节，保留清晰的标题层次，让模板提供页面主标题。检查首屏只有一个主标题、内链可用、链接属性符合编辑意图。避免为了凑字数加入重复关键词。标题与描述的长度提示供编辑参考，验收时以准确描述该页内容为准。参见 Google 的[标题建议](https://developers.google.com/search/docs/appearance/title-link)和[摘要说明](https://developers.google.com/search/docs/appearance/snippet)。
+文章和案例由模板提供页面主标题。[正文编辑器](../frontend/components/RichEditor.vue)提供 H2 和 H3，粘贴的 H1 自动转成 H2，应用源码时会阻止增加 H1 数量。历史正文中的 H1 保留并提示，保存时需要确认。源码修改先应用或取消，再保存表单。此限制仅在编辑器生效，不会批量修改历史内容。
+
+[站内链接](../frontend/utils/internal-link.ts)包括相对地址、锚点、官网主域名和 www 地址。编辑器不再为内链默认添加 `nofollow`，作者明确填写的属性会保留。保存后核对页面主标题数量、链接目标和 `rel`。标题与描述的长度提示供编辑参考，验收时以准确描述该页内容为准。参见 Google 的[标题建议](https://developers.google.com/search/docs/appearance/title-link)和[摘要说明](https://developers.google.com/search/docs/appearance/snippet)。
+
+旧图缺少缩略图时先做[图片回填预演](media-variants.md#历史图片补生成)。WebP、站点地图监测、百度增量推送和首屏性能见[后续待办](todo.md)。
 
 ## 页面和收录范围
 
@@ -35,6 +39,7 @@ node scripts/test-nginx.mjs
 ```
 
 - [SSR 检查](../scripts/test-ssr.mjs) 核对文章首屏、项目上下架、JSON 数据源与 XML 成品。源接口可用和最终 XML 正确需分别验证。
+- 本机有 Chrome 时加上 `--browser` 运行 `node scripts/check.mjs --build --browser`，覆盖[项目资讯分页](../scripts/test-project-compare.mjs)和[编辑器保存内容](../scripts/test-rich-editor.mjs)。
 - [Nginx 检查](../scripts/test-nginx.mjs) 验证代理响应头。直连前端时由 [Nitro](../frontend/server/middleware/security-headers.ts) 提供保护。经 [Nginx](../nginx/nginx.conf) 时，由入口统一输出同名安全头。上传路径还要保留图片缓存头。
 
 ## 发布后验收

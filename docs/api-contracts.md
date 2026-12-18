@@ -80,6 +80,7 @@
 | `/navigation`、`/admin/navigation` | 返回树。公开导航接受 `position=header`（默认）或 `footer` |
 | `/project-categories`、`/project-categories/:slug`、`/project-regions` | 已发布类目列表、含项目卡片的详情、按项目 `ids` 批量查询地区。见[地区与类目](project-region-navigation.md) |
 | `/search?q=…` | `q` 必填，返回 `data.faqs` 与 `data.pages` |
+| [`/projects/:slug`](../backend/internal/dto/project_detail.go) | `news` 包含全部已发布且未删除的关联资讯，按 `sort_order ASC, id DESC` 排序，空时省略。每项仅含 `id`、`title`、`slug`、`cover_image`、`created_at` 和可选的 `cover_image_variants`。官网每页显示 6 条，翻页无需请求。正文从 `/pages/*slug` 读取，后台项目资讯接口保持原有返回结构 |
 | `/pages/*slug`、`/admin/pages/preview?slug=…` | 公开详情使用路径，支持多段 slug，仅查询已发布页面。后台预览使用查询参数，需 `pages:read`，可读取草稿 |
 | `/related-pages?slug=…` | 当前页须为已发布资讯。[推荐查询](../backend/internal/repository/page_repo.go)先找关联同一项目的资讯，再用匹配标签和其他资讯依次补足，排除当前页和重复项，最多 4 条 |
 

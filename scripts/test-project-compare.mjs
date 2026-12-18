@@ -25,6 +25,10 @@ const comparison = {
   ],
 }
 const relatedCase = { id: 1, name: '客户案例', slug: 'client', project: projects[1], content: '<p>申请经过</p>' }
+const news = Array.from({ length: 8 }, (_, i) => ({
+  id: i + 1, title: '资讯 ' + (i + 1), slug: 'fixture-news-' + (i + 1),
+  cover_image: '', created_at: '2026-11-01T12:00:00Z',
+}))
 const fixtures = {
   cases: [relatedCase],
   'cases/client': relatedCase,
@@ -35,6 +39,7 @@ const fixtures = {
   'projects/compare': comparison,
   projects,
   ...Object.fromEntries(projects.map(p => ['projects/' + p.slug, p])),
+  'projects/alpha': { ...projects[0], news },
 }
 const versions = (params, updated = false) => Object.fromEntries(
   (params.get('keys') || '').split(',').map(key => [key, updated && key === 'public:compare:alpha:beta' ? 'v2' : 'v1']),
@@ -100,6 +105,7 @@ async function check(viewport) {
   const page = await browser.newPage({ viewport, hasTouch: mobile, isMobile: mobile, serviceWorkers: 'block' })
   const errors = []
   const clientQueries = []
+  let detailRequests = 0
   let updated = false
   page.setDefaultTimeout(10000)
   page.on('pageerror', error => errors.push(error.message))
@@ -109,6 +115,7 @@ async function check(viewport) {
   await page.route('**/*', route => {
     const { origin, pathname, searchParams } = new URL(route.request().url())
     if (origin !== base) return route.abort()
+    if (pathname === '/api/v1/projects/alpha') detailRequests++
     if (updated && pathname === '/api/v1/public-versions') {
       return route.fulfill({ json: { code: 200, data: versions(searchParams, true) } })
     }
@@ -171,7 +178,21 @@ async function check(viewport) {
     assert.deepEqual(await texts('#compare .compare-value'), ['100 万元', '200 万元', '3 个月', '6 个月'])
   }
   await checkWidth()
+  // 全部卡片共用详情响应，SSR 只渲染第一页，翻页时不重新请求详情。
+  assert(html.includes('/pages/fixture-news-6') && !html.includes('/pages/fixture-news-7'))
+  const titles = news.map(n => n.title)
+  const requestsBeforePaging = detailRequests
+  assert.deepEqual(await texts('#news .news-title'), titles.slice(0, 6))
+  await click(page.locator('#news .pg-btn').last())
+  await page.locator('#news a[href="/pages/fixture-news-8"]').waitFor()
+  assert.deepEqual(await texts('#news .news-title'), titles.slice(6))
+  assert.equal((await texts('#news .news-date')).length, 2)
+  await click(page.locator('#news .pg-btn').first())
+  await page.locator('#news a[href="/pages/fixture-news-1"]').waitFor()
+  assert.deepEqual(await texts('#news .news-title'), titles.slice(0, 6))
+  assert.equal(detailRequests, requestsBeforePaging)
   await open('/projects/beta')
+  assert.equal(await page.locator('#news').count(), 0)
   assert.equal(await page.locator('#compare').count(), 0)
   assert(queries.every(q => q.slugs === 'alpha,beta'), '不足两项时不应请求对比数据')
 

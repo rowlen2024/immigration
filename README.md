@@ -62,11 +62,12 @@ npm run dev
 | --- | --- | --- |
 | 根目录 | `node scripts/check.mjs` | 检查文档与迁移路径，后端编译、无库测试、前端类型检查 |
 | 根目录 | `node scripts/check.mjs --install --build` | 重新安装前端依赖并完成上述检查，随后构建及独立 SSR 冒烟 |
-| 根目录 | `node scripts/check.mjs --browser` | 基础校验、构建、SSR、文章跳转、咨询防重复提交、后台登录与项目管理、桌面和手机对比回归 |
+| 根目录 | `node scripts/check.mjs --browser` | 基础校验、构建、SSR、文章跳转、咨询防重复提交、后台登录与项目管理、富文本编辑、资讯分页、桌面和手机对比回归 |
 | 根目录 | `node scripts/test-ssr.mjs --browser` | 用已构建产物测试 SSR、站点地图、文章结构化数据、缓存、文章推荐和咨询表单 |
 | 根目录 | `node scripts/test-nginx.mjs` | 用 Docker、OpenSSL 和模拟上游校验 Nginx 配置、安全头及上传缓存。CI 单独执行 |
-| 根目录 | `node scripts/test-project-compare.mjs` | 用已构建产物测试详情内嵌表、对比栏、两种对比地址、刷新与重试 |
-| 根目录 | `node scripts/test-admin-projects.mjs` | 用本机 Chrome 和模拟接口验证权限、跨页选择及迟到响应。先构建前端 |
+| 根目录 | `node scripts/test-project-compare.mjs` | 用已构建产物测试项目资讯分页、详情内嵌表、对比栏、两种对比地址、刷新与重试 |
+| 根目录 | `node scripts/test-rich-editor.mjs` | 用已构建产物测试正文标题、链接属性、源码编辑与保存 |
+| 根目录 | `node scripts/test-admin-projects.mjs` | 用本机 Chrome 和模拟接口验证登录页、后台表格与抽屉样式、权限、跨页选择及迟到响应。先构建前端 |
 | 根目录 | `node scripts/test-mysql.mjs 8.4` | Docker 临时库集成测试，也可指定 `8.0` 或 `upgrade` |
 | 根目录 | `node scripts/release-check.mjs --template` | 使用生产示例变量检查部署配置、镜像及外部卷声明，无需连接服务器 |
 | `backend/` | `go build ./...`、`go test -count=1 ./...` | 构建并测试，未配置 DSN 时跳过数据库用例 |
@@ -88,6 +89,6 @@ npm run dev
 | 维护官网与后台交互 | [页面](frontend/pages) · [公共逻辑](frontend/composables) · [官网组件](docs/public-ui.md) · [后台分页多选](docs/admin-paginated-select.md) |
 | 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
 | 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |
-| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) |
+| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [SEO 与公开接口待办](docs/todo.md) |
 | 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) |
 | 协作开发 | [项目工作规则](AGENTS.md) · [Claude Code 入口](CLAUDE.md) |

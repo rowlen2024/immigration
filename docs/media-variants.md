@@ -29,23 +29,25 @@
 
 ## 历史图片补生成
 
-先核对数据库和上传目录，备份数据。以下命令在 `backend/` 执行，第一条显示帮助，第二条会写文件并尝试更新对应的 `media.variants`。
+先在 `backend/` 执行只读预演，检查数据库连接目标和当前工作目录下的 `uploads/`。预演读取引用、文件状态和命名冲突，不执行迁移、不写入数据库或图片，也不解码原图。旧版本若没有 `--dry-run` 参数，先升级工具。
 
 ```bash
 go run ./cmd/server generate-variants --help
-go run ./cmd/server generate-variants
+go run ./cmd/server generate-variants --dry-run
 ```
 
-使用[镜像版部署](../DEPLOY.md)时，先确认运行中的 MySQL 挂载外部卷 `immigration_mysql84_data`，并备份数据库和宿主机目录 `/root/workspace/immigration/uploads`。该目录在后端容器内为 `/app/uploads`。在服务器上执行以下命令。
+使用[镜像版部署](../DEPLOY.md)时，确认 MySQL 挂载外部卷 `immigration_mysql84_data`，宿主机的 `/root/workspace/immigration/uploads` 对应后端容器内的 `/app/uploads`。在服务器上预演。
 
 ```bash
 cd /root/workspace/immigration &&
-  docker compose -f docker-compose.yml exec backend /app/server generate-variants
+  docker compose -f docker-compose.yml exec backend /app/server generate-variants --dry-run
 ```
 
-[命令](../backend/cmd/server/generate.go) 从项目、案例、页面、律师、评价的图片字段以及部分富文本和首页配置中查找引用。只处理本地存在的文件，按文件名去重。它不会遍历整个媒体库。首页配置里的引用依靠文本解析，需单独抽查轮播、二维码等图片。
+[回填工具](../backend/cmd/server/generate.go)扫描项目、案例、页面、律师、评价的图片字段，解析案例和页面正文的 `img src` 及首页和站点配置 JSON。只处理 `/uploads/` 直接下的文件，支持官网 www 和裸域的同站地址。未引用的媒体原图仅用于防止覆盖。相同文件的兼容规格合并生成，同名规格的裁剪规则冲突或目标占用原图文件名时，该图报错并跳过。
 
-默认跳过规格文件齐全的图片，缺任一规格时重新生成该用途的整套文件。`--force` 会覆盖已有变体。检查输出汇总、失败项和数据库更新结果，切勿根据历史图片数量判断是否完成。
+预演中 `PLAN` 表示需要补图，`SKIP` 表示已有完整文件或格式不支持（如 SVG、ICO），`MISSING` 表示找不到原图。逐项核对缺失和冲突，备份数据库和上传目录后，去掉 `--dry-run` 才会写入。避免与上传、清理或其他回填并行执行。
+
+默认仅补缺失或零字节变体，保留非空文件。需要重建整套变体时先用 `--dry-run --force` 预演。正式生成后更新已登记媒体的 `variants`，保留其他已登记规格。没有媒体记录的历史图片仅写文件。查询或处理失败返回非零状态，单图写入出错时尝试恢复原文件，已成功处理的其他图片会保留。检查 `FAIL`、`MISSING` 及可能遗留的 `.variants-*` 目录，抽查数据库记录和真实页面。
 
 ## 删除与清理
 

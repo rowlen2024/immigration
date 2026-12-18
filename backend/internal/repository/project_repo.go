@@ -35,7 +35,11 @@ func (r *ProjectRepo) withAssociations(db *gorm.DB, scope preloadScope) *gorm.DB
 
 	if scope == preloadDetail {
 		db = db.
-			Preload("News", func(db *gorm.DB) *gorm.DB { return publicPages(sorted(db)) }).
+			Preload("News", func(db *gorm.DB) *gorm.DB {
+				// 详情只展示资讯卡片。保留关联主键和完整排序，分页由官网处理。
+				return sorted(db).Where("pages.status = ?", "published").
+					Select("pages.id", "pages.title", "pages.slug", "pages.cover_image", "pages.created_at")
+			}).
 			Preload("CompareConfig").
 			Preload("Testimonials", sorted)
 	}

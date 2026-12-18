@@ -73,7 +73,10 @@ func (s *PageService) GetRelatedBySlug(slug string) ([]dto.RelatedPage, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get related pages: %w", err)
 	}
+	return relatedPageCards(pages), nil
+}
 
+func relatedPageCards(pages []model.Page) []dto.RelatedPage {
 	items := make([]dto.RelatedPage, 0, len(pages))
 	for _, page := range pages {
 		items = append(items, dto.RelatedPage{
@@ -85,7 +88,7 @@ func (s *PageService) GetRelatedBySlug(slug string) ([]dto.RelatedPage, error) {
 			CreatedAt:          page.CreatedAt,
 		})
 	}
-	return items, nil
+	return items
 }
 
 // List returns pages with optional filtering and pagination.

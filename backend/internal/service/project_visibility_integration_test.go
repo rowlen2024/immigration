@@ -52,16 +52,36 @@ func TestPublicProjectsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Public preloads must not reintroduce a hidden project via the old article field.
+	// Public cards must not load article bodies or expose a legacy link to a hidden project.
 	pages := []model.Page{
-		{Title: "public news", Slug: prefix + "-news", Status: "published", ProjectID: &draft.ID},
+		{Title: "public news", Slug: prefix + "-news", Status: "published", ProjectID: &draft.ID,
+			Content: "full article", MetaTitle: "metadata", Tags: []string{"tag"}, CoverImage: "/uploads/news.png"},
 		{Title: "draft news", Slug: prefix + "-secret", Status: "draft"},
+		{Title: "same order", Slug: prefix + "-newer", Status: "published"},
+		{Title: "last", Slug: prefix + "-last", Status: "published", SortOrder: 2},
+		{Title: "deleted news", Slug: prefix + "-deleted", Status: "published"},
 	}
 	if err := tx.Create(&pages).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := repos.Project.AddNews(a.ID, []uint64{pages[0].ID, pages[1].ID}); err != nil {
+	if err := repos.Project.AddNews(a.ID, []uint64{pages[0].ID, pages[1].ID, pages[2].ID, pages[3].ID, pages[4].ID}); err != nil {
 		t.Fatal(err)
+	}
+	if err := tx.Delete(&pages[4]).Error; err != nil {
+		t.Fatal(err)
+	}
+	detail, err := repos.Project.FindPublishedBySlug(a.Slug)
+	if err != nil || len(detail.News) != 3 {
+		t.Fatalf("project news preload: %v, %v", detail, err)
+	}
+	if page := detail.News[1]; page.ID != pages[0].ID || page.Content != "" || page.MetaTitle != "" || page.ProjectID != nil || len(page.Tags) != 0 {
+		t.Fatalf("public news loaded full page: %+v", page)
+	}
+	adminNews, err := svc.Project.ListNews(a.ID)
+	if err != nil || len(adminNews) != 4 ||
+		!slices.ContainsFunc(adminNews, func(p model.Page) bool { return p.ID == pages[0].ID && p.Content == "full article" }) ||
+		!slices.ContainsFunc(adminNews, func(p model.Page) bool { return p.ID == pages[1].ID && p.Status == "draft" }) {
+		t.Fatalf("admin news lost article data or drafts: %+v, %v", adminNews, err)
 	}
 	slugs := []string{b.Slug, draft.Slug, removed.Slug, a.Slug}
 	raw, err := json.Marshal(slugs)
@@ -110,8 +130,12 @@ func TestPublicProjectsMySQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(p.News) != 1 || p.News[0].ID != pages[0].ID || p.News[0].ProjectID != nil {
+		if len(p.News) != 3 || p.News[0].ID != pages[2].ID || p.News[1].ID != pages[0].ID || p.News[2].ID != pages[3].ID {
 			t.Fatalf("unexpected public news: %+v", p.News)
+		}
+		if card := p.News[1]; card.Title != pages[0].Title || card.Slug != pages[0].Slug || card.CreatedAt.IsZero() ||
+			card.CoverImage != pages[0].CoverImage || card.CoverImageVariants["thumb"].URL != "/uploads/news_thumb.jpg" {
+			t.Fatalf("incomplete public card: %+v", card)
 		}
 		var got []string
 		if p.CompareConfig != nil {

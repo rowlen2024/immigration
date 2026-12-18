@@ -126,7 +126,12 @@ func GenerateVariantsForContext(savePath, baseName, context string) (map[string]
 	if !ok {
 		specs = contextSpecs[UploadContextGeneral]
 	}
+	return GenerateVariantFiles(savePath, baseName, "./uploads", specs)
+}
 
+// GenerateVariantFiles lets the backfill command stage a complete set of
+// variants before replacing any files served from /uploads.
+func GenerateVariantFiles(savePath, baseName, dir string, specs []VariantSpec) (map[string]string, error) {
 	img, err := imaging.Open(savePath, imaging.AutoOrientation(true))
 	if err != nil {
 		return nil, fmt.Errorf("GenerateVariantsForContext: open: %w", err)
@@ -145,7 +150,7 @@ func GenerateVariantsForContext(savePath, baseName, context string) (map[string]
 		}
 
 		filename := baseName + "_" + spec.Name + ".jpg"
-		variantPath := filepath.Join("./uploads", filename)
+		variantPath := filepath.Join(dir, filename)
 
 		f, err := os.Create(variantPath)
 		if err != nil {
@@ -155,7 +160,9 @@ func GenerateVariantsForContext(savePath, baseName, context string) (map[string]
 			f.Close()
 			return nil, fmt.Errorf("GenerateVariantsForContext: encode %s: %w", spec.Name, err)
 		}
-		f.Close()
+		if err := f.Close(); err != nil {
+			return nil, fmt.Errorf("GenerateVariantFiles: close %s: %w", spec.Name, err)
+		}
 
 		variants[spec.Name] = "/uploads/" + filename
 	}

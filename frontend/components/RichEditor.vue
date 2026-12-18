@@ -13,9 +13,16 @@
         v-html="btn.icon"
       />
       <span class="toolbar-divider" />
-      <button type="button" class="toolbar-btn" title="源码" @click="toggleSource">
+      <button type="button" class="toolbar-btn" title="源码" @click="openSource">
         &lt;/&gt;
       </button>
+    </div>
+    <div v-if="sourceMode" class="editor-toolbar">
+      <el-button size="small" type="primary" native-type="button" @click="applySource">应用源码</el-button>
+      <el-button size="small" native-type="button" @click="sourceMode = false">取消修改</el-button>
+    </div>
+    <div v-if="body && hasMainHeading" class="heading-hint" role="status">
+      页面模板已有主标题。请将正文中的 H1 调整为 H2 或 H3。
     </div>
 
     <!-- Editor content -->
@@ -24,7 +31,9 @@
     <!-- Source mode textarea -->
     <textarea
       v-show="sourceMode"
+      ref="sourceInput"
       v-model="sourceHtml"
+      aria-label="正文源码"
       class="editor-source"
       rows="16"
     />
@@ -58,6 +67,7 @@
 </template>
 
 <script setup lang="ts">
+import { ElMessage } from 'element-plus';
 import { EditorContent, useEditor } from '@tiptap/vue-3';
 import { type Editor } from '@tiptap/core';
 import { Blockquote } from '@tiptap/extension-blockquote';
@@ -88,30 +98,75 @@ import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
 import { UndoRedo } from '@tiptap/extensions';
 import { common, createLowlight } from 'lowlight';
 import { linkRelAttrs } from '~/utils/internal-link';
+import { useNotify } from '~/composables/useNotify';
 
 const lowlight = createLowlight(common);
 
-const props = defineProps<{ modelValue: string }>();
+const props = defineProps<{ modelValue: string; body?: boolean }>();
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>();
 
+const notify = useNotify();
 const imageInput = ref<HTMLInputElement>();
+const sourceInput = ref<HTMLTextAreaElement>();
 const sourceMode = ref(false);
 const sourceHtml = ref('');
+const mainHeadingTag = /<h1[\s/>]/i;
+const hasMainHeading = computed(() => mainHeadingTag.test(sourceMode.value ? sourceHtml.value : props.modelValue));
 
 const tablePicker = reactive({ visible: false, x: 0, y: 0, rows: 3, cols: 3 });
 
+// 工具栏、粘贴、URL 自动识别和源码回读共用链接规则。保留 Tiptap 自带的 URI 校验。
+const editorLink = Link.extend({
+  addAttributes() {
+    return { ...this.parent?.(), id: { default: null } };
+  },
+  renderHTML(args) {
+    const attrs = args.HTMLAttributes;
+    return this.parent!({ ...args, HTMLAttributes: { ...attrs, ...linkRelAttrs(attrs.href, attrs) } });
+  },
+}).configure({ HTMLAttributes: { target: null, rel: null } });
+
+// 正文只能创建 H2、H3。单独识别旧 H1，避免打开或保存旧记录时丢失标题与锚点。
+const levels: (1 | 2 | 3)[] = props.body ? [2, 3] : [1, 2, 3];
+const bodyHeading = Heading.extend({
+  addAttributes() {
+    return { ...this.parent?.(), id: { default: null } };
+  },
+  parseHTML() {
+    return [...(this.parent?.() ?? []), { tag: 'h1', attrs: { level: 1 } }];
+  },
+  renderHTML(args) {
+    if (args.node.attrs.level === 1) return ['h1', args.HTMLAttributes, 0];
+    return this.parent!(args);
+  },
+}).configure({ levels });
+
 const editor = useEditor({
   content: props.modelValue,
+  editorProps: {
+    transformPastedHTML(html) {
+      if (!props.body || !mainHeadingTag.test(html)) return html;
+      const template = document.createElement('template');
+      template.innerHTML = html;
+      const headings = template.content.querySelectorAll('h1');
+      for (const heading of headings) {
+        const section = document.createElement('h2');
+        for (const attribute of heading.attributes) section.setAttribute(attribute.name, attribute.value);
+        section.append(...heading.childNodes);
+        heading.replaceWith(section);
+      }
+      if (headings.length) ElMessage.info('已将粘贴内容的 H1 调整为 H2');
+      return template.innerHTML;
+    },
+  },
   extensions: [
     Document,
     Paragraph,
     Text,
     Bold,
     Italic,
-    Link,
-    // 标题层级完全交由运营在后台选择（与主干一致）。
-    // 生产代码不做标题降级/提升，正文写什么层级就渲染什么层级。
-    Heading.configure({ levels: [1, 2, 3] }),
+    editorLink,
+    props.body ? bodyHeading : Heading.configure({ levels }),
     Blockquote,
     BulletList,
     OrderedList,
@@ -178,18 +233,8 @@ const openImageUpload = () => {
 };
 
 const openLinkDialog = () => {
-  const url = window.prompt('链接地址 (https://...)');
-  if (url) {
-    // SEO：站内链接保持可传递权重，外链才补 nofollow + noopener。
-    //
-    // ⚠️ 不能用 location.origin 判断站内：后台跑在 admin.northstarvisa.com，
-    //    官网是 www.northstarvisa.com，粘贴的官网绝对链接会被误判成外链。
-    //    统一走 utils/internal-link.ts 按主域名判定。
-    editor.value?.chain().focus().setLink({
-      href: url,
-      ...linkRelAttrs(url),
-    }).run();
-  }
+  const href = window.prompt('链接地址 (https://...)')?.trim();
+  if (href) editor.value?.chain().focus().setLink({ href }).run();
 };
 
 const openYoutubeDialog = () => {
@@ -214,15 +259,45 @@ const insertTable = (rows: number, cols: number) => {
   tablePicker.visible = false;
 };
 
-const toggleSource = () => {
-  if (sourceMode.value) {
-    editor.value?.commands.setContent(sourceHtml.value, { emitUpdate: false });
-    sourceMode.value = false;
-  } else {
-    sourceHtml.value = editor.value?.getHTML() ?? '';
-    sourceMode.value = true;
-  }
+const openSource = async () => {
+  sourceHtml.value = editor.value?.getHTML() ?? '';
+  sourceMode.value = true;
+  await nextTick();
+  sourceInput.value?.focus();
 };
+
+const applySource = () => {
+  const ed = editor.value;
+  if (!ed) return;
+  if (ed.getHTML() === sourceHtml.value) {
+    sourceMode.value = false;
+    return;
+  }
+  if (props.body && hasMainHeading.value) {
+    const template = document.createElement('template');
+    template.innerHTML = sourceHtml.value;
+    if (template.content.querySelectorAll('h1').length > ed.view.dom.querySelectorAll('h1').length) {
+      ElMessage.warning('正文不能新增 H1，请改用 H2 或 H3');
+      sourceInput.value?.focus();
+      return;
+    }
+  }
+  ed.commands.setContent(sourceHtml.value, { emitUpdate: false });
+  emit('update:modelValue', ed.getHTML());
+  sourceMode.value = false;
+};
+
+const confirmSave = async () => {
+  if (sourceMode.value) {
+    ElMessage.warning('请先应用或取消源码修改');
+    sourceInput.value?.focus();
+    return false;
+  }
+  if (!props.body || !hasMainHeading.value) return true;
+  return notify.confirm('正文中仍有 H1，确定保留并保存吗？', '检查正文标题').then(() => true, () => false);
+};
+
+defineExpose({ confirmSave });
 
 type EditorInstance = Editor | undefined;
 
@@ -252,24 +327,12 @@ const toolbarButtons: ToolbarButton[] = [
     action: (e) => e?.chain().focus().toggleUnderline().run(),
     isActive: (e) => e?.isActive('underline') ?? false,
   },
-  {
-    title: '标题1',
-    icon: 'H1',
-    action: (e) => e?.chain().focus().toggleHeading({ level: 1 }).run(),
-    isActive: (e) => e?.isActive('heading', { level: 1 }) ?? false,
-  },
-  {
-    title: '标题2',
-    icon: 'H2',
-    action: (e) => e?.chain().focus().toggleHeading({ level: 2 }).run(),
-    isActive: (e) => e?.isActive('heading', { level: 2 }) ?? false,
-  },
-  {
-    title: '标题3',
-    icon: 'H3',
-    action: (e) => e?.chain().focus().toggleHeading({ level: 3 }).run(),
-    isActive: (e) => e?.isActive('heading', { level: 3 }) ?? false,
-  },
+  ...levels.map<ToolbarButton>(level => ({
+    title: '标题' + level,
+    icon: 'H' + level,
+    action: (e) => e?.chain().focus().toggleHeading({ level }).run(),
+    isActive: (e) => e?.isActive('heading', { level }) ?? false,
+  })),
   {
     title: '引用',
     icon: '❝',
@@ -377,6 +440,13 @@ const toolbarButtons: ToolbarButton[] = [
   padding: 6px 8px;
   border-bottom: 1px solid var(--el-border-color-lighter);
   background: var(--el-fill-color-light);
+}
+
+.heading-hint {
+  padding: 6px 12px;
+  color: var(--el-color-warning-dark-2);
+  background: var(--el-color-warning-light-9);
+  font-size: 13px;
 }
 
 .toolbar-btn {
