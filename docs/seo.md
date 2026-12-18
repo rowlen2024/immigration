@@ -19,7 +19,9 @@
 
 [站内链接](../frontend/utils/internal-link.ts)包括相对地址、锚点、官网主域名和 www 地址。编辑器不再为内链默认添加 `nofollow`，作者明确填写的属性会保留。保存后核对页面主标题数量、链接目标和 `rel`。标题与描述的长度提示供编辑参考，验收时以准确描述该页内容为准。参见 Google 的[标题建议](https://developers.google.com/search/docs/appearance/title-link)和[摘要说明](https://developers.google.com/search/docs/appearance/snippet)。
 
-旧图缺少缩略图时先做[图片回填预演](media-variants.md#历史图片补生成)。WebP、站点地图监测、百度增量推送和首屏性能见[后续待办](todo.md)。
+上传后保留原件，按用途生成一套 WebP。插入正文图片时描述图片传达的信息，纯装饰图勾选装饰选项，保留 `alt=""`。编辑按原图核实历史说明。旧图先做[图片回填预演](media-variants.md#历史图片补生成)。站点地图监测、百度增量推送和首屏性能见[后续待办](todo.md)。
+
+发布后在桌面和手机检查项目头图、轮播、文章及案例。对比 SSR 中的 `width`、`height`、`alt` 与实际图片，查看浏览器选择的 `currentSrc` 和请求大小。禁用缓存后阻止一个 WebP 请求，确认仅回退原图、无重复请求循环，检查图片加载前后布局和 CLS。
 
 ## 页面和收录范围
 

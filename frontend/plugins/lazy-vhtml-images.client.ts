@@ -1,69 +1,18 @@
-// Plugin: 为 v-html 富文本内容中的图片自动添加 lazy loading
-// 处理场景：案例详情 (case/[slug].vue)、CMS 页面 (pages/[...slug].vue)、预览页面 (preview/page/[...slug].vue)
-
-export default defineNuxtPlugin(() => {
-  if (typeof window === 'undefined') return
-
-  function processImage(img: HTMLImageElement) {
-    if (img.hasAttribute('data-lazy-processed')) return
-    if (img.closest('[data-no-lazy]')) return
-
-    img.setAttribute('data-lazy-processed', '')
-    img.setAttribute('loading', 'lazy')
-    img.setAttribute('decoding', 'async')
-  }
-
-  function scanContainers() {
-    const selectors = [
-      '.case-content',
-      '.page-content',
-      '.detail-content',
-    ]
-    for (const selector of selectors) {
-      document.querySelectorAll(selector).forEach((el) => {
-        el.querySelectorAll('img').forEach(processImage)
-      })
+// v-html 内的图片没有 Vue 错误处理器。变体失败时交给原有 src，单张图片只回退一次。
+export default defineNuxtPlugin((app) => {
+  const selector = ':is(.case-content, .page-content) img[srcset]'
+  function onError(event: Event) {
+    if (event.target instanceof HTMLImageElement && event.target.matches(selector)) {
+      event.target.removeAttribute('srcset')
     }
   }
 
-  function setupMutationObserver() {
-    const observer = new MutationObserver((mutations) => {
-      for (const mutation of mutations) {
-        for (const node of mutation.addedNodes) {
-          if (!(node instanceof HTMLElement)) continue
-          if (node.tagName === 'IMG') {
-            processImage(node as HTMLImageElement)
-          }
-          if (node.querySelectorAll) {
-            node.querySelectorAll('img').forEach(processImage)
-          }
-        }
-      }
-    })
-
-    observer.observe(document.body, { childList: true, subtree: true })
-    return observer
-  }
-
-  // Initial scan
-  if (document.readyState === 'loading') {
-    document.addEventListener('DOMContentLoaded', () => {
-      scanContainers()
-    })
-  } else {
-    scanContainers()
-  }
-
-  const observer = setupMutationObserver()
-
-  // Re-scan after SPA navigation
-  const router = useRouter()
-  router.afterEach(() => {
-    setTimeout(scanContainers, 100)
-  })
-
-  // Cleanup (belt-and-suspenders)
-  onUnmounted(() => {
-    observer.disconnect()
+  document.addEventListener('error', onError, true)
+  app.vueApp.onUnmount(() => document.removeEventListener('error', onError, true))
+  app.hook('app:mounted', () => {
+    // SSR 图片可能在 JS 接管前就已加载失败。
+    for (const img of document.querySelectorAll<HTMLImageElement>(selector)) {
+      if (img.complete && !img.naturalWidth) img.removeAttribute('srcset')
+    }
   })
 })

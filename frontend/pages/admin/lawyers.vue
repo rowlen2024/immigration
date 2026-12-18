@@ -22,7 +22,7 @@
       <el-table :data="lawyers" stripe class="admin-table">
         <el-table-column label="照片" width="90">
           <template #default="{ row }">
-            <ResponsiveImage v-if="row.photo_url" :src="row.photo_url" variant="thumb" class="lawyer-thumb" />
+            <ResponsiveImage v-if="row.photo_url" :src="row.photo_url" :variants="row.photo_variants" :alt="row.name" variant="thumb" sizes="56px" class="lawyer-thumb" />
             <span v-else class="no-photo">—</span>
           </template>
         </el-table-column>
@@ -125,10 +125,12 @@ import { useNotify } from '~/composables/useNotify';
 import { formatDateTime } from '~/utils/date';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
+import type { ImageVariants } from '~/utils/image';
 
 interface Lawyer {
   id: number;
   photo_url: string;
+  photo_variants?: ImageVariants;
   name: string;
   title: string;
   tags: string[];

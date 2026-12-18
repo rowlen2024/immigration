@@ -45,8 +45,8 @@ func (s *PageService) GetBySlug(slug string) (*model.Page, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get page projects: %w", err)
 	}
+	page = pageForDisplay(page)
 	page.Projects = projects
-	page.Tags, _ = normalizePageTags(page.Tags)
 	page.CoverImageVariants = ResolveImageVariants(page.CoverImage, UploadContextPageCover)
 	return page, nil
 }
@@ -60,8 +60,14 @@ func (s *PageService) GetBySlugPreview(slug string) (*model.Page, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get page by slug: %w", err)
 	}
-	page.Tags, _ = normalizePageTags(page.Tags)
-	return page, nil
+	return pageForDisplay(page), nil
+}
+
+func pageForDisplay(page *model.Page) *model.Page {
+	detail := *page
+	detail.Tags, _ = normalizePageTags(page.Tags)
+	detail.Content = displayRichText(page.Content)
+	return &detail
 }
 
 func (s *PageService) GetRelatedBySlug(slug string) ([]dto.RelatedPage, error) {

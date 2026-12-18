@@ -168,11 +168,12 @@ func TestProjectHandler_ListProjects_InvalidPagination(t *testing.T) {
 }
 
 func TestProjectHandler_GetProject_Success(t *testing.T) {
+	avatar := uploadTestImage(t, service.UploadContextTestimonial, 0)
 	mockRepo := &handlerMockProjectRepo{
 		findBySlug: func(slug string) (*model.Project, error) {
 			return &model.Project{
 				ID: 1, Name: "Test Project", Slug: slug, Status: 1,
-				Testimonials: []model.Testimonial{{AvatarURL: "/uploads/avatar.png?v=1.2"}},
+				Testimonials: []model.Testimonial{{AvatarURL: avatar.URL + "?v=1.2"}},
 			}, nil
 		},
 	}
@@ -202,7 +203,7 @@ func TestProjectHandler_GetProject_Success(t *testing.T) {
 	}
 	var reviews []model.Testimonial
 	if err := json.Unmarshal(resp.Data["testimonials"], &reviews); err != nil || len(reviews) != 1 ||
-		reviews[0].AvatarVariants["thumb"].URL != "/uploads/avatar_thumb.jpg?v=1.2" {
+		reviews[0].AvatarVariants["thumb"].URL != avatar.URL+"_thumb.webp?v=1.2" {
 		t.Fatalf("missing avatar variant: %s", w.Body.String())
 	}
 }
@@ -216,7 +217,7 @@ func TestProjectHandler_PublicNewsCards(t *testing.T) {
 			Content: "full article", MetaDescription: "metadata", CreatedAt: time.Unix(1000, 0),
 		}
 	}
-	news[0].CoverImage = "/uploads/article.png"
+	news[0].CoverImage = uploadTestImage(t, service.UploadContextPageCover, 0).URL
 	repo := &handlerMockProjectRepo{findBySlug: func(slug string) (*model.Project, error) {
 		return &model.Project{ID: 1, Slug: slug, Status: 1, News: news}, nil
 	}}

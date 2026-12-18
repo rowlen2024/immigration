@@ -42,7 +42,7 @@
                       v-if="page.cover_image"
                       class="news-cover"
                       :src="page.cover_image"
-                      variant="lg"
+                      variant="md"
                       :variants="page.cover_image_variants"
                       sizes="(max-width: 767px) calc(100vw - 40px), 860px"
                       loading="eager"
@@ -50,7 +50,7 @@
                       :alt="page.title"
                     />
                   </header>
-                  <div class="page-content news-content" v-html="richContent"></div>
+                  <div class="page-content news-content" v-html="page.content"></div>
                   <!-- 内链模块：文章正文下方指向关联项目与相关文章 -->
                   <ArticleRelatedLinks
                     :projects="linkedProjects"
@@ -103,7 +103,7 @@
           <template v-else>
             <ProjectBreadcrumb :items="breadcrumbs" />
             <h1 class="page-title">{{ page.title }}</h1>
-            <div class="page-content" v-html="richContent"></div>
+            <div class="page-content" v-html="page.content"></div>
             <!-- 内链模块：让文章页与项目页、其它文章互连，打破孤岛 -->
             <ArticleRelatedLinks
               :projects="linkedProjects"
@@ -118,7 +118,7 @@
           <div class="container">
             <h1 class="page-title">{{ page.title }}</h1>
           </div>
-          <div class="page-content page-content--fullwidth" v-html="richContent"></div>
+          <div class="page-content page-content--fullwidth" v-html="page.content"></div>
         </template>
 
         <!-- landing layout -->
@@ -127,7 +127,7 @@
             <ProjectBreadcrumb :items="breadcrumbs" />
             <h1 class="sr-only">{{ page.title }}</h1>
           </div>
-          <div class="page-content page-content--landing" v-html="richContent"></div>
+          <div class="page-content page-content--landing" v-html="page.content"></div>
         </template>
       </template>
     </div>
@@ -137,7 +137,7 @@
 <script setup lang="ts">
 import type { ImageVariantInfo } from '~/utils/image';
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
-import { prepareRichText, extractSummary, normalizeRoutePath } from '~/utils/richtext'
+import { extractSummary, normalizeRoutePath } from '~/utils/richtext'
 import { recommendProjects, type RecommendableProject } from '~/utils/project-recommend'
 import { buildBlogPostingJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
 
@@ -199,8 +199,6 @@ if (fetchError.value?.statusCode === 404) {
 }
 
 const page = computed(() => data.value || null);
-
-const richContent = computed(() => prepareRichText(page.value?.content || ''));
 
 const template = computed(() => page.value?.template || 'default');
 const isNewsPage = computed(() => page.value?.page_type === 'news');

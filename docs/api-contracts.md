@@ -67,6 +67,10 @@
 
 ### 公开卡片与详情
 
+`cover_image_variants`、`photo_variants`、`avatar_variants` 等[图片变体](media-variants.md#前端取图)字段按实际文件返回。规格值包含 `{ url, width, height }`，可含原图信息 `original`。未生成或无法读取的规格会省略。原有主图 URL 字段保持不变。文章、案例的公开详情和文章预览在展示时为正文图片补充尺寸和可用的等比候选，后台编辑仍读取原正文。
+
+`POST /admin/media/upload` 的 `file` 和 `context` 用法不变，查询参数中的非空用途优先。成功响应的 `data.url` 指向未重新编码的原件，可识别时增加原图 `width`、`height`。媒体库 `variants` 保持 URL 字符串映射，新文件使用 WebP，转换期间可能出现 `legacy_` 前缀的旧 JPEG 登记。
+
 | GET 路径 | 展示数据 |
 | --- | --- |
 | [`/projects`](../backend/internal/dto/project.go) | 列表与类目成员共用项目卡片，保留地区、封面、简介、投资额、办理周期和目标人群等展示字段。列表另含创建和更新时间。简介优先用 `tagline`，缺失时用 `overview_text`。政策正文和关联明细从 `/projects/:slug` 读取 |

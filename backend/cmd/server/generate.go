@@ -13,23 +13,22 @@ import (
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/database"
-	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/net/html"
-	"gorm.io/gorm"
 )
 
 func init() {
-	var force, dryRun bool
+	var force, dryRun, pruneJPEG bool
 	cmd := &cobra.Command{
 		Use:   "generate-variants",
-		Short: "按用途补生成引用图片的 JPEG 变体，更新已有媒体记录",
+		Short: "从原图补生成 WebP 变体，或单独清理已替换的 JPEG",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			db, err := database.InitMySQL(config.Load())
+			cfg := config.Load()
+			db, err := database.InitMySQL(cfg)
 			if err != nil {
 				return err
 			}
@@ -39,31 +38,36 @@ func init() {
 			}
 			defer pool.Close()
 
-			refs, err := collectImageRefs(repository.New(db))
+			repos := repository.New(db)
+			batch, err := loadVariantBatch(repos)
 			if err != nil {
 				return err
 			}
-			return generateVariants(cmd.OutOrStdout(), refs, force, dryRun, func(name string, variants map[string]string) error {
-				data, err := json.Marshal(variants)
-				if err != nil {
-					return err
-				}
-				// Keep other registered sizes for cleanup. Legacy files may not have a media row.
-				return db.Model(&model.Media{}).Where("CAST(filename AS BINARY) = ?", name).
-					Update("variants", gorm.Expr("JSON_MERGE_PATCH(COALESCE(variants, JSON_OBJECT()), ?)", string(data))).Error
-			})
+			batch.update = func(name string, variants map[string]string) error {
+				return updateVariantRecord(db, batch.records[name].media, variants)
+			}
+			batch.mark = service.New(repos, cfg).Media.MarkReferencedFiles
+			if pruneJPEG {
+				return batch.pruneJPEG(cmd.OutOrStdout(), dryRun)
+			}
+			refs, err := collectImageRefs(repos)
+			if err != nil {
+				return err
+			}
+			return batch.generateVariants(cmd.OutOrStdout(), refs, force, dryRun)
 		},
 	}
-	cmd.Flags().BoolVar(&force, "force", false, "重建整套变体，默认仅补缺失或空文件")
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "只读预览文件和用途，不生成图片或更新数据库")
+	cmd.Flags().BoolVar(&force, "force", false, "重建归属明确的已登记 WebP 变体，默认仅补缺失或已登记的空文件")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "只读预演，不写文件或更新数据库")
+	cmd.Flags().BoolVar(&pruneJPEG, "prune-jpeg", false, "只清理有有效 WebP 替代且不再引用的已标记 JPEG，请先备份并预演")
+	cmd.MarkFlagsMutuallyExclusive("force", "prune-jpeg")
 	rootCmd.AddCommand(cmd)
 }
 
 // Inline and untyped links only need fallback sizes if no explicit use exists.
 const fallbackImageContext = "fallback"
 
-// Multiple uses can share a source. A nil list protects a registered original
-// with no references, without scheduling it for generation.
+// Multiple uses can share a source.
 type imageRefs map[string][]string
 
 func (refs imageRefs) add(raw, context string) {
@@ -78,13 +82,6 @@ func (refs imageRefs) add(raw, context string) {
 
 func collectImageRefs(repos *repository.Repository) (imageRefs, error) {
 	refs := make(imageRefs)
-	names, err := repos.Media.FindAllOriginalFilenames()
-	if err != nil {
-		return nil, fmt.Errorf("scan media.filename: %w", err)
-	}
-	for _, name := range names {
-		refs[name] = nil
-	}
 	for _, source := range []struct {
 		name, context string
 		load          func() ([]string, error)
@@ -225,19 +222,20 @@ func mergeSpecs(contexts []string) ([]service.VariantSpec, error) {
 	return specs, nil
 }
 
-type updateVariants func(name string, variants map[string]string) error
-
-func generateVariants(out io.Writer, refs imageRefs, force, dryRun bool, update updateVariants) error {
-	baseCount := make(map[string]int)
-	originals := make(map[string]bool)
-	for name := range refs {
-		originals[strings.ToLower(name)] = true
-		baseCount[strings.ToLower(strings.TrimSuffix(name, filepath.Ext(name)))]++
+func (b *variantBatch) generateVariants(out io.Writer, refs imageRefs, force, dryRun bool) error {
+	index, err := b.scanUploads(refs)
+	if err != nil {
+		return err
 	}
 	planned, skipped, failed := 0, 0, 0
 	for _, name := range slices.Sorted(maps.Keys(refs)) {
 		contexts := refs[name]
 		if len(contexts) == 0 {
+			continue
+		}
+		if b.owners[strings.ToLower(name)] != "" {
+			fmt.Fprintf(out, "SKIP %s 已登记为其他图片的变体\n", name)
+			skipped++
 			continue
 		}
 		slices.Sort(contexts)
@@ -247,14 +245,14 @@ func generateVariants(out io.Writer, refs imageRefs, force, dryRun bool, update 
 			skipped++
 			continue
 		}
-		base := strings.TrimSuffix(name, filepath.Ext(name))
+		base := variantBase(name)
 		specs, err := mergeSpecs(contexts)
-		if baseCount[strings.ToLower(base)] > 1 {
+		if index.bases[strings.ToLower(base)] != name {
 			err = fmt.Errorf("多个原图共用文件名前缀 %q", base)
 		}
 		var action string
 		if err == nil {
-			action, err = backfillImage(name, base, specs, originals, force, dryRun, update)
+			action, err = b.backfillImage(out, name, base, specs, index, force, dryRun)
 		}
 		if err != nil {
 			fmt.Fprintf(out, "FAIL %s %v\n", label, err)
@@ -275,7 +273,7 @@ func generateVariants(out io.Writer, refs imageRefs, force, dryRun bool, update 
 	return nil
 }
 
-func backfillImage(name, base string, specs []service.VariantSpec, originals map[string]bool, force, dryRun bool, update updateVariants) (string, error) {
+func (b *variantBatch) backfillImage(out io.Writer, name, base string, specs []service.VariantSpec, index *uploadInventory, force, dryRun bool) (string, error) {
 	src := filepath.Join("uploads", name)
 	info, err := os.Lstat(src)
 	if errors.Is(err, os.ErrNotExist) {
@@ -287,55 +285,100 @@ func backfillImage(name, base string, specs []service.VariantSpec, originals map
 	if !info.Mode().IsRegular() {
 		return "", errors.New("原图必须是普通文件")
 	}
+	record, registered := b.records[name]
+	if _, original := service.ParseUploadImage(record.media.URL); registered && (record.media.ID == 0 || original != name) {
+		return "", errors.New("登记记录重复、已软删除或与原图不符")
+	}
+	next := make(map[string]string)
+	maps.Copy(next, record.urls)
+	changes := make(map[string]os.FileInfo)
 	var needed []service.VariantSpec
-	kept := make(map[string]string)
 	for _, spec := range specs {
-		target := spec.Filename(base)
-		if originals[strings.ToLower(target)] {
-			return "", fmt.Errorf("%s 已被登记或引用为原图", target)
+		target := spec.Filename(name)
+		key := strings.ToLower(target)
+		_, existing := service.ParseUploadImage(record.urls[spec.Name])
+		if owner, known := b.owners[key]; index.used[key] || (known && (owner != name || existing != target)) {
+			return "", fmt.Errorf("%s 已被登记或引用为其他文件", target)
+		}
+		if actual, found := index.files[key]; found && (actual != target || existing != target) {
+			fmt.Fprintf(out, "KEEP %s 现有文件归属不明，跳过该规格\n", target)
+			continue
+		}
+		if err := registerWebP(next, spec, name); err != nil {
+			return "", err
+		}
+		if _, marked := next[legacyPrefix+spec.Name]; marked && b.owners[strings.ToLower(spec.LegacyFilename(base))] != name {
+			return "", fmt.Errorf("%s 已被登记为其他文件", spec.LegacyFilename(base))
 		}
 		info, err := os.Lstat(filepath.Join("uploads", target))
 		switch {
 		case errors.Is(err, os.ErrNotExist):
-			needed = append(needed, spec)
+			info = nil
 		case err != nil:
 			return "", err
 		case !info.Mode().IsRegular():
 			return "", fmt.Errorf("%s 不是普通文件", target)
-		case force || info.Size() == 0:
-			needed = append(needed, spec)
-		default:
-			kept[spec.Name] = "/uploads/" + target
+		case existing != target:
+			return "", fmt.Errorf("%s 在扫描后出现，请重新预演", target)
+		case !force && info.Size() > 0:
+			if _, err := checkImage(target, "webp"); err != nil {
+				return "", fmt.Errorf("%s 损坏，核对后使用 --force: %w", target, err)
+			}
+			continue
 		}
+		needed = append(needed, spec)
+		changes[target] = info
 	}
-	if len(needed) == 0 {
+	changed := registered && !maps.Equal(next, record.urls)
+	if len(needed) == 0 && !changed {
 		return "SKIP", nil
 	}
 	if dryRun {
 		return "PLAN", nil
 	}
-	return "OK", replaceVariants(src, base, needed, func(name string, generated map[string]string) error {
-		maps.Copy(generated, kept)
-		return update(name, generated)
-	})
+	save := func() error {
+		if !changed {
+			return nil
+		}
+		return b.update(name, next)
+	}
+	if len(needed) == 0 {
+		return "OK", save()
+	}
+	return "OK", replaceVariants(changes, func(dir string) error {
+		_, err := service.GenerateVariantFiles(src, base, dir, needed)
+		return err
+	}, save)
 }
 
 // Stage on the upload volume. If installing any file or recording the URLs
 // fails, restore this image's previous files, including missing variants.
-func replaceVariants(src, base string, specs []service.VariantSpec, update updateVariants) (err error) {
+func replaceVariants(before map[string]os.FileInfo, generate func(dir string) error, save func() error) (err error) {
 	stage, err := os.MkdirTemp("uploads", ".variants-")
 	if err != nil {
 		return err
 	}
-	var installed, saved []string
+	var saved []string
+	installed := make(map[string]os.FileInfo)
+	committed := false
 	defer func() {
-		if err != nil {
+		if !committed {
 			var restoreErr error
-			for _, filename := range installed {
-				restoreErr = errors.Join(restoreErr, os.Remove(filepath.Join("uploads", filename)))
+			for filename, expected := range installed {
+				dest := filepath.Join("uploads", filename)
+				if !sameFile(expected, dest) {
+					restoreErr = errors.Join(restoreErr, fmt.Errorf("%s 已变化，未移除", filename))
+					continue
+				}
+				restoreErr = errors.Join(restoreErr, os.Remove(dest))
 			}
 			for _, filename := range saved {
-				restoreErr = errors.Join(restoreErr, os.Rename(filepath.Join(stage, filename+".bak"), filepath.Join("uploads", filename)))
+				dest := filepath.Join("uploads", filename)
+				if !sameFile(nil, dest) {
+					restoreErr = errors.Join(restoreErr, fmt.Errorf("%s 已占用，未覆盖", filename))
+					continue
+				}
+				restoreErr = errors.Join(restoreErr, os.Rename(filepath.Join(stage, filename+".bak"), dest))
 			}
 			if restoreErr != nil {
 				err = errors.Join(err, fmt.Errorf("还原失败，保留暂存目录 %s: %w", stage, restoreErr))
@@ -344,22 +387,42 @@ func replaceVariants(src, base string, specs []service.VariantSpec, update updat
 		}
 		err = errors.Join(err, os.RemoveAll(stage))
 	}()
-	variants, err := service.GenerateVariantFiles(src, base, stage, specs)
-	if err != nil {
-		return err
+	if generate != nil {
+		if err := generate(stage); err != nil {
+			return err
+		}
 	}
-	for _, spec := range specs {
-		filename := spec.Filename(base)
+	for _, filename := range slices.Sorted(maps.Keys(before)) {
 		dest := filepath.Join("uploads", filename)
-		if err := os.Rename(dest, filepath.Join(stage, filename+".bak")); err == nil {
+		if !sameFile(before[filename], dest) {
+			return fmt.Errorf("%s 在扫描后变化，请重新预演", filename)
+		}
+		if before[filename] != nil {
+			if err := os.Rename(dest, filepath.Join(stage, filename+".bak")); err != nil {
+				return err
+			}
 			saved = append(saved, filename)
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
 		}
-		if err := os.Rename(filepath.Join(stage, filename), dest); err != nil {
-			return err
+		if generate != nil {
+			if err := os.Rename(filepath.Join(stage, filename), dest); err != nil {
+				return err
+			}
+			installed[filename], err = os.Lstat(dest)
+			if err != nil {
+				return err
+			}
 		}
-		installed = append(installed, filename)
 	}
-	return update(filepath.Base(src), variants)
+	err = save()
+	committed = err == nil
+	return err
+}
+
+func sameFile(expected os.FileInfo, path string) bool {
+	actual, err := os.Lstat(path)
+	if expected == nil {
+		return errors.Is(err, os.ErrNotExist)
+	}
+	return err == nil && actual.Mode().IsRegular() && os.SameFile(expected, actual) &&
+		actual.Size() == expected.Size() && actual.ModTime().Equal(expected.ModTime())
 }

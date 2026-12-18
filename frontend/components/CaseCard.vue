@@ -4,6 +4,7 @@
       <div class="case-image-overlay"></div>
       <div class="case-image-goldline"></div>
       <ResponsiveImage
+        v-if="image"
         :src="image"
         :alt="name"
         variant="sm"

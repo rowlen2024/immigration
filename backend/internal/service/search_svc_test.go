@@ -61,6 +61,7 @@ func (m *searchMockPageRepo) Search(keyword string) ([]model.Page, error) {
 }
 
 func TestSearch_Success(t *testing.T) {
+	prepareImage(t, "a.png", 320, 240)
 	faqRepo := &searchMockFAQRepo{
 		searchFn: func(keyword string) ([]model.FAQ, error) {
 			return []model.FAQ{

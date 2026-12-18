@@ -15,14 +15,13 @@
     <template v-else-if="page">
       <ProjectBreadcrumb :items="breadcrumbs" />
       <h1 class="page-title">{{ page.title }}</h1>
-      <div class="page-content" v-html="richContent"></div>
+      <div class="page-content" v-html="page.content"></div>
     </template>
   </div>
 </template>
 
 <script setup lang="ts">
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
-import { prepareRichText } from '~/utils/richtext'
 
 const route = useRoute();
 
@@ -81,9 +80,6 @@ useSeo({
   description: '',
   robots: 'noindex, nofollow',
 });
-
-/** 预览页与正式页保持一致的富文本处理（图片属性增强）。 */
-const richContent = computed(() => prepareRichText(page.value?.content || ''));
 
 onMounted(load);
 </script>

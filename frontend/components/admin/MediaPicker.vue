@@ -35,7 +35,7 @@
           :class="{ selected: selectedId === item.id }"
           @click="selectedId = item.id"
         >
-          <ResponsiveImage :src="item.url" :alt="item.original_name" variant="sm" />
+          <ResponsiveImage :src="item.url" :variants="item.variants" :alt="item.original_name || item.filename" variant="sm" />
         </div>
         <div v-if="!loading && list.length === 0" class="empty-hint">
           暂无图片
@@ -44,7 +44,7 @@
 
       <div class="picker-detail" v-if="selectedItem">
         <div class="detail-preview">
-          <ResponsiveImage :src="selectedItem.url" :alt="selectedItem.original_name" variant="md" />
+          <ResponsiveImage :src="selectedItem.url" :variants="selectedItem.variants" :alt="selectedItem.original_name || selectedItem.filename" variant="md" />
         </div>
         <div class="detail-info">
           <p class="detail-name">{{ selectedItem.original_name || selectedItem.filename }}</p>
@@ -76,15 +76,7 @@
 
 <script setup lang="ts">
 import { ElMessage } from 'element-plus';
-
-interface MediaItem {
-  id: number;
-  filename: string;
-  original_name: string;
-  url: string;
-  mime_type: string;
-  size_bytes: number;
-}
+import type { MediaItem } from '~/utils/image';
 
 const props = defineProps<{
   modelValue: boolean;
@@ -93,7 +85,7 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: boolean];
-  select: [url: string];
+  select: [url: string, variants?: MediaItem['variants']];
 }>();
 
 const list = ref<MediaItem[]>([]);
@@ -158,7 +150,7 @@ const onUploadSuccess = () => {
 
 const onConfirm = () => {
   if (selectedItem.value) {
-    emit('select', selectedItem.value.url);
+    emit('select', selectedItem.value.url, selectedItem.value.variants);
     emit('update:modelValue', false);
   }
 };

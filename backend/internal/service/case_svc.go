@@ -43,7 +43,7 @@ func (s *CaseService) GetBySlug(slug string) (*dto.CaseDetail, error) {
 		return nil, fmt.Errorf("failed to get case by slug: %w", err)
 	}
 	return &dto.CaseDetail{
-		PublicCase: publicCase(c), Content: c.Content,
+		PublicCase: publicCase(c), Content: displayRichText(c.Content),
 		InvestmentAmount: c.InvestmentAmount, ProcessingPeriod: c.ProcessingPeriod,
 	}, nil
 }

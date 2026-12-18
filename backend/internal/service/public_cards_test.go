@@ -32,7 +32,8 @@ func assertCardFields(t *testing.T, item any, fields string) {
 }
 
 func TestProjectCardFields(t *testing.T) {
-	project := model.Project{CoverImage: "/uploads/demo.jpg", OverviewText: "fallback", PolicyText: "detail"}
+	prepareImage(t, "demo.png", 320, 240)
+	project := model.Project{CoverImage: "/uploads/demo.png", OverviewText: "fallback", PolicyText: "detail"}
 	s := NewProjectService(&mockProjectRepo{
 		findAllFn: func(f repository.ProjectFilter) ([]model.Project, int64, error) {
 			if !f.CardsOnly || f.Status != "1" || f.Page != 2 || f.PerPage != 3 || f.Country != "country" || f.Name != "name" {
@@ -71,7 +72,8 @@ func TestCaseSummary(t *testing.T) {
 const casePreviewFields = "id slug name country_from photo_url photo_variants"
 
 func TestCaseCardFields(t *testing.T) {
-	c := model.Case{PhotoURL: "/uploads/demo.jpg", Content: "<p>正文</p>", Project: &model.Project{Name: "Test", PolicyText: "detail"}}
+	prepareImage(t, "demo.png", 320, 240)
+	c := model.Case{PhotoURL: "/uploads/demo.png", Content: "<p>正文</p>", Project: &model.Project{Name: "Test", PolicyText: "detail"}}
 	s := NewCaseService(&mockCaseRepo{
 		findBySlugFn: func(string) (*model.Case, error) { return &c, nil },
 		findAllFn: func(f repository.CaseFilter) ([]model.Case, int64, error) {

@@ -39,10 +39,11 @@
       <AdminLoadingOverlay :show="loading" />
       <div v-if="list.length > 0" class="admin-media-grid media-grid">
         <article v-for="item in list" :key="item.id" class="media-card">
-          <button class="media-preview-btn" type="button" @click="openPreview(item.url)">
+          <button class="media-preview-btn" type="button" @click="openPreview(item)">
             <ResponsiveImage
               :src="item.url"
-              :alt="item.filename"
+              :alt="item.original_name || item.filename"
+              :variants="item.variants"
               variant="sm"
               class="media-card-thumb"
             />
@@ -62,7 +63,7 @@
               <button class="action-btn" type="button" title="复制链接" aria-label="复制链接" @click="copyLink(item.url)" v-html="getIconSvg('copy', 16)"></button>
             </el-tooltip>
             <el-tooltip content="预览" placement="top">
-              <button class="action-btn" type="button" title="预览" aria-label="预览" @click="openPreview(item.url)" v-html="getIconSvg('eye', 16)"></button>
+              <button class="action-btn" type="button" title="预览" aria-label="预览" @click="openPreview(item)" v-html="getIconSvg('eye', 16)"></button>
             </el-tooltip>
             <el-popconfirm
               title="确定删除该文件？"
@@ -97,7 +98,7 @@
 
     <div v-if="previewImage" class="preview-overlay" @click.self="closePreview">
       <div class="preview-container">
-        <ResponsiveImage :src="previewImage" alt="预览" variant="md" />
+        <ResponsiveImage :src="previewImage.url" :variants="previewImage.variants" :alt="previewImage.original_name || previewImage.filename" variant="md" />
         <button class="preview-close" @click="closePreview" v-html="getIconSvg('x', 24)"></button>
       </div>
     </div>
@@ -115,7 +116,7 @@
           :key="item.id"
           class="cleanup-file-item"
         >
-          <ResponsiveImage :src="item.url" :alt="item.filename" variant="thumb" class="cleanup-file-thumb" />
+          <ResponsiveImage :src="item.url" :variants="item.variants" :alt="item.original_name || item.filename" variant="thumb" class="cleanup-file-thumb" />
           <div class="cleanup-file-info">
             <div class="cleanup-file-name">{{ item.original_name || item.filename }}</div>
             <div class="cleanup-file-url">{{ item.url }}</div>
@@ -139,19 +140,11 @@ import { Refresh, Search } from '@element-plus/icons-vue';
 import { useNotify } from '~/composables/useNotify';
 import { getIconSvg } from '~/composables/lucideIcons';
 import { formatDateTime } from '~/utils/date';
+import type { MediaItem } from '~/utils/image';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
 const notify = useNotify();
-
-interface MediaItem {
-  id: string;
-  filename: string;
-  original_name: string;
-  url: string;
-  size_bytes: number;
-  created_at: string;
-}
 
 const list = ref<MediaItem[]>([]);
 const loading = ref(false);
@@ -162,7 +155,7 @@ const total = ref(0);
 const uploading = ref(false);
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 
-const previewImage = ref<string | null>(null);
+const previewImage = ref<MediaItem | null>(null);
 
 const uploadUrl = '/api/v1/admin/media/upload';
 
@@ -178,8 +171,8 @@ const formatSize = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
-const openPreview = (url: string) => {
-  previewImage.value = url;
+const openPreview = (item: MediaItem) => {
+  previewImage.value = item;
 };
 
 const closePreview = () => {
@@ -251,7 +244,7 @@ const handleUploadError = () => {
   ElMessage.error('上传失败');
 };
 
-const handleDelete = async (id: string) => {
+const handleDelete = async (id: number) => {
   try {
     const api = useApi();
     await api(`/admin/media/${id}`, { method: 'DELETE' });

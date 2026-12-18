@@ -24,7 +24,14 @@ const comparison = {
     { label: '办理周期', values: ['3 个月', '6 个月'] },
   ],
 }
-const caseInfo = { id: 1, name: '客户案例', slug: 'client', country_from: '中国', photo_url: '/uploads/demo.png?v=1.2#photo' }
+const caseInfo = {
+  id: 1, name: '客户案例', slug: 'client', country_from: '中国', photo_url: '/uploads/demo.png?v=1.2#photo',
+  photo_variants: {
+    original: { url: '/uploads/demo.png?v=1.2#photo', width: 1536, height: 1024 },
+    sm: { url: '/uploads/demo_sm.webp?v=1.2#photo', width: 400, height: 225 },
+    md: { url: '/uploads/demo_md.webp?v=1.2#photo', width: 800, height: 450 },
+  },
+}
 const caseCard = { ...caseInfo, summary: '测试案例摘要' }
 const projectLink = { id: 2, name: '乙项', slug: 'beta' }
 const news = Array.from({ length: 8 }, (_, i) => ({
@@ -32,6 +39,7 @@ const news = Array.from({ length: 8 }, (_, i) => ({
   cover_image: '', created_at: '2026-11-01T12:00:00Z',
 }))
 news[0].cover_image = 'https://www.northstarvisa.com/uploads/cover.jpg?v=1.2#tip'
+news[0].cover_image_variants = { thumb: { url: 'https://www.northstarvisa.com/uploads/cover_thumb.jpg?v=1.2#tip', width: 200, height: 133 } }
 news[1].cover_image = 'https://images.example.invalid/uploads/photo.jpg'
 const fixtures = {
   cases: [{ ...caseCard, project: projectLink }],
@@ -119,6 +127,9 @@ async function check(viewport) {
   await page.route('**/*', route => {
     const { origin, pathname, searchParams } = new URL(route.request().url())
     if (origin !== base) return route.abort()
+    if (pathname === '/uploads/demo.png') return route.fulfill({
+      contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="1536" height="1024"/>',
+    })
     if (pathname.startsWith('/uploads/')) return route.fulfill({ status: 404 })
     if (pathname === '/api/v1/projects/alpha') detailRequests++
     if (updated && pathname === '/api/v1/public-versions') {
@@ -164,7 +175,10 @@ async function check(viewport) {
   const html = (await response.text()).replace(/<script[\s\S]*?<\/script>/gi, '')
   assert.match(html, /id="compare"[\s\S]*class="compare-table"[\s\S]*100 万元[\s\S]*200 万元/)
   assert(!html.includes('class="compare-loading"'), 'SSR 未等待内嵌对比结果')
-  assert(html.includes(caseCard.summary) && html.includes('/uploads/demo_sm.jpg?v=1.2#photo'))
+  assert(html.includes(caseCard.summary) && html.includes(caseCard.photo_variants.sm.url))
+  const caseImage = html.match(/<img[^>]*demo_sm\.webp[^>]*>/)?.[0] || ''
+  assert(caseImage.includes('width="400"') && caseImage.includes('height="225"'), 'SSR 应输出实际裁剪尺寸')
+  assert(caseImage.includes(caseCard.photo_variants.md.url + ' 800w') && !caseImage.includes('1536w'), '候选图不能混入不同宽高比的原图')
   assert(html.includes('https://www.northstarvisa.com/uploads/cover_thumb.jpg?v=1.2#tip'))
   assert(html.includes(news[1].cover_image), '外链应保留原图地址')
   const expectedQuery = { slugs: 'alpha,beta', fields: fields.join(',') }
@@ -265,7 +279,11 @@ async function check(viewport) {
   betaPublished = true
   await open('/cases')
   assert.equal(await page.locator('.case-desc').innerText(), caseCard.summary)
-  await page.locator(`.case-card img[src="${caseCard.photo_url}"]`).waitFor()
+  const fallback = page.locator(`.case-card img[src="${caseCard.photo_url}"]`)
+  await fallback.waitFor()
+  await fallback.evaluate(img => img.decode())
+  assert.deepEqual(await fallback.evaluate(img => [img.srcset, img.sizes, img.getAttribute('width'), img.getAttribute('height')]),
+    ['', '', '1536', '1024'], 'WebP 失败时应使用原图及其实际尺寸')
   await open('/case/client')
   await page.locator('.case-detail a[href="/projects/beta"]').first().waitFor()
   await withdraw()

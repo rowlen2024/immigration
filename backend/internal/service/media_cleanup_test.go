@@ -202,6 +202,26 @@ func TestMedia_CleanupKeepsImportedNames(t *testing.T) {
 	assertCleanupFiles(t, append(names, "photo.png", "photo_sm.jpg")...)
 }
 
+func TestMedia_CleanupDuringWebPMigration(t *testing.T) {
+	s, repo := newCleanupService(t)
+	repo.items[0].Variants = []byte(`{"sm":"/uploads/photo_sm.webp","legacy_sm":"/uploads/photo_sm.jpg"}`)
+	if err := os.WriteFile("uploads/photo_sm.webp", []byte("photo_sm.webp"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	pages := s.pageRepo.(*cleanupPages)
+	for _, name := range []string{"PHOTO_SM.JPG", "photo_sm.webp"} {
+		pages.contents = []string{`<img srcset="/uploads/` + name + ` 400w">`}
+		if unused, err := s.FindUnused(); err != nil || len(unused) != 0 {
+			t.Fatalf("reference to %s must protect all files: %v, %v", name, unused, err)
+		}
+	}
+	pages.contents = nil
+	if n, failed, err := s.CleanupUnused([]uint64{1}); n != 1 || len(failed) != 0 || err != nil {
+		t.Fatalf("cleanup: %d %v %v", n, failed, err)
+	}
+	assertCleanupFiles(t)
+}
+
 func TestMedia_CleanupRemovesOnlyUnusedFiles(t *testing.T) {
 	s, repo := newCleanupService(t)
 	repo.items = append(repo.items, model.Media{ID: 2, Filename: "used.jpg", URL: "/uploads/used.jpg"})

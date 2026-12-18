@@ -39,7 +39,7 @@
             <p>业务范围覆盖<strong>美国EB-5投资移民</strong>、<strong>香港投资移民</strong>、<strong>巴拿马购房投资移民</strong>、<strong>美国EB-1A杰出人才移民</strong>、<strong>欧洲黄金签证</strong>、<strong>加勒比海各国护照</strong>等品类，以数据化分析、个性化方案及全程透明化管理确保办理效率。同时提供海外置业、税务优化、国际教育等增值服务，实现「移民+安家+发展」的一站式解决方案。</p>
           </div>
           <div class="intro-img reveal">
-            <img :src="`/static/about/images/intro.jpg`" alt="北极星移民团队" width="800" height="600" loading="lazy" />
+            <img :src="`/static/about/images/intro.jpg`" alt="北极星移民团队" width="1258" height="839" loading="lazy" />
           </div>
         </div>
       </div>
@@ -88,11 +88,11 @@
 
         <div class="img-pair reveal">
           <figure>
-            <img :src="`/static/about/images/1778568651667806803.jpg`" alt="北极星移民成功案例墙" width="800" height="500" loading="lazy" />
+            <img :src="`/static/about/images/1778568651667806803.jpg`" alt="北极星移民成功案例墙" width="959" height="720" loading="lazy" />
             <figcaption>▲北极星移民成功案例墙</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/1778568704715310459.jpg`" alt="巴拿马论坛合影" width="800" height="500" loading="lazy" />
+            <img :src="`/static/about/images/1778568704715310459.jpg`" alt="巴拿马论坛合影" width="1080" height="720" loading="lazy" />
             <figcaption>▲与巴拿马合格投资者法案修订人RICHARD THOMAS在投资者永居计划巡回论坛合影</figcaption>
           </figure>
         </div>
@@ -131,8 +131,8 @@
           :pause-on-hover="true"
         >
           <el-carousel-item v-for="(h, i) in honorImgs" :key="h.src">
-            <figure tabindex="0" role="button" :aria-label="`查看${h.alt}大图`" @click="selectedCert = i" @keydown.enter="selectedCert = i" @keydown.space.prevent="selectedCert = i">
-              <img :src="`/static/about/images/${h.src}`" :alt="h.alt" width="600" height="800" loading="lazy" />
+            <figure tabindex="0" role="button" :aria-label="`查看${h.title}大图`" @click="selectedCert = i" @keydown.enter="selectedCert = i" @keydown.space.prevent="selectedCert = i">
+              <img :src="`/static/about/images/${h.src}`" :alt="h.title" :width="h.width" :height="h.height" loading="lazy" />
               <figcaption>{{ h.title }}</figcaption>
             </figure>
           </el-carousel-item>
@@ -170,7 +170,7 @@
 
         <div class="founder-profile reveal">
           <div class="founder-img">
-            <img :src="`/static/about/images/夏竹青.jpg`" alt="创始人夏竹青先生" width="600" height="800" loading="lazy" />
+            <img :src="`/static/about/images/夏竹青.jpg`" alt="创始人夏竹青先生" width="880" height="1320" loading="lazy" />
           </div>
           <div class="founder-info">
             <h3>夏竹青 先生</h3>
@@ -184,19 +184,19 @@
 
         <div class="founder-gallery reveal">
           <figure>
-            <img :src="`/static/about/images/和美国移民局EB5办公室前副主任合影.jpg`" alt="和美国移民局EB5办公室前副主任合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和美国移民局EB5办公室前副主任合影.jpg`" alt="和美国移民局EB5办公室前副主任合影" width="1279" height="1706" loading="lazy" />
             <figcaption>和美国移民局EB5办公室前副主任合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和EB5鼻祖律师张律师合影.jpg`" alt="和EB5鼻祖律师张律师合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和EB5鼻祖律师张律师合影.jpg`" alt="和EB5鼻祖律师张律师合影" width="3060" height="4080" loading="lazy" />
             <figcaption>和EB5鼻祖律师张律师合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和巴拿马移民局官员合影.jpg`" alt="和巴拿马移民局官员合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和巴拿马移民局官员合影.jpg`" alt="和巴拿马移民局官员合影" width="1080" height="1360" loading="lazy" />
             <figcaption>和巴拿马移民局官员合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和巴拿马移民法案修订人合影.jpg`" alt="和巴拿马移民法案修订人合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和巴拿马移民法案修订人合影.jpg`" alt="和巴拿马移民法案修订人合影" width="1271" height="790" loading="lazy" />
             <figcaption>和巴拿马移民法案修订人合影</figcaption>
           </figure>
         </div>
@@ -205,7 +205,7 @@
 
         <div class="founder-profile reveal">
           <div class="founder-img">
-            <img :src="`/static/about/images/张霞.jpg`" alt="联合创始人张霞女士" width="600" height="800" loading="lazy" />
+            <img :src="`/static/about/images/张霞.jpg`" alt="联合创始人张霞女士" width="880" height="1320" loading="lazy" />
           </div>
           <div class="founder-info">
             <h3>张霞 女士</h3>
@@ -218,19 +218,19 @@
 
         <div class="founder-gallery reveal">
           <figure>
-            <img :src="`/static/about/images/和美国佛蒙特州前州长合影.jpg`" alt="和美国佛蒙特州前州长合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和美国佛蒙特州前州长合影.jpg`" alt="和美国佛蒙特州前州长合影" width="2716" height="2093" loading="lazy" />
             <figcaption>和美国佛蒙特州前州长合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和美国前议员合影.jpg`" alt="和美国前议员合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和美国前议员合影.jpg`" alt="和美国前议员合影" width="1770" height="1333" loading="lazy" />
             <figcaption>和美国前议员合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和巴拿马移民法案修订人合影-张霞.jpg`" alt="和巴拿马移民法案修订人合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和巴拿马移民法案修订人合影-张霞.jpg`" alt="和巴拿马移民法案修订人合影" width="3971" height="2647" loading="lazy" />
             <figcaption>和巴拿马移民法案修订人合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和葡萄牙最大的侓师事务所合伙人合影-张霞.jpg`" alt="和葡萄牙最大的律师事务所合伙人合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和葡萄牙最大的侓师事务所合伙人合影-张霞.jpg`" alt="和葡萄牙最大的律师事务所合伙人合影" width="1706" height="1279" loading="lazy" />
             <figcaption>和葡萄牙最大的律师事务所合伙人合影</figcaption>
           </figure>
         </div>
@@ -240,7 +240,7 @@
         <!-- 大白老师 -->
         <div class="founder-profile reveal">
           <div class="founder-img">
-            <img :src="`/static/about/images/大白老师.jpg`" alt="大白老师" width="600" height="800" loading="lazy" />
+            <img :src="`/static/about/images/大白老师.jpg`" alt="大白老师" width="880" height="1320" loading="lazy" />
           </div>
           <div class="founder-info">
             <h3>大白老师</h3>
@@ -253,19 +253,19 @@
 
         <div class="founder-gallery reveal">
           <figure>
-            <img :src="`/static/about/images/和胡润先生合影.jpg`" alt="和胡润先生合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和胡润先生合影.jpg`" alt="和胡润先生合影" width="1443" height="920" loading="lazy" />
             <figcaption>和胡润先生合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和深外国际部创校校长邬晓莉校长合影.jpg`" alt="和深外国际部创校校长邬晓莉校长合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和深外国际部创校校长邬晓莉校长合影.jpg`" alt="和深外国际部创校校长邬晓莉校长合影" width="646" height="484" loading="lazy" />
             <figcaption>和深外国际部创校校长邬晓莉校长合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和维多利亚前总校长孔美琪博士合影.jpg`" alt="和维多利亚前总校长孔美琪博士合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和维多利亚前总校长孔美琪博士合影.jpg`" alt="和维多利亚前总校长孔美琪博士合影" width="1068" height="1600" loading="lazy" />
             <figcaption>和维多利亚前总校长孔美琪博士合影</figcaption>
           </figure>
           <figure>
-            <img :src="`/static/about/images/和哈罗港人子弟学校创校校长合影.jpg`" alt="和哈罗港人子弟学校创校校长合影" width="400" height="300" loading="lazy" />
+            <img :src="`/static/about/images/和哈罗港人子弟学校创校校长合影.jpg`" alt="和哈罗港人子弟学校创校校长合影" width="1080" height="1440" loading="lazy" />
             <figcaption>和哈罗港人子弟学校创校校长合影</figcaption>
           </figure>
         </div>
@@ -361,7 +361,7 @@
             <h3>项目直控 + 法律双审</h3>
             <p>所有项目由创始人夏竹青带队实地验房；合作律所覆盖美、欧、香港本土牌照律师，确保客户从申请到安家全程无忧。能做到每个项目都能令客户满意，是因为北极星坚持"项目直控+法律双审"模式。</p>
           </div>
-          <img :src="`/static/about/images/1778577170456683099.jpg`" alt="北极星移民团队" width="600" height="400" loading="lazy" />
+          <img :src="`/static/about/images/1778577170456683099.jpg`" alt="北极星移民团队" width="6240" height="4160" loading="lazy" />
         </div>
       </div>
     </section>
@@ -390,7 +390,7 @@
     <Teleport to="body">
       <div v-if="selectedCert !== null" class="cert-lightbox" @click.self="selectedCert = null" @keydown.escape="selectedCert = null">
         <button class="cert-lightbox-close" @click="selectedCert = null" aria-label="关闭">&times;</button>
-        <img :src="`/static/about/images/${honorImgs[selectedCert].src}`" :alt="honorImgs[selectedCert].alt" />
+        <img :src="`/static/about/images/${honorImgs[selectedCert].src}`" :alt="honorImgs[selectedCert].title" :width="honorImgs[selectedCert].width" :height="honorImgs[selectedCert].height" />
       </div>
     </Teleport>
   </div>
@@ -440,21 +440,21 @@ onMounted(() => {
 
 /** 荣誉墙证书按文件名前缀数字升序展示。 */
 const honorImgs = [
-  { src: '证书/1广东省因私出入境移民协会会员单位.png', title: '广东省因私出入境移民协会会员单位', alt: '广东省因私出入境移民协会会员单位' },
-  { src: '证书/2广省省因私出人境移民协会认证的5A级诚信企业.png', title: '广省省因私出人境移民协会认证的5A级诚信企业', alt: '广省省因私出人境移民协会认证的5A级诚信企业' },
-  { src: '证书/3深圳市跨境电子商务协会副会长单位.png', title: '深圳市跨境电子商务协会副会长单位', alt: '深圳市跨境电子商务协会副会长单位' },
-  { src: '证书/4中欧深圳校友会副会长单位.png', title: '中欧深圳校友会副会长单位', alt: '中欧深圳校友会副会长单位' },
-  { src: '证书/5子品牌三只小象是深圳市科技工作者联合会副会长单位.png', title: '子品牌三只小象是深圳市科技工作者联合会副会长单位', alt: '子品牌三只小象是深圳市科技工作者联合会副会长单位' },
-  { src: '证书/6美国 IIUSA（Invest In the USA）正式会员单位.png', title: '美国 IIUSA（Invest In the USA）正式会员单位', alt: '美国 IIUSA（Invest In the USA）正式会员单位' },
-  { src: '证书/7美国松州区域中心现已授权北极星移民为美国EB-5投资移民项目的官方认证合作伙伴.png', title: '美国松州区域中心现已授权北极星移民为美国EB-5投资移民项目的官方认证合作伙伴', alt: '美国松州区域中心现已授权北极星移民为美国EB-5投资移民项目的官方认证合作伙伴' },
-  { src: '证书/8北极星移民董事长被胡润百富评为2025年度国际化教育影响力人物.png', title: '北极星移民董事长被胡润百富评为2025年度国际化教育影响力人物', alt: '北极星移民董事长被胡润百富评为2025年度国际化教育影响力人物' },
-  { src: '证书/9ASTER葡萄牙基金授权北极星移民为全球战略合作推广伙伴.png', title: 'ASTER葡萄牙基金授权北极星移民为全球战略合作推广伙伴', alt: 'ASTER葡萄牙基金授权北极星移民为全球战略合作推广伙伴' },
-  { src: '证书/10格林纳达国家度假村项目铂金级合作伙伴.png', title: '格林纳达国家度假村项目铂金级合作伙伴', alt: '格林纳达国家度假村项目铂金级合作伙伴' },
-  { src: '证书/11JWP地产授权深圳福瑞特出入境信息咨询有限公司为全球指定合作伙伴.png', title: 'JWP地产授权深圳福瑞特出入境信息咨询有限公司为全球指定合作伙伴', alt: 'JWP地产授权深圳福瑞特出入境信息咨询有限公司为全球指定合作伙伴' },
-  { src: '证书/12巴拿马官方移民服务中心授权北极星移民为全球战略合作与推广伙伴.png', title: '巴拿马官方移民服务中心授权北极星移民为全球战略合作与推广伙伴', alt: '巴拿马官方移民服务中心授权北极星移民为全球战略合作与推广伙伴' },
-  { src: '证书/13香港西九龙核心商业地产全球战略授权推广荣誉合作伙伴.png', title: '香港西九龙核心商业地产全球战略授权推广荣誉合作伙伴', alt: '香港西九龙核心商业地产全球战略授权推广荣誉合作伙伴' },
-  { src: '证书/14AMG 集团对北极星移民颁发加拿大联邦创投SUVP专家的荣誉证书.png', title: 'AMG 集团对北极星移民颁发加拿大联邦创投SUVP专家的荣誉证书', alt: 'AMG 集团对北极星移民颁发加拿大联邦创投SUVP专家的荣誉证书' },
-  { src: '证书/15JET战略合作伙伴.png', title: 'JET战略合作伙伴', alt: 'JET战略合作伙伴' },
+  { src: '证书/1广东省因私出入境移民协会会员单位.png', title: '广东省因私出入境移民协会会员单位', width: 787, height: 591 },
+  { src: '证书/2广省省因私出人境移民协会认证的5A级诚信企业.png', title: '广省省因私出人境移民协会认证的5A级诚信企业', width: 787, height: 591 },
+  { src: '证书/3深圳市跨境电子商务协会副会长单位.png', title: '深圳市跨境电子商务协会副会长单位', width: 787, height: 591 },
+  { src: '证书/4中欧深圳校友会副会长单位.png', title: '中欧深圳校友会副会长单位', width: 945, height: 709 },
+  { src: '证书/5子品牌三只小象是深圳市科技工作者联合会副会长单位.png', title: '子品牌三只小象是深圳市科技工作者联合会副会长单位', width: 945, height: 709 },
+  { src: '证书/6美国 IIUSA（Invest In the USA）正式会员单位.png', title: '美国 IIUSA（Invest In the USA）正式会员单位', width: 945, height: 709 },
+  { src: '证书/7美国松州区域中心现已授权北极星移民为美国EB-5投资移民项目的官方认证合作伙伴.png', title: '美国松州区域中心现已授权北极星移民为美国EB-5投资移民项目的官方认证合作伙伴', width: 945, height: 709 },
+  { src: '证书/8北极星移民董事长被胡润百富评为2025年度国际化教育影响力人物.png', title: '北极星移民董事长被胡润百富评为2025年度国际化教育影响力人物', width: 945, height: 709 },
+  { src: '证书/9ASTER葡萄牙基金授权北极星移民为全球战略合作推广伙伴.png', title: 'ASTER葡萄牙基金授权北极星移民为全球战略合作推广伙伴', width: 945, height: 709 },
+  { src: '证书/10格林纳达国家度假村项目铂金级合作伙伴.png', title: '格林纳达国家度假村项目铂金级合作伙伴', width: 945, height: 709 },
+  { src: '证书/11JWP地产授权深圳福瑞特出入境信息咨询有限公司为全球指定合作伙伴.png', title: 'JWP地产授权深圳福瑞特出入境信息咨询有限公司为全球指定合作伙伴', width: 945, height: 709 },
+  { src: '证书/12巴拿马官方移民服务中心授权北极星移民为全球战略合作与推广伙伴.png', title: '巴拿马官方移民服务中心授权北极星移民为全球战略合作与推广伙伴', width: 945, height: 709 },
+  { src: '证书/13香港西九龙核心商业地产全球战略授权推广荣誉合作伙伴.png', title: '香港西九龙核心商业地产全球战略授权推广荣誉合作伙伴', width: 945, height: 709 },
+  { src: '证书/14AMG 集团对北极星移民颁发加拿大联邦创投SUVP专家的荣誉证书.png', title: 'AMG 集团对北极星移民颁发加拿大联邦创投SUVP专家的荣誉证书', width: 945, height: 709 },
+  { src: '证书/15JET战略合作伙伴.png', title: 'JET战略合作伙伴', width: 945, height: 709 },
 ]
 
 const selectedCert = ref<number | null>(null)

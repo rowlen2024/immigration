@@ -3,7 +3,7 @@
     <div class="header-gold-line"></div>
     <div class="header-container">
       <NuxtLink to="/" class="header-logo">
-        <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig?.site_name || ''" class="logo-img" />
+        <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig.site_name || '返回首页'" class="logo-img site-logo-image" />
         <template v-else>
           <span class="logo-shield">
             <span class="logo-shield-inner">M</span>

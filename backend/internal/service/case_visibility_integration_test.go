@@ -22,6 +22,7 @@ func TestPublicProjectAssociationsMySQL(t *testing.T) {
 		t.Fatal(tx.Error)
 	}
 	defer tx.Rollback()
+	prepareImage(t, "demo.png", 360, 240)
 	repos := repository.New(tx)
 	defer repository.SetDefaultDB(nil)
 	svc := New(repos, &config.Config{})

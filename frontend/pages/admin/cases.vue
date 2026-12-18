@@ -30,7 +30,7 @@
         </el-table-column>
         <el-table-column label="封面图" width="80">
           <template #default="{ row }">
-            <ResponsiveImage v-if="row.photo_url" :src="row.photo_url" variant="thumb" class="admin-thumb" />
+            <ResponsiveImage v-if="row.photo_url" :src="row.photo_url" :variants="row.photo_variants" :alt="row.name" variant="thumb" sizes="48px" class="admin-thumb" />
             <span v-else class="admin-no-thumb">—</span>
           </template>
         </el-table-column>
@@ -137,6 +137,7 @@ import { formatDateTime } from '~/utils/date';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import RichEditor from '~/components/RichEditor.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
+import type { ImageVariants } from '~/utils/image';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
@@ -149,6 +150,7 @@ interface CaseItem {
   project: string;
   project_id: string;
   photo_url: string;
+  photo_variants?: ImageVariants;
   content: string;
   investment_amount: string;
   investment_value: number;

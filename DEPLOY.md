@@ -159,6 +159,8 @@ curl -fsS https://www.northstarvisa.com/projects -o /dev/null
 
 健康接口不查询数据库。还要核对项目列表、详情首屏、导航、已上传图片及独立后台。按 [SEO 发布后验收](docs/seo.md#发布后验收)核对站点地图与安全响应头。日常发布无需执行 SEO 数据修复脚本。复查第 1 步的实际数据卷和数据库版本。出现 502 时检查服务日志。
 
+新版后端只为新上传的图片生成 WebP。历史图片不会随发布自动转换，无需新增数据库迁移。前后端切换后按[历史图片补生成](docs/media-variants.md#历史图片补生成)核对磁盘余量、备份、预演和转换。旧 JPEG 在缓存及回滚窗口结束后单独评估清理。
+
 ```bash
 docker compose -f docker-compose.yml logs --tail 100 nginx frontend backend
 ```

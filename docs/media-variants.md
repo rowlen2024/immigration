@@ -2,11 +2,15 @@
 
 ## 上传与存储
 
-`POST /api/v1/admin/media/upload` 需要 `media:write`。以 `multipart/form-data` 提交 `file`，用 `context` 指定用途。非空查询参数优先于同名表单字段，缺省为 `general`。未知用途返回 HTTP 400。[上传处理器](../backend/internal/handler/media_handler.go) 在校验用途前已保存文件，失败时可能留下未登记的文件。
+[后端镜像](../backend/Dockerfile)使用 `CGO_ENABLED=0` 和 `-tags nodynamic` 构建，内置 WebP 编码器。在其他环境交叉编译给 Alpine 使用时也需保留该标签，避免依赖目标镜像缺少的动态加载器。
 
-后端将文件写入工作目录的 `uploads/`，超过 5 MiB 时尝试将原图重编码为质量 80 的 JPEG，再按用途生成 JPEG 变体。5 MiB 是压缩阈值。[Nginx 配置](../nginx/nginx.conf) 的请求体上限为 `50m`，包含表单开销。变体生成失败会记录警告，仍可保存媒体记录。成功响应为 HTTP 201，`data.url` 指向保存后的主文件。
+`POST /api/v1/admin/media/upload` 需要 `media:write`。以 `multipart/form-data` 提交 `file`，用 `context` 指定用途。非空查询参数优先于同名表单字段，缺省为 `general`。[上传处理器](../backend/internal/handler/media_handler.go) 在写入上传目录前校验用途，未知用途返回 HTTP 400。
 
-[变体规格](../backend/internal/service/media_thumbnail.go)以像素计。`fill` 居中裁剪到目标尺寸，`fit` 保持比例并限制在指定范围内。未生成的规格标为“—”。
+原文件按上传内容保存在后端工作目录的 `uploads/`，超过 5 MiB 也保留原件。大图可能比旧版多占用原图空间。[Nginx](../nginx/nginx.conf) 的请求体上限为 `50m`，包含表单开销。成功返回 HTTP 201，`data.url` 指向原文件，`size_bytes` 为原文件大小，可以读取图片尺寸时附带 `width`、`height`。
+
+上传与回填共用[变体生成逻辑](../backend/internal/service/media_thumbnail.go)。每个规格从原图单独生成一份 WebP，不再生成 JPEG。普通图片编码质量为 85，`lg` 为 90，二维码和网站图标使用无损 WebP 编码。无损编码仍可能包含缩放或裁剪。GIF 沿用原件，避免动画丢帧。SVG、ICO 等格式不生成变体。生成失败时记录警告并保留原件，媒体登记失败时尝试清除该次上传的文件。
+
+下表列出像素上限。小图不放大。`fill` 居中裁剪到目标比例，`fit` 等比缩放。未生成的规格标为“—”。
 
 | `context` | `thumb` | `sm` | `md` | `lg` | 处理方式 |
 | --- | --- | --- | --- | --- | --- |
@@ -23,14 +27,16 @@
 
 ## 前端取图
 
-- [媒体记录](../backend/internal/model/media.go)的 `variants` 是规格名到 URL 字符串的映射，例如 `{"sm":"/uploads/123_sm.jpg"}`。项目的 `cover_image_variants` 等业务字段是规格名到 `{ url, width }` 的映射。后者根据文件名和用途推算，未检查文件是否存在，`width` 取规格宽度。
-- 仅为 `/uploads/文件名` 或官网域名下同路径的受支持图片推算 `_<规格>.jpg`，保留查询参数和片段。外站图片、SVG 和其他目录沿用主图。地址推算不会生成文件。
-- [ResponsiveImage](../frontend/components/ResponsiveImage.vue) 接收主图 `src`、目标 `variant` 和可选的业务字段 `variants`、`sizes`。[图片工具](../frontend/utils/image.ts) 按宽度生成 `srcset`，仅在未提供规格表时尝试推算地址。已提供规格表且缺少目标规格时，`src` 使用主图。加载失败时组件移除 `srcset` 并回退到主图。
-- [后台 ImageInput](../frontend/components/admin/ImageInput.vue) 直接上传时传入用途，预览通常使用 `sm`，网站图标使用主图。预览失败时隐藏图片。检查首页轮播和项目封面时，在桌面与手机宽度核对实际请求、裁剪范围及变体缺失时的回退。
+- [媒体记录](../backend/internal/model/media.go)的 `variants` 是规格名到 URL 字符串的映射，例如 `{"sm":"/uploads/123.jpg_sm.webp"}`。项目的 `cover_image_variants` 等业务字段包含实测的 `{ url, width, height }`。`original` 保存可读原图的信息，不产生额外文件。
+- 仅解析 `/uploads/文件名` 和官网域名下的同路径地址，保留查询参数和片段。后端按文件状态缓存图片头信息，JPEG 宽高考虑 EXIF 旋转方向。找不到可读原图时省略变体。以 `123.jpg` 为例，优先返回 `123.jpg_sm.webp`，保留原扩展名以区分同名图片。缺少 WebP 时兼容旧 `123_sm.jpg`，发现同名前缀冲突时跳过旧图。外链、SVG 等沿用原地址。
+- [ResponsiveImage](../frontend/components/ResponsiveImage.vue) 读取接口返回的地址和尺寸。缺少目标规格时使用主图，加载失败时移除 `srcset` 和 `sizes` 并回退原图一次。[图片工具](../frontend/utils/image.ts) 按宽度去重，默认排除裁剪比例不同的候选。项目头图使用固定画框，可以跨裁剪比例选图。原图不参与宽度选择。
+- [文章和案例正文](../backend/internal/service/richtext_images.go)在返回详情或文章预览时为可识别图片补充尺寸，仅使用等比变体作为候选。保留原始 `src`、已有的尺寸、说明和加载设置，不回写正文。
+- [后台 ImageInput](../frontend/components/admin/ImageInput.vue) 直接上传时传入用途，选择媒体后优先预览 `sm`，网站图标使用主图。主图也加载失败时隐藏预览。验收时在桌面与手机宽度核对实际请求、裁剪范围及回退。
+- [正文编辑器](../frontend/components/RichEditor.vue) 插图时先填写替代文本，再上传。装饰图可勾选使用空文本。点选已插入的图片可以编辑说明。历史内容图的语义由编辑核实，不批量套用文章标题。
 
 ## 历史图片补生成
 
-先在 `backend/` 执行只读预演，检查数据库连接目标和当前工作目录下的 `uploads/`。预演读取引用、文件状态和命名冲突，不执行迁移、不写入数据库或图片，也不解码原图。旧版本若没有 `--dry-run` 参数，先升级工具。
+**转换与清理分两次执行**。先在 `backend/` 核对数据库连接目标和 `uploads/`，确认帮助中有 `--prune-jpeg`，再执行只读预演。预演会检查引用、文件状态和命名冲突，不执行迁移，不写数据库或图片。生成预演不解码待转换的原图，正式运行仍有可能遇到损坏的原图。
 
 ```bash
 go run ./cmd/server generate-variants --help
@@ -41,14 +47,44 @@ go run ./cmd/server generate-variants --dry-run
 
 ```bash
 cd /root/workspace/immigration &&
+  docker compose -f docker-compose.yml exec backend /app/server generate-variants --help &&
   docker compose -f docker-compose.yml exec backend /app/server generate-variants --dry-run
 ```
 
 [回填工具](../backend/cmd/server/generate.go)扫描项目、案例、页面、律师、评价的图片字段，解析案例和页面正文的 `img src` 及首页和站点配置 JSON。只处理 `/uploads/` 直接下的文件，支持官网 www 和裸域的同站地址。未引用的媒体原图仅用于防止覆盖。相同文件的兼容规格合并生成，同名规格的裁剪规则冲突或目标占用原图文件名时，该图报错并跳过。
 
-预演中 `PLAN` 表示需要补图，`SKIP` 表示已有完整文件或格式不支持（如 SVG、ICO），`MISSING` 表示找不到原图。逐项核对缺失和冲突，备份数据库和上传目录后，去掉 `--dry-run` 才会写入。避免与上传、清理或其他回填并行执行。
+预演中 `PLAN` 表示需要补图，`SKIP` 表示已有完整文件或格式不支持（如 GIF、SVG、ICO），`MISSING` 表示找不到原图。逐项核对缺失和冲突，备份数据库和上传目录后，去掉 `--dry-run` 才会写入。避免与上传、清理或其他回填并行执行。
 
-默认仅补缺失或零字节变体，保留非空文件。需要重建整套变体时先用 `--dry-run --force` 预演。正式生成后更新已登记媒体的 `variants`，保留其他已登记规格。没有媒体记录的历史图片仅写文件。查询或处理失败返回非零状态，单图写入出错时尝试恢复原文件，已成功处理的其他图片会保留。检查 `FAIL`、`MISSING` 及可能遗留的 `.variants-*` 目录，抽查数据库记录和真实页面。
+工具从主文件生成 WebP，旧 JPEG 暂时保留。**先检查磁盘余量**，转换期间需要同时容纳旧变体、新变体和单图暂存文件。默认补缺失文件和已登记的零字节 WebP，检查已登记的非空 WebP 是否可读。确需重建时先用 `--dry-run --force` 预演。`--force` 仅重建归属明确的已登记变体。现存 WebP 未登记或大小写不符时输出 `KEEP`，不会覆盖或接管。
+
+确认备份和预演结果后执行转换。
+
+```bash
+cd /root/workspace/immigration &&
+  docker compose -f docker-compose.yml exec backend /app/server generate-variants
+```
+
+工具更新已有媒体的 `variants`，把该规格原来登记的 JPEG 保留在 `legacy_<规格>`，例如 `legacy_sm`。无媒体记录的历史图只生成文件。单张图处理失败时尝试恢复本次操作前的状态，已经成功的其他图片会保留。排查 `FAIL`、`MISSING` 和可能遗留的 `.variants-*` 目录，重跑预演并抽查页面。
+
+### 释放旧 JPEG 占用
+
+**仍有旧版应用或回滚需求时保留 JPEG。** 清理是可选操作，正常发布、上传和批量转换均不会自动清理旧文件。
+
+先确认网页和后台均已切换到新地址，检查项目封面、首页轮播、文章和案例的桌面与手机展示。观察旧地址访问，保留回滚窗口。线上 [Nginx](../nginx/nginx.conf) 给上传文件设置了 30 天缓存，外部引用及历史缓存无法通过数据库扫描全部识别。
+
+```bash
+cd /root/workspace/immigration &&
+  docker compose -f docker-compose.yml exec backend /app/server generate-variants --prune-jpeg --dry-run
+```
+
+清理只处理有 `legacy_` 标记、归属明确且有可读 WebP 替代的 JPEG。被引用、共享或无法核实的文件保留，检查 `KEEP` 的原因。未登记文件不按后缀猜测删除。再次确认备份和清单后，以下命令会删除通过检查的旧 JPEG 并移除对应标记，不能与 `--force` 同用。
+
+```bash
+cd /root/workspace/immigration &&
+  docker compose -f docker-compose.yml exec backend /app/server generate-variants --prune-jpeg
+```
+
+清理后如果需要回到仅支持 JPEG 的旧版本，先恢复同一备份批次的图片和对应媒体登记。不要直接按文件名通配符删除上传目录中的 JPEG。
 
 ## 删除与清理
 

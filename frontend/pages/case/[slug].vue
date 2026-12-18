@@ -31,7 +31,7 @@
 
         <div class="case-layout">
           <div class="case-main">
-            <div class="case-content" v-html="richContent" />
+            <div class="case-content" v-html="item.content" />
           </div>
 
           <aside class="case-sidebar">
@@ -117,12 +117,6 @@ watch(error, (issue) => {
 
 const item = computed(() => data.value?.data ?? null);
 
-/**
- * 富文本正文渲染前的统一处理：H1 降级 + 层级归一 + 图片属性增强，
- * 保证页面 DOM 层面只有一个 H1（案例标题）。
- */
-const richContent = computed(() => prepareRichText(item.value?.content || ''));
-
 /** 仅在取得真实案例名称后生成案例详情路径。 */
 const breadcrumbs = computed(() => {
   const name = item.value?.name?.trim();
@@ -136,7 +130,7 @@ const breadcrumbs = computed(() => {
 });
 
 import { buildArticleJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
-import { prepareRichText, extractSummary } from '~/utils/richtext'
+import { extractSummary } from '~/utils/richtext'
 
 /**
  * 案例页 title / description 组合策略。

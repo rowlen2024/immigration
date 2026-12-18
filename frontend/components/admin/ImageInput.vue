@@ -1,7 +1,7 @@
 <template>
   <div class="image-input">
     <div class="input-row">
-      <el-input v-model="urlValue" :placeholder="placeholder" @input="onInput" />
+      <el-input :model-value="modelValue" :placeholder="placeholder" @input="setImage" />
       <el-upload
         :action="uploadUrl"
         :headers="uploadHeaders"
@@ -13,20 +13,28 @@
       </el-upload>
       <el-button @click="pickerVisible = true">浏览</el-button>
     </div>
-    <div v-if="urlValue" class="preview" :class="previewRatioClass">
-      <img :src="previewSrc" alt="预览" @error="previewError = true" v-show="!previewError" />
+    <div v-if="modelValue" class="preview" :class="previewRatioClass">
+      <ResponsiveImage
+        v-show="!previewError"
+        :src="modelValue"
+        :variants="previewVariants"
+        variant="sm"
+        alt="预览"
+        @error="previewError = true"
+      />
     </div>
     <p v-if="sizeHint" class="size-hint">{{ sizeHint }}</p>
 
     <MediaPicker
       v-model="pickerVisible"
-      @select="onPickerSelect"
+      :context="context"
+      @select="setImage"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { getVariantUrl } from '~/utils/image'
+import type { MediaItem } from '~/utils/image';
 import MediaPicker from './MediaPicker.vue';
 
 const props = defineProps<{
@@ -41,11 +49,12 @@ const emit = defineEmits<{
   'update:modelValue': [value: string];
 }>();
 
-const urlValue = ref(props.modelValue);
 const pickerVisible = ref(false);
 const previewError = ref(false);
-
-const previewSrc = computed(() => props.context === 'favicon' ? urlValue.value : getVariantUrl(urlValue.value, 'sm'))
+const preview = ref<Pick<MediaItem, 'url' | 'variants'>>();
+const previewVariants = computed(() =>
+  props.context !== 'favicon' && preview.value?.url === props.modelValue ? preview.value.variants : undefined,
+);
 
 const previewRatioClass = computed(() => {
   if (props.previewRatio === '1 / 1') return 'preview--square';
@@ -63,33 +72,20 @@ const uploadHeaders = computed(() => {
   return token ? { Authorization: `Bearer ${token}` } : {};
 });
 
-const onInput = (val: string) => {
-  previewError.value = false;
-  emit('update:modelValue', val);
-};
-
-const onUploadSuccess = (res: any) => {
-  const url = res?.data?.url || res?.url || '';
-  if (url) {
-    urlValue.value = url;
-    previewError.value = false;
-    emit('update:modelValue', url);
-  }
-};
-
-const onPickerSelect = (url: string) => {
-  urlValue.value = url;
+const setImage = (url: string, variants?: MediaItem['variants']) => {
+  preview.value = { url, variants };
   previewError.value = false;
   emit('update:modelValue', url);
 };
 
-watch(
-  () => props.modelValue,
-  (val) => {
-    urlValue.value = val;
-    previewError.value = false;
-  }
-);
+const onUploadSuccess = (res: Partial<MediaItem> & { data?: MediaItem }) => {
+  const item = res.data ?? res;
+  if (item.url) setImage(item.url, item.variants);
+};
+
+watch(() => props.modelValue, () => {
+  previewError.value = false;
+});
 </script>
 
 <style scoped>

@@ -255,6 +255,7 @@ func TestHomeConfigServiceGetRemovesStaleFeaturedProjectIDs(t *testing.T) {
 }
 
 func TestHomePublicProjectVisibility(t *testing.T) {
+	prepareImage(t, "demo.png", 320, 240)
 	logging.Init("error")
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
 		"hero_slides": json.RawMessage(`[
@@ -275,7 +276,7 @@ func TestHomePublicProjectVisibility(t *testing.T) {
 		},
 		caseRepo: &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
 			return []model.Case{
-				{ID: 11, ProjectID: &shown.ID, Project: &shown, PhotoURL: "/uploads/demo.jpg", Content: "<p>正文</p>"},
+				{ID: 11, ProjectID: &shown.ID, Project: &shown, PhotoURL: "/uploads/demo.png", Content: "<p>正文</p>"},
 				{ID: 12, ProjectID: &hidden.ID, Project: &hidden, Name: "Hidden Case"},
 				{ID: 13},
 			}, nil

@@ -11,6 +11,7 @@
         alt=""
         variant="lg"
         :variants="project.cover_image_variants"
+        allow-mixed-crops
         loading="eager"
         fetchpriority="high"
         sizes="100vw"
@@ -158,6 +159,7 @@
                 :alt="n.title"
                 variant="thumb"
                 :variants="n.cover_variants"
+                sizes="120px"
                 class="news-cover"
                 loading="lazy"
               />

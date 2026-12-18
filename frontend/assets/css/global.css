@@ -36,6 +36,14 @@ img {
   display: block;
 }
 
+/* 动态 Logo 在页眉、页脚共用后台建议的 200×60 展示比例，原图按比例完整放入。 */
+.site-logo-image {
+  min-width: 0;
+  aspect-ratio: 10 / 3;
+  object-fit: contain;
+  object-position: left center;
+}
+
 .container {
   max-width: var(--max-width);
   margin: 0 auto;

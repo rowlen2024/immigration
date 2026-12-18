@@ -12,6 +12,9 @@
         @click="btn.action(editor, $event)"
         v-html="btn.icon"
       />
+      <el-button v-if="editor.isActive('image')" size="small" native-type="button" @click="editImageAlt">
+        编辑图片说明
+      </el-button>
       <span class="toolbar-divider" />
       <button type="button" class="toolbar-btn" title="源码" @click="openSource">
         &lt;/&gt;
@@ -44,8 +47,38 @@
       type="file"
       accept=".jpg,.jpeg,.png,.webp,.gif,.svg"
       hidden
-      @change="handleImageUpload"
+      @change="selectImage"
     />
+    <el-dialog
+      v-model="imageDialog.visible"
+      title="图片说明"
+      width="min(420px, 92vw)"
+      append-to-body
+      :close-on-click-modal="false"
+      :close-on-press-escape="!imageDialog.saving"
+      :show-close="!imageDialog.saving"
+      @closed="imageDialog.file = null"
+    >
+      <el-input
+        v-model="imageDialog.alt"
+        aria-label="图片替代文本"
+        placeholder="简要描述图片传达的信息"
+        :disabled="imageDialog.decorative || imageDialog.saving"
+        @keydown.enter.prevent="saveImage"
+      />
+      <el-checkbox v-model="imageDialog.decorative" :disabled="imageDialog.saving">
+        装饰图，使用空替代文本
+      </el-checkbox>
+      <template #footer>
+        <el-button :disabled="imageDialog.saving" @click="imageDialog.visible = false">取消</el-button>
+        <el-button
+          type="primary"
+          :disabled="!imageDialog.decorative && !imageDialog.alt.trim()"
+          :loading="imageDialog.saving"
+          @click="saveImage"
+        >{{ imageDialog.file ? '插入图片' : '应用说明' }}</el-button>
+      </template>
+    </el-dialog>
 
     <!-- Table size picker -->
     <div v-if="tablePicker.visible" class="table-picker-popup" :style="{ left: tablePicker.x + 'px', top: tablePicker.y + 'px' }">
@@ -208,24 +241,50 @@ const getToken = () => {
   return '';
 };
 
-const handleImageUpload = async (e: Event) => {
-  const file = (e.target as HTMLInputElement).files?.[0];
+const imageDialog = reactive({
+  visible: false, saving: false, file: null as File | null, alt: '', decorative: false,
+});
+
+const selectImage = (event: Event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
   if (!file) return;
+  Object.assign(imageDialog, { visible: true, file, alt: '', decorative: false });
+};
+
+const editImageAlt = () => {
+  const alt = editor.value?.getAttributes('image').alt;
+  Object.assign(imageDialog, { visible: true, file: null, alt: alt ?? '', decorative: alt === '' });
+};
+
+const saveImage = async () => {
+  const { file, decorative, saving } = imageDialog;
+  const alt = decorative ? '' : imageDialog.alt.trim();
+  if (saving || (!decorative && !alt)) return;
+  if (!file) {
+    editor.value?.chain().focus().updateAttributes('image', { alt }).run();
+    imageDialog.visible = false;
+    return;
+  }
+  // 确认说明后才上传。正文只保存主图和作者填写的说明，变体随展示环境选择。
+  imageDialog.saving = true;
   const form = new FormData();
   form.append('file', file);
   try {
-    const res = await $fetch<{ code: number; data: { url: string } }>('/api/v1/admin/media/upload', {
+    const { data } = await $fetch<{ data: { url: string; width?: number; height?: number } }>('/api/v1/admin/media/upload', {
       method: 'POST',
       headers: { Authorization: `Bearer ${getToken()}` },
       body: form,
     });
-    if (res?.data?.url) {
-      editor.value?.chain().focus().setImage({ src: res.data.url }).run();
-    }
+    if (!data?.url) throw new Error('缺少图片地址');
+    editor.value?.chain().focus().setImage({ src: data.url, alt, width: data.width, height: data.height }).run();
+    imageDialog.visible = false;
   } catch {
-    // ignore
+    ElMessage.error('图片上传失败，请重试');
+  } finally {
+    imageDialog.saving = false;
   }
-  if (imageInput.value) imageInput.value.value = '';
 };
 
 const openImageUpload = () => {

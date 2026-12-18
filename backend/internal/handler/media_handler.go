@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,7 +16,6 @@ import (
 	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
-	"gorm.io/datatypes"
 )
 
 const uploadDir = "./uploads"
@@ -28,90 +27,53 @@ func (h *Handler) UploadMedia(c *gin.Context) {
 		return
 	}
 
+	ctx := c.Query("context")
+	if ctx == "" {
+		ctx = c.PostForm("context")
+	}
+	if !service.IsValidContext(ctx) {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid context: "+ctx))
+		return
+	}
 	if err := os.MkdirAll(uploadDir, 0755); err != nil {
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "failed to create upload directory"))
 		return
 	}
 
 	ext := strings.ToLower(filepath.Ext(file.Filename))
-	safeName := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
-	savePath := filepath.Join(uploadDir, safeName)
-
+	name := fmt.Sprintf("%d%s", time.Now().UnixNano(), ext)
+	path := filepath.Join(uploadDir, name)
 	src, err := file.Open()
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "failed to open uploaded file"))
 		return
 	}
 	defer src.Close()
-
-	dst, err := os.Create(savePath)
+	dst, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "failed to create file"))
 		return
 	}
-	defer dst.Close()
-
-	if _, err := io.Copy(dst, src); err != nil {
+	size, copyErr := io.Copy(dst, src)
+	if err := errors.Join(copyErr, dst.Close()); err != nil {
+		_ = os.Remove(path)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "failed to save file"))
 		return
 	}
-	dst.Close()
-	src.Close()
-
-	// Compress the file if > 5MB
-	newPath, newSize, err := h.svc.Media.CompressIfLarge(savePath, file.Size)
-	if err != nil {
-		logging.Logger.Warn("compressIfLarge failed, using original", "error", err)
-	} else {
-		savePath = newPath
-	}
-
-	// Generate JPEG variants according to upload context
-	baseName := safeName[:len(safeName)-len(filepath.Ext(safeName))]
-	ctx := c.Query("context")
-	if ctx == "" {
-		ctx = c.PostForm("context")
-	}
-	if ctx != "" && !service.IsValidContext(ctx) {
-		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid context: "+ctx))
-		return
-	}
-	if ctx == "" {
-		ctx = "general"
-	}
-	variants, err := service.GenerateVariantsForContext(savePath, baseName, ctx)
-	if err != nil {
-		logging.Logger.Warn("generateVariants failed", "error", err)
-		variants = nil
-	}
-
-	variantsJSON, _ := json.Marshal(variants)
 
 	mimeType := file.Header.Get("Content-Type")
-	if strings.HasSuffix(savePath, ".jpg") {
+	if ext == ".jpg" || ext == ".jpeg" {
 		mimeType = "image/jpeg"
 	}
-
-	fileSize := uint64(file.Size)
-	if newSize > 0 {
-		fileSize = uint64(newSize)
-	}
-
-	mediaModel := &model.Media{
-		Filename:     filepath.Base(savePath),
-		OriginalName: file.Filename,
-		URL:          "/uploads/" + filepath.Base(savePath),
-		MimeType:     mimeType,
-		SizeBytes:    fileSize,
-		Variants:     datatypes.JSON(variantsJSON),
-	}
-	media, err := h.svc.Media.Upload(mediaModel)
+	media, err := h.svc.Media.Upload(&model.Media{
+		Filename: name, OriginalName: file.Filename, URL: "/uploads/" + name,
+		MimeType: mimeType, SizeBytes: uint64(size),
+	}, ctx)
 	if err != nil {
 		logging.Logger.Warn("business error in UploadMedia", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		c.JSON(http.StatusBadRequest, dto.Error(400, "failed to save media metadata"))
 		return
 	}
-
 	c.JSON(http.StatusCreated, dto.Success(media))
 }
 

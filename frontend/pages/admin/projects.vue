@@ -468,7 +468,7 @@
           <el-table v-if="isTabReady('testimonials')" :data="subData.testimonials" border size="small" max-height="360">
             <el-table-column label="头像" width="64">
               <template #default="{ row }">
-                <ResponsiveImage v-if="row.avatar_url" :src="row.avatar_url" variant="thumb" class="thumb-preview" />
+                <ResponsiveImage v-if="row.avatar_url" :src="row.avatar_url" :variants="row.avatar_variants" :alt="row.nickname" variant="thumb" sizes="40px" class="thumb-preview" />
                 <span v-else class="admin-no-thumb">—</span>
               </template>
             </el-table-column>
@@ -651,7 +651,7 @@
             <RichEditor ref="bodyEditor" v-model="subForm.content" body />
           </el-form-item>
           <el-form-item label="封面图片" prop="photo_url">
-            <ImageInput v-model="subForm.photo_url" placeholder="图片 URL 或上传" size-hint="推荐 800×450px (16:9 横向)" context="project" />
+            <ImageInput v-model="subForm.photo_url" placeholder="图片 URL 或上传" size-hint="推荐 800×450px (16:9 横向)" context="case" />
           </el-form-item>
           <el-form-item label="排序" prop="sort_order">
             <el-input-number v-model="subForm.sort_order" :min="0" />

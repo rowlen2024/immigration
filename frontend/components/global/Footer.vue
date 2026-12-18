@@ -4,7 +4,7 @@
       <div class="footer-column footer-brand">
         <NuxtLink to="/" class="footer-logo">
           <span v-if="!siteConfig?.site_logo" class="footer-logo-mark">M</span>
-          <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig?.site_name || ''" class="footer-logo-img" />
+          <img v-if="siteConfig?.site_logo" :src="siteConfig.site_logo" :alt="siteConfig.site_name ? '' : '返回首页'" class="footer-logo-img site-logo-image" />
           <span class="footer-logo-text">{{ siteConfig?.site_name || '' }}</span>
         </NuxtLink>
         <p v-if="siteConfig?.footer_tagline" class="footer-tagline">{{ siteConfig.footer_tagline }}</p>
@@ -32,15 +32,15 @@
 
         <div v-if="hasQRCodes" class="footer-qr-row">
           <div v-if="siteConfig?.contact_wechat" class="footer-qr-item">
-            <img :src="siteConfig.contact_wechat" alt="微信咨询" class="footer-qr-img" loading="lazy" />
+            <img :src="siteConfig.contact_wechat" alt="微信咨询二维码" class="footer-qr-img" loading="lazy" />
             <span class="footer-qr-label">微信咨询</span>
           </div>
           <div v-if="siteConfig?.contact_wechat_mp" class="footer-qr-item">
-            <img :src="siteConfig.contact_wechat_mp" alt="公众号" class="footer-qr-img" loading="lazy" />
+            <img :src="siteConfig.contact_wechat_mp" alt="微信公众号二维码" class="footer-qr-img" loading="lazy" />
             <span class="footer-qr-label">公众号</span>
           </div>
           <div v-if="siteConfig?.contact_wechat_video" class="footer-qr-item">
-            <img :src="siteConfig.contact_wechat_video" alt="视频号" class="footer-qr-img" loading="lazy" />
+            <img :src="siteConfig.contact_wechat_video" alt="企业视频号二维码" class="footer-qr-img" loading="lazy" />
             <span class="footer-qr-label">视频号</span>
           </div>
         </div>

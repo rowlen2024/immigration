@@ -19,7 +19,10 @@ const fixtures = {
   'site-config': { site_name: 'Fixture Site', hero_title: 'Fixture Hero', contact_email: 'support@example.com' },
   'pages/audit-news': { id: 1, slug: 'audit-news', title: 'SSR Test Headline', content: '<p>Fixture article body</p>', page_type: 'news' },
   'pages/general': { id: 2, slug: 'general', title: 'CMS Page', content: '<p>General content</p>', page_type: 'page' },
-  'pages/browser-news': { id: 4, slug: 'browser-news', title: '香港优才', content: '<p>香港身份</p>', page_type: 'news' },
+  'pages/browser-news': {
+    id: 4, slug: 'browser-news', title: '香港优才', page_type: 'news',
+    content: '<p>香港身份</p><img src="/uploads/source.svg" srcset="/uploads/missing.webp 320w" alt="申请示意图" loading="eager" width="640" height="480">',
+  },
   'pages/related': { id: 3, slug: 'related', title: 'Second Article', content: '<p>Second body</p>', page_type: 'news' },
   'related-pages': [{ id: 3, title: 'Fixture Related', slug: 'related' }],
   'project-categories': [{ id: 1, slug: 'demo', name: 'Category Demo', intro: '', projects: [] }],
@@ -172,6 +175,7 @@ async function checkArticleNavigation(base) {
       page.setDefaultTimeout(10000)
       const errors = []
       const requests = []
+      const imageRequests = []
       const leads = []
       page.on('pageerror', err => errors.push(err.message))
       page.on('console', msg => {
@@ -180,6 +184,14 @@ async function checkArticleNavigation(base) {
       await page.route('**/*', route => {
         const url = new URL(route.request().url())
         if (url.origin !== base) return route.abort()
+        if (url.pathname === '/uploads/missing.webp') {
+          imageRequests.push(url.pathname)
+          return route.fulfill({ status: 404 })
+        }
+        if (url.pathname === '/uploads/source.svg') {
+          imageRequests.push(url.pathname)
+          return route.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="640" height="480"></svg>' })
+        }
         if (/\/pages\/browser-news\/_payload\./.test(url.pathname)) errors.push('接管时重复渲染文章')
         if (url.pathname === '/api/v1/related-pages') requests.push(url.searchParams.get('slug'))
         if (url.pathname === '/api/v1/leads') {
@@ -189,7 +201,17 @@ async function checkArticleNavigation(base) {
         return route.continue()
       })
       const initial = await page.goto(base + '/pages/browser-news', { waitUntil: 'networkidle' })
-      assert(!(await initial.text()).includes('excluded-field'))
+      const html = await initial.text()
+      assert(!html.includes('excluded-field'))
+      assert.match(html, /<img [^>]*srcset="\/uploads\/missing\.webp 320w"[^>]*width="640" height="480"/)
+      const image = page.getByRole('img', { name: '申请示意图' })
+      await image.evaluate(img => img.decode())
+      assert(imageRequests.includes('/uploads/missing.webp'), '浏览器应先尝试加载变体')
+      assert.equal(await image.evaluate(img => new URL(img.currentSrc).pathname), '/uploads/source.svg', '正文变体失败应回退主图')
+      assert.equal(await image.getAttribute('srcset'), null)
+      assert.equal(await image.getAttribute('loading'), 'eager')
+      const bounds = await image.boundingBox()
+      assert(bounds.width <= viewport.width && Math.abs(bounds.width * 3 / 4 - bounds.height) <= 1, '正文图适应窄屏并保持比例')
       const adminStyles = await page.evaluate(() => Array.from(document.styleSheets)
         .filter(sheet => !sheet.href || new URL(sheet.href).origin === location.origin)
         .some(sheet => Array.from(sheet.cssRules).some(rule =>

@@ -26,18 +26,25 @@ const article = { id: '1', title: '测试文章', slug: 'test', content: legacy,
 const example = { id: '2', name: '测试案例', project_id: '7', country_from: '中国', content: '<p>站内链接</p>' }
 const errors = []
 const writes = []
+let uploads = 0
+const sample = '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="300"></svg>'
 let browser
 
 async function mockApi(route) {
   const req = route.request()
   const { origin, pathname } = new URL(req.url())
   if (origin !== base) return route.abort()
+  if (pathname.startsWith('/uploads/test-')) return route.fulfill({ contentType: 'image/svg+xml', body: sample })
   if (!pathname.startsWith('/api/')) return route.continue()
   const api = pathname.replace('/api/v1/admin/', '')
   const respond = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
   const list = row => respond([row], { page: 1, per_page: 10, total: 1 })
   if (api === 'me/permissions') {
-    return respond({ permissions: ['pages:read', 'pages:write', 'cases:read', 'cases:write', 'projects:read', 'projects:write'] })
+    return respond({ permissions: ['pages:read', 'pages:write', 'cases:read', 'cases:write', 'projects:read', 'projects:write', 'media:write'] })
+  }
+  if (api === 'media/upload' && req.method() === 'POST') {
+    assert.equal(req.headers().authorization, 'Bearer local-fixture')
+    return respond({ url: '/uploads/test-' + ++uploads + '.png', width: 200, height: 300 })
   }
   if (api === 'pages') return list(article)
   if (api === 'cases') return list(example)
@@ -112,9 +119,50 @@ try {
   ].join(''))
   await button('应用源码').click()
   await editor.locator('h2#part').waitFor()
+  await editor.press('Control+End')
+  const imageDialog = page.getByRole('dialog', { name: '图片说明' })
+  const selectImage = async () => {
+    const chooser = page.waitForEvent('filechooser')
+    await toolbar('图片').click()
+    await (await chooser).setFiles({ name: 'test.png', mimeType: 'image/png', buffer: Buffer.from('test') })
+    await imageDialog.waitFor()
+  }
+  const alt = imageDialog.getByLabel('图片替代文本')
+  const insert = button('插入图片', imageDialog)
+  await selectImage()
+  assert(await insert.isDisabled())
+  await button('取消', imageDialog).click()
+  await imageDialog.waitFor({ state: 'hidden' })
+  assert.equal(uploads, 0, '取消插图不应上传文件')
+  await selectImage()
+  await alt.fill('获批通知')
+  await insert.click()
+  await imageDialog.waitFor({ state: 'hidden' })
+  await editor.locator('img[alt="获批通知"]').click()
+  await button('编辑图片说明').click()
+  await alt.fill('获批通知与日期')
+  await button('应用说明', imageDialog).click()
+  await imageDialog.waitFor({ state: 'hidden' })
+  await editor.press('Control+End')
+  await selectImage()
+  await imageDialog.getByText('装饰图，使用空替代文本').click()
+  await insert.click()
+  await imageDialog.waitFor({ state: 'hidden' })
+  assert.equal(uploads, 2)
   await button('保存').click()
   await closed()
   assert.match(writes[1], /<h2 id="part">新标题<\/h2>/)
+  const images = await page.evaluate(html => {
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    return Object.fromEntries(Array.from(doc.images, img => [
+      img.getAttribute('src'), ['alt', 'width', 'height'].map(key => img.getAttribute(key)),
+    ]))
+  }, writes[1])
+  assert.deepEqual(images, {
+    '/uploads/test-1.png': ['获批通知与日期', '200', '300'],
+    '/uploads/test-2.png': ['', '200', '300'],
+  })
+  console.log('正文图上传取消、替代文本编辑、装饰图和原图宽高通过')
   const links = await page.evaluate(html => {
     const doc = new DOMParser().parseFromString(html, 'text/html')
     return Array.from(doc.links, a => [a.getAttribute('href'), a.rel, a.target])

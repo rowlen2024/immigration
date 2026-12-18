@@ -11,7 +11,7 @@
         <div v-if="heroSlides.length === 0" class="admin-empty-hint">暂无轮播，点击"新增 Slide"添加。</div>
         <div v-else class="config-list">
           <div v-for="(slide, i) in heroSlides" :key="i" class="config-item">
-            <ResponsiveImage v-if="slide.image" :src="slide.image" variant="thumb" class="slide-thumb" />
+            <ResponsiveImage v-if="slide.image" :src="slide.image" :variants="slide.image_variants" :alt="slide.title" variant="thumb" sizes="120px" class="slide-thumb" />
             <span v-else class="slide-label">(无图片)</span>
             <div class="config-item-actions">
               <button class="action-btn" title="上移" aria-label="上移" :disabled="i === 0" @click="moveSlide(i, -1)"><span class="sort-icon up" v-html="getIconSvg('chevron-right', 16)"></span></button>
@@ -334,6 +334,7 @@ import PaginatedMultiSelect from '~/components/admin/PaginatedMultiSelect.vue';
 import { getIconByName, getIconSvg } from '~/composables/lucideIcons';
 import { useNotify } from '~/composables/useNotify';
 import type { PaginatedSelectRequest, PaginatedSelectResult } from '~/types/paginated-select';
+import type { ImageVariants } from '~/utils/image';
 
 interface HeroSlide {
   title: string;
@@ -341,6 +342,7 @@ interface HeroSlide {
   project_slug: string;
   gradient: string;
   image: string;
+  image_variants?: ImageVariants;
   link: string;
 }
 
@@ -478,7 +480,9 @@ const load = async () => {
       heroSlides.value = config.hero_slides || [];
       advantageItems.value = config.advantage_items || [];
       if (config.advantage_section) {
-        advantageSection.value = config.advantage_section;
+        // 只保留编辑字段，避免把旧图的展示变体保存回配置。
+        const { section_title, section_subtitle, image } = config.advantage_section;
+        advantageSection.value = { section_title, section_subtitle, image };
       }
       if (config.project_showcase) {
         projectShowcase.value = config.project_showcase;
@@ -569,6 +573,9 @@ async function saveSlide() {
     return;
   }
   if (slideEditIndex.value >= 0) {
+    if (heroSlides.value[slideEditIndex.value]?.image !== slideForm.value.image) {
+      delete slideForm.value.image_variants;
+    }
     heroSlides.value[slideEditIndex.value] = { ...slideForm.value };
   } else {
     heroSlides.value.push({ ...slideForm.value });
@@ -583,7 +590,7 @@ async function saveSlides() {
     const api = useApi();
     await api('/admin/home-config', {
       method: 'PUT',
-      body: { hero_slides: heroSlides.value },
+      body: { hero_slides: heroSlides.value.map(({ image_variants, ...slide }) => slide) },
     });
     notify.success('轮播已保存');
   } catch (e) {

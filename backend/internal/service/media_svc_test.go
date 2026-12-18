@@ -2,6 +2,7 @@ package service
 
 import (
 	"errors"
+	"os"
 	"testing"
 
 	"mygo-immigration/backend/internal/dto"
@@ -11,6 +12,7 @@ import (
 
 type mockMediaRepo struct {
 	findAllFn func(filter repository.MediaFilter) ([]model.Media, int64, error)
+	createErr error
 }
 
 func (m *mockMediaRepo) FindAll(filter repository.MediaFilter) ([]model.Media, int64, error) {
@@ -21,9 +23,39 @@ func (m *mockMediaRepo) FindAll(filter repository.MediaFilter) ([]model.Media, i
 }
 
 func (m *mockMediaRepo) FindByID(id uint64) (*model.Media, error) { return nil, nil }
-func (m *mockMediaRepo) Create(media *model.Media) error          { return nil }
+func (m *mockMediaRepo) Create(media *model.Media) error          { return m.createErr }
 func (m *mockMediaRepo) Delete(id uint64) error                   { return nil }
 func (m *mockMediaRepo) DeleteByIDPermanently(id uint64) error    { return nil }
+
+func TestMedia_UploadCompensatesOnlyNewFiles(t *testing.T) {
+	prepareImage(t, "photo.png", 50, 35)
+	fail := errors.New("insert failed")
+	svc := &MediaService{repo: &mockMediaRepo{createErr: fail}}
+	media := &model.Media{Filename: "photo.png", URL: "/uploads/photo.png"}
+	if _, err := svc.Upload(media, UploadContextCase); !errors.Is(err, fail) {
+		t.Fatalf("expected insert error, got %v", err)
+	}
+	if files, err := os.ReadDir("uploads"); err != nil || len(files) != 0 {
+		t.Fatalf("failed upload left files: %v, %v", files, err)
+	}
+}
+
+func TestMedia_UploadKeepsOriginalOnVariantFailure(t *testing.T) {
+	prepareImage(t, "photo.png", 50, 35)
+	if err := os.WriteFile("uploads/photo.png_sm.webp", []byte("unrelated"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	svc := &MediaService{repo: &mockMediaRepo{}}
+	media := &model.Media{Filename: "photo.png", URL: "/uploads/photo.png"}
+	data, err := svc.Upload(media, UploadContextCase)
+	if err != nil || string(data.Variants) != "null" || data.Width != 50 || data.Height != 35 {
+		t.Fatalf("expected original only: %v, %v", data, err)
+	}
+	files, err := os.ReadDir("uploads")
+	if err != nil || len(files) != 2 || files[0].Name() != "photo.png" || files[1].Name() != "photo.png_sm.webp" {
+		t.Fatalf("unexpected files: %v, %v", files, err)
+	}
+}
 
 func TestMedia_List_ForwardsFilter(t *testing.T) {
 	repo := &mockMediaRepo{

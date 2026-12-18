@@ -7,7 +7,10 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"log/slog"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -44,21 +47,37 @@ func (s *MediaService) List(req dto.MediaListRequest) ([]model.Media, int64, err
 	return media, total, nil
 }
 
-// Upload saves media metadata (placeholder - file upload handled at handler level).
-func (s *MediaService) Upload(media *model.Media) (*model.Media, error) {
-	if media == nil {
-		return nil, errors.New("media is nil")
+// Upload 只从已保存的原图生成 WebP。媒体库继续保存规格名到 URL 的映射。
+func (s *MediaService) Upload(media *model.Media, context string) (*dto.MediaUploadResponse, error) {
+	if media == nil || media.Filename == "" || media.URL == "" {
+		return nil, errors.New("missing media file")
 	}
-	if media.Filename == "" {
-		return nil, errors.New("media filename is required")
+	response := &dto.MediaUploadResponse{Media: media}
+	var variants map[string]string
+	if supportsImageSize(media.Filename) {
+		if size, ok := uploadImageSize(media.Filename); ok {
+			response.Width, response.Height = size.width, size.height
+		}
 	}
-	if media.URL == "" {
-		return nil, errors.New("media url is required")
+	if SupportsImageVariants(media.Filename) {
+		base := strings.TrimSuffix(media.Filename, filepath.Ext(media.Filename))
+		var err error
+		variants, err = GenerateVariantsForContext(filepath.Join("uploads", media.Filename), base, context)
+		if err != nil {
+			slog.Warn("WebP generation failed, keeping original", "file", media.Filename, "error", err)
+		}
 	}
+	media.Variants, _ = json.Marshal(variants)
 	if err := s.repo.Create(media); err != nil {
+		// 上传使用独占创建的文件名。只移除本次实际生成的文件，避免遗留未登记的原图或变体。
+		names, namesErr := mediaFilenames(*media)
+		err = errors.Join(err, namesErr)
+		for _, name := range names {
+			err = errors.Join(err, os.Remove(filepath.Join("uploads", name)))
+		}
 		return nil, fmt.Errorf("failed to save media metadata: %w", err)
 	}
-	return media, nil
+	return response, nil
 }
 
 // Delete preserves the explicit single-record delete action, even for linked media.
@@ -81,7 +100,8 @@ func (s *MediaService) Delete(id uint64) error {
 // against registered names instead of cutting at the first separator.
 var uploadPath = regexp.MustCompile(`/uploads/([^<>?#/\\]+)`)
 
-func (s *MediaService) markReferencedFiles(refs map[string]bool) error {
+// MarkReferencedFiles 在媒体清理和历史变体迁移时检查同一批业务引用。
+func (s *MediaService) MarkReferencedFiles(refs map[string]bool) error {
 	maxEncodedLen := 0
 	for name := range refs {
 		maxEncodedLen = max(maxEncodedLen, 3*len(name)) // each byte may be escaped as %XX
@@ -99,6 +119,12 @@ func (s *MediaService) markReferencedFiles(refs map[string]bool) error {
 				}
 				if _, known := refs[name]; known {
 					refs[name] = true
+				}
+				// 批量转换会同时保护大小写不敏感的挂载卷，候选键统一为小写。
+				if key := strings.ToLower(name); key != name {
+					if _, known := refs[key]; known {
+						refs[key] = true
+					}
 				}
 			}
 		}
@@ -189,7 +215,7 @@ func (s *MediaService) FindUnused() ([]model.Media, error) {
 			refs[name] = shared
 		}
 	}
-	if err := s.markReferencedFiles(refs); err != nil {
+	if err := s.MarkReferencedFiles(refs); err != nil {
 		return nil, err
 	}
 	for i, names := range files {

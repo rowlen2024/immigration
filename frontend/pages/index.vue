@@ -213,7 +213,7 @@
         </div>
 
         <div v-if="advantageSection?.image" class="advantage-banner">
-          <ResponsiveImage :src="advantageSection.image" alt="优势区域图" variant="lg" :variants="advantageSection.image_variants" loading="lazy" />
+          <ResponsiveImage :src="advantageSection.image" alt="" variant="lg" :variants="advantageSection.image_variants" sizes="100vw" loading="lazy" />
         </div>
       </div>
     </section>

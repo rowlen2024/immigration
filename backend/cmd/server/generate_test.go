@@ -11,9 +11,11 @@ import (
 	"strings"
 	"testing"
 
+	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service"
 
+	"gorm.io/datatypes"
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
@@ -95,8 +97,12 @@ func TestImageRefsScanFailure(t *testing.T) {
 				tx.AddError(queryErr)
 			}
 		})
-		if refs, err := collectImageRefs(repos); refs != nil || !errors.Is(err, queryErr) {
-			t.Fatalf("%s: references = %v, err = %v", table, refs, err)
+		_, err := loadVariantBatch(repos)
+		if err == nil {
+			_, err = collectImageRefs(repos)
+		}
+		if !errors.Is(err, queryErr) {
+			t.Fatalf("%s: err = %v", table, err)
 		}
 	}
 }
@@ -139,11 +145,31 @@ func prepareBackfill(t *testing.T) {
 	}
 }
 
+func testBatch(t *testing.T, variants string, other ...model.Media) *variantBatch {
+	t.Helper()
+	repos := scanTestRepos(t, func(tx *gorm.DB) {
+		if tx.Statement.Table == "media" {
+			if !tx.Statement.Unscoped {
+				t.Fatal("soft-deleted originals not protected")
+			}
+			original := model.Media{ID: 1, Filename: "test.png", URL: "/uploads/test.png", Variants: datatypes.JSON(variants)}
+			*tx.Statement.Dest.(*[]model.Media) = append([]model.Media{original}, other...)
+		}
+	})
+	batch, err := loadVariantBatch(repos)
+	if err != nil {
+		t.Fatal(err)
+	}
+	batch.mark = func(map[string]bool) error { return nil }
+	return batch
+}
+
 func TestGenerateVariantsPreviewAndApply(t *testing.T) {
 	prepareBackfill(t)
+	batch := testBatch(t, "null")
 	refs := imageRefs{"test.png": {"favicon"}, "missing.png": {"general"}}
 	var out bytes.Buffer
-	if err := generateVariants(&out, refs, false, true, nil); err != nil ||
+	if err := batch.generateVariants(&out, refs, false, true); err != nil ||
 		!strings.Contains(out.String(), "PLAN test.png") || !strings.Contains(out.String(), "MISSING missing.png") {
 		t.Fatalf("preview = %q, err = %v", out.String(), err)
 	}
@@ -152,11 +178,14 @@ func TestGenerateVariantsPreviewAndApply(t *testing.T) {
 	}
 
 	updates := 0
-	update := func(name string, variants map[string]string) error {
+	batch.update = func(name string, variants map[string]string) error {
 		updates++
-		if name != "test.png" || len(variants) != 1 || variants["thumb"] != "/uploads/test_thumb.jpg" {
+		if name != "test.png" || len(variants) != 1 || variants["thumb"] != "/uploads/test.png_thumb.webp" {
 			t.Fatalf("unexpected update: %s %v", name, variants)
 		}
+		record := batch.records[name]
+		record.urls = variants
+		batch.records[name] = record
 		return nil
 	}
 	for _, step := range []struct {
@@ -167,56 +196,59 @@ func TestGenerateVariantsPreviewAndApply(t *testing.T) {
 		{false, false, "OK", 1},
 		{false, false, "SKIP", 1},
 		{true, true, "PLAN", 1},
-		{true, false, "OK", 2},
+		{true, false, "OK", 1},
 	} {
 		out.Reset()
-		if err := generateVariants(&out, refs, step.force, step.dry, update); err != nil ||
+		if err := batch.generateVariants(&out, refs, step.force, step.dry); err != nil ||
 			updates != step.wantUpdates || !strings.Contains(out.String(), step.action+" test.png") {
 			t.Fatalf("step = %+v, out = %q, updates = %d, err = %v", step, out.String(), updates, err)
 		}
 	}
-	b, err := os.ReadFile("uploads/test_thumb.jpg")
+	b, err := os.ReadFile("uploads/test.png_thumb.webp")
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(b))
-	if err != nil || format != "jpeg" || cfg.Width != 32 || cfg.Height != 32 {
+	if err != nil || format != "webp" || cfg.Width != 32 || cfg.Height != 32 {
 		t.Fatalf("thumbnail = %s %dx%d, err = %v", format, cfg.Width, cfg.Height, err)
 	}
 }
 
 func TestGenerateVariantsRollback(t *testing.T) {
 	prepareBackfill(t)
-	if err := os.WriteFile("uploads/test_thumb.jpg", []byte("old"), 0600); err != nil {
+	if err := os.WriteFile("uploads/test.png_thumb.webp", []byte("old"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	refs := imageRefs{"test.png": {"qr-code"}}
 	var out bytes.Buffer
-	err := generateVariants(&out, refs, true, false, func(_ string, variants map[string]string) error {
+	batch := testBatch(t, `{"thumb":"/uploads/test.png_thumb.webp"}`)
+	batch.update = func(_ string, variants map[string]string) error {
 		if len(variants) != 3 {
 			t.Errorf("expected complete replacement: %v", variants)
 		}
 		return errors.New("update failed")
-	})
+	}
+	err := batch.generateVariants(&out, refs, true, false)
 	if err == nil || !strings.Contains(out.String(), "update failed") {
 		t.Fatalf("out = %q, err = %v", out.String(), err)
 	}
 	if entries, err := os.ReadDir("uploads"); err != nil || len(entries) != 2 {
 		t.Fatalf("orphaned files: %v, err = %v", entries, err)
 	}
-	if b, err := os.ReadFile("uploads/test_thumb.jpg"); err != nil || string(b) != "old" {
+	if b, err := os.ReadFile("uploads/test.png_thumb.webp"); err != nil || string(b) != "old" {
 		t.Fatalf("previous file = %q, err = %v", b, err)
 	}
 }
 
 func TestGenerateVariantsRejectsConflicts(t *testing.T) {
 	prepareBackfill(t)
+	batch := testBatch(t, "")
 	for _, refs := range []imageRefs{
 		{"test.png": {"project", "lawyer"}},
 		{"test.png": {"favicon"}, "test.jpg": {"favicon"}},
-		{"test.png": {"favicon"}, "test_thumb.jpg": {"general"}},
+		{"test.png": {"favicon"}, "test.png_thumb.webp": {"general"}},
 	} {
-		if err := generateVariants(io.Discard, refs, true, false, nil); err == nil {
+		if err := batch.generateVariants(io.Discard, refs, true, false); err == nil {
 			t.Fatalf("accepted conflicting targets %v", refs)
 		}
 	}
@@ -227,28 +259,15 @@ func TestGenerateVariantsRejectsConflicts(t *testing.T) {
 
 func TestGenerateVariantsProtectsUnreferencedMedia(t *testing.T) {
 	prepareBackfill(t)
-	for _, registered := range []string{"test_thumb.jpg", "Test.JPEG"} {
-		repos := scanTestRepos(t, func(tx *gorm.DB) {
-			switch tx.Statement.Table {
-			case "media":
-				if !tx.Statement.Unscoped {
-					t.Fatal("soft-deleted originals not protected")
-				}
-				*tx.Statement.Dest.(*[]string) = []string{"test.png", registered, "other.jpg"}
-			case "projects":
-				*tx.Statement.Dest.(*[]string) = []string{"/uploads/test.png"}
-			}
-		})
-		refs, err := collectImageRefs(repos)
-		if err != nil {
-			t.Fatal(err)
-		}
+	for _, registered := range []string{"test.png_thumb.webp", "Test.JPEG"} {
+		batch := testBatch(t, "", model.Media{ID: 2, Filename: registered}, model.Media{ID: 3, Filename: "other.jpg"})
+		refs := imageRefs{"test.png": {"project"}}
 		if err := os.WriteFile("uploads/"+registered, []byte("original"), 0600); err != nil {
 			t.Fatal(err)
 		}
 		for _, force := range []bool{false, true} {
 			var out bytes.Buffer
-			if err := generateVariants(&out, refs, force, false, nil); err == nil ||
+			if err := batch.generateVariants(&out, refs, force, false); err == nil ||
 				!strings.Contains(out.String(), "FAIL test.png") || strings.Contains(out.String(), "other.jpg") {
 				t.Fatalf("%s: out = %q, err = %v", registered, out.String(), err)
 			}
@@ -261,27 +280,33 @@ func TestGenerateVariantsProtectsUnreferencedMedia(t *testing.T) {
 
 func TestGenerateVariantsOnlyBackfillsMissingOrEmpty(t *testing.T) {
 	prepareBackfill(t)
-	if err := os.WriteFile("uploads/test_thumb.jpg", []byte("kept"), 0600); err != nil {
+	specs, _ := service.GetContextSpecs(service.UploadContextFavicon)
+	if _, err := service.GenerateVariantFiles("uploads/test.png", "test", "uploads", specs); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile("uploads/test_sm.jpg", nil, 0600); err != nil {
-		t.Fatal(err)
-	}
-	var saved map[string]string
-	err := generateVariants(io.Discard, imageRefs{"test.png": {"qr-code"}}, false, false, func(_ string, variants map[string]string) error {
-		saved = variants
-		return nil
-	})
+	kept, err := os.ReadFile("uploads/test.png_thumb.webp")
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile("uploads/test.png_sm.webp", nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	var saved map[string]string
+	batch := testBatch(t, `{"thumb":"/uploads/test.png_thumb.webp","sm":"/uploads/test.png_sm.webp"}`)
+	batch.update = func(_ string, variants map[string]string) error {
+		saved = variants
+		return nil
+	}
+	if err := batch.generateVariants(io.Discard, imageRefs{"test.png": {"qr-code"}}, false, false); err != nil {
+		t.Fatal(err)
+	}
 	for _, key := range []string{"thumb", "sm", "md"} {
-		target := "uploads/test_" + key + ".jpg"
+		target := "uploads/test.png_" + key + ".webp"
 		if saved[key] != "/"+target {
 			t.Fatalf("missing %s in metadata %v", key, saved)
 		}
 		b, err := os.ReadFile(target)
-		if err != nil || len(b) == 0 || (key == "thumb" && string(b) != "kept") {
+		if err != nil || len(b) == 0 || (key == "thumb" && !bytes.Equal(b, kept)) {
 			t.Fatalf("%s: size = %d, err = %v", key, len(b), err)
 		}
 	}
@@ -289,10 +314,11 @@ func TestGenerateVariantsOnlyBackfillsMissingOrEmpty(t *testing.T) {
 
 func TestGenerateVariantsSkipsUnsupportedFilesButRejectsBrokenImages(t *testing.T) {
 	prepareBackfill(t)
+	batch := testBatch(t, "")
 	refs := imageRefs{"logo.SVG": {"general"}, "site.ico": {"favicon"}, "document.pdf": {fallbackImageContext}}
 	for _, dry := range []bool{true, false} {
 		var out bytes.Buffer
-		if err := generateVariants(&out, refs, true, dry, nil); err != nil || strings.Count(out.String(), "SKIP ") != 3 {
+		if err := batch.generateVariants(&out, refs, true, dry); err != nil || strings.Count(out.String(), "SKIP ") != 3 {
 			t.Fatalf("unsupported files: out = %q, err = %v", out.String(), err)
 		}
 	}
@@ -300,7 +326,7 @@ func TestGenerateVariantsSkipsUnsupportedFilesButRejectsBrokenImages(t *testing.
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := generateVariants(&out, imageRefs{"bad.webp": {"general"}}, false, false, nil); err == nil ||
+	if err := batch.generateVariants(&out, imageRefs{"bad.webp": {"general"}}, false, false); err == nil ||
 		!strings.Contains(out.String(), "FAIL bad.webp") {
 		t.Fatalf("corrupt image: out = %q, err = %v", out.String(), err)
 	}

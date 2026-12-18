@@ -63,6 +63,7 @@ const props = withDefaults(defineProps<{
   playsinline?: boolean
 }>(), {
   aspectRatio: '16 / 9',
+  alt: '',
   controls: true,
   playsinline: true,
   muted: false,

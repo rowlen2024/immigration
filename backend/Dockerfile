@@ -4,7 +4,8 @@ WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -ldflags="-s -w" -o server ./cmd/server
+# 固定使用内置 WebP 编码器，避免 purego 链接运行镜像中不存在的动态加载器。
+RUN CGO_ENABLED=0 go build -tags nodynamic -ldflags="-s -w" -o server ./cmd/server
 
 FROM crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
