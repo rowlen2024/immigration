@@ -1,4 +1,4 @@
-interface SiteConfig {
+export interface PublicSiteConfig {
   site_name: string;
   site_logo: string;
   site_favicon: string;
@@ -18,8 +18,6 @@ interface SiteConfig {
   contact_phone: string;
   contact_phone_2: string;
   contact_email: string;
-  // notification_email 是后台配置的运营通知邮箱。
-  notification_email: string;
   contact_address: string;
   contact_wechat: string;
   contact_wechat_mp: string;
@@ -44,7 +42,7 @@ export const useMygoSiteConfig = () => {
     transform: (response: any) => response?.data ?? response,
   })
 
-  const siteConfig = computed<SiteConfig | null>(() => (data.value as SiteConfig) ?? null)
+  const siteConfig = computed<PublicSiteConfig | null>(() => (data.value as PublicSiteConfig) ?? null)
   usePublicDataFreshness(['public:site-config'])
 
   // 客户端强制刷新（绕过 Nuxt payload 缓存）

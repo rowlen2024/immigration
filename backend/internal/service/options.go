@@ -4,11 +4,16 @@ import (
 	"fmt"
 
 	"mygo-immigration/backend/internal/dto"
+	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 )
 
 const defaultOptionsPerPage = 500
 const maxOptionsPerPage = 500
+
+func projectOption(p *model.Project) dto.ProjectOption {
+	return dto.ProjectOption{ID: p.ID, Slug: p.Slug, Name: p.Name}
+}
 
 func normalizeOptionsPagination(page, perPage int) (int, int) {
 	if page < 1 {

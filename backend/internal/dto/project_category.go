@@ -1,10 +1,6 @@
 package dto
 
-import (
-	"time"
-
-	"mygo-immigration/backend/internal/model"
-)
+import "time"
 
 type ProjectCategoryListRequest struct {
 	PaginationRequest
@@ -53,22 +49,7 @@ type ProjectCategoryPublicDetail struct {
 	SEOTitle       string                  `json:"seo_title"`
 	SEODescription string                  `json:"seo_description"`
 	GuideQuestions []CategoryGuideQuestion `json:"guide_questions"`
-	Projects       []ProjectCategoryCard   `json:"projects"`
-}
-
-type ProjectCategoryCard struct {
-	ID                 uint64                            `json:"id"`
-	Name               string                            `json:"name"`
-	Slug               string                            `json:"slug"`
-	Country            string                            `json:"country"`
-	FlagEmoji          string                            `json:"flag_emoji"`
-	Tagline            string                            `json:"tagline"`
-	OverviewText       string                            `json:"overview_text"`
-	InvestmentAmount   string                            `json:"investment_amount"`
-	ProcessingPeriod   string                            `json:"processing_period"`
-	TargetCrowd        string                            `json:"target_crowd"`
-	CoverImage         string                            `json:"cover_image"`
-	CoverImageVariants map[string]model.ImageVariantInfo `json:"cover_image_variants,omitempty"`
+	Projects       []ProjectCard           `json:"projects"`
 }
 
 type UpdateProjectCategoryProjectRequest struct {

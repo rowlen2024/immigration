@@ -1,3 +1,5 @@
+import { isInternalLink } from './internal-link'
+
 export type ImageVariant = 'thumb' | 'sm' | 'md' | 'lg'
 
 // 后端返回的变体信息
@@ -6,12 +8,14 @@ export interface ImageVariantInfo {
   width: number
 }
 
-const variantExtRegex = /\.(jpe?g|png|webp|gif)$/i
+const imageExt = /\.(jpe?g|jpe|jfif|png|webp|gif|bmp|tiff?)$/i
 
-/** 兼容旧用法：盲拼变体 URL（当没有 variants 数据时作为 fallback） */
+/** 老数据无变体信息时，仅替换本站上传文件的扩展名，保留查询串和片段。 */
 export function getVariantUrl(url: string | null | undefined, variant: ImageVariant): string {
   if (!url) return ''
-  return url.replace(variantExtRegex, `_${variant}.jpg`)
+  const path = url.split(/[?#]/, 1)[0]!
+  if (!/^(?:(?:https?:)?\/\/[^/@\\]+)?\/uploads\/[^/\\]+$/i.test(path) || !isInternalLink(url)) return url
+  return path.replace(imageExt, `_${variant}.jpg`) + url.slice(path.length)
 }
 
 /** 从后端返回的 variants 数据生成 width-descriptor srcset */
@@ -23,13 +27,13 @@ export function getSrcset(variants: Record<string, ImageVariantInfo> | null | un
     .join(', ')
 }
 
-/** 从 variants 数据中精确取某个变体的 URL（先精确取值，没有则 fallback 到盲拼） */
+/** 有明确的规格表就以它为准，缺少目标规格时直接显示原图。 */
 export function getVariantFromData(
   variants: Record<string, ImageVariantInfo> | null | undefined,
   variant: ImageVariant,
   fallbackUrl?: string | null,
 ): string | undefined {
-  if (variants?.[variant]) return variants[variant].url
+  if (variants) return variants[variant]?.url || fallbackUrl || undefined
   if (fallbackUrl) return getVariantUrl(fallbackUrl, variant)
   return undefined
 }

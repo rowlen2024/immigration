@@ -89,6 +89,6 @@ npm run dev
 | 维护官网与后台交互 | [页面](frontend/pages) · [公共逻辑](frontend/composables) · [官网组件](docs/public-ui.md) · [后台分页多选](docs/admin-paginated-select.md) |
 | 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
 | 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |
-| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [SEO 与公开接口待办](docs/todo.md) |
+| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [SEO 待办](docs/todo.md) |
 | 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) |
 | 协作开发 | [项目工作规则](AGENTS.md) · [Claude Code 入口](CLAUDE.md) |

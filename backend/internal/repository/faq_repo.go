@@ -83,7 +83,7 @@ func (r *FAQRepo) DeleteByProjectID(projectID uint64) error {
 func (r *FAQRepo) FindDistinctProjects() ([]model.Project, error) {
 	var projects []model.Project
 	err := r.db.
-		Distinct("projects.*").
+		Distinct("projects.id, projects.name, projects.slug, projects.is_pinned, projects.sort_order").
 		Joins("INNER JOIN faqs ON faqs.project_id = projects.id AND faqs.deleted_at IS NULL").
 		Where("projects.status = 1").
 		Order("projects.is_pinned desc, projects.sort_order asc, projects.id asc").
@@ -96,7 +96,7 @@ func (r *FAQRepo) FindDistinctProjects() ([]model.Project, error) {
 
 func (r *FAQRepo) Search(keyword string) ([]model.FAQ, error) {
 	var faqs []model.FAQ
-	err := r.db.Where(publicProjectAssociation).
+	err := r.db.Select("id", "question", "answer", "project_id", "is_global").Where(publicProjectAssociation).
 		Where("question LIKE ? OR answer LIKE ?", "%"+keyword+"%", "%"+keyword+"%").
 		Order("sort_order asc, id desc").
 		Find(&faqs).Error

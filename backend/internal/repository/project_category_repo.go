@@ -62,7 +62,7 @@ func (r *ProjectCategoryRepo) FindByIDs(ids []uint64) ([]model.ProjectCategory, 
 	if len(ids) == 0 {
 		return categories, nil
 	}
-	err := r.db.Where("id IN ?", ids).Order("id").Find(&categories).Error
+	err := r.db.Select("id", "name", "slug", "status").Where("id IN ?", ids).Order("id").Find(&categories).Error
 	return categories, err
 }
 
@@ -132,8 +132,7 @@ func (r *ProjectCategoryRepo) FindPublicSummaries() ([]ProjectCategoryPublicRow,
 func (r *ProjectCategoryRepo) FindPublishedProjects(categoryID uint64) ([]model.Project, error) {
 	projects := make([]model.Project, 0)
 	err := r.db.Model(&model.Project{}).
-		Select("projects.id", "projects.name", "projects.slug", "projects.country", "projects.flag_emoji", "projects.tagline",
-			"projects.overview_text", "projects.investment_amount", "projects.processing_period", "projects.target_crowd", "projects.cover_image", "projects.updated_at").
+		Select(projectCardColumns).
 		Joins("JOIN project_category_memberships m ON m.project_id = projects.id").
 		Where("m.category_id = ? AND projects.status = 1", categoryID).
 		Order("m.sort_order ASC, m.project_id ASC").Find(&projects).Error

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
@@ -144,17 +145,13 @@ type FeaturedProject struct {
 	CoverImageVariants map[string]model.ImageVariantInfo `json:"cover_image_variants,omitempty"`
 }
 
-// FeaturedCase holds lightweight case data embedded in home-config.
+// The public showcase uses summary only. Admin responses retain the original
+// content field, including an empty string for cases with no body.
 type FeaturedCase struct {
-	ID          uint64 `json:"id"`
-	Slug        string `json:"slug"`
-	Name        string `json:"name"`
-	CountryFrom string `json:"country_from"`
-	PhotoURL    string `json:"photo_url"`
-	Content     string `json:"content"`
-	ProjectName string `json:"project_name"`
-
-	PhotoVariants map[string]model.ImageVariantInfo `json:"photo_variants,omitempty"`
+	dto.CasePreview
+	ProjectName string  `json:"project_name"`
+	Summary     *string `json:"summary,omitempty"`
+	Content     *string `json:"content,omitempty"`
 }
 
 // FeaturedTestimonial holds lightweight testimonial data embedded in home-config.
@@ -312,7 +309,7 @@ func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig, pub
 	if len(ids) == 0 || s.projectRepo == nil {
 		return
 	}
-	projects, err := s.projectRepo.FindByIDsLight(ids)
+	projects, err := s.projectRepo.FindFeaturedByIDs(ids)
 	if err != nil {
 		logging.Logger.Warn("home_config: failed to load featured projects", "error", err)
 		return
@@ -363,7 +360,7 @@ func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig, public bo
 	if len(ids) == 0 || s.caseRepo == nil {
 		return
 	}
-	cases, err := s.caseRepo.FindByIDs(ids)
+	cases, err := s.caseRepo.FindByIDs(ids, public)
 	if err != nil {
 		logging.Logger.Warn("home_config: failed to load featured cases", "error", err)
 		return
@@ -396,20 +393,17 @@ func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig, public bo
 		orderMap[id] = i
 	}
 	items := make([]FeaturedCase, len(cases))
-	for i, c := range cases {
-		projectName := ""
+	for i := range cases {
+		c := &cases[i]
+		items[i].CasePreview = casePreview(c)
 		if c.Project != nil && (!public || projectVisible(c.Project)) {
-			projectName = c.Project.Name
+			items[i].ProjectName = c.Project.Name
 		}
-		items[i] = FeaturedCase{
-			ID:            c.ID,
-			Slug:          c.Slug,
-			Name:          c.Name,
-			CountryFrom:   c.CountryFrom,
-			PhotoURL:      c.PhotoURL,
-			PhotoVariants: ResolveImageVariants(c.PhotoURL, UploadContextCase),
-			Content:       c.Content,
-			ProjectName:   projectName,
+		if public {
+			summary := caseSummary(c.Content)
+			items[i].Summary = &summary
+		} else {
+			items[i].Content = &c.Content
 		}
 	}
 	// Sort by configured order
@@ -676,39 +670,9 @@ func (s *HomeConfigService) persistFromJSONArray(configKey, fieldName string, id
 	return s.repo.Update(cfg)
 }
 
-// SiteConfig holds all site-wide settings.
+// SiteConfig 复用公开字段，后台读写和已有 JSON 仍使用同一层级。
 type SiteConfig struct {
-	SiteName       string `json:"site_name"`
-	SiteLogo       string `json:"site_logo"`
-	SiteFavicon    string `json:"site_favicon"`
-	SeoTitle       string `json:"seo_title"`
-	SeoDescription string `json:"seo_description"`
-	SeoKeywords    string `json:"seo_keywords"`
-	OgImage        string `json:"og_image"`
-	CanonicalBase  string `json:"canonical_base"`
-	// HeroTitle 是首页首屏的 H1 文案。
-	// 与 SeoTitle 分开管理：SeoTitle 是搜索结果标题（含品牌后缀、长度受限），
-	// HeroTitle 是页面主旨（页面里唯一且固定的 H1），两者长度与用途都不同。
-	HeroTitle               string   `json:"hero_title"`
-	OrganizationName        string   `json:"organization_name"`
-	OrganizationDescription string   `json:"organization_description"`
-	OrganizationLogo        string   `json:"organization_logo"`
-	OrganizationURL         string   `json:"organization_url"`
-	SameAs                  []string `json:"same_as"`
-	ContactPhone            string   `json:"contact_phone"`
-	ContactPhone2           string   `json:"contact_phone_2"`
-	ContactEmail            string   `json:"contact_email"`
-	ContactAddress          string   `json:"contact_address"`
-	ContactWechat           string   `json:"contact_wechat"`
-	ContactWechatMP         string   `json:"contact_wechat_mp"`
-	ContactWechatVideo      string   `json:"contact_wechat_video"`
-	GATrackingID            string   `json:"ga_tracking_id"`
-	BaiduTongjiID           string   `json:"baidu_tongji_id"`
-	CustomHeadCode          string   `json:"custom_head_code"`
-	CustomBodyCode          string   `json:"custom_body_code"`
-	CopyrightText           string   `json:"copyright_text"`
-	ICPNumber               string   `json:"icp_number"`
-	FooterTagline           string   `json:"footer_tagline"`
+	dto.PublicSiteConfig
 	// NotificationEmail 是独立于客服邮箱的运营通知地址，留空时不发送邮件。
 	NotificationEmail string `json:"notification_email" binding:"omitempty,email"`
 }
@@ -719,10 +683,18 @@ type SiteConfig struct {
 // 不放任何业务文案（SEO 标题、描述、标语等）——
 // 那些属于运营内容，由运营在后台「站点设置」里配置。
 func DefaultSiteConfig() *SiteConfig {
-	return &SiteConfig{
+	return &SiteConfig{PublicSiteConfig: dto.PublicSiteConfig{
 		SiteName:      "北极星移民",
 		CopyrightText: "© {year} {site_name}. All rights reserved.",
+	}}
+}
+
+func (s *HomeConfigService) GetPublicSiteConfig() (*dto.PublicSiteConfig, error) {
+	settings, err := s.GetSiteConfig()
+	if err != nil {
+		return nil, err
 	}
+	return &settings.PublicSiteConfig, nil
 }
 
 // GetSiteConfig returns the site configuration, falling back to defaults.

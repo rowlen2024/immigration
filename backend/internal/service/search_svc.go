@@ -3,15 +3,9 @@ package service
 import (
 	"fmt"
 
-	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/repository"
 )
-
-// SearchResults holds the combined results of a search across FAQs and Pages.
-type SearchResults struct {
-	FAQs  []model.FAQ  `json:"faqs"`
-	Pages []model.Page `json:"pages"`
-}
 
 // SearchService performs full-text search across content types.
 type SearchService struct {
@@ -20,7 +14,7 @@ type SearchService struct {
 }
 
 // Search searches FAQs and Pages for the given keyword.
-func (s *SearchService) Search(keyword string) (*SearchResults, error) {
+func (s *SearchService) Search(keyword string) (*dto.SearchResults, error) {
 	faqs, err := s.faqRepo.Search(keyword)
 	if err != nil {
 		return nil, fmt.Errorf("failed to search faqs: %w", err)
@@ -31,8 +25,9 @@ func (s *SearchService) Search(keyword string) (*SearchResults, error) {
 		return nil, fmt.Errorf("failed to search pages: %w", err)
 	}
 
-	return &SearchResults{
-		FAQs:  faqs,
-		Pages: pages,
-	}, nil
+	items := make([]dto.FAQItem, len(faqs))
+	for i := range faqs {
+		items[i] = faqItem(&faqs[i])
+	}
+	return &dto.SearchResults{FAQs: items, Pages: relatedPageCards(pages)}, nil
 }

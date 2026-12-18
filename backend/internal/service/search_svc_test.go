@@ -3,10 +3,10 @@ package service
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"time"
 )
 
 // searchMockFAQRepo implements repository.FAQRepository for search service tests.
@@ -71,7 +71,7 @@ func TestSearch_Success(t *testing.T) {
 	pageRepo := &searchMockPageRepo{
 		searchFn: func(keyword string) ([]model.Page, error) {
 			return []model.Page{
-				{ID: 1, Title: "Application Guide", Slug: "application-guide"},
+				{ID: 1, Title: "Application Guide", Slug: "application-guide", CoverImage: "/uploads/a.png", Content: "article body", Status: "published"},
 				{ID: 2, Title: "FAQ Page", Slug: "faq"},
 			}, nil
 		},
@@ -84,11 +84,14 @@ func TestSearch_Success(t *testing.T) {
 		t.Fatalf("expected success, got error: %v", err)
 	}
 	if len(results.FAQs) != 1 {
-		t.Errorf("expected 1 FAQ result, got %d", len(results.FAQs))
+		t.Fatalf("expected 1 FAQ result, got %d", len(results.FAQs))
 	}
 	if len(results.Pages) != 2 {
-		t.Errorf("expected 2 page results, got %d", len(results.Pages))
+		t.Fatalf("expected 2 page results, got %d", len(results.Pages))
 	}
+	assertCardFields(t, results, "faqs pages")
+	assertCardFields(t, results.FAQs[0], "id question answer project_id is_global")
+	assertCardFields(t, results.Pages[0], "id title slug cover_image created_at cover_image_variants")
 }
 
 func TestSearch_EmptyResults(t *testing.T) {

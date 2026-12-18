@@ -275,7 +275,7 @@ func TestHomePublicProjectVisibility(t *testing.T) {
 		},
 		caseRepo: &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
 			return []model.Case{
-				{ID: 11, ProjectID: &shown.ID, Project: &shown},
+				{ID: 11, ProjectID: &shown.ID, Project: &shown, PhotoURL: "/uploads/demo.jpg", Content: "<p>正文</p>"},
 				{ID: 12, ProjectID: &hidden.ID, Project: &hidden, Name: "Hidden Case"},
 				{ID: 13},
 			}, nil
@@ -305,6 +305,13 @@ func TestHomePublicProjectVisibility(t *testing.T) {
 		admin.CaseShowcase.FeaturedCases[1].ProjectName != "Hidden" ||
 		admin.TestimonialShowcase.FeaturedTestimonials[1].ProjectName != "Hidden" || repo.updateCalls != 0 {
 		t.Fatalf("public filtering changed admin config: %+v, %v", admin, err)
+	}
+	card := data.CaseShowcase.FeaturedCases[1]
+	original := admin.CaseShowcase.FeaturedCases[2]
+	assertCardFields(t, card, casePreviewFields+" project_name summary")
+	assertCardFields(t, original, casePreviewFields+" project_name content")
+	if card.Summary == nil || *card.Summary != "正文" || original.Content == nil || *original.Content != "<p>正文</p>" {
+		t.Fatalf("incorrect featured case content: %+v, %+v", card, original)
 	}
 	hidden.Status = 1
 	restored, err := svc.Get()

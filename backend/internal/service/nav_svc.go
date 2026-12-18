@@ -183,7 +183,7 @@ func (s *NavService) Create(nav *model.Navigation) (*model.Navigation, error) {
 	if err := s.repo.Create(nav); err != nil {
 		return nil, err
 	}
-	s.fillLink(nav)
+	s.fillLink(nav, false)
 	return nav, nil
 }
 
@@ -228,7 +228,7 @@ func (s *NavService) Update(id uint64, nav *model.Navigation) (*model.Navigation
 	if err := s.repo.Update(nav); err != nil {
 		return nil, err
 	}
-	s.fillLink(nav)
+	s.fillLink(nav, false)
 	return nav, nil
 }
 
@@ -301,17 +301,22 @@ func (s *NavService) validateNav(nav, existing *model.Navigation) error {
 	return nil
 }
 
-func (s *NavService) fillLink(nav *model.Navigation) {
+func (s *NavService) fillLink(nav *model.Navigation, public bool) {
 	switch nav.LinkType {
 	case "project":
-		if nav.ProjectID != nil {
+		if !public && nav.ProjectID != nil {
 			slug := s.lookupProjectSlug(*nav.ProjectID)
 			link := "/projects/" + slug
 			nav.Link = &link
 		}
 	case "page":
 		if nav.PageID != nil {
-			slug := s.lookupPageSlug(*nav.PageID)
+			var slug string
+			if !public {
+				slug = s.lookupPageSlug(*nav.PageID)
+			} else if nav.Page != nil {
+				slug = nav.Page.Slug
+			}
 			link := "/pages/" + slug
 			nav.Link = &link
 		}
@@ -324,7 +329,7 @@ func (s *NavService) fillLink(nav *model.Navigation) {
 	}
 }
 
-func (s *NavService) fillLinks(items []model.Navigation, projectsResolved bool) error {
+func (s *NavService) fillLinks(items []model.Navigation, public bool) error {
 	ids := make([]uint64, 0)
 	for _, item := range items {
 		if item.LinkType == "category" && item.CategoryID != nil {
@@ -343,13 +348,13 @@ func (s *NavService) fillLinks(items []model.Navigation, projectsResolved bool) 
 	}
 	for i := range items {
 		item := &items[i]
-		if projectsResolved && item.LinkType == "project" {
-			continue
-		}
 		if item.LinkType == "category" && item.CategoryID != nil {
 			item.Category = categories[*item.CategoryID]
 		}
-		s.fillLink(item)
+		s.fillLink(item, public)
+		if public {
+			item.Page = nil // 关联页面仅用于生成链接，不进入导航响应。
+		}
 	}
 	return nil
 }

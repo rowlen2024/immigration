@@ -12,9 +12,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
-  getVariantUrl,
   getSrcset,
   getVariantFromData,
   type ImageVariant,
@@ -33,19 +32,16 @@ const props = withDefaults(defineProps<{
 })
 
 const failed = ref(false)
+watch(() => [props.src, props.variant, props.variants], () => { failed.value = false })
 
 const resolvedSrc = computed(() => {
   if (failed.value || !props.src) return props.src ?? ''
-  // 优先从 variants 数据精确取值，失败回退到盲拼
-  if (props.variants) {
-    return getVariantFromData(props.variants, props.variant, props.src) ?? getVariantUrl(props.src, props.variant)
-  }
-  return getVariantUrl(props.src, props.variant)
+  return getVariantFromData(props.variants, props.variant, props.src)
 })
 
 const srcsetAttr = computed(() => {
   if (failed.value) return undefined
-  return getSrcset(props.variants)
+  return getSrcset(props.variants) || undefined
 })
 
 const sizesAttr = computed(() => {

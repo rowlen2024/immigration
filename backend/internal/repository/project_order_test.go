@@ -94,7 +94,7 @@ func TestProjectRepoFindAllCombinesCountryAndNameFilters(t *testing.T) {
 	db, recorder := newDryRunDB(t)
 	repo := &ProjectRepo{db: db}
 
-	if _, _, err := repo.FindAll(ProjectFilter{Country: "Canada", Name: "Invest", Page: 1, PerPage: 12}); err != nil {
+	if _, _, err := repo.FindAll(ProjectFilter{CardsOnly: true, Status: "1", Country: "Canada", Name: "Invest", Page: 1, PerPage: 12}); err != nil {
 		t.Fatalf("failed to generate project list SQL: %v", err)
 	}
 
@@ -103,11 +103,15 @@ func TestProjectRepoFindAllCombinesCountryAndNameFilters(t *testing.T) {
 	}
 	for _, statement := range recorder.statements {
 		sql := normalizeSQL(statement)
-		if !strings.Contains(sql, "name like '%invest%'") || !strings.Contains(sql, "country like '%canada%'") {
-			t.Fatalf("expected name and country filters in count and find SQL, got: %s", sql)
+		if !strings.Contains(sql, "name like '%invest%'") || !strings.Contains(sql, "country like '%canada%'") || !strings.Contains(sql, "status = '1'") {
+			t.Fatalf("expected public project filters in count and find SQL, got: %s", sql)
 		}
 	}
 	findSQL := normalizeSQL(recorder.statements[len(recorder.statements)-1])
+	if strings.Contains(findSQL, "select *") || strings.Contains(findSQL, "policy_text") || !strings.Contains(findSQL, "overview_text") ||
+		!strings.Contains(findSQL, "updated_at") || !strings.Contains(findSQL, "created_at") {
+		t.Fatalf("incorrect project card projection: %s", findSQL)
+	}
 	if !strings.Contains(findSQL, "order by is_pinned desc, sort_order asc, id desc") {
 		t.Fatalf("expected existing pinned ordering, got: %s", findSQL)
 	}
@@ -138,6 +142,9 @@ func TestFAQRepoFindDistinctProjectsOrdersPinnedProjectsFirst(t *testing.T) {
 
 	sql := lastSQL(t, recorder)
 	expected := "order by projects.is_pinned desc, projects.sort_order asc, projects.id asc"
+	if !strings.HasPrefix(sql, "select distinct projects.id, projects.name, projects.slug, projects.is_pinned, projects.sort_order from projects") {
+		t.Fatalf("FAQ 项目选项只需标识和排序字段: %s", sql)
+	}
 	if !strings.Contains(sql, expected) {
 		t.Fatalf("FAQ 项目筛选排序不正确，期望包含 %q，实际 SQL: %s", expected, sql)
 	}

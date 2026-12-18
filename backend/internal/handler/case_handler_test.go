@@ -27,8 +27,8 @@ func (m *handlerMockCaseRepo) FindByID(id uint64) (*model.Case, error) {
 	}
 	return nil, nil
 }
-func (m *handlerMockCaseRepo) FindBySlug(string) (*model.Case, error)   { return nil, nil }
-func (m *handlerMockCaseRepo) FindByIDs([]uint64) ([]model.Case, error) { return nil, nil }
+func (m *handlerMockCaseRepo) FindBySlug(string) (*model.Case, error)         { return nil, nil }
+func (m *handlerMockCaseRepo) FindByIDs([]uint64, bool) ([]model.Case, error) { return nil, nil }
 func (m *handlerMockCaseRepo) FindAll(repository.CaseFilter) ([]model.Case, int64, error) {
 	return nil, 0, nil
 }

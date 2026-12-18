@@ -24,14 +24,18 @@ const comparison = {
     { label: '办理周期', values: ['3 个月', '6 个月'] },
   ],
 }
-const relatedCase = { id: 1, name: '客户案例', slug: 'client', project: projects[1], content: '<p>申请经过</p>' }
+const caseInfo = { id: 1, name: '客户案例', slug: 'client', country_from: '中国', photo_url: '/uploads/demo.png?v=1.2#photo' }
+const caseCard = { ...caseInfo, summary: '测试案例摘要' }
+const projectLink = { id: 2, name: '乙项', slug: 'beta' }
 const news = Array.from({ length: 8 }, (_, i) => ({
   id: i + 1, title: '资讯 ' + (i + 1), slug: 'fixture-news-' + (i + 1),
   cover_image: '', created_at: '2026-11-01T12:00:00Z',
 }))
+news[0].cover_image = 'https://www.northstarvisa.com/uploads/cover.jpg?v=1.2#tip'
+news[1].cover_image = 'https://images.example.invalid/uploads/photo.jpg'
 const fixtures = {
-  cases: [relatedCase],
-  'cases/client': relatedCase,
+  cases: [{ ...caseCard, project: projectLink }],
+  'cases/client': { ...caseInfo, project: projectLink, content: '<p>申请经过</p>' },
   'site-config': { site_name: '测试站点' },
   'project-regions': projects.map(p => ({ project_id: p.id, region: { id: 1, name: p.country } })),
   'project-categories': [{ id: 1, slug: 'demo', name: '测试类目', projects }],
@@ -39,7 +43,7 @@ const fixtures = {
   'projects/compare': comparison,
   projects,
   ...Object.fromEntries(projects.map(p => ['projects/' + p.slug, p])),
-  'projects/alpha': { ...projects[0], news },
+  'projects/alpha': { ...projects[0], news, cases: [{ ...caseCard, investment_amount: '100 万元', processing_period: '3 个月' }] },
 }
 const versions = (params, updated = false) => Object.fromEntries(
   (params.get('keys') || '').split(',').map(key => [key, updated && key === 'public:compare:alpha:beta' ? 'v2' : 'v1']),
@@ -115,6 +119,7 @@ async function check(viewport) {
   await page.route('**/*', route => {
     const { origin, pathname, searchParams } = new URL(route.request().url())
     if (origin !== base) return route.abort()
+    if (pathname.startsWith('/uploads/')) return route.fulfill({ status: 404 })
     if (pathname === '/api/v1/projects/alpha') detailRequests++
     if (updated && pathname === '/api/v1/public-versions') {
       return route.fulfill({ json: { code: 200, data: versions(searchParams, true) } })
@@ -159,6 +164,9 @@ async function check(viewport) {
   const html = (await response.text()).replace(/<script[\s\S]*?<\/script>/gi, '')
   assert.match(html, /id="compare"[\s\S]*class="compare-table"[\s\S]*100 万元[\s\S]*200 万元/)
   assert(!html.includes('class="compare-loading"'), 'SSR 未等待内嵌对比结果')
+  assert(html.includes(caseCard.summary) && html.includes('/uploads/demo_sm.jpg?v=1.2#photo'))
+  assert(html.includes('https://www.northstarvisa.com/uploads/cover_thumb.jpg?v=1.2#tip'))
+  assert(html.includes(news[1].cover_image), '外链应保留原图地址')
   const expectedQuery = { slugs: 'alpha,beta', fields: fields.join(',') }
   assert(queries.some(q => q.fields === expectedQuery.fields && q.slugs === expectedQuery.slugs))
   assert.deepEqual(clientQueries, [], '接管 SSR 内容时不应重复请求对比接口')
@@ -255,6 +263,9 @@ async function check(viewport) {
   console.log(viewport.width, '详情下架刷新和站内旧链接 404 通过')
 
   betaPublished = true
+  await open('/cases')
+  assert.equal(await page.locator('.case-desc').innerText(), caseCard.summary)
+  await page.locator(`.case-card img[src="${caseCard.photo_url}"]`).waitFor()
   await open('/case/client')
   await page.locator('.case-detail a[href="/projects/beta"]').first().waitFor()
   await withdraw()

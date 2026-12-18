@@ -16,20 +16,20 @@ import (
 
 // The upload handler writes flat files under /uploads. Never turn an arbitrary
 // URL or path into a deletion target by silently taking its basename.
-func uploadFilename(raw string) (string, error) {
+func parseUploadURL(raw string) (*url.URL, string, error) {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || !strings.HasPrefix(u.Path, "/uploads/") {
-		return "", errors.New("invalid upload URL")
+		return nil, "", errors.New("invalid upload URL")
 	}
 	name := strings.TrimPrefix(u.Path, "/uploads/")
 	if !filepath.IsLocal(name) || name == "." || strings.ContainsAny(name, "/\\") {
-		return "", errors.New("invalid upload filename")
+		return nil, "", errors.New("invalid upload filename")
 	}
-	return name, nil
+	return u, name, nil
 }
 
 func mediaFilenames(m model.Media) ([]string, error) {
-	original, err := uploadFilename(m.URL)
+	_, original, err := parseUploadURL(m.URL)
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +44,7 @@ func mediaFilenames(m model.Media) ([]string, error) {
 			return nil, fmt.Errorf("decode media variants: %w", err)
 		}
 		for _, raw := range variants {
-			name, err := uploadFilename(raw)
+			_, name, err := parseUploadURL(raw)
 			if err != nil {
 				return nil, err
 			}

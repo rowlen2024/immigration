@@ -14,8 +14,9 @@ assert(existsSync(new URL('server/index.mjs', output)), '请先在 frontend 下�
 
 const calls = []
 let browserMode = false
+let unavailable = ''
 const fixtures = {
-  'site-config': { site_name: 'Fixture Site', hero_title: 'Fixture Hero' },
+  'site-config': { site_name: 'Fixture Site', hero_title: 'Fixture Hero', contact_email: 'support@example.com' },
   'pages/audit-news': { id: 1, slug: 'audit-news', title: 'SSR Test Headline', content: '<p>Fixture article body</p>', page_type: 'news' },
   'pages/general': { id: 2, slug: 'general', title: 'CMS Page', content: '<p>General content</p>', page_type: 'page' },
   'pages/browser-news': { id: 4, slug: 'browser-news', title: '香港优才', content: '<p>香港身份</p>', page_type: 'news' },
@@ -25,7 +26,18 @@ const fixtures = {
   'project-categories/demo': { id: 1, slug: 'demo', name: 'Category Demo', intro: '', projects: [] },
   'projects/options': [{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }],
   'projects/compare': { projects: [{ slug: 'alpha', title: 'Alpha' }, { slug: 'beta', title: 'Beta' }], rows: [{ label: 'Test Row', values: ['100', '200'] }] },
-  pages: [{ slug: 'audit-news' }],
+  get 'sitemap-resources'() {
+    const link = ({ slug }) => ({ slug })
+    return {
+      projects: (this.projects || []).map(link),
+      pages: [
+        { slug: 'audit-news', created_at: '2025-03-01T00:00:00Z' },
+        { slug: 'nested/guide', created_at: '2025-03-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z' },
+        { slug: ' ' },
+      ],
+      cases: (this.cases || []).map(link),
+    }
+  },
   home: {},
   'home-config': {},
 }
@@ -33,6 +45,11 @@ const backend = createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost')
   const name = url.pathname.slice('/api/v1/'.length)
   calls.push(name)
+  if (name === unavailable) {
+    res.writeHead(503, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ code: 503, message: 'unavailable' }))
+    return
+  }
   if (browserMode && name === 'projects' && url.searchParams.get('per_page') === '100') {
     const first = url.searchParams.get('page') === '1'
     const data = first
@@ -69,22 +86,46 @@ function sitemapPaths(xml) {
   return Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), ([, loc]) => new URL(loc).pathname).sort()
 }
 
+async function checkSitemapSource(base) {
+  calls.length = 0
+  const source = () => fetch(base + '/sitemap-urls')
+  const entries = await (await source()).json()
+  assert.deepEqual(calls.slice().sort(), ['project-categories', 'sitemap-resources'], '站点地图不应请求业务列表')
+  assert.equal(entries.find(item => item.loc === '/pages/audit-news')?.lastmod, '2025-03-01T00:00:00Z')
+  assert.equal(entries.find(item => item.loc === '/pages/nested/guide')?.lastmod, '2026-02-01T00:00:00Z')
+  try {
+    unavailable = 'project-categories'
+    const partial = await (await source()).json()
+    assert.deepEqual(partial, entries.filter(item => !item.loc.startsWith('/projects/category/')))
+    unavailable = 'sitemap-resources'
+    const failed = await source()
+    assert(failed.status >= 500, '必需数据源查询失败时不可静默删除动态页面')
+    await failed.text()
+  } finally {
+    unavailable = ''
+  }
+}
+
 async function checkWithdrawal(base) {
   const target = '/projects/recalled'
   const project = { id: 10, slug: 'recalled', name: 'Recalled Project' }
-  const related = { id: 9, slug: 'recalled', name: 'Related Case', project, content: '<p>Case body</p>' }
+  const preview = { id: 9, slug: 'recalled', name: 'Related Case', country_from: '香港', photo_url: '' }
+  const card = { ...preview, summary: 'Visible case summary' }
+  const caseMeta = { investment_amount: '10万元', processing_period: '3个月' }
+  const detail = { ...preview, ...caseMeta, project, content: '<p>Full case body</p>' }
   const paths = [target, '/projects', '/', '/pages/audit-news', '/about', '/case/recalled', '/cases', '/sitemap.xml', '/sitemap-urls']
   for (const published of [true, false, true]) {
     let xmlPaths
-    fixtures['projects/recalled'] = published ? project : undefined
+    fixtures['projects/recalled'] = published ? { ...project, cases: [{ ...card, ...caseMeta }] } : undefined
     fixtures.projects = published ? [project] : []
-    fixtures['cases/recalled'] = published ? related : undefined
-    fixtures.cases = published ? [related] : []
+    fixtures['cases/recalled'] = published ? detail : undefined
+    fixtures.cases = published ? [{ ...card, project }] : []
     fixtures.navigation = published ? [{ id: 8, link: target, label: project.name, children: [], status: true }] : []
     fixtures['home-config'] = published ? {
       hero_slides: [{ project_slug: project.slug, title: project.name }],
       project_showcase: { featured_projects: [project] },
-    } : { hero_slides: [], project_showcase: { featured_projects: [] } }
+      case_showcase: { featured_cases: [{ ...card, project_name: project.name }] },
+    } : { hero_slides: [], project_showcase: { featured_projects: [] }, case_showcase: { featured_cases: [] } }
     for (const path of paths) {
       const response = await fetch(base + path, { headers: { accept: path.startsWith('/sitemap') ? '*/*' : 'text/html' } })
       const html = await response.text()
@@ -100,10 +141,15 @@ async function checkWithdrawal(base) {
         assert.equal(sourcePaths.includes('/case/recalled'), published)
         assert.deepEqual(xmlPaths, sourcePaths, '站点地图应与公开页面数据源一致')
       }
-      if (path.startsWith('/case')) assert.equal(html.includes(related.name), published)
+      if (path.startsWith('/case')) assert.equal(html.includes(preview.name), published)
+      if (['/', '/cases', target].includes(path)) {
+        assert.equal(html.includes('>' + card.summary + '</p>'), published, path + ' 案例卡片应渲染摘要')
+        assert(!html.includes('Full case body'), path + ' 卡片不应包含案例正文')
+      }
+      if (path === '/case/recalled') assert.equal(html.includes(detail.content), published, '案例详情应渲染正文')
     }
   }
-  for (const path of ['/api/v1/projects', '/api/v1/projects/recalled', '/api/v1/public-versions?keys=public:projects:list']) {
+  for (const path of ['/api/v1/projects', '/api/v1/projects/recalled', '/api/v1/sitemap-resources', '/api/v1/public-versions?keys=public:projects:list']) {
     const response = await fetch(base + path)
     assert.equal(response.status, 200)
     checkCaching(response, path)
@@ -224,6 +270,7 @@ try {
     }
     if (path === '/pages/audit-news' || path === '/projects') {
       assert.equal(count('site-config'), 1, path)
+      assert(html.includes('support@example.com') && !html.includes('notification_email'), 'SSR 只应使用公开站点配置')
       assert.equal(count('public-versions'), 1, path)
       assert(html.includes('baseline-public:site-config'), 'SSR 应把版本基线序列化到页面')
       assert(html.includes('baseline-public:projects:list'), '项目列表与推荐候选都应有版本基线')
@@ -242,12 +289,13 @@ try {
     if (path === '/sitemap.xml') {
       assert.deepEqual(sitemapPaths(markup), [
         '/', '/projects', '/cases', '/faq', '/about', '/contact', '/compare',
-        '/projects/category/demo', '/pages/audit-news',
+        '/projects/category/demo', '/pages/audit-news', '/pages/nested/guide',
       ].sort(), '只收录公开页面，排除 /sitemap-urls、后台和预览路径')
     }
     if (path === '/admin/login') assert(html.includes('__nuxt') && !calls.length)
   }
   const base = 'http://127.0.0.1:' + port
+  await checkSitemapSource(base)
   await checkWithdrawal(base)
   if (process.argv.includes('--browser')) await checkArticleNavigation(base)
 } catch (err) {

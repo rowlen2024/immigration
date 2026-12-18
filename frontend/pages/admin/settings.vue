@@ -86,42 +86,15 @@ import { Delete } from '@element-plus/icons-vue';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
 import { useNotify } from '~/composables/useNotify';
+import type { PublicSiteConfig } from '~/composables/useSiteConfig';
 
 definePageMeta({ layout: 'admin', middleware: ['auth'] });
 
 const notify = useNotify();
 
-interface SiteConfig {
+interface SiteConfig extends PublicSiteConfig {
   [key: string]: any;
-  site_name: string;
-  site_logo: string;
-  site_favicon: string;
-  seo_title: string;
-  seo_description: string;
-  seo_keywords: string;
-  og_image: string;
-  canonical_base: string;
-  organization_name: string;
-  organization_description: string;
-  organization_logo: string;
-  organization_url: string;
-  same_as: string[];
-  contact_phone: string;
-  contact_phone_2: string;
-  contact_email: string;
-  // notification_email 是独立于客服邮箱的运营通知地址。
   notification_email: string;
-  contact_address: string;
-  contact_wechat: string;
-  contact_wechat_mp: string;
-  contact_wechat_video: string;
-  ga_tracking_id: string;
-  baidu_tongji_id: string;
-  custom_head_code: string;
-  custom_body_code: string;
-  copyright_text: string;
-  icp_number: string;
-  footer_tagline: string;
 }
 
 const defaultForm = (): SiteConfig => ({

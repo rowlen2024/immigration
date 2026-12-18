@@ -611,6 +611,9 @@ func (m *mockProjectRepo) FindByIDsLight(ids []uint64) ([]model.Project, error) 
 	}
 	return nil, nil
 }
+func (m *mockProjectRepo) FindFeaturedByIDs(ids []uint64) ([]model.Project, error) {
+	return m.FindByIDsLight(ids)
+}
 func (m *mockProjectRepo) FindAllCoverImages() ([]string, error)            { return nil, nil }
 func (m *mockProjectRepo) Count() (int64, error)                            { return 0, nil }
 func (m *mockProjectRepo) CountByRange(start, end time.Time) (int64, error) { return 0, nil }

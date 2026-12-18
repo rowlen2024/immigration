@@ -10,6 +10,12 @@ interface SitemapResource {
   created_at?: string
 }
 
+interface SitemapResources {
+  projects: SitemapResource[]
+  pages: SitemapResource[]
+  cases: SitemapResource[]
+}
+
 /** sitemap priority 只接受 0~1 的固定档位。 */
 type SitemapPriority = 0 | 0.1 | 0.2 | 0.3 | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 | 0.9 | 1
 
@@ -45,10 +51,8 @@ function mapSitemapEntries(
 }
 
 export default defineSitemapEventHandler(async () => {
-  const [projects, pages, cases, categories] = await Promise.all([
-    $fetch<ApiResponse<SitemapResource[]>>('/api/v1/projects?status=1'),
-    $fetch<ApiResponse<SitemapResource[]>>('/api/v1/pages'),
-    $fetch<ApiResponse<SitemapResource[]>>('/api/v1/cases'),
+  const [{ data }, categories] = await Promise.all([
+    $fetch<ApiResponse<SitemapResources>>('/api/v1/sitemap-resources'),
     $fetch<ApiResponse<SitemapResource[]>>('/api/v1/project-categories').catch(() => {
       console.warn('[sitemap] Failed to load project categories')
       return { data: [] }
@@ -57,9 +61,9 @@ export default defineSitemapEventHandler(async () => {
 
   return [
     ...STATIC_ENTRIES,
-    ...mapSitemapEntries(projects.data, 'projects', 0.9),
-    ...mapSitemapEntries(pages.data, 'pages', 0.7),
-    ...mapSitemapEntries(cases.data, 'case', 0.6),
+    ...mapSitemapEntries(data.projects, 'projects', 0.9),
+    ...mapSitemapEntries(data.pages, 'pages', 0.7),
+    ...mapSitemapEntries(data.cases, 'case', 0.6),
     ...mapSitemapEntries(categories.data, 'projects/category', 0.7),
   ] satisfies SitemapUrlInput[]
 })

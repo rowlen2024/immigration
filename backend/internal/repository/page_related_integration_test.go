@@ -47,6 +47,10 @@ func TestPageRepoFindRelatedBySlugMySQL(t *testing.T) {
 		{Title: "Tag Low", Slug: prefix + "_tag_low", Status: "published", PageType: "news", Tags: []string{"visa"}, IsPinned: true, CreatedAt: base.Add(19 * time.Hour)},
 		{Title: "Tag None", Slug: prefix + "_tag_none", Status: "published", PageType: "news", Tags: []string{"visa"}, IsPinned: true, CreatedAt: base.Add(18 * time.Hour)},
 	}
+	for i := range pages {
+		pages[i].Content = "full article"
+		pages[i].CoverImage = "/uploads/card.jpg"
+	}
 	if err := tx.Create(&pages).Error; err != nil {
 		t.Fatalf("create pages: %v", err)
 	}
@@ -116,6 +120,14 @@ func TestPageRepoFindRelatedBySlugMySQL(t *testing.T) {
 	for i, wantID := range wantTagged {
 		if tagged[i].ID != wantID {
 			t.Fatalf("unexpected tag fallback at %d: want %d, got %d", i, wantID, tagged[i].ID)
+		}
+	}
+	for _, group := range [][]model.Page{got, fallback, tagged} {
+		for _, card := range group {
+			if card.Slug == "" || card.Title == "" || card.CoverImage == "" || card.CreatedAt.IsZero() ||
+				card.Content != "" || len(card.Tags) != 0 {
+				t.Fatalf("unexpected article card projection: %+v", card)
+			}
 		}
 	}
 

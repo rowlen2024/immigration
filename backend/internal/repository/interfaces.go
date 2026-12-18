@@ -57,11 +57,12 @@ type RBACRepository interface {
 
 // ProjectFilter holds optional query conditions for project list queries.
 type ProjectFilter struct {
-	Name    string
-	Country string
-	Status  string
-	Page    int
-	PerPage int
+	CardsOnly bool
+	Name      string
+	Country   string
+	Status    string
+	Page      int
+	PerPage   int
 }
 
 type ProjectOptionRow struct {
@@ -80,6 +81,7 @@ type ProjectRepository interface {
 	FindBySlugs(slugs []string) ([]model.Project, error)
 	FindBySlugsLight(slugs []string) ([]model.Project, error)
 	FindByIDsLight(ids []uint64) ([]model.Project, error)
+	FindFeaturedByIDs(ids []uint64) ([]model.Project, error)
 	Create(project *model.Project) error
 	Update(project *model.Project) error
 	Delete(id uint64) error
@@ -207,7 +209,7 @@ type CaseOptionRow struct {
 // CaseRepository defines the interface for case data access.
 type CaseRepository interface {
 	FindByID(id uint64) (*model.Case, error)
-	FindByIDs(ids []uint64) ([]model.Case, error)
+	FindByIDs(ids []uint64, public bool) ([]model.Case, error)
 	FindAll(filter CaseFilter) ([]model.Case, int64, error)
 	FindOptions(filter CaseFilter) ([]CaseOptionRow, int64, error)
 	FindBySlug(slug string) (*model.Case, error)

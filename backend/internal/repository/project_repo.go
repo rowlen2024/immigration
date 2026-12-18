@@ -11,39 +11,33 @@ type ProjectRepo struct {
 	db *gorm.DB
 }
 
-// preloadScope defines which associations to preload in a Project query.
-type preloadScope int
+// 导航、首页和历史线索共用标识查询。保留跨状态读取，由公开服务按 status 过滤。
+const projectLinkColumns = "id, name, slug, status"
 
-const (
-	preloadCompare preloadScope = iota + 1 // compare page: 7 common associations
-	preloadDetail                          // detail page: all 10 associations
-)
+const projectCardColumns = "projects.id, projects.name, projects.slug, projects.country, projects.flag_emoji, projects.tagline, " +
+	"projects.overview_text, projects.investment_amount, projects.processing_period, projects.target_crowd, projects.cover_image, projects.updated_at"
 
-// withAssociations applies ordered, sorted Preloads appropriate to the scope.
-// Centralizing Preloads here ensures new associations are added once, not per query method.
-func (r *ProjectRepo) withAssociations(db *gorm.DB, scope preloadScope) *gorm.DB {
-	sorted := func(db *gorm.DB) *gorm.DB { return db.Order("sort_order asc, id desc") }
+func orderedProjectItems(db *gorm.DB) *gorm.DB {
+	return db.Order("sort_order asc, id desc")
+}
 
-	db = db.
+func withProjectDetails(db *gorm.DB) *gorm.DB {
+	sorted := orderedProjectItems
+	return db.
 		Preload("Requirements", sorted).
 		Preload("CostItems", sorted).
 		Preload("TimelinePhases", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order asc, id asc") }).
 		Preload("Milestones", sorted).
 		Preload("FAQs", sorted).
-		Preload("Cases", sorted).
-		Preload("Advantages", sorted)
-
-	if scope == preloadDetail {
-		db = db.
-			Preload("News", func(db *gorm.DB) *gorm.DB {
-				// 详情只展示资讯卡片。保留关联主键和完整排序，分页由官网处理。
-				return sorted(db).Where("pages.status = ?", "published").
-					Select("pages.id", "pages.title", "pages.slug", "pages.cover_image", "pages.created_at")
-			}).
-			Preload("CompareConfig").
-			Preload("Testimonials", sorted)
-	}
-	return db
+		Preload("Cases", func(db *gorm.DB) *gorm.DB {
+			return sorted(db).Select(caseCardColumns + ", investment_amount, processing_period")
+		}).
+		Preload("Advantages", sorted).
+		Preload("News", func(db *gorm.DB) *gorm.DB {
+			return sorted(db).Where("pages.status = ?", "published").Select(pageCardColumns)
+		}).
+		Preload("CompareConfig").
+		Preload("Testimonials", sorted)
 }
 
 func (r *ProjectRepo) FindByID(id uint64) (*model.Project, error) {
@@ -66,7 +60,7 @@ func (r *ProjectRepo) FindBySlug(slug string) (*model.Project, error) {
 
 func (r *ProjectRepo) FindPublishedBySlug(slug string) (*model.Project, error) {
 	var project model.Project
-	err := r.withAssociations(r.db, preloadDetail).
+	err := withProjectDetails(r.db).
 		Where("slug = ? AND status = 1", slug).
 		First(&project).Error
 	if err != nil {
@@ -75,70 +69,47 @@ func (r *ProjectRepo) FindPublishedBySlug(slug string) (*model.Project, error) {
 	return &project, nil
 }
 
-func (r *ProjectRepo) FindAll(filter ProjectFilter) ([]model.Project, int64, error) {
-	var projects []model.Project
-	var total int64
-
+func (r *ProjectRepo) listQuery(filter ProjectFilter) *gorm.DB {
 	q := r.db.Model(&model.Project{})
 	if filter.Name != "" {
 		q = q.Where("name LIKE ?", "%"+filter.Name+"%")
 	}
+	if filter.Status != "" {
+		q = q.Where("status = ?", filter.Status)
+	}
+	return q
+}
+
+func (r *ProjectRepo) FindAll(filter ProjectFilter) ([]model.Project, int64, error) {
+	q := r.listQuery(filter)
 	if filter.Country != "" {
 		q = q.Where("country LIKE ?", "%"+filter.Country+"%")
 	}
-	if filter.Status != "" {
-		q = q.Where("status = ?", filter.Status)
+	if filter.CardsOnly {
+		q = q.Select(projectCardColumns + ", projects.created_at")
 	}
-
-	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-
-	q = q.Order("is_pinned desc, sort_order asc, id desc")
-	if filter.Page > 0 && filter.PerPage > 0 {
-		offset := (filter.Page - 1) * filter.PerPage
-		q = q.Offset(offset).Limit(filter.PerPage)
-	}
-
-	if err := q.Find(&projects).Error; err != nil {
-		return nil, 0, err
-	}
-	return projects, total, nil
+	return findPinnedList[model.Project](q, filter.Page, filter.PerPage)
 }
 
 func (r *ProjectRepo) FindOptions(filter ProjectFilter) ([]ProjectOptionRow, int64, error) {
-	var options []ProjectOptionRow
-	var total int64
-
-	q := r.db.Model(&model.Project{})
-	if filter.Name != "" {
-		q = q.Where("name LIKE ?", "%"+filter.Name+"%")
-	}
-	if filter.Status != "" {
-		q = q.Where("status = ?", filter.Status)
-	}
-
-	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-
-	q = q.Select("id", "slug", "name").Order("is_pinned desc, sort_order asc, id desc")
-	if filter.Page > 0 && filter.PerPage > 0 {
-		offset := (filter.Page - 1) * filter.PerPage
-		q = q.Offset(offset).Limit(filter.PerPage)
-	}
-
-	if err := q.Find(&options).Error; err != nil {
-		return nil, 0, err
-	}
-	return options, total, nil
+	q := r.listQuery(filter).Select("id", "slug", "name")
+	return findPinnedList[ProjectOptionRow](q, filter.Page, filter.PerPage)
 }
 
 // FindBySlugs preloads public comparison columns only. Historical lead lookups
 // use the separate, unfiltered FindBySlugsLight query.
 func (r *ProjectRepo) FindBySlugs(slugs []string) ([]model.Project, error) {
 	var projects []model.Project
-	err := r.withAssociations(r.db.Where("slug IN ? AND status = 1", slugs), preloadCompare).
+	// 匹配 compareFieldBuilders。仅申请条件需要展示明细，流程只统计阶段数。
+	err := r.db.Where("slug IN ? AND status = 1", slugs).
+		Select(projectLinkColumns+", investment_amount, processing_period, target_crowd, country, "+
+			"costs_total, overview_text, tagline, policy_title").
+		Preload("Requirements", func(db *gorm.DB) *gorm.DB {
+			return orderedProjectItems(db).Select("id", "project_id", "label", "is_required")
+		}).
+		Preload("TimelinePhases", func(db *gorm.DB) *gorm.DB {
+			return db.Select("id", "project_id")
+		}).
 		Find(&projects).Error
 	if err != nil {
 		return nil, err
@@ -146,23 +117,24 @@ func (r *ProjectRepo) FindBySlugs(slugs []string) ([]model.Project, error) {
 	return projects, nil
 }
 
-// FindBySlugsLight returns projects by slugs without heavy preloads.
 func (r *ProjectRepo) FindBySlugsLight(slugs []string) ([]model.Project, error) {
 	var projects []model.Project
-	err := r.db.Where("slug IN ?", slugs).Order("sort_order asc, id desc").Find(&projects).Error
-	if err != nil {
-		return nil, err
-	}
-	return projects, nil
+	err := orderedProjectItems(r.db).Select(projectLinkColumns).Where("slug IN ?", slugs).Find(&projects).Error
+	return projects, err
 }
 
-// FindByIDsLight 按 ID 查询项目，不预加载关联数据。
 func (r *ProjectRepo) FindByIDsLight(ids []uint64) ([]model.Project, error) {
 	var projects []model.Project
-	if err := r.db.Where("id IN ?", ids).Find(&projects).Error; err != nil {
-		return nil, err
-	}
-	return projects, nil
+	err := r.db.Select(projectLinkColumns).Where("id IN ?", ids).Find(&projects).Error
+	return projects, err
+}
+
+// FindFeaturedByIDs 仅首页精选卡片需要封面和简介，保留后台未发布项目的配置。
+func (r *ProjectRepo) FindFeaturedByIDs(ids []uint64) ([]model.Project, error) {
+	var projects []model.Project
+	err := r.db.Select(projectLinkColumns+", tagline, cover_image, overview_text").
+		Where("id IN ?", ids).Find(&projects).Error
+	return projects, err
 }
 
 func (r *ProjectRepo) Create(project *model.Project) error {

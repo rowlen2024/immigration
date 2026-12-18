@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -34,10 +35,17 @@ func TestPublicProjectAssociationsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	hidden := &projects[1]
+	plain := strings.Repeat("测", 120)
+	rich := `<p><img alt="` + strings.Repeat("x", 800) + `">A&amp;B</p>`
 	for i, id := range []*uint64{&projects[0].ID, &hidden.ID, &projects[2].ID, nil} {
 		name := fmt.Sprintf("%s-%d", prefix, i)
+		content := plain
+		if id == nil {
+			content = rich
+		}
 		for _, row := range []any{
-			&model.Case{Name: name, ProjectID: id, Slug: name},
+			&model.Case{Name: name, ProjectID: id, Slug: name, Content: content, PhotoURL: "/uploads/demo.png",
+				InvestmentAmount: "5万", ProcessingPeriod: "3个月"},
 			&model.FAQ{Question: name, Answer: "回答", ProjectID: id, IsGlobal: id == nil},
 			&model.Testimonial{Nickname: name, ProjectID: id},
 		} {
@@ -46,7 +54,7 @@ func TestPublicProjectAssociationsMySQL(t *testing.T) {
 			}
 		}
 	}
-	page := model.Page{Title: prefix, Slug: prefix, ProjectID: &hidden.ID, Status: "published", PageType: "news"}
+	page := model.Page{Title: prefix, Slug: prefix, ProjectID: &hidden.ID, Status: "published", PageType: "news", Content: prefix + "-body"}
 	if err := tx.Create(&page).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -84,8 +92,30 @@ func TestPublicProjectAssociationsMySQL(t *testing.T) {
 	if _, err := svc.Case.GetBySlug(prefix + "-1"); !errors.Is(err, gorm.ErrRecordNotFound) {
 		t.Fatalf("case for hidden project should be unavailable: %v", err)
 	}
-	if c, err := svc.Case.GetBySlug(prefix + "-0"); err != nil || c.Project == nil || c.Project.ID != projects[0].ID {
+	if c, err := svc.Case.GetBySlug(prefix + "-0"); err != nil || c.Project == nil || c.Project.ID != projects[0].ID ||
+		c.Content != plain || c.UpdatedAt.IsZero() || c.CreatedAt.IsZero() || len(c.PhotoVariants) == 0 {
 		t.Fatalf("missing published project in public case: %v, %v", c, err)
+	}
+	rows, total, err := repos.Case.FindAll(repository.CaseFilter{ProjectID: &projects[0].ID, Public: true, Page: 1, PerPage: 1})
+	want := strings.Repeat("测", repository.CaseSummaryLength)
+	if err != nil || total != 1 || len(rows) != 1 || rows[0].Content != want || rows[0].InvestmentAmount != "" ||
+		rows[0].Project == nil || rows[0].Project.Name != projects[0].Name {
+		t.Fatalf("incorrect case card projection: %+v, %v", rows, err)
+	}
+	for _, public := range []bool{false, true} {
+		featured, err := repos.Case.FindByIDs([]uint64{rows[0].ID}, public)
+		if err != nil || len(featured) != 1 || (public && featured[0].Content != want) || (!public && featured[0].Content != plain) {
+			t.Fatalf("featured case public=%v: %+v, %v", public, featured, err)
+		}
+	}
+	detail, err := svc.Project.GetBySlug(projects[0].Slug)
+	if err != nil || len(detail.Cases) != 1 || detail.Cases[0].Summary != want || detail.Cases[0].InvestmentAmount != "5万" ||
+		detail.Cases[0].ProcessingPeriod != "3个月" || len(detail.Cases[0].PhotoVariants) == 0 {
+		t.Fatalf("incorrect project case card: %+v, %v", detail, err)
+	}
+	cards, _, err := svc.Case.ListPublic(dto.CaseListRequest{Name: prefix + "-3"})
+	if err != nil || len(cards) != 1 || cards[0].Project != nil || cards[0].Summary != "A&B" {
+		t.Fatalf("incorrect unassigned case summary: %+v, %v", cards, err)
 	}
 
 	for _, id := range []*uint64{nil, &hidden.ID} {
@@ -116,12 +146,16 @@ func TestPublicProjectAssociationsMySQL(t *testing.T) {
 		check("admin testimonials", n, wantAdmin, err)
 	}
 	options, err := svc.FAQ.ListProjects()
-	if err != nil || slices.ContainsFunc(options, func(p dto.FAQProjectInfo) bool { return p.ID == hidden.ID || p.ID == projects[2].ID }) {
+	if err != nil || slices.ContainsFunc(options, func(p dto.ProjectOption) bool { return p.ID == hidden.ID || p.ID == projects[2].ID }) {
 		t.Fatalf("unexpected public FAQ projects: %v, %v", options, err)
 	}
 	results, err := svc.Search.Search(prefix)
-	if err != nil || len(results.FAQs) != 2 || len(results.Pages) != 1 || results.Pages[0].ProjectID != nil {
+	if err != nil || len(results.FAQs) != 2 || len(results.Pages) != 1 || results.Pages[0].ID != page.ID {
 		t.Fatalf("unexpected public search results: %v, %v", results, err)
+	}
+	bodyHits, err := svc.Search.Search(prefix + "-body")
+	if err != nil || len(bodyHits.Pages) != 1 || bodyHits.Pages[0].Slug != page.Slug {
+		t.Fatalf("expected a card for an article matched by body: %v, %v", bodyHits, err)
 	}
 	publicPage, err := svc.Page.GetBySlug(prefix)
 	if err != nil || publicPage.ProjectID != nil {

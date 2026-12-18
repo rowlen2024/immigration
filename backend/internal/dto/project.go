@@ -1,11 +1,39 @@
 package dto
 
+import (
+	"time"
+
+	"mygo-immigration/backend/internal/model"
+)
+
 // ProjectListRequest 项目列表查询请求
 type ProjectListRequest struct {
 	PaginationRequest
 	Name    string `form:"name"`
 	Country string `form:"country"`
 	Status  string `form:"status"`
+}
+
+// ProjectCard is shared by public project lists and category members.
+type ProjectCard struct {
+	ID                 uint64                            `json:"id"`
+	Name               string                            `json:"name"`
+	Slug               string                            `json:"slug"`
+	Country            string                            `json:"country"`
+	FlagEmoji          string                            `json:"flag_emoji"`
+	Tagline            string                            `json:"tagline"`
+	OverviewText       string                            `json:"overview_text"`
+	InvestmentAmount   string                            `json:"investment_amount"`
+	ProcessingPeriod   string                            `json:"processing_period"`
+	TargetCrowd        string                            `json:"target_crowd"`
+	CoverImage         string                            `json:"cover_image"`
+	CoverImageVariants map[string]model.ImageVariantInfo `json:"cover_image_variants,omitempty"`
+}
+
+type ProjectListItem struct {
+	ProjectCard
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // DashboardStats holds admin dashboard statistics.

@@ -14,13 +14,7 @@
         <CaseCard
           v-for="item in items"
           :key="item.id"
-          :slug="item.slug"
-          :name="item.name"
-          :country="item.country"
-          :project="item.project || undefined"
-          :summary="item.summary"
-          :image="item.image"
-          :image-variants="item.imageVariants"
+          v-bind="toCaseCard(item)"
           :show-result="true"
           result-text="成功获批"
         />
@@ -42,7 +36,7 @@
 </template>
 
 <script setup lang="ts">
-import type { ImageVariantInfo } from '~/utils/image'
+import { toCaseCard, type CaseCardSource } from '~/utils/case-card'
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
 import { buildItemListJsonLd, toJsonLdScripts } from '~/utils/jsonld'
 
@@ -64,19 +58,8 @@ useSeo({ title: '成功案例', breadcrumbs })
 //    所以只检查 SSR 输出发现不了这个问题。
 const { siteConfig } = useMygoSiteConfig()
 
-interface ApiCaseItem {
-  id: number
-  slug: string
-  name: string
-  country_from: string
-  photo_url: string
-  photo_variants?: Record<string, ImageVariantInfo>
-  content: string
-  project?: { name: string }
-}
-
 interface CasesResponse {
-  data: ApiCaseItem[]
+  data: CaseCardSource[]
   pagination?: {
     page: number
     per_page: number
@@ -84,22 +67,9 @@ interface CasesResponse {
   }
 }
 
-interface CaseItem {
-  id: string
-  slug: string
-  name: string
-  country: string
-  project: string
-  summary: string
-  image: string
-  imageVariants?: Record<string, ImageVariantInfo>
-}
-
-import { stripHtml } from '~/utils/html'
-
 const PER_PAGE = 12
 const page = ref(1)
-const items = ref<CaseItem[]>([])
+const items = ref<CaseCardSource[]>([])
 const totalCount = ref(0)
 const loadingMore = ref(false)
 const sentinel = ref<HTMLElement | null>(null)
@@ -119,25 +89,12 @@ useHead(() => {
         items: list.map(item => ({
           name: item.name,
           url: base ? `${base}/case/${item.slug}` : `/case/${item.slug}`,
-          image: item.image,
+          image: item.photo_url,
         })),
       }),
     ),
   }
 })
-
-function mapCase(api: ApiCaseItem): CaseItem {
-  return {
-    id: String(api.id),
-    slug: api.slug,
-    name: api.name,
-    country: api.country_from,
-    project: api.project?.name ?? '',
-    summary: stripHtml(api.content),
-    image: api.photo_url,
-    imageVariants: api.photo_variants,
-  }
-}
 
 usePublicDataFreshness([{ versionKey: 'public:cases:list', dataKey: 'public:cases:list:page1' }])
 
@@ -163,7 +120,7 @@ const { data: firstPageResponse, pending, error: fetchError } = await useFetch<C
 )
 
 watch(firstPageResponse, (body) => {
-  items.value = (body?.data ?? []).map(mapCase)
+  items.value = [...(body?.data ?? [])]
   totalCount.value = body?.pagination?.total ?? 0
   page.value = 1
 }, { immediate: true })
@@ -181,8 +138,7 @@ async function loadMore() {
   try {
     const body = await $fetch<CasesResponse>(`/api/v1/cases?page=${nextPage}&per_page=${PER_PAGE}`)
     if (firstPage !== firstPageResponse.value) return
-    const newItems = (body.data ?? []).map(mapCase)
-    items.value.push(...newItems)
+    items.value.push(...(body.data ?? []))
     totalCount.value = body.pagination?.total ?? totalCount.value
     page.value = nextPage
   } catch {

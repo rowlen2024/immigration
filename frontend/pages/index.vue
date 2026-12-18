@@ -150,13 +150,7 @@
           <CaseCard
             v-for="item in featuredCases"
             :key="item.id"
-            :slug="item.slug"
-            :name="item.name"
-            :country="item.country_from"
-            :project="item.project_name"
-            :summary="stripHtml(item.content)"
-            :image="item.photo_url"
-            :image-variants="item.photo_variants"
+            v-bind="toCaseCard(item)"
           />
         </div>
 
@@ -260,6 +254,8 @@ useSeo({
 
 import { getIconByName, getIconSvg } from '~/composables/lucideIcons'
 import type { ImageVariantInfo } from '~/utils/image'
+import { toCaseCard, type CaseCardSource } from '~/utils/case-card'
+import { toProjectCard, type ProjectCardSource } from '~/utils/project-card'
 
 
 // Hero carousel
@@ -444,23 +440,10 @@ const caseShowcaseConfig = computed(() => {
 const caseTitle = computed(() => caseShowcaseConfig.value?.section_title || '');
 const caseSubtitle = computed(() => caseShowcaseConfig.value?.section_subtitle || '');
 
-import { stripHtml } from '~/utils/html'
-
-interface FeaturedCaseData {
-  id: number;
-  slug: string;
-  name: string;
-  country_from: string;
-  photo_url: string;
-  photo_variants?: Record<string, ImageVariantInfo>;
-  content: string;
-  project_name: string;
-}
-
-const featuredCases = computed<FeaturedCaseData[]>(() => {
+const featuredCases = computed(() => {
   const config = homeConfig.value as unknown as Record<string, unknown> | null;
   const data = config?.data as Record<string, unknown> | undefined;
-  const showcase = data?.case_showcase as { featured_cases?: FeaturedCaseData[] } | undefined;
+  const showcase = data?.case_showcase as { featured_cases?: CaseCardSource[] } | undefined;
   return showcase?.featured_cases ?? [];
 });
 
@@ -588,46 +571,11 @@ const advantageSubtitle = computed(() => advantageSection.value?.section_subtitl
 const sectionTitle = computed(() => showcaseConfig.value?.section_title || '');
 const sectionSubtitle = computed(() => showcaseConfig.value?.section_subtitle || '');
 
-interface ProjectCard {
-  slug: string;
-  title: string;
-  description: string;
-  image: string;
-  features: string[];
-  link: string;
-  imageVariants?: Record<string, ImageVariantInfo>;
-}
-
-interface FeaturedProjectData {
-  name: string;
-  slug: string;
-  tagline: string;
-  cover_image: string;
-  cover_image_variants?: Record<string, ImageVariantInfo>;
-  overview_text: string;
-}
-
-const projectCards = computed<ProjectCard[]>(() => {
+const projectCards = computed(() => {
   const config = homeConfig.value as unknown as Record<string, unknown> | null;
   const data = config?.data as Record<string, unknown> | undefined;
-  const showcase = data?.project_showcase as { featured_projects?: FeaturedProjectData[] } | undefined;
-  const items = showcase?.featured_projects;
-
-  if (items && items.length > 0) {
-    return items.map((p) => ({
-      slug: p.slug,
-      title: p.name,
-      description: p.tagline || p.overview_text || '',
-      image: p.cover_image || '',
-      imageVariants: p.cover_image_variants,
-      features: [],
-      link: `/projects/${p.slug}`,
-    }));
-  }
-
-  // 项目列表完全来自后台「首页配置 → 精选项目」与接口数据。
-  // 后台没配就是空列表，代码里不内置假项目数据。
-  return [];
+  const showcase = data?.project_showcase as { featured_projects?: ProjectCardSource[] } | undefined;
+  return (showcase?.featured_projects ?? []).map(toProjectCard);
 });
 
 const advantages = computed(() => {

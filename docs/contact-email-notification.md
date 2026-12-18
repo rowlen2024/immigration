@@ -20,7 +20,7 @@
 ## 网站设置契约
 
 - 通过接口修改 `notification_email` 时，按[网站配置读写规则](api-contracts.md#保存项目和网站配置)保留其他字段。
-- **公开接口 `GET /api/v1/site-config` 也会返回 `notification_email`**。请使用可以公开的业务邮箱。SMTP 账号和密码不属于网站设置。
+- 公开接口 `GET /api/v1/site-config` 仅保留对外联系信息，省略 `notification_email`。验收时单独检查公开联系邮箱和后台通知收件地址。SMTP 账号和密码不属于网站设置。
 - 旧配置缺少该字段时默认留空。查询 `site` 记录出错时，[配置服务](../backend/internal/service/home_config_svc.go) 返回默认设置，此时也会跳过发送。配置 JSON 无法解析则返回错误。
 
 ## 提交和发送流程

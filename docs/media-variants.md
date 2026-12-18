@@ -24,7 +24,8 @@
 ## 前端取图
 
 - [媒体记录](../backend/internal/model/media.go)的 `variants` 是规格名到 URL 字符串的映射，例如 `{"sm":"/uploads/123_sm.jpg"}`。项目的 `cover_image_variants` 等业务字段是规格名到 `{ url, width }` 的映射。后者根据文件名和用途推算，未检查文件是否存在，`width` 取规格宽度。
-- [ResponsiveImage](../frontend/components/ResponsiveImage.vue) 接收主图 `src`、目标 `variant` 和可选的业务字段 `variants`、`sizes`。[图片工具](../frontend/utils/image.ts) 按宽度生成 `srcset`，缺少对应数据时尝试拼接 `_<规格>.jpg`。加载失败时组件移除 `srcset` 并回退到主图。
+- 仅为 `/uploads/文件名` 或官网域名下同路径的受支持图片推算 `_<规格>.jpg`，保留查询参数和片段。外站图片、SVG 和其他目录沿用主图。地址推算不会生成文件。
+- [ResponsiveImage](../frontend/components/ResponsiveImage.vue) 接收主图 `src`、目标 `variant` 和可选的业务字段 `variants`、`sizes`。[图片工具](../frontend/utils/image.ts) 按宽度生成 `srcset`，仅在未提供规格表时尝试推算地址。已提供规格表且缺少目标规格时，`src` 使用主图。加载失败时组件移除 `srcset` 并回退到主图。
 - [后台 ImageInput](../frontend/components/admin/ImageInput.vue) 直接上传时传入用途，预览通常使用 `sm`，网站图标使用主图。预览失败时隐藏图片。检查首页轮播和项目封面时，在桌面与手机宽度核对实际请求、裁剪范围及变体缺失时的回退。
 
 ## 历史图片补生成

@@ -3,6 +3,8 @@ package service
 import (
 	"errors"
 	"fmt"
+	"strings"
+	"unicode"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
@@ -10,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/repository"
 
 	"github.com/google/uuid"
+	"golang.org/x/net/html"
 )
 
 type CaseService struct {
@@ -31,7 +34,7 @@ func (s *CaseService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	})
 }
 
-func (s *CaseService) GetBySlug(slug string) (*model.Case, error) {
+func (s *CaseService) GetBySlug(slug string) (*dto.CaseDetail, error) {
 	if slug == "" {
 		return nil, errors.New("slug is required")
 	}
@@ -39,16 +42,31 @@ func (s *CaseService) GetBySlug(slug string) (*model.Case, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get case by slug: %w", err)
 	}
-	c.PhotoVariants = ResolveImageVariants(c.PhotoURL, UploadContextCase)
-	return c, nil
+	return &dto.CaseDetail{
+		PublicCase: publicCase(c), Content: c.Content,
+		InvestmentAmount: c.InvestmentAmount, ProcessingPeriod: c.ProcessingPeriod,
+	}, nil
 }
 
 func (s *CaseService) List(req dto.CaseListRequest) ([]model.Case, int64, error) {
-	return s.list(req, false)
+	cases, total, err := s.list(req, false)
+	for i := range cases {
+		cases[i].PhotoVariants = ResolveImageVariants(cases[i].PhotoURL, UploadContextCase)
+	}
+	return cases, total, err
 }
 
-func (s *CaseService) ListPublic(req dto.CaseListRequest) ([]model.Case, int64, error) {
-	return s.list(req, true)
+func (s *CaseService) ListPublic(req dto.CaseListRequest) ([]dto.CaseListItem, int64, error) {
+	cases, total, err := s.list(req, true)
+	if err != nil {
+		return nil, 0, err
+	}
+	items := make([]dto.CaseListItem, len(cases))
+	for i := range cases {
+		c := &cases[i]
+		items[i] = dto.CaseListItem{PublicCase: publicCase(c), Summary: caseSummary(c.Content)}
+	}
+	return items, total, nil
 }
 
 func (s *CaseService) list(req dto.CaseListRequest, public bool) ([]model.Case, int64, error) {
@@ -63,10 +81,76 @@ func (s *CaseService) list(req dto.CaseListRequest, public bool) ([]model.Case, 
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list cases: %w", err)
 	}
-	for i := range cases {
-		cases[i].PhotoVariants = ResolveImageVariants(cases[i].PhotoURL, UploadContextCase)
-	}
 	return cases, total, nil
+}
+
+func casePreview(c *model.Case) dto.CasePreview {
+	return dto.CasePreview{
+		ID: c.ID, Slug: c.Slug, Name: c.Name, CountryFrom: c.CountryFrom,
+		PhotoURL: c.PhotoURL, PhotoVariants: ResolveImageVariants(c.PhotoURL, UploadContextCase),
+	}
+}
+
+func publicCase(c *model.Case) dto.PublicCase {
+	item := dto.PublicCase{CasePreview: casePreview(c), CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
+	if c.Project != nil {
+		option := projectOption(c.Project)
+		item.Project = &option
+	}
+	return item
+}
+
+func projectCaseCards(cases []model.Case) []dto.ProjectCaseCard {
+	cards := make([]dto.ProjectCaseCard, len(cases))
+	for i := range cases {
+		c := &cases[i]
+		cards[i] = dto.ProjectCaseCard{
+			CasePreview: casePreview(c), Summary: caseSummary(c.Content),
+			InvestmentAmount: c.InvestmentAmount, ProcessingPeriod: c.ProcessingPeriod,
+		}
+	}
+	return cards
+}
+
+// Extract visible text once for all case cards. The tokenizer decodes entities
+// and lets us stop as soon as the preview is full, without building a DOM.
+func caseSummary(content string) string {
+	z := html.NewTokenizer(strings.NewReader(content))
+	const limit = repository.CaseSummaryLength
+	text := make([]rune, 0, limit+1)
+	space, hidden := false, false
+	for {
+		switch token := z.Next(); token {
+		case html.ErrorToken:
+			return string(text)
+		case html.StartTagToken, html.EndTagToken, html.SelfClosingTagToken:
+			name, _ := z.TagName()
+			switch string(name) {
+			case "style", "script", "iframe":
+				hidden = token == html.StartTagToken
+			case "p", "br", "div", "li", "tr", "td", "th", "h1", "h2", "h3", "h4", "h5", "h6":
+				space = true
+			}
+		case html.TextToken:
+			if hidden {
+				continue
+			}
+			for _, r := range string(z.Text()) {
+				if unicode.IsSpace(r) {
+					space = true
+					continue
+				}
+				if space && len(text) > 0 {
+					text = append(text, ' ')
+				}
+				space = false
+				text = append(text, r)
+				if len(text) >= limit {
+					return strings.TrimSpace(string(text[:limit]))
+				}
+			}
+		}
+	}
 }
 
 func (s *CaseService) Create(c *model.Case) (*model.Case, error) {

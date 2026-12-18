@@ -36,7 +36,9 @@ func (r *NavRepo) FindAllActive() ([]model.Navigation, error) {
 
 func (r *NavRepo) FindAllActiveByPosition(position string) ([]model.Navigation, error) {
 	var items []model.Navigation
-	err := r.db.Unscoped().Where("status = 1 AND deleted_at IS NULL AND display_position IN ?", []string{position, "both"}).
+	// 批量解析页面地址，沿用 GORM 的软删除过滤，避免逐条加载正文。
+	err := r.db.Where("status = 1 AND display_position IN ?", []string{position, "both"}).
+		Preload("Page", func(db *gorm.DB) *gorm.DB { return db.Select("id", "slug") }).
 		Order("sort_order asc, id asc").
 		Find(&items).Error
 	return items, err

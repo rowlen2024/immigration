@@ -81,7 +81,7 @@ func (m *mockCaseRepo) DeleteByProjectID(projectID uint64) error {
 }
 
 // FindByIDs 返回测试约定的已选案例明细。
-func (m *mockCaseRepo) FindByIDs(ids []uint64) ([]model.Case, error) {
+func (m *mockCaseRepo) FindByIDs(ids []uint64, _ bool) ([]model.Case, error) {
 	if m.findByIDsFn != nil {
 		return m.findByIDsFn(ids)
 	}

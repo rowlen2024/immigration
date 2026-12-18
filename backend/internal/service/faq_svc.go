@@ -53,17 +53,20 @@ func (s *FAQService) list(req dto.FAQListRequest, public bool) ([]dto.FAQRespons
 	return toFAQResponses(results), total, nil
 }
 
+func faqItem(f *model.FAQ) dto.FAQItem {
+	return dto.FAQItem{
+		ID: f.ID, Question: f.Question, Answer: f.Answer,
+		ProjectID: f.ProjectID, IsGlobal: f.IsGlobal,
+	}
+}
+
 func toFAQResponses(rows []repository.FAQWithProject) []dto.FAQResponse {
 	result := make([]dto.FAQResponse, len(rows))
 	for i, r := range rows {
 		result[i] = dto.FAQResponse{
-			ID:          r.ID,
-			Question:    r.Question,
-			Answer:      r.Answer,
-			ProjectID:   r.ProjectID,
+			FAQItem:     faqItem(&r.FAQ),
 			ProjectName: r.ProjectName,
 			ProjectSlug: r.ProjectSlug,
-			IsGlobal:    r.IsGlobal,
 			SortOrder:   r.SortOrder,
 			CreatedAt:   r.CreatedAt.Format(time.RFC3339),
 			UpdatedAt:   r.UpdatedAt.Format(time.RFC3339),
@@ -73,18 +76,14 @@ func toFAQResponses(rows []repository.FAQWithProject) []dto.FAQResponse {
 }
 
 // ListProjects returns projects that have at least one FAQ.
-func (s *FAQService) ListProjects() ([]dto.FAQProjectInfo, error) {
+func (s *FAQService) ListProjects() ([]dto.ProjectOption, error) {
 	projects, err := s.repo.FindDistinctProjects()
 	if err != nil {
 		return nil, fmt.Errorf("failed to list faq projects: %w", err)
 	}
-	result := make([]dto.FAQProjectInfo, len(projects))
-	for i, p := range projects {
-		result[i] = dto.FAQProjectInfo{
-			ID:   p.ID,
-			Name: p.Name,
-			Slug: p.Slug,
-		}
+	result := make([]dto.ProjectOption, len(projects))
+	for i := range projects {
+		result[i] = projectOption(&projects[i])
 	}
 	return result, nil
 }

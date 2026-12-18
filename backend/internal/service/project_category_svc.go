@@ -180,19 +180,14 @@ func (s *ProjectCategoryService) PublicDetail(slug string) (*dto.ProjectCategory
 		},
 		Intro: category.Intro, SEOTitle: category.SEOTitle, SEODescription: category.SEODescription,
 		GuideQuestions: guideQuestionsForOutput(category.GuideQuestions),
-		Projects:       make([]dto.ProjectCategoryCard, 0, len(projects)),
+		Projects:       make([]dto.ProjectCard, len(projects)),
 	}
-	for _, project := range projects {
+	for i := range projects {
+		project := &projects[i]
 		if project.UpdatedAt.After(detail.UpdatedAt) {
 			detail.UpdatedAt = project.UpdatedAt
 		}
-		detail.Projects = append(detail.Projects, dto.ProjectCategoryCard{
-			ID: project.ID, Name: project.Name, Slug: project.Slug, Country: project.Country, FlagEmoji: project.FlagEmoji,
-			Tagline: project.Tagline, OverviewText: project.OverviewText,
-			InvestmentAmount: project.InvestmentAmount, ProcessingPeriod: project.ProcessingPeriod,
-			TargetCrowd: project.TargetCrowd, CoverImage: project.CoverImage,
-			CoverImageVariants: ResolveImageVariants(project.CoverImage, UploadContextProject),
-		})
+		detail.Projects[i] = projectCard(project)
 	}
 	return detail, nil
 }

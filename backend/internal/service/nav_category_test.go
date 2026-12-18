@@ -35,6 +35,26 @@ func (f categoryNavFixture) FindAll() ([]model.Navigation, error) {
 	return append([]model.Navigation(nil), f.items...), nil
 }
 
+func TestPublicNavUsesOnlyPreloadedPageSlug(t *testing.T) {
+	page := &model.Page{ID: 9, Slug: "guides/test", Content: "private"}
+	missing := uint64(10)
+	svc := &NavService{repo: categoryNavFixture{items: []model.Navigation{
+		{ID: 1, LinkType: "page", PageID: &page.ID, Page: page},
+		{ID: 2, LinkType: "page", PageID: &missing},
+		{ID: 3, LinkType: "custom", Page: page},
+	}}}
+	tree, err := svc.GetTree("header")
+	if err != nil || len(tree) != 3 || tree[0].Link == nil || *tree[0].Link != "/pages/guides/test" ||
+		tree[1].Link == nil || *tree[1].Link != "/pages/" {
+		t.Fatalf("unexpected page links: %+v (%v)", tree, err)
+	}
+	for _, item := range tree {
+		if item.Page != nil {
+			t.Fatalf("public navigation exposed page data: %+v", item)
+		}
+	}
+}
+
 func TestPublicNavOnlyShowsPublishedProjectBranches(t *testing.T) {
 	project := model.Project{ID: 971, Slug: "private", Status: 1}
 	parentID := uint64(80)

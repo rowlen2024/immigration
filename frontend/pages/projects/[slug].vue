@@ -131,14 +131,9 @@
           <div class="case-grid">
             <CaseCard
               v-for="c in project.cases"
-              :key="c.name"
-              :slug="c.slug"
-              :name="c.name"
-              :country="c.country"
-              :summary="c.content ? stripHtml(c.content) : ''"
-              :image="c.photo"
-              :image-variants="c.photo_variants"
-              :meta-text="`${c.country} | ${c.amount} | ${c.period}`"
+              :key="c.slug"
+              v-bind="toCaseCard(c)"
+              :meta-text="`${c.country_from} | ${c.investment_amount} | ${c.processing_period}`"
             />
           </div>
         </section>
@@ -281,7 +276,7 @@
 <script setup lang="ts">
 import { getIconByName, getIconSvg } from '~/composables/lucideIcons';
 import type { ImageVariantInfo } from '~/utils/image'
-import { stripHtml } from '~/utils/html'
+import { toCaseCard, type CaseCardSource } from '~/utils/case-card'
 import { buildServiceJsonLd, buildFAQPageJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
 import { extractSummary } from '~/utils/richtext'
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
@@ -296,15 +291,9 @@ interface ApiRequirement { label: string; is_required: boolean; }
 interface ApiCostItem { name: string; amount: string; note: string; }
 interface ApiTimelinePhase { phase_number: number; title: string; description: string; duration: string; }
 interface ApiFAQ { question: string; answer: string; }
-interface ApiCase {
-  slug: string;
-  name: string;
-  country_from: string;
+interface ApiCase extends CaseCardSource {
   investment_amount: string;
   processing_period: string;
-  content: string;
-  photo_url: string;
-  photo_variants?: Record<string, ImageVariantInfo>;
 }
 
 interface ApiTestimonial {
@@ -391,16 +380,7 @@ const project = computed(() => {
       period: t.duration,
     })),
     faqs: (p?.faqs || []).map((f) => ({ question: f.question, answer: f.answer })),
-    cases: (p?.cases || []).map((c) => ({
-      slug: c.slug,
-      name: c.name,
-      country: c.country_from,
-      amount: c.investment_amount,
-      period: c.processing_period,
-      content: c.content,
-      photo: c.photo_url,
-      photo_variants: c.photo_variants,
-    })),
+    cases: p?.cases ?? [],
     testimonials: (p?.testimonials || []).map((t) => ({
       id: t.id,
       avatar_url: t.avatar_url,

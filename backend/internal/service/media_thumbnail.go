@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"image"
 	"image/jpeg"
+	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"strings"
 
@@ -35,6 +35,11 @@ type VariantSpec struct {
 	MaxW int
 	MaxH int
 	Mode string // "fit", "fill", or "thumb"
+}
+
+// Filename 统一上传、回填和公开 URL 的命名规则，base 不含扩展名。
+func (spec VariantSpec) Filename(base string) string {
+	return base + "_" + spec.Name + ".jpg"
 }
 
 // GetContextSpecs returns the variant specs for a given context.
@@ -149,7 +154,7 @@ func GenerateVariantFiles(savePath, baseName, dir string, specs []VariantSpec) (
 			processed = imaging.Fit(img, spec.MaxW, spec.MaxH, imaging.Lanczos)
 		}
 
-		filename := baseName + "_" + spec.Name + ".jpg"
+		filename := spec.Filename(baseName)
 		variantPath := filepath.Join(dir, filename)
 
 		f, err := os.Create(variantPath)
@@ -214,10 +219,38 @@ func (s *MediaService) CompressIfLarge(savePath string, fileSize int64) (string,
 	return newPath, info.Size(), nil
 }
 
+// ParseUploadImage 让回填和响应使用同一套本地原图判定。外链和非平铺路径不推算变体。
+func ParseUploadImage(raw string) (*url.URL, string) {
+	u, name, err := parseUploadURL(raw)
+	if err != nil || u.User != nil {
+		return nil, ""
+	}
+	if u.Scheme != "" && (u.Host == "" || u.Scheme != "http" && u.Scheme != "https") {
+		return nil, ""
+	}
+	if u.Host != "" && !strings.EqualFold(u.Hostname(), "www.northstarvisa.com") && !strings.EqualFold(u.Hostname(), "northstarvisa.com") {
+		return nil, ""
+	}
+	if strings.ContainsAny(name, "?#\x00\r\n") || strings.TrimSuffix(name, filepath.Ext(name)) == "" {
+		return nil, ""
+	}
+	return u, name
+}
+
+// SupportsImageVariants 仅接受回填工具支持解码的文件格式。
+func SupportsImageVariants(name string) bool {
+	switch strings.ToLower(filepath.Ext(name)) {
+	case ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp":
+		return true
+	}
+	return false
+}
+
 // ResolveImageVariants 根据原图 URL 和 context 计算出所有可用变体的 URL 和宽度。
 // 纯计算函数，不访问数据库，不检查文件是否存在。
 func ResolveImageVariants(baseURL string, context string) map[string]model.ImageVariantInfo {
-	if baseURL == "" {
+	u, name := ParseUploadImage(baseURL)
+	if u == nil || !SupportsImageVariants(name) {
 		return nil
 	}
 	specs, ok := contextSpecs[context]
@@ -225,14 +258,12 @@ func ResolveImageVariants(baseURL string, context string) map[string]model.Image
 		specs = contextSpecs[UploadContextGeneral]
 	}
 
-	base := strings.TrimSuffix(baseURL, path.Ext(baseURL))
-	dir := path.Dir(baseURL)
-	name := path.Base(base)
-
+	base := strings.TrimSuffix(u.Path, filepath.Ext(name))
 	result := make(map[string]model.ImageVariantInfo, len(specs))
 	for _, spec := range specs {
+		u.Path = spec.Filename(base)
 		result[spec.Name] = model.ImageVariantInfo{
-			URL:   path.Join(dir, name+"_"+spec.Name+".jpg"),
+			URL:   u.String(),
 			Width: spec.MaxW,
 		}
 	}

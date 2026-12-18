@@ -1,8 +1,10 @@
 package repository
 
 import (
-	"mygo-immigration/backend/internal/model"
+	"fmt"
 	"time"
+
+	"mygo-immigration/backend/internal/model"
 
 	"gorm.io/gorm"
 )
@@ -11,9 +13,30 @@ type CaseRepo struct {
 	db *gorm.DB
 }
 
+const CaseSummaryLength = 80
+
+const casePreviewColumns = "id, slug, project_id, name, country_from, photo_url"
+
+// 纯文本只需前 80 个字符。首段含标签、实体或需归并的空白时由服务层提取，
+// 避免在超长标签或图片地址中间截断，也无需逐条补查正文。
+var caseCardColumns = casePreviewColumns + fmt.Sprintf(
+	", CASE WHEN LEFT(content, %[1]d) REGEXP '[<&[:space:]]' THEN content ELSE LEFT(content, %[1]d) END AS content",
+	CaseSummaryLength,
+)
+
+func (r *CaseRepo) withProject(public bool) *gorm.DB {
+	q := r.db.Model(&model.Case{})
+	if !public {
+		return q.Preload("Project")
+	}
+	return q.Where(publicProjectAssociation).Preload("Project", func(db *gorm.DB) *gorm.DB {
+		return db.Where("status = 1").Select(projectLinkColumns)
+	})
+}
+
 func (r *CaseRepo) FindByID(id uint64) (*model.Case, error) {
 	var c model.Case
-	err := r.db.Preload("Project").First(&c, id).Error
+	err := r.withProject(false).First(&c, id).Error
 	if err != nil {
 		return nil, err
 	}
@@ -22,32 +45,29 @@ func (r *CaseRepo) FindByID(id uint64) (*model.Case, error) {
 
 func (r *CaseRepo) FindBySlug(slug string) (*model.Case, error) {
 	var c model.Case
-	err := r.db.Where(publicProjectAssociation).Preload("Project", "status = 1").Where("slug = ?", slug).First(&c).Error
+	err := r.withProject(true).
+		Select(casePreviewColumns+", investment_amount, processing_period, content, created_at, updated_at").
+		Where("slug = ?", slug).First(&c).Error
 	if err != nil {
 		return nil, err
 	}
 	return &c, nil
 }
 
-func (r *CaseRepo) FindByIDs(ids []uint64) ([]model.Case, error) {
+func (r *CaseRepo) FindByIDs(ids []uint64, public bool) ([]model.Case, error) {
 	var cases []model.Case
-	err := r.db.Preload("Project").Where("id IN ?", ids).Find(&cases).Error
+	q := r.withProject(public).Where("id IN ?", ids)
+	if public {
+		q = q.Select(caseCardColumns)
+	}
+	err := q.Find(&cases).Error
 	if err != nil {
 		return nil, err
 	}
 	return cases, nil
 }
 
-func (r *CaseRepo) FindAll(filter CaseFilter) ([]model.Case, int64, error) {
-	var cases []model.Case
-	var total int64
-
-	q := r.db.Model(&model.Case{})
-	if filter.Public {
-		q = q.Where(publicProjectAssociation).Preload("Project", "status = 1")
-	} else {
-		q = q.Preload("Project")
-	}
+func filterCases(q *gorm.DB, filter CaseFilter) *gorm.DB {
 	if filter.ProjectID != nil {
 		q = q.Where("project_id = ?", *filter.ProjectID)
 	}
@@ -57,52 +77,20 @@ func (r *CaseRepo) FindAll(filter CaseFilter) ([]model.Case, int64, error) {
 	if filter.Name != "" {
 		q = q.Where("name LIKE ?", "%"+filter.Name+"%")
 	}
+	return q
+}
 
-	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-		return nil, 0, err
+func (r *CaseRepo) FindAll(filter CaseFilter) ([]model.Case, int64, error) {
+	q := filterCases(r.withProject(filter.Public), filter)
+	if filter.Public {
+		q = q.Select(caseCardColumns + ", created_at, updated_at")
 	}
-
-	q = q.Order("is_pinned desc, sort_order asc, id desc")
-	if filter.Page > 0 && filter.PerPage > 0 {
-		offset := (filter.Page - 1) * filter.PerPage
-		q = q.Offset(offset).Limit(filter.PerPage)
-	}
-
-	if err := q.Find(&cases).Error; err != nil {
-		return nil, 0, err
-	}
-	return cases, total, nil
+	return findPinnedList[model.Case](q, filter.Page, filter.PerPage)
 }
 
 func (r *CaseRepo) FindOptions(filter CaseFilter) ([]CaseOptionRow, int64, error) {
-	var cases []CaseOptionRow
-	var total int64
-
-	q := r.db.Model(&model.Case{})
-	if filter.ProjectID != nil {
-		q = q.Where("project_id = ?", *filter.ProjectID)
-	}
-	if filter.CountryFrom != "" {
-		q = q.Where("country_from = ?", filter.CountryFrom)
-	}
-	if filter.Name != "" {
-		q = q.Where("name LIKE ?", "%"+filter.Name+"%")
-	}
-
-	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
-
-	q = q.Select("id", "name").Order("is_pinned desc, sort_order asc, id desc")
-	if filter.Page > 0 && filter.PerPage > 0 {
-		offset := (filter.Page - 1) * filter.PerPage
-		q = q.Offset(offset).Limit(filter.PerPage)
-	}
-
-	if err := q.Find(&cases).Error; err != nil {
-		return nil, 0, err
-	}
-	return cases, total, nil
+	q := filterCases(r.db.Model(&model.Case{}), filter).Select("id", "name")
+	return findPinnedList[CaseOptionRow](q, filter.Page, filter.PerPage)
 }
 
 func (r *CaseRepo) Create(c *model.Case) error {

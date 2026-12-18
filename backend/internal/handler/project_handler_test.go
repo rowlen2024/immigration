@@ -170,7 +170,10 @@ func TestProjectHandler_ListProjects_InvalidPagination(t *testing.T) {
 func TestProjectHandler_GetProject_Success(t *testing.T) {
 	mockRepo := &handlerMockProjectRepo{
 		findBySlug: func(slug string) (*model.Project, error) {
-			return &model.Project{ID: 1, Name: "Test Project", Slug: slug, Status: 1}, nil
+			return &model.Project{
+				ID: 1, Name: "Test Project", Slug: slug, Status: 1,
+				Testimonials: []model.Testimonial{{AvatarURL: "/uploads/avatar.png?v=1.2"}},
+			}, nil
 		},
 	}
 
@@ -196,6 +199,11 @@ func TestProjectHandler_GetProject_Success(t *testing.T) {
 	}
 	if resp.Data["news"] != nil || string(resp.Data["name"]) != `"Test Project"` {
 		t.Fatalf("expected a project without a news key: %s", w.Body.String())
+	}
+	var reviews []model.Testimonial
+	if err := json.Unmarshal(resp.Data["testimonials"], &reviews); err != nil || len(reviews) != 1 ||
+		reviews[0].AvatarVariants["thumb"].URL != "/uploads/avatar_thumb.jpg?v=1.2" {
+		t.Fatalf("missing avatar variant: %s", w.Body.String())
 	}
 }
 
@@ -599,6 +607,9 @@ func (m *handlerMockProjectRepo) FindBySlugsLight(slugs []string) ([]model.Proje
 
 func (m *handlerMockProjectRepo) FindByIDsLight(ids []uint64) ([]model.Project, error) {
 	return nil, nil
+}
+func (m *handlerMockProjectRepo) FindFeaturedByIDs(ids []uint64) ([]model.Project, error) {
+	return m.FindByIDsLight(ids)
 }
 func (m *handlerMockProjectRepo) FindAllCoverImages() ([]string, error)            { return nil, nil }
 func (m *handlerMockProjectRepo) Count() (int64, error)                            { return 0, nil }

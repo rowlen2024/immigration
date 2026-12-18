@@ -42,10 +42,14 @@ func (s *TestimonialService) list(req dto.TestimonialListRequest, public bool) (
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list testimonials: %w", err)
 	}
+	populateAvatarVariants(items)
+	return items, total, nil
+}
+
+func populateAvatarVariants(items []model.Testimonial) {
 	for i := range items {
 		items[i].AvatarVariants = ResolveImageVariants(items[i].AvatarURL, UploadContextTestimonial)
 	}
-	return items, total, nil
 }
 
 func (s *TestimonialService) Delete(id uint64) error {

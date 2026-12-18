@@ -65,6 +65,15 @@
 
 后台项目列表另附 `region_id`、`category_ids` 和 `categories`。后台选项、配置、编辑、跨状态 slug 查重、历史线索查询保持原范围。手工编写的正文和独立上传文件不随项目下架自动删除。
 
+### 公开卡片与详情
+
+| GET 路径 | 展示数据 |
+| --- | --- |
+| [`/projects`](../backend/internal/dto/project.go) | 列表与类目成员共用项目卡片，保留地区、封面、简介、投资额、办理周期和目标人群等展示字段。列表另含创建和更新时间。简介优先用 `tagline`，缺失时用 `overview_text`。政策正文和关联明细从 `/projects/:slug` 读取 |
+| [`/cases`、`/cases/:slug`](../backend/internal/dto/case_response.go) | 列表返回最多 80 个字符的纯文本 `summary`。详情保留 `content`、投资额和办理周期。两者的可选 `project` 只含 `id`、`slug`、`name` |
+| `/projects/:slug`、`/home-config` | 项目下的 `cases` 和首页的 `case_showcase.featured_cases` 使用同一份摘要规则，调用方从 `content` 改读 `summary`。首页保留 `project_name` 和配置顺序，后台精选案例仍返回正文。案例照片和项目评价头像可带[图片变体](media-variants.md#前端取图) |
+| [`/site-config`](../backend/internal/dto/site_config.go) | 仅返回网站展示和功能配置，包括公开联系方式。咨询通知收件地址 `notification_email` 仅在后台设置读写 |
+
 ### 项目删除
 
 [ProjectService.Delete](../backend/internal/service/project_svc.go) 先检查导航引用。应用入口注入根仓储的实例事务，收集案例和评价 ID，清理子资源及项目。事务成功后才更新首页精选引用，清理失败记日志。独立构造的服务仍兼容包级事务及 `ErrTxNotReady` 回退，不能把事务失败当作未初始化重试。保留软删除字段，硬删除带 `gorm.DeletedAt` 的记录用 `Unscoped()`。同步检查[删除与回滚用例](../backend/internal/service/project_delete_integration_test.go)和[事务复用测试](../backend/internal/repository/tx_test.go)。
@@ -79,7 +88,8 @@
 | `/admin/projects/:id/cases`、`/admin/projects/:id/testimonials` | 按路径中的项目 ID 查询，返回不分页的列表 |
 | `/navigation`、`/admin/navigation` | 返回树。公开导航接受 `position=header`（默认）或 `footer` |
 | `/project-categories`、`/project-categories/:slug`、`/project-regions` | 已发布类目列表、含项目卡片的详情、按项目 `ids` 批量查询地区。见[地区与类目](project-region-navigation.md) |
-| `/search?q=…` | `q` 必填，返回 `data.faqs` 与 `data.pages` |
+| [`/search?q=…`](../backend/internal/dto/search.go) | `q` 必填。按问题或答案匹配的 `data.faqs` 只含 `id`、`question`、`answer`、`project_id`、`is_global`。按标题或正文匹配的 `data.pages` 使用下方资讯卡片字段。两组均返回所有匹配项 |
+| [`/sitemap-resources`](../backend/internal/repository/sitemap_repo.go) | 不分页，`data.projects`、`data.pages`、`data.cases` 按各自公开列表顺序返回 `slug`、`updated_at` 和 `created_at`。任一查询失败时接口返回错误。[站点地图](../frontend/server/routes/sitemap-urls.ts) 单独读取 `/project-categories`，该请求失败只跳过类目 |
 | [`/projects/:slug`](../backend/internal/dto/project_detail.go) | `news` 包含全部已发布且未删除的关联资讯，按 `sort_order ASC, id DESC` 排序，空时省略。每项仅含 `id`、`title`、`slug`、`cover_image`、`created_at` 和可选的 `cover_image_variants`。官网每页显示 6 条，翻页无需请求。正文从 `/pages/*slug` 读取，后台项目资讯接口保持原有返回结构 |
 | `/pages/*slug`、`/admin/pages/preview?slug=…` | 公开详情使用路径，支持多段 slug，仅查询已发布页面。后台预览使用查询参数，需 `pages:read`，可读取草稿 |
 | `/related-pages?slug=…` | 当前页须为已发布资讯。[推荐查询](../backend/internal/repository/page_repo.go)先找关联同一项目的资讯，再用匹配标签和其他资讯依次补足，排除当前页和重复项，最多 4 条 |
@@ -90,7 +100,7 @@
 | --- | --- |
 | `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project_svc.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
 | `PUT /admin/home-config` | [首页配置](../backend/internal/service/home_config_svc.go)按提交的顶层键逐个保存，保留未提交区块。每个已提交区块整体写入，多区块写入没有统一事务。展示区只提交标题、副标题和排序后的 ID 数组，详见[后台选择组件](admin-paginated-select.md) |
-| `PUT /admin/site-config` | 先用 `GET /admin/site-config` 读取最新值（需 `settings:read`），修改后完整提交（需 `settings:write`）。[配置服务](../backend/internal/service/home_config_svc.go)整体替换 `home_configs` 中键为 `site` 的 JSON。公开的 `GET /site-config` 共用 [GetSiteConfig](../backend/internal/handler/home_handler.go)，也返回 `notification_email`。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
+| `PUT /admin/site-config` | 先用 `GET /admin/site-config` 读取最新值（需 `settings:read`），修改后完整提交（需 `settings:write`）。[配置服务](../backend/internal/service/home_config_svc.go)整体替换 `home_configs` 中键为 `site` 的 JSON。保存时使用后台返回的完整配置，避免清空 `notification_email`。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
 
 ## 项目对比与公开数据刷新
 

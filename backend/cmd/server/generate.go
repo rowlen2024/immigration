@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -68,18 +67,8 @@ const fallbackImageContext = "fallback"
 type imageRefs map[string][]string
 
 func (refs imageRefs) add(raw, context string) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || !strings.HasPrefix(u.Path, "/uploads/") {
-		return
-	}
-	if u.Scheme != "" && (u.Host == "" || u.Scheme != "http" && u.Scheme != "https") {
-		return
-	}
-	if u.Host != "" && !strings.EqualFold(u.Hostname(), "www.northstarvisa.com") && !strings.EqualFold(u.Hostname(), "northstarvisa.com") {
-		return
-	}
-	name := strings.TrimPrefix(u.Path, "/uploads/")
-	if !filepath.IsLocal(name) || strings.ContainsAny(name, "/\\?#\x00\r\n") || strings.TrimSuffix(name, filepath.Ext(name)) == "" {
+	_, name := service.ParseUploadImage(raw)
+	if name == "" {
 		return
 	}
 	if !slices.Contains(refs[name], context) {
@@ -238,15 +227,6 @@ func mergeSpecs(contexts []string) ([]service.VariantSpec, error) {
 
 type updateVariants func(name string, variants map[string]string) error
 
-// Only try formats decoded by imaging and the registered WebP decoder.
-func supportedSource(name string) bool {
-	switch strings.ToLower(filepath.Ext(name)) {
-	case ".jpg", ".jpeg", ".jpe", ".jfif", ".png", ".gif", ".bmp", ".tif", ".tiff", ".webp":
-		return true
-	}
-	return false
-}
-
 func generateVariants(out io.Writer, refs imageRefs, force, dryRun bool, update updateVariants) error {
 	baseCount := make(map[string]int)
 	originals := make(map[string]bool)
@@ -262,7 +242,7 @@ func generateVariants(out io.Writer, refs imageRefs, force, dryRun bool, update 
 		}
 		slices.Sort(contexts)
 		label := name + " [" + strings.Join(contexts, ", ") + "]"
-		if !supportedSource(name) {
+		if !service.SupportsImageVariants(name) {
 			fmt.Fprintf(out, "SKIP %s 不支持该文件格式\n", label)
 			skipped++
 			continue
@@ -310,7 +290,7 @@ func backfillImage(name, base string, specs []service.VariantSpec, originals map
 	var needed []service.VariantSpec
 	kept := make(map[string]string)
 	for _, spec := range specs {
-		target := base + "_" + spec.Name + ".jpg"
+		target := spec.Filename(base)
 		if originals[strings.ToLower(target)] {
 			return "", fmt.Errorf("%s 已被登记或引用为原图", target)
 		}
@@ -369,7 +349,7 @@ func replaceVariants(src, base string, specs []service.VariantSpec, update updat
 		return err
 	}
 	for _, spec := range specs {
-		filename := base + "_" + spec.Name + ".jpg"
+		filename := spec.Filename(base)
 		dest := filepath.Join("uploads", filename)
 		if err := os.Rename(dest, filepath.Join(stage, filename+".bak")); err == nil {
 			saved = append(saved, filename)

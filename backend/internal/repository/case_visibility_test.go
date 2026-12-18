@@ -55,7 +55,9 @@ func TestPublicProjectAssociationsOnDirectReads(t *testing.T) {
 		t.Fatalf("case lookup: %v %v", recorder.statements, err)
 	}
 	_, err = (&FAQRepo{db: db}).Search("visa")
-	if err != nil || !strings.Contains(lastSQL(t, recorder), "status = 1") {
+	sql := lastSQL(t, recorder)
+	if err != nil || !strings.Contains(sql, "status = 1") || strings.Contains(sql, "select *") ||
+		!strings.Contains(sql, "answer like") || strings.Contains(sql, "created_at") {
 		t.Fatalf("FAQ search: %v %v", recorder.statements, err)
 	}
 	_, err = (&FAQRepo{db: db}).FindDistinctProjects()
@@ -63,8 +65,10 @@ func TestPublicProjectAssociationsOnDirectReads(t *testing.T) {
 		t.Fatalf("FAQ projects: %v %v", recorder.statements, err)
 	}
 	_, err = (&PageRepo{db: db}).Search("visa")
-	sql := lastSQL(t, recorder)
-	if err != nil || !strings.Contains(sql, "pages.status = 'published'") || !strings.Contains(sql, "p.status = 1") {
+	sql = lastSQL(t, recorder)
+	projection, _, _ := strings.Cut(sql, " from ")
+	if err != nil || !strings.Contains(sql, "pages.status = 'published'") || !strings.Contains(sql, "content like") ||
+		strings.Contains(projection, "content") || strings.Contains(projection, "*") || strings.Contains(sql, "project_id") {
 		t.Fatalf("page search: %s %v", sql, err)
 	}
 }

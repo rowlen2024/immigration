@@ -45,6 +45,17 @@ func (h *Handler) DashboardStats(c *gin.Context) {
 	c.JSON(http.StatusOK, dto.Success(stats))
 }
 
+func (h *Handler) GetPublicSiteConfig(c *gin.Context) {
+	cfg, err := h.svc.HomeConfig.GetPublicSiteConfig()
+	if err != nil {
+		logging.Logger.Error("failed in GetPublicSiteConfig", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.Success(cfg))
+}
+
 func (h *Handler) GetSiteConfig(c *gin.Context) {
 	cfg, err := h.svc.HomeConfig.GetSiteConfig()
 	if err != nil {

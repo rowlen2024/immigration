@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 )
 
@@ -189,6 +190,10 @@ func TestSiteConfigNotificationEmailRoundTrip(t *testing.T) {
 			configs: map[string]json.RawMessage{},
 		},
 	}
+	defaults, err := settings.GetPublicSiteConfig()
+	if err != nil || defaults.SiteName == "" || defaults.CopyrightText == "" {
+		t.Fatalf("缺少配置时应保留公开默认值：%#v，%v", defaults, err)
+	}
 	var recipients []string
 	notifier := NewLeadEmailNotifier(settings, unexpectedNotificationProjects(t), notificationMailerFunc(func(to, subject, body string) error {
 		recipients = append(recipients, to)
@@ -196,7 +201,7 @@ func TestSiteConfigNotificationEmailRoundTrip(t *testing.T) {
 	}))
 	for _, recipient := range []string{"operations@example.com", "new-operations@example.com", ""} {
 		if err := settings.UpdateSiteConfig(&SiteConfig{
-			ContactEmail:      "support@example.com",
+			PublicSiteConfig:  dto.PublicSiteConfig{ContactEmail: "support@example.com"},
 			NotificationEmail: recipient,
 		}); err != nil {
 			t.Fatal(err)

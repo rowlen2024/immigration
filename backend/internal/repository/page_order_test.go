@@ -46,19 +46,18 @@ func TestPageRepoFindRelatedBySlugBuildsScopedDistinctQuery(t *testing.T) {
 		t.Fatalf("failed to build related pages SQL: %v", err)
 	}
 
-	var sql string
-	for _, statement := range recorder.statements {
-		normalized := normalizeSQL(statement)
-		if strings.Contains(normalized, "select distinct pages.*") {
-			sql = normalized
-			break
-		}
+	if len(recorder.statements) != 3 {
+		t.Fatalf("expected seed, shared project and fallback queries, got %v", recorder.statements)
 	}
-	if sql == "" {
-		t.Fatal("related project query was not generated")
+	seed, sql, fallback := normalizeSQL(recorder.statements[0]), normalizeSQL(recorder.statements[1]), lastSQL(t, recorder)
+	if !strings.HasPrefix(seed, "select id,tags from pages") || !strings.HasPrefix(fallback, "select "+pageCardColumns+" from pages") {
+		t.Fatalf("unexpected related page projections: %s / %s", seed, fallback)
+	}
+	if strings.Contains(fallback, "project_news") {
+		t.Fatalf("project filter leaked into fallback: %s", fallback)
 	}
 	checks := []string{
-		"select distinct pages.*",
+		"select distinct " + pageCardColumns + ", pages.is_pinned from pages",
 		"join project_news on project_news.page_id = pages.id",
 		"join projects on projects.id = project_news.project_id and projects.status = 1 and projects.deleted_at is null",
 		"project_news.project_id in (select project_id from project_news where page_id = 0)",

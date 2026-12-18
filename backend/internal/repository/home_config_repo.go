@@ -21,7 +21,7 @@ func (r *PublicVersionRepo) FeaturedTestimonialsVersion(ids []uint64) (PublicVer
 
 func (r *HomeConfigRepo) FindByKey(key string) (*model.HomeConfig, error) {
 	var cfg model.HomeConfig
-	err := r.db.Where("config_key = ?", key).First(&cfg).Error
+	err := r.db.Select("id", "config_key", "config_value").Where("config_key = ?", key).First(&cfg).Error
 	if err != nil {
 		return nil, err
 	}

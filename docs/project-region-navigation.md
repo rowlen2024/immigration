@@ -65,4 +65,4 @@ go test ./cmd/server ./internal/service -run '^Test(PlanNavigationRegions|ApplyP
 
 在桌面和手机上核对页眉分组、同地区多个项目、无地区项目、页脚直链和类目内排序。下架项目时，公开导航会隐藏对应项目节点及其子树，后台仍保留配置。无可用导航时只使用通用入口，避免回退到写死的项目地址。
 
-按 [Nuxt 配置](../frontend/nuxt.config.ts)，带导航的公开动态页面和站点地图不复用先前的整页结果。[站点地图数据源](../frontend/server/routes/sitemap-urls.ts) 取自公开列表，类目请求失败时会跳过这批地址。使用同一项目依次发布、下架、重新发布，核对公开接口、首屏 HTML、站内跳转、切回窗口和 `/sitemap.xml`。详情状态应为 200、404、200。
+按 [Nuxt 配置](../frontend/nuxt.config.ts)，带导航的公开动态页面和站点地图不复用先前的整页结果。[站点地图](seo.md)从 `/api/v1/sitemap-resources` 获取项目地址，单独查询公开类目。使用同一项目依次发布、下架、重新发布，核对公开接口、首屏 HTML、站内跳转、切回窗口和 `/sitemap.xml`。详情状态应为 200、404、200。

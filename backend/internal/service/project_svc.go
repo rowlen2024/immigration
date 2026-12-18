@@ -100,21 +100,18 @@ func (s *ProjectService) GetBySlug(slug string) (*dto.ProjectPublicDetail, error
 	if err != nil {
 		return nil, fmt.Errorf("failed to check comparison targets: %w", err)
 	}
+	populateAvatarVariants(project.Testimonials)
 	return &dto.ProjectPublicDetail{
-		ID: project.ID, Slug: project.Slug, Name: project.Name,
-		Country: project.Country, FlagEmoji: project.FlagEmoji, Tagline: project.Tagline,
-		InvestmentAmount: project.InvestmentAmount, InvestmentValue: project.InvestmentValue,
-		InvestmentCurrency: project.InvestmentCurrency, ProcessingPeriod: project.ProcessingPeriod,
-		TargetCrowd: project.TargetCrowd, OverviewTitle: project.OverviewTitle, OverviewText: project.OverviewText,
-		PolicyTitle: project.PolicyTitle, PolicyText: project.PolicyText,
+		ProjectListItem: projectListItem(project),
+		InvestmentValue: project.InvestmentValue, InvestmentCurrency: project.InvestmentCurrency,
+		OverviewTitle: project.OverviewTitle,
+		PolicyTitle:   project.PolicyTitle, PolicyText: project.PolicyText,
 		CostsTotal: project.CostsTotal, CostsNote: project.CostsNote, CtaText: project.CtaText,
 		HeroTitle: project.HeroTitle, HeroDesc: project.HeroDesc, HeroGradient: project.HeroGradient,
-		CoverImage: project.CoverImage, CoverImageVariants: ResolveImageVariants(project.CoverImage, UploadContextProject),
 		SortOrder: project.SortOrder, IsPinned: project.IsPinned, Status: project.Status,
-		CreatedAt: project.CreatedAt, UpdatedAt: project.UpdatedAt,
 		Requirements: project.Requirements, CostItems: project.CostItems, TimelinePhases: project.TimelinePhases,
 		Milestones: project.Milestones, Advantages: project.Advantages, FAQs: project.FAQs,
-		Cases: project.Cases, Testimonials: project.Testimonials, CompareConfig: compareConfig,
+		Cases: projectCaseCards(project.Cases), Testimonials: project.Testimonials, CompareConfig: compareConfig,
 		News: relatedPageCards(project.News),
 	}, nil
 }
@@ -145,22 +142,56 @@ func (s *ProjectService) publicCompareConfig(cfg *model.CompareConfig) (*model.C
 	return &filtered, err
 }
 
-// List returns projects with optional filtering and pagination.
-func (s *ProjectService) List(req dto.ProjectListRequest) ([]model.Project, int64, error) {
+func (s *ProjectService) list(req dto.ProjectListRequest, cardsOnly bool) ([]model.Project, int64, error) {
 	projects, total, err := s.repo.FindAll(repository.ProjectFilter{
-		Name:    req.Name,
-		Country: req.Country,
-		Status:  req.Status,
-		Page:    req.Page,
-		PerPage: req.PerPage,
+		CardsOnly: cardsOnly,
+		Name:      req.Name,
+		Country:   req.Country,
+		Status:    req.Status,
+		Page:      req.Page,
+		PerPage:   req.PerPage,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list projects: %w", err)
 	}
+	return projects, total, nil
+}
+
+// List returns complete projects for admin editing.
+func (s *ProjectService) List(req dto.ProjectListRequest) ([]model.Project, int64, error) {
+	projects, total, err := s.list(req, false)
 	for i := range projects {
 		projects[i].CoverImageVariants = ResolveImageVariants(projects[i].CoverImage, UploadContextProject)
 	}
-	return projects, total, nil
+	return projects, total, err
+}
+
+func (s *ProjectService) ListPublic(req dto.ProjectListRequest) ([]dto.ProjectListItem, int64, error) {
+	// Apply publication status to both count and rows, regardless of the query string.
+	req.Status = "1"
+	projects, total, err := s.list(req, true)
+	if err != nil {
+		return nil, 0, err
+	}
+	items := make([]dto.ProjectListItem, len(projects))
+	for i := range projects {
+		items[i] = projectListItem(&projects[i])
+	}
+	return items, total, nil
+}
+
+func projectListItem(p *model.Project) dto.ProjectListItem {
+	return dto.ProjectListItem{ProjectCard: projectCard(p), CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt}
+}
+
+func projectCard(p *model.Project) dto.ProjectCard {
+	return dto.ProjectCard{
+		ID: p.ID, Name: p.Name, Slug: p.Slug, Country: p.Country, FlagEmoji: p.FlagEmoji,
+		Tagline: p.Tagline, OverviewText: p.OverviewText,
+		InvestmentAmount: p.InvestmentAmount, ProcessingPeriod: p.ProcessingPeriod,
+		TargetCrowd: p.TargetCrowd, CoverImage: p.CoverImage,
+		CoverImageVariants: ResolveImageVariants(p.CoverImage, UploadContextProject),
+	}
 }
 
 // Compare returns multiple projects by their slugs for side-by-side comparison.

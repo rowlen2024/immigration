@@ -18,6 +18,7 @@ func registerPublicRoutes(api *gin.RouterGroup, h *handler.Handler) {
 		c.Header("Cache-Control", "no-store")
 	})
 	api.GET("/public-versions", h.PublicVersions)
+	api.GET("/sitemap-resources", h.GetSitemapResources)
 	api.GET("/projects", h.ListProjects)
 	api.GET("/projects/options", h.ListProjectOptions)
 	api.GET("/projects/compare", h.CompareProjects)
@@ -37,5 +38,5 @@ func registerPublicRoutes(api *gin.RouterGroup, h *handler.Handler) {
 	api.GET("/home-config", h.GetHomeConfig)
 	api.GET("/navigation", h.GetNavigation)
 	api.GET("/search", h.Search)
-	api.GET("/site-config", h.GetSiteConfig)
+	api.GET("/site-config", h.GetPublicSiteConfig)
 }
