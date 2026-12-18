@@ -11,6 +11,6 @@
 
 ## 保存与验证
 
-- [网站设置页](../frontend/pages/admin/settings.vue) 通过 `GET /api/v1/admin/site-config` 加载配置，保存调用 `PUT /api/v1/admin/site-config`，分别需要 `settings:read` 和 `settings:write`。后端[整体替换站点配置](../backend/internal/service/home_config_svc.go)，脚本联调时须保留其他字段。
+- 使用[网站设置页](../frontend/pages/admin/settings.vue)保存统计 ID。通过脚本修改时，按[网站配置读写规则](api-contracts.md#保存项目和网站配置)保留其他字段。
 - [前台默认布局](../frontend/layouts/default.vue) 通过 [useMygoSiteConfig](../frontend/composables/useSiteConfig.ts) 读取公开的 `GET /api/v1/site-config`。重新打开官网页面，在浏览器开发者工具的“网络”中检查 `gtag/js?id=…` 或 `hm.js?…` 的请求及 ID。后台布局不负责加载这些脚本。
 - 如果配置未生效，先核对公开响应 `data` 中的两个字段，再检查页面缓存、脚本拦截和网络错误。脚本加载成功后，还需到相应统计平台确认访问是否入账。

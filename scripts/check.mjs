@@ -1,6 +1,6 @@
 // 本地与 CI 共用。数据库集成测试由 test-mysql.mjs 单独启动。
-import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { existsSync, globSync, readFileSync, readdirSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -25,7 +25,16 @@ function run(dir, command, ...params) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
-for (const doc of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'DEPLOY.md', 'docs/api-contracts.md', 'docs/admin-paginated-select.md', 'docs/database-testing.md']) {
+function listDocs() {
+  if (!existsSync(resolve(root, '.git'))) return globSync('docs/**/*.md', { cwd: root })
+  // 同时检查新建文档，跳过本地忽略的文件和已移走的旧路径。
+  const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ':(glob)docs/**/*.md'], {
+    cwd: root, encoding: 'utf8', windowsHide: true,
+  })
+  return files.split('\0').filter(file => file && existsSync(resolve(root, file)))
+}
+
+for (const doc of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'DEPLOY.md', ...listDocs()]) {
   const file = resolve(root, doc)
   for (const [, target] of readFileSync(file, 'utf8').matchAll(/\]\(([^)#\s]+)(?:#[^)]*)?\)/g)) {
     if (/^[a-z]+:|^\//i.test(target)) continue

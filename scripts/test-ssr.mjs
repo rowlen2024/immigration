@@ -65,12 +65,17 @@ function checkCaching(response, path) {
   assert.match(response.headers.get('cache-control') ?? '', expected, path + ' 必须核对当前发布状态')
 }
 
+function sitemapPaths(xml) {
+  return Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), ([, loc]) => new URL(loc).pathname).sort()
+}
+
 async function checkWithdrawal(base) {
   const target = '/projects/recalled'
   const project = { id: 10, slug: 'recalled', name: 'Recalled Project' }
   const related = { id: 9, slug: 'recalled', name: 'Related Case', project, content: '<p>Case body</p>' }
   const paths = [target, '/projects', '/', '/pages/audit-news', '/about', '/case/recalled', '/cases', '/sitemap.xml', '/sitemap-urls']
   for (const published of [true, false, true]) {
+    let xmlPaths
     fixtures['projects/recalled'] = published ? project : undefined
     fixtures.projects = published ? [project] : []
     fixtures['cases/recalled'] = published ? related : undefined
@@ -89,7 +94,12 @@ async function checkWithdrawal(base) {
       if (hidden) assert.match(html, /noindex/)
       const marker = path.startsWith('/sitemap') ? target : project.name
       assert.equal(html.includes(marker), published, path + ' 当前发布状态应为 ' + published)
-      if (path.startsWith('/sitemap')) assert.equal(html.includes('/case/recalled'), published)
+      if (path === '/sitemap.xml') xmlPaths = sitemapPaths(html)
+      if (path === '/sitemap-urls') {
+        const sourcePaths = JSON.parse(html).map(item => item.loc).sort()
+        assert.equal(sourcePaths.includes('/case/recalled'), published)
+        assert.deepEqual(xmlPaths, sourcePaths, '站点地图应与公开页面数据源一致')
+      }
       if (path.startsWith('/case')) assert.equal(html.includes(related.name), published)
     }
   }
@@ -215,12 +225,21 @@ try {
     }
     if (path === '/pages/audit-news') {
       assert.match(markup, /<h1[^>]*>[^<]*SSR Test Headline/)
+      assert.equal(markup.match(/<h1\b/gi)?.length, 1)
+      const schemas = Array.from(html.matchAll(/<script\b[^>]*type="application\/ld\+json"[^>]*>([\s\S]*?)<\/script>/gi),
+        ([, json]) => JSON.parse(json)['@type'])
+      for (const type of ['BlogPosting', 'WebPage', 'BreadcrumbList']) assert(schemas.includes(type), '文章缺少 ' + type)
       assert(markup.includes('Fixture article body') && markup.includes('Fixture Related'))
     }
     if (path === '/pages/general') assert.equal(count('related-pages'), 0)
     if (path === '/projects/category/demo') assert(markup.includes('Category Demo'))
     if (path.startsWith('/compare')) assert(markup.includes('Test Row'))
-    if (path === '/sitemap.xml') assert(markup.includes('/projects/category/demo') && markup.includes('/pages/audit-news') && !markup.includes('/admin'))
+    if (path === '/sitemap.xml') {
+      assert.deepEqual(sitemapPaths(markup), [
+        '/', '/projects', '/cases', '/faq', '/about', '/contact', '/compare',
+        '/projects/category/demo', '/pages/audit-news',
+      ].sort(), '只收录公开页面，排除 /sitemap-urls、后台和预览路径')
+    }
     if (path === '/admin/login') assert(html.includes('__nuxt') && !calls.length)
   }
   const base = 'http://127.0.0.1:' + port

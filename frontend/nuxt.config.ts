@@ -24,7 +24,8 @@ export default defineNuxtConfig({
   sitemap: {
     autoLastmod: true,
     cacheMaxAgeSeconds: false,
-    exclude: ['/admin/**', '/preview/**'],
+    // 数据源有独立的 routeRules，需从自动发现的页面中排除。
+    exclude: ['/admin/**', '/preview/**', '/sitemap-urls'],
     sources: ['/sitemap-urls'],
   },
 

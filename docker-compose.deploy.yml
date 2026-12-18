@@ -1,6 +1,6 @@
 services:
   mysql:
-    image: ${MYSQL_IMAGE:-mysql:8.0}
+    image: mysql:8.4.13@sha256:2eefa37102820b382a2655dd5f0d3c237dc9e7101881cf8606f0552b134676ac
     container_name: immigration-mysql
     restart: unless-stopped
     environment:
@@ -9,7 +9,7 @@ services:
       MYSQL_USER: ${MYSQL_USER}
       MYSQL_PASSWORD: ${MYSQL_PASSWORD}
     volumes:
-      - mysql_data:/var/lib/mysql
+      - mysql84_data:/var/lib/mysql
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     networks:
       - mygo-net
@@ -21,11 +21,11 @@ services:
       retries: 5
 
   backend:
-    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/backend:${RELEASE_TAG:-latest}
+    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/immgration:v2.0.1
     container_name: immigration-backend
     restart: unless-stopped
     volumes:
-      - ./backend/uploads:/app/uploads
+      - /root/workspace/immigration/uploads:/app/uploads
     environment:
       DB_HOST: mysql
       DB_PORT: "3306"
@@ -38,11 +38,11 @@ services:
       SERVER_PORT: "8080"
       CORS_ORIGIN: ${CORS_ORIGIN:-https://your-domain.com}
       ENV: production
-      MIGRATION_MODE: ${MIGRATION_MODE:-auto}
+      MIGRATION_MODE: check
       SMTP_HOST: ${SMTP_HOST:-smtp.exmail.qq.com}
       SMTP_PORT: ${SMTP_PORT:-465}
-      SMTP_USERNAME: ${SMTP_USERNAME:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_USERNAME: ${SMTP_USERNAME}
+      SMTP_PASSWORD: ${SMTP_PASSWORD}
     networks:
       - mygo-net
     depends_on:
@@ -50,7 +50,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/frontend:${RELEASE_TAG:-latest}
+    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/immigration_frontend:v2.0.1
     container_name: immigration-frontend
     restart: unless-stopped
     environment:
@@ -63,14 +63,14 @@ services:
       - backend
 
   nginx:
-    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/nginx:${RELEASE_TAG:-latest}
+    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/immgration_nginx:v2.0.0
     container_name: immigration-nginx
     restart: unless-stopped
+    volumes:
+      - /etc/ssl/cert:/etc/ssl/cert
     ports:
       - "80:80"
       - "443:443"
-    volumes:
-      - ./cert:/etc/ssl/cert:ro
     networks:
       - mygo-net
     depends_on:
@@ -82,4 +82,6 @@ networks:
     driver: bridge
 
 volumes:
-  mysql_data:
+  mysql84_data:
+    external: true
+    name: immigration_mysql84_data

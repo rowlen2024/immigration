@@ -18,7 +18,9 @@
 
 ## 存量项目检查
 
-后端正常启动时执行 [000030 地区迁移](../backend/database/migrations/000030_add_project_regions.up.sql) 和 [000031 类目迁移](../backend/database/migrations/000031_add_project_categories.up.sql)。前者仅回填明确匹配的地区，后者创建类目、归属表和导航关联字段。[历史类目预演](project-category-backfill-preview.md) 中的业务数据不会自动导入。
+后端默认以 `auto` 模式启动，执行尚未登记的 SQL 迁移。[生产配置](../docker-compose.deploy.yml)使用 `MIGRATION_MODE=check`，启动时只检查迁移记录和关键列。如有待执行的迁移，按[部署指南](../DEPLOY.md)备份并单独运行 `./server migrate`。
+
+[000030 地区迁移](../backend/database/migrations/000030_add_project_regions.up.sql)仅回填明确匹配的地区。[000031 类目迁移](../backend/database/migrations/000031_add_project_categories.up.sql)创建类目、归属表和导航关联字段，不会导入[历史类目预演](archive/project-category-backfill-preview.md)中的业务数据。
 
 用下列只读查询查找仍需确认的项目，包含已下架项。旧地区为“中国”的“中国香港高端人才”项目由运营确认归属。
 

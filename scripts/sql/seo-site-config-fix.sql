@@ -1,70 +1,15 @@
--- ============================================================================
--- 站点配置 SEO 文案修正
---
--- ⚠️ 存储位置说明（改错会执行失败）：
---   站点配置【不在】独立的 site_config 表里，而是存在
---   home_configs 表的 config_key = 'site' 这一行，config_value 是 JSON。
---   表结构：home_configs (id, config_key, config_value JSON)
---   对应代码：backend/internal/service/home_config_svc.go
---       GetSiteConfig() → s.repo.FindByKey("site") → json.Unmarshal 到 SiteConfig
---   JSON 字段名（SiteConfig 结构体的 tag）：
---       seo_title / seo_description / site_name / organization_name 等
---
--- 背景：线上后台配置的 seo_title 存在错字「香投资移民」（漏「港」字），
--- 这个字同时污染 title / og:title / twitter:title / 结构化数据，
--- 是首轮外部审计报告点名的问题。
---
--- 另外，10 个目标搜索词里有 8 个带「深圳」，但当前 title 与 description
--- 完全没有出现「深圳」，严重削弱本地词覆盖。
---
--- 脚本做五件事：
---   1. 修 seo_title 里的错字「香投资移民」→「香港投资移民」
---   2. seo_title 为空/仍是占位符时，写入含「深圳」的推荐标题
---   3. seo_description 缺失或少于 120 字时，写入含「深圳」的推荐描述
---   4. hero_title 缺失时，写入首页 H1 文案
---   5. 去掉 organization_name 的尾部空格
---
--- ⚠️ 关于「代码兜底」：
---   本轮 SEO 改造已把代码里的文案兜底逻辑全部移除
---   （错字自动修正、关键词自动注入、路由默认描述），
---   所以这个脚本（或后台手工修改）是【必须执行】的，
---   否则错字会重新出现在 title / og:title / twitter:title / 结构化数据中。
---   字段与文案说明见 docs/seo-deploy-checklist.md 的 2.5 节。
---
--- 🚨 判空必须用 JSON_TYPE()，不能只用 IS NULL：
---   JSON_UNQUOTE(JSON_EXTRACT(cfg, '$.seo_title')) 对【值是 JSON null】的
---   情况返回的是字符串 'null'（4 个字符），不是 SQL NULL。
---   于是下面三种判空全部失效：
---       JSON_UNQUOTE(...) IS NULL            → false（'null' 不是 NULL）
---       TRIM(JSON_UNQUOTE(...)) = ''         → false（'null' 非空串）
---       CHAR_LENGTH(JSON_UNQUOTE(...)) < 120 → TRUE（'null' 长度 4）
---   结果：seo_title / hero_title 被【静默跳过】（脚本显示成功，实际没写入），
---   首页就既没有 title 也没有 H1。seo_description 反而因为 <120 侥幸写进去了。
---   所以下面每处判空都同时检查：
---       JSON_EXTRACT(...) IS NULL                 → 键不存在
---       JSON_TYPE(JSON_EXTRACT(...)) = 'NULL'      → 值为 JSON null
---       TRIM(JSON_UNQUOTE(...)) = ''              → 空字符串
---
--- 本脚本只改配置表，不动结构。执行前请先备份：
---   mysqldump -u <user> -p <db> home_configs > backup_home_configs_$(date +%F).sql
---
--- 执行：mysql -u <user> -p <db> < scripts/sql/seo-site-config-fix.sql
--- ============================================================================
+-- 历史站点文案修订，日常发布不要执行。优先通过后台逐项维护，见 docs/seo.md。
+-- 仅在已备份、隔离预演并获得业务确认后考虑使用。这里写入的是当时的具体文案。
+-- 目标为 home_configs 中 config_key='site' 的 JSON，缺行时会新建。
+-- 脚本修正指定错字、替换部分默认标题、补首页 H1、清理机构名称两端空格。
+-- 描述缺失、为空或不含“深圳”时会整段覆盖，包括已有的自定义描述。
+-- JSON_EXTRACT 缺键返回 SQL NULL，JSON null 需用 JSON_TYPE 单独判断。
 
 -- ── 0. 变更前确认现状 ──
 SELECT `config_key`, `config_value` FROM `home_configs` WHERE `config_key` = 'site';
 
 -- ── 0.5 确保 config_key='site' 这一行存在 ──
---    全新部署（或从未在后台保存过「站点设置」）时，home_configs 里
---    根本没有 config_key='site' 的行 —— 站点信息全部来自后端
---    DefaultSiteConfig()（只有 site_name 与版权格式，其余为空）。
---    后面所有 UPDATE 都以 WHERE config_key='site' 为前提，
---    行不存在时会【静默匹配 0 条】：脚本显示「执行成功」，
---    但 seo_title / seo_description 一个字都没写进去，
---    结果就是页面既没有 title 也没有 description。
---    所以先补一行【完整结构】：
---    字段名必须与 SiteConfig struct 的 json tag 完全一致，
---    缺字段会让 json.Unmarshal 把它们置成空值。
+--    缺行时后端可提供默认站点名。此处先建配置行，供后续 UPDATE 使用。
 INSERT INTO `home_configs` (`config_key`, `config_value`)
 SELECT 'site',
        JSON_OBJECT(
@@ -148,20 +93,8 @@ WHERE `config_key` = 'site'
        IN ('{site_name} - 专业投资移民服务', '{site_name} - 专业投资移民')
   );
 
--- ── 3. description 补「深圳」与办理闭环 ──
---    目标文案约 130 汉字，落在百度建议的 120-150 区间。
---
---    覆盖规则（比按长度判断更精确）：
---      · 字段缺失 / 值为 JSON null / 空串 → 直接写入
---      · 已有文案但【缺少地域词「深圳」】→ 补写（线上现有 description
---        是 106 字且没有「深圳」，属于这种情况，属于有意为之）
---      · 已有文案且【已含「深圳」】→ 【不覆盖】，保留站主原文
---
---    为什么不用「长度 < 120」当条件：
---      那会导致站主后续自己写的短描述被反复覆盖 ——
---      脚本每跑一次就把站主的文案换掉，变成「谁最后跑脚本谁说了算」。
---      按「是否含地域词」判断，既能一次性补齐线上缺口，
---      又能保证站主写的内容不再被动。
+-- ── 3. 替换缺失、空白或不含“深圳”的描述 ──
+-- 包括非空的自定义描述，需在写入前确认具体服务承诺。
 UPDATE `home_configs`
 SET `config_value` = JSON_SET(
     `config_value`,

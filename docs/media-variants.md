@@ -36,10 +36,11 @@ go run ./cmd/server generate-variants --help
 go run ./cmd/server generate-variants
 ```
 
-使用[镜像版部署](../DEPLOY.md)时，在服务器部署目录执行以下命令。
+使用[镜像版部署](../DEPLOY.md)时，先确认运行中的 MySQL 挂载外部卷 `immigration_mysql84_data`，并备份数据库和宿主机目录 `/root/workspace/immigration/uploads`。该目录在后端容器内为 `/app/uploads`。在服务器上执行以下命令。
 
 ```bash
-docker compose -f docker-compose.deploy.yml exec backend /app/server generate-variants
+cd /root/workspace/immigration &&
+  docker compose -f docker-compose.yml exec backend /app/server generate-variants
 ```
 
 [命令](../backend/cmd/server/generate.go) 从项目、案例、页面、律师、评价的图片字段以及部分富文本和首页配置中查找引用。只处理本地存在的文件，按文件名去重。它不会遍历整个媒体库。首页配置里的引用依靠文本解析，需单独抽查轮播、二维码等图片。

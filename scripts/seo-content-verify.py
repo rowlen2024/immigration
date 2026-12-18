@@ -1,33 +1,17 @@
 #!/usr/bin/env python3
 """
-正文内容校验（上线前最终闸门）。
+历史正文清洗的辅助检查。使用场景和限制见 docs/seo.md。
 
-为什么需要这个脚本：
-  seo-content-cleanup.sql 里的统计指标只覆盖「计数」类问题，
-  而「标签开闭是否配对」「href 是否完整」这类结构性问题，
-  SQL 判不准 —— MySQL 的 REPLACE() 大小写不敏感，
-  '<h2>a</h2>' 会被数成 open=3 / close=5，直接误报；
-  MySQL 8.0.41 又没有 REGEXP_COUNT。
-  所以结构校验必须用 HTML 解析器口径来做。
+仅检查当前输入，不比较清洗前后的数据。外链检查只要求至少一条
+外链的 rel 包含 nofollow 字样。仍需逐行比对链接目标和属性。
 
-用法：
-  # 从运行中的容器读取（默认容器名 immigration-mysql）
-  # 账号/密码/库名自动从容器环境变量读取，不写死
-  python3 scripts/seo-content-verify.py
-
-  # 指定容器
-  python3 scripts/seo-content-verify.py --container immigration-mysql
-
-  # 从环境文件读凭据（推荐用于生产，不入库）
-  python3 scripts/seo-content-verify.py --env-file /path/to/.env.seo
-
-  # 直接命令行指定
-  python3 scripts/seo-content-verify.py --db-name mydb --db-user myuser --db-pass secret
-
-  # 从本地 JSON 文件读取（导出格式：{"pages":[{"id":..,"content":..}], "cases":[...]})
+  # 从本地 JSON 文件读取，格式为 {"pages":[{"id":1,"content":"..."}], "cases":[]}
   python3 scripts/seo-content-verify.py --file dump.json
 
-退出码：0 = 全部通过，1 = 存在失败项，2 = 无法读取数据（不算通过）。
+  # 未指定文件时默认读取 immigration-mysql，建议显式指定隔离库容器
+  python3 scripts/seo-content-verify.py --container mygo-isolated-mysql
+
+退出码 0 表示当前样本满足检查项，1 表示存在失败项，2 表示无法读取数据。
 """
 import json
 import os
@@ -315,7 +299,7 @@ def main():
         ('href 完整', not broken_href),
         ('无残留 www. 尾巴', not leftover_www),
         ('无内部标记残留', not marker_leak),
-        ('外链 nofollow 已保留', len(external_nf) > 0),
+        ('至少一个外链的 rel 含 nofollow 字样', len(external_nf) > 0),
     ]
 
     print('\n## 结论')
@@ -326,9 +310,9 @@ def main():
             failed += 1
 
     if failed:
-        print(f'\n❌ {failed} 项未通过，请勿上线。')
+        print(f'\n❌ {failed} 项未通过，请检查样本和清洗差异。')
         return 1
-    print('\n✅ 全部通过，可以上线。')
+    print('\n✅ 当前样本的辅助检查通过，仍需比对清洗前后的正文和链接。')
     return 0
 
 

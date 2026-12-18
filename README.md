@@ -22,7 +22,9 @@ docker compose up -d --wait mysql
 docker compose ps mysql
 ```
 
-[默认 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。新模板设置 `MYSQL_IMAGE=mysql:8.4`，未指定时 Compose 保留旧版 8.0 以保护已有卷。先确认原镜像版本，升级前按[隔离测试说明](docs/database-testing.md)演练。
+[本地源码版 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。本地模板设置 `MYSQL_IMAGE=mysql:8.4`，源码版未指定时回退到 8.0。先确认原镜像版本，升级前按[隔离测试说明](docs/database-testing.md)演练。
+
+**线上部署**使用仓库的 [docker-compose.deploy.yml](docker-compose.deploy.yml)，在服务器保存为 `/root/workspace/immigration/docker-compose.yml`。生产 MySQL 8.4.13 固定使用外部卷 `immigration_mysql84_data`。切勿把仓库的源码版 `docker-compose.yml` 复制到线上，否则可能接回旧卷 `immigration_mysql_data`。发布前按[部署指南](DEPLOY.md)核对实际挂载。
 
 ### 2. 终端一启动后端
 
@@ -61,10 +63,12 @@ npm run dev
 | 根目录 | `node scripts/check.mjs` | 检查文档与迁移路径，后端编译、无库测试、前端类型检查 |
 | 根目录 | `node scripts/check.mjs --install --build` | 重新安装前端依赖并完成上述检查，随后构建及独立 SSR 冒烟 |
 | 根目录 | `node scripts/check.mjs --browser` | 基础校验、构建、SSR、文章跳转、咨询防重复提交、后台登录与项目管理、桌面和手机对比回归 |
-| 根目录 | `node scripts/test-ssr.mjs --browser` | 用已构建产物测试 SSR、缓存、文章推荐和咨询表单 |
+| 根目录 | `node scripts/test-ssr.mjs --browser` | 用已构建产物测试 SSR、站点地图、文章结构化数据、缓存、文章推荐和咨询表单 |
+| 根目录 | `node scripts/test-nginx.mjs` | 用 Docker、OpenSSL 和模拟上游校验 Nginx 配置、安全头及上传缓存。CI 单独执行 |
 | 根目录 | `node scripts/test-project-compare.mjs` | 用已构建产物测试详情内嵌表、对比栏、两种对比地址、刷新与重试 |
 | 根目录 | `node scripts/test-admin-projects.mjs` | 用本机 Chrome 和模拟接口验证权限、跨页选择及迟到响应。先构建前端 |
 | 根目录 | `node scripts/test-mysql.mjs 8.4` | Docker 临时库集成测试，也可指定 `8.0` 或 `upgrade` |
+| 根目录 | `node scripts/release-check.mjs --template` | 使用生产示例变量检查部署配置、镜像及外部卷声明，无需连接服务器 |
 | `backend/` | `go build ./...`、`go test -count=1 ./...` | 构建并测试，未配置 DSN 时跳过数据库用例 |
 | `backend/` | `go run ./cmd/server --help` | 查看迁移、图片变体及地区导航等子命令 |
 | `frontend/` | `npx nuxi typecheck`、`npm run build` | 使用锁定的 vue-tsc 和 TypeScript 检查类型，单独构建生产包 |
@@ -73,7 +77,7 @@ npm run dev
 
 [数据库测试](docs/database-testing.md)使用三个独立的专库。显式传入测试 DSN 才会连接，迁移用例会重建表。集成任务设置 `MYGO_REQUIRE_MYSQL=1`，缺少任一 DSN 都会失败。不要使用业务数据库。
 
-[Makefile](Makefile) 使用 Compose v2，默认目标是构建镜像。`make dev` 启动 MySQL 并提示如何开两个终端，端口按上文设置。`make up` 启动全套服务，Nginx 会将 `./cert` 只读挂载到 `/etc/ssl/cert`，请先按[部署指南](DEPLOY.md)准备证书和私钥。`make migrate` 执行迁移，`make migrate-check` 只读检查。`make clean` 只清理前端构建缓存，保留数据卷。
+[Makefile](Makefile) 用于本地源码版，默认目标是构建镜像。`make dev` 启动 MySQL 并提示如何开两个终端，端口按上文设置。`make up` 启动全套服务，Nginx 会将 `./cert` 只读挂载到 `/etc/ssl/cert`，请先按[部署指南](DEPLOY.md)准备证书和私钥。`make migrate` 执行迁移，`make migrate-check` 只读检查。`make clean` 只清理前端构建缓存，保留数据卷。
 
 ## 代码与文档索引
 
@@ -82,7 +86,8 @@ npm run dev
 | 核对请求、权限、分页和筛选 | [接口契约](docs/api-contracts.md) · [路由](backend/internal/router) · [请求和响应 DTO](backend/internal/dto) |
 | 定位业务逻辑和 SQL | [Handler](backend/internal/handler) → [Service](backend/internal/service) → [Repository](backend/internal/repository) → [Model](backend/internal/model) |
 | 维护官网与后台交互 | [页面](frontend/pages) · [公共逻辑](frontend/composables) · [官网组件](docs/public-ui.md) · [后台分页多选](docs/admin-paginated-select.md) |
-| 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/project-category-backfill-preview.md) |
+| 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
 | 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |
-| 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) |
+| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) |
+| 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) |
 | 协作开发 | [项目工作规则](AGENTS.md) · [Claude Code 入口](CLAUDE.md) |

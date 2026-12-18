@@ -89,7 +89,7 @@
 | --- | --- |
 | `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project_svc.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
 | `PUT /admin/home-config` | [首页配置](../backend/internal/service/home_config_svc.go)按提交的顶层键逐个保存，保留未提交区块。每个已提交区块整体写入，多区块写入没有统一事务。展示区只提交标题、副标题和排序后的 ID 数组，详见[后台选择组件](admin-paginated-select.md) |
-| `PUT /admin/site-config` | 整体替换站点配置。先用 `GET /admin/site-config` 读取最新值，修改后完整提交。公开的 `GET /site-config` 共用 [GetSiteConfig](../backend/internal/handler/home_handler.go)，也返回 `notification_email`。详见[咨询邮件](contact-email-notification.md) |
+| `PUT /admin/site-config` | 先用 `GET /admin/site-config` 读取最新值（需 `settings:read`），修改后完整提交（需 `settings:write`）。[配置服务](../backend/internal/service/home_config_svc.go)整体替换 `home_configs` 中键为 `site` 的 JSON。公开的 `GET /site-config` 共用 [GetSiteConfig](../backend/internal/handler/home_handler.go)，也返回 `notification_email`。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
 
 ## 项目对比与公开数据刷新
 

@@ -15,11 +15,11 @@
 | `SMTP_USERNAME` | 发件邮箱兼认证账号 | 空 |
 | `SMTP_PASSWORD` | 密码或 SMTP 授权码 | 空 |
 
-[基础 Compose 配置](../docker-compose.yml) 已向后端传入以上四项。[镜像部署配置](../docker-compose.deploy.yml) 未声明这些变量，单独使用该文件时还需为 `backend` 补充环境变量映射，见[部署指南](../DEPLOY.md)。示例账号应替换为实际发件账号，凭据只配置在服务端。
+[源码版](../docker-compose.yml)和[镜像部署配置](../docker-compose.deploy.yml)均已向后端传入以上四项。线上在 `/root/workspace/immigration/.env` 配置发件账号和授权码，凭据仅保存在服务器。按[部署指南](../DEPLOY.md)只更新受影响的应用服务，修改邮件配置无需重建 MySQL。
 
 ## 网站设置契约
 
-- `GET /api/v1/admin/site-config` 读取完整配置，需 `settings:read`。`PUT /api/v1/admin/site-config` 需 `settings:write`，会**整体替换** `home_configs` 中键为 `site` 的 JSON。通过接口修改时，先读取最新配置，再修改 `notification_email` 并完整提交，避免清空其他字段。
+- 通过接口修改 `notification_email` 时，按[网站配置读写规则](api-contracts.md#保存项目和网站配置)保留其他字段。
 - **公开接口 `GET /api/v1/site-config` 也会返回 `notification_email`**。请使用可以公开的业务邮箱。SMTP 账号和密码不属于网站设置。
 - 旧配置缺少该字段时默认留空。查询 `site` 记录出错时，[配置服务](../backend/internal/service/home_config_svc.go) 返回默认设置，此时也会跳过发送。配置 JSON 无法解析则返回错误。
 

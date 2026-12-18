@@ -1,40 +1,8 @@
--- ============================================================================
--- 项目类目引导文案与 FAQ 存量导入 —— 必做
---
--- 背景：
---   改造前，前端 pages/projects/category/[slug].vue 里写死了一张
---   guideByCategory 表 —— 8 个类目各有一段引导 intro，
---   其中 investment 有 2 条 FAQ、property 有 1 条 FAQ。
---   那些是【内容】，却写死在【生产代码】里，运营改不了。
---   本轮改造已把这段代码删除，改为后台字段：
---       project_categories.intro            —— 类目引导文案
---       project_categories.guide_questions  —— 类目 FAQ（JSON 数组）
---
---   ⚠️ 必须执行本脚本，否则内容会丢：
---     线上实测（2026-12-17）：
---       · 8 个类目的 intro 站主都已在后台填好 → 本脚本的 intro 段
---         【不会覆盖】它们（WHERE 条件为「为空时才写」），
---         只在全新部署/后台未填的类目上兜底；
---       · seo_description 8 个类目全为空 → 类目页的 meta description
---         来自 intro（categoryIntro = category.intro || guide.intro），
---         改造后这条回落链保持不变；
---       · guide_questions 线上【不存在】—— 那 3 条 FAQ（investment 2 条、
---         property 1 条）此前只存在于前端代码里，
---         investment / property 类目页正在渲染它们。
---         代码删了、字段没数据 → 这 3 条 FAQ 直接消失。
---
--- 说明：
---   · intro 只在【为空】时写入，不覆盖站主已在后台填好的内容；
---   · guide_questions 只在【为 NULL】时写入；
---   · 幂等：重复执行无副作用；
---   · 执行顺序：先跑 backend/database/migrations/000032_add_project_category_guide_questions.up.sql
---     （没有 guide_questions 列，下面的 JSON_SET 会报错）。
---
--- 执行前请先备份：
---   mysqldump -u <user> -p <db> project_categories > backup_project_categories_$(date +%F).sql
---
--- 执行：mysql -u <user> -p <db> < scripts/sql/seo-category-guide-import.sql
--- ============================================================================
+-- 历史类目文案回填，日常发布不要执行。操作边界见 docs/seo.md。
+-- 确认迁移 000032 已完成，备份并在隔离库中逐项审核匹配的类目和文案。
+-- 此脚本会补齐指定的 8 个类目中缺失或空白的 intro，也可能影响主动留空的记录。
+-- 仅对 guide_questions 为 SQL NULL 的 investment、property 写入旧 FAQ。
+-- 已明确清空的 JSON 数组 [] 会保留。
 
 -- ────────────────────────────── intro（引导文案）──────────────────────────────
 -- hot
@@ -89,8 +57,7 @@ SET `guide_questions` = JSON_ARRAY(
 WHERE `slug` = 'property' AND `guide_questions` IS NULL;
 
 -- ── 复核 ──
---   期望：8 个类目 intro 都有值（长度 30-40），
---         faq_count：investment=2 / property=1 / 其余 6 个=0
+-- 按类目对照导入前后的值。faq_count 为 -1 表示 SQL NULL，0 表示空数组。
 SELECT
     `slug`,
     CHAR_LENGTH(`intro`)                              AS intro_len,

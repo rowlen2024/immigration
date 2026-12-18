@@ -1,6 +1,6 @@
 # 项目类目回填预演（2026-11-21 历史快照）
 
-> 本文保留 2026 年 11 月 21 日 17:27（北京时间）的只读预演，未记录执行结果。表内 ID、链接、数量和排序仅供追溯。当前维护流程见[项目地区、类目与导航](project-region-navigation.md)。请勿直接按历史 ID 写入目标库。
+> 本文保留 2026 年 11 月 21 日 17:27（北京时间）的只读预演，未记录执行结果。表内 ID、链接、数量和排序仅供追溯。当前维护流程见[项目地区、类目与导航](../project-region-navigation.md)。请勿直接按历史 ID 写入目标库。
 
 数据源为北极星移民官网的[页眉导航](https://www.northstarvisa.com/api/v1/navigation?position=header)、[页脚导航](https://www.northstarvisa.com/api/v1/navigation?position=footer)和[已发布项目](https://www.northstarvisa.com/api/v1/projects?status=1)。这些链接返回访问时的数据。
 
@@ -109,4 +109,4 @@
 
 - 公开快照未覆盖隐藏导航、草稿和下架项目。后续核对以目标环境后台的导航、类目及项目记录为准。
 - 「投资移民」中的新加坡自雇 PIC（项目 ID `7`）和家族办公室（项目 ID `8`）沿用当时页眉的归属，预演时标记为待运营审核。
-- [000031 反向迁移](../backend/database/migrations/000031_add_project_categories.down.sql) 会删除导航关联字段、归属表和类目表。恢复业务数据时应使用对应环境的备份，不能用该脚本撤销单次回填。
+- [000031 反向迁移](../../backend/database/migrations/000031_add_project_categories.down.sql) 会删除导航关联字段、归属表和类目表。恢复业务数据时应使用对应环境的备份，不能用该脚本撤销单次回填。

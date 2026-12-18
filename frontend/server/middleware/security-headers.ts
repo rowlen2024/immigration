@@ -1,14 +1,4 @@
-/**
- * 安全响应头中间件。
- *
- * 背景：审计发现站点对外返回 `x-powered-by: Nuxt`（暴露框架）且完全没有
- * 安全响应头（HSTS / nosniff / X-Frame-Options / Referrer-Policy 均缺失）。
- * 移民咨询业务涉及护照、资产证明等敏感材料，等保测评与支付、广告平台对接
- * 都会检查这组响应头。
- *
- * nginx 侧也配置了同一组头（双保险）；此处保证直连容器时同样生效。
- */
-
+// 直连 Nitro 时提供安全头。经过 Nginx 时，入口过滤这些同名头并统一发送。
 const SECURITY_HEADERS: Record<string, string> = {
   'x-content-type-options': 'nosniff',
   'x-frame-options': 'SAMEORIGIN',

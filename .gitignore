@@ -21,15 +21,11 @@
 .agents
 .omx
 
-# 运营文档：内容运营由我方代运营，不随仓库交付给站主。
-# 本地保留供内部使用，不要提交。
+# 本地运营草稿，维护说明见 docs/seo.md。
 /docs/seo-content-guide.md
 /docs/seo-backend-copy-guide.md
 
-# 我方内部工具，不随仓库交付给站主：
-#   seed-local-*  —— 本地联调用（把线上数据拉到本地 MySQL）
-#   seo-audit / seo-linkcheck / seo-nofollow-audit —— 一次性审计脚本
-# 本地保留供内部复检与后续轮次使用。
+# 早期本地数据导入与一次性审计脚本。
 /scripts/seed-local-categories.py
 /scripts/seed-local-from-prod.mjs
 /scripts/seed-local-from-prod.py
