@@ -3,8 +3,9 @@ package service
 import (
 	"encoding/json"
 	"fmt"
-	"mygo-immigration/backend/internal/logging"
+	"slices"
 
+	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 )
@@ -38,46 +39,25 @@ func (s *HomeConfigService) publicHomeVersion(string) (repository.PublicVersion,
 	}
 	versions = append(versions, homeCfgVersion)
 
-	if ids := s.featuredProjectIDs(); len(ids) > 0 {
-		v, err := s.versionRepo.VersionFromQuery(
-			"SELECT MAX(updated_at) AS updated_at, COUNT(*) AS count FROM projects WHERE deleted_at IS NULL AND id IN ?",
-			ids,
-		)
-		if err != nil {
-			return repository.PublicVersion{}, err
-		}
-		versions = append(versions, v)
+	// 轮播按 slug 关联，精选项目、案例和评价按 ID 关联。上架或下架均应重新取数。
+	projects, err := s.versionRepo.PublishedProjectsVersion()
+	if err != nil {
+		return repository.PublicVersion{}, err
 	}
+	versions = append(versions, projects)
 	if ids := s.featuredCaseIDs(); len(ids) > 0 {
-		v, err := s.versionRepo.VersionFromQuery(
-			"SELECT MAX(updated_at) AS updated_at, COUNT(*) AS count FROM cases WHERE deleted_at IS NULL AND id IN ?",
-			ids,
-		)
+		v, err := s.versionRepo.FeaturedCasesVersion(ids)
 		if err != nil {
 			return repository.PublicVersion{}, err
 		}
 		versions = append(versions, v)
 	}
 	if ids := s.featuredTestimonialIDs(); len(ids) > 0 {
-		v, err := s.versionRepo.VersionFromQuery(
-			"SELECT MAX(updated_at) AS updated_at, COUNT(*) AS count FROM testimonials WHERE deleted_at IS NULL AND id IN ?",
-			ids,
-		)
+		v, err := s.versionRepo.FeaturedTestimonialsVersion(ids)
 		if err != nil {
 			return repository.PublicVersion{}, err
 		}
 		versions = append(versions, v)
-		// 首页评价展示项目名称，关联项目的更新也必须触发缓存刷新。
-		projectVersion, err := s.versionRepo.VersionFromQuery(
-			`SELECT MAX(projects.updated_at) AS updated_at, COUNT(*) AS count
-			 FROM projects JOIN testimonials ON testimonials.project_id = projects.id
-			 WHERE projects.deleted_at IS NULL AND testimonials.deleted_at IS NULL AND testimonials.id IN ?`,
-			ids,
-		)
-		if err != nil {
-			return repository.PublicVersion{}, err
-		}
-		versions = append(versions, projectVersion)
 	}
 	return repository.MergePublicVersions(versions...), nil
 }
@@ -227,22 +207,41 @@ type HomeConfigData struct {
 
 // Get returns the homepage configuration with parsed sections and embedded featured items.
 func (s *HomeConfigService) Get() (*HomeConfigData, error) {
-	return s.get()
+	return s.get(true)
 }
 
 // GetAdmin 返回后台配置，并附带分页选择器回显所需的已选项目、案例及评价明细。
 func (s *HomeConfigService) GetAdmin() (*HomeConfigData, error) {
-	return s.get()
+	return s.get(false)
 }
 
 // get 解析首页配置，并按配置顺序填充已选内容。
-func (s *HomeConfigService) get() (*HomeConfigData, error) {
+func (s *HomeConfigService) get(public bool) (*HomeConfigData, error) {
 	data := &HomeConfigData{}
 
 	if heroCfg, err := s.repo.FindByKey("hero_slides"); err == nil {
 		if err := json.Unmarshal(heroCfg.ConfigValue, &data.HeroSlides); err != nil {
 			logging.Logger.Warn("home_config: failed to unmarshal hero_slides", "error", err)
 		}
+	}
+	if public && len(data.HeroSlides) > 0 {
+		slugs := make([]string, 0, len(data.HeroSlides))
+		for _, slide := range data.HeroSlides {
+			if slide.ProjectSlug != "" {
+				slugs = append(slugs, slide.ProjectSlug)
+			}
+			if slug := projectSlugFromLink(slide.Link); slug != "" {
+				slugs = append(slugs, slug)
+			}
+		}
+		visible, err := publishedLinkSlugs(s.projectRepo, slugs)
+		if err != nil {
+			return nil, err
+		}
+		data.HeroSlides = slices.DeleteFunc(data.HeroSlides, func(slide HeroSlide) bool {
+			slug := projectSlugFromLink(slide.Link)
+			return (slide.ProjectSlug != "" && !visible[slide.ProjectSlug]) || (slug != "" && !visible[slug])
+		})
 	}
 	for i := range data.HeroSlides {
 		data.HeroSlides[i].ImageVariants = ResolveImageVariants(data.HeroSlides[i].Image, UploadContextHomepageSlide)
@@ -262,7 +261,7 @@ func (s *HomeConfigService) get() (*HomeConfigData, error) {
 	if projCfg, err := s.repo.FindByKey("project_showcase"); err == nil {
 		var psc ProjectShowcaseConfig
 		if err := json.Unmarshal(projCfg.ConfigValue, &psc); err == nil {
-			s.loadFeaturedProjects(&psc)
+			s.loadFeaturedProjects(&psc, public)
 			data.ProjectShowcase = &psc
 		} else {
 			logging.Logger.Warn("home_config: failed to unmarshal project_showcase", "error", err)
@@ -273,7 +272,7 @@ func (s *HomeConfigService) get() (*HomeConfigData, error) {
 	if caseCfg, err := s.repo.FindByKey("case_showcase"); err == nil {
 		var csc CaseShowcaseConfig
 		if err := json.Unmarshal(caseCfg.ConfigValue, &csc); err == nil {
-			s.loadFeaturedCases(&csc)
+			s.loadFeaturedCases(&csc, public)
 			data.CaseShowcase = &csc
 		} else {
 			logging.Logger.Warn("home_config: failed to unmarshal case_showcase", "error", err)
@@ -284,7 +283,7 @@ func (s *HomeConfigService) get() (*HomeConfigData, error) {
 	if testimonialCfg, err := s.repo.FindByKey("testimonial_showcase"); err == nil {
 		var tsc TestimonialShowcaseConfig
 		if err := json.Unmarshal(testimonialCfg.ConfigValue, &tsc); err == nil {
-			if err := s.loadFeaturedTestimonials(&tsc); err != nil {
+			if err := s.loadFeaturedTestimonials(&tsc, public); err != nil {
 				return nil, err
 			}
 			data.TestimonialShowcase = &tsc
@@ -303,11 +302,17 @@ func (s *HomeConfigService) get() (*HomeConfigData, error) {
 	return data, nil
 }
 
-func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig) {
-	if len(psc.FeaturedProjectIDs) == 0 || s.projectRepo == nil {
+func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig, public bool) {
+	ids := psc.FeaturedProjectIDs
+	if public {
+		// 不使用历史配置中内嵌的明细，所有公开数据均从实时记录重新生成。
+		psc.FeaturedProjects = nil
+		psc.FeaturedProjectIDs = []uint64{}
+	}
+	if len(ids) == 0 || s.projectRepo == nil {
 		return
 	}
-	projects, err := s.projectRepo.FindByIDsLight(psc.FeaturedProjectIDs)
+	projects, err := s.projectRepo.FindByIDsLight(ids)
 	if err != nil {
 		logging.Logger.Warn("home_config: failed to load featured projects", "error", err)
 		return
@@ -317,19 +322,19 @@ func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig) {
 		projectByID[project.ID] = project
 	}
 
-	cleanIDs := make([]uint64, 0, len(projects))
+	visibleIDs := make([]uint64, 0, len(projects))
 	items := make([]FeaturedProject, 0, len(projects))
 	seen := make(map[uint64]struct{}, len(projects))
-	for _, id := range psc.FeaturedProjectIDs {
+	for _, id := range ids {
 		p, ok := projectByID[id]
-		if !ok {
+		if !ok || (public && !projectVisible(&p)) {
 			continue
 		}
 		if _, ok := seen[id]; ok {
 			continue
 		}
 		seen[id] = struct{}{}
-		cleanIDs = append(cleanIDs, id)
+		visibleIDs = append(visibleIDs, id)
 		items = append(items, FeaturedProject{
 			Name:               p.Name,
 			Slug:               p.Slug,
@@ -339,26 +344,32 @@ func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig) {
 			OverviewText:       p.OverviewText,
 		})
 	}
-	if len(cleanIDs) != len(psc.FeaturedProjectIDs) {
+	// 仅后台可以自动修复失效引用。公开过滤结果不能覆盖下架项目的配置。
+	if !public && len(visibleIDs) != len(ids) {
 		logging.Logger.Warn("home_config: detected stale featured project refs, auto-healing",
-			"before", len(psc.FeaturedProjectIDs), "after", len(cleanIDs))
-		psc.FeaturedProjectIDs = cleanIDs
-		_ = s.persistFromJSONArray("project_showcase", "featured_project_ids", cleanIDs)
+			"before", len(ids), "after", len(visibleIDs))
+		_ = s.persistFromJSONArray("project_showcase", "featured_project_ids", visibleIDs)
 	}
+	psc.FeaturedProjectIDs = visibleIDs
 	psc.FeaturedProjects = items
 }
 
-func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig) {
-	if len(csc.FeaturedCaseIDs) == 0 || s.caseRepo == nil {
+func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig, public bool) {
+	ids := csc.FeaturedCaseIDs
+	if public {
+		csc.FeaturedCases = nil
+		csc.FeaturedCaseIDs = []uint64{}
+	}
+	if len(ids) == 0 || s.caseRepo == nil {
 		return
 	}
-	cases, err := s.caseRepo.FindByIDs(csc.FeaturedCaseIDs)
+	cases, err := s.caseRepo.FindByIDs(ids)
 	if err != nil {
 		logging.Logger.Warn("home_config: failed to load featured cases", "error", err)
 		return
 	}
 	// Self-healing: remove stale IDs (soft-deleted or hard-deleted records not returned by GORM)
-	if len(cases) < len(csc.FeaturedCaseIDs) {
+	if !public && len(cases) < len(ids) {
 		foundIDs := make(map[uint64]bool, len(cases))
 		for _, c := range cases {
 			foundIDs[c.ID] = true
@@ -374,15 +385,20 @@ func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig) {
 		csc.FeaturedCaseIDs = cleanIDs
 		_ = s.persistFromJSONArray("case_showcase", "featured_case_ids", cleanIDs)
 	}
+	if public {
+		cases = slices.DeleteFunc(cases, func(c model.Case) bool {
+			return c.ProjectID != nil && !projectVisible(c.Project)
+		})
+	}
 	// Preserve configured order
 	orderMap := make(map[uint64]int)
-	for i, id := range csc.FeaturedCaseIDs {
+	for i, id := range ids {
 		orderMap[id] = i
 	}
 	items := make([]FeaturedCase, len(cases))
 	for i, c := range cases {
 		projectName := ""
-		if c.Project != nil {
+		if c.Project != nil && (!public || projectVisible(c.Project)) {
 			projectName = c.Project.Name
 		}
 		items[i] = FeaturedCase{
@@ -404,10 +420,18 @@ func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig) {
 		return len(orderMap)
 	})
 	csc.FeaturedCases = items
+	if public {
+		for _, item := range items {
+			csc.FeaturedCaseIDs = append(csc.FeaturedCaseIDs, item.ID)
+		}
+	}
 }
 
 // loadFeaturedTestimonials 按配置顺序加载评价，并批量补齐当前关联项目的名称。
-func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseConfig) error {
+func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseConfig, public bool) error {
+	if public {
+		tsc.FeaturedTestimonials = nil
+	}
 	if len(tsc.FeaturedTestimonialIDs) == 0 {
 		return nil
 	}
@@ -429,11 +453,14 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 			return fmt.Errorf("failed to load testimonial project names: %w", err)
 		}
 		for _, project := range projects {
+			if public && !projectVisible(&project) {
+				continue
+			}
 			projectNames[project.ID] = project.Name
 		}
 	}
 	// Self-healing: remove stale IDs
-	if len(testimonials) < len(tsc.FeaturedTestimonialIDs) {
+	if !public && len(testimonials) < len(tsc.FeaturedTestimonialIDs) {
 		foundIDs := make(map[uint64]bool, len(testimonials))
 		for _, t := range testimonials {
 			foundIDs[t.ID] = true
@@ -448,6 +475,15 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 			"before", len(tsc.FeaturedTestimonialIDs), "after", len(cleanIDs))
 		tsc.FeaturedTestimonialIDs = cleanIDs
 		_ = s.persistFromJSONArray("testimonial_showcase", "featured_testimonial_ids", cleanIDs)
+	}
+	if public {
+		testimonials = slices.DeleteFunc(testimonials, func(t model.Testimonial) bool {
+			if t.ProjectID == nil {
+				return false
+			}
+			_, visible := projectNames[*t.ProjectID]
+			return !visible
+		})
 	}
 	orderMap := make(map[uint64]int)
 	for i, id := range tsc.FeaturedTestimonialIDs {
@@ -476,6 +512,12 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 		return len(orderMap)
 	})
 	tsc.FeaturedTestimonials = items
+	if public {
+		tsc.FeaturedTestimonialIDs = tsc.FeaturedTestimonialIDs[:0]
+		for _, item := range items {
+			tsc.FeaturedTestimonialIDs = append(tsc.FeaturedTestimonialIDs, item.ID)
+		}
+	}
 	return nil
 }
 
@@ -636,14 +678,14 @@ func (s *HomeConfigService) persistFromJSONArray(configKey, fieldName string, id
 
 // SiteConfig holds all site-wide settings.
 type SiteConfig struct {
-	SiteName                string   `json:"site_name"`
-	SiteLogo                string   `json:"site_logo"`
-	SiteFavicon             string   `json:"site_favicon"`
-	SeoTitle                string   `json:"seo_title"`
-	SeoDescription          string   `json:"seo_description"`
-	SeoKeywords             string   `json:"seo_keywords"`
-	OgImage                 string   `json:"og_image"`
-	CanonicalBase           string   `json:"canonical_base"`
+	SiteName       string `json:"site_name"`
+	SiteLogo       string `json:"site_logo"`
+	SiteFavicon    string `json:"site_favicon"`
+	SeoTitle       string `json:"seo_title"`
+	SeoDescription string `json:"seo_description"`
+	SeoKeywords    string `json:"seo_keywords"`
+	OgImage        string `json:"og_image"`
+	CanonicalBase  string `json:"canonical_base"`
 	// HeroTitle 是首页首屏的 H1 文案。
 	// 与 SeoTitle 分开管理：SeoTitle 是搜索结果标题（含品牌后缀、长度受限），
 	// HeroTitle 是页面主旨（页面里唯一且固定的 H1），两者长度与用途都不同。

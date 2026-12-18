@@ -1,6 +1,6 @@
 services:
   mysql:
-    image: mysql:8.0
+    image: ${MYSQL_IMAGE:-mysql:8.0}
     container_name: immigration-mysql
     restart: unless-stopped
     environment:
@@ -12,12 +12,12 @@ services:
       - "3307:3306"
     volumes:
       - mysql_data:/var/lib/mysql
-      #- ./database/migrations:/docker-entrypoint-initdb.d
     command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
     networks:
       - mygo-net
     healthcheck:
-      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      test: ["CMD", "mysqladmin", "--protocol=tcp", "--host=127.0.0.1", "--silent", "ping"]
+      start_period: 60s
       interval: 10s
       timeout: 5s
       retries: 5
@@ -40,6 +40,7 @@ services:
       SERVER_PORT: "8080"
       CORS_ORIGIN: ${CORS_ORIGIN:-https://your-domain.com}
       ENV: production
+      MIGRATION_MODE: ${MIGRATION_MODE:-auto}
       SMTP_HOST: ${SMTP_HOST:-smtp.exmail.qq.com}
       SMTP_PORT: ${SMTP_PORT:-465}
       SMTP_USERNAME: ${SMTP_USERNAME}
@@ -57,6 +58,7 @@ services:
     environment:
       NITRO_HOST: "0.0.0.0"
       NITRO_PORT: "3000"
+      BACKEND_URL: "http://backend:8080"
     networks:
       - mygo-net
     depends_on:
@@ -69,6 +71,8 @@ services:
     ports:
       - "80:80"
       - "443:443"
+    volumes:
+      - ./cert:/etc/ssl/cert:ro
     networks:
       - mygo-net
     depends_on:

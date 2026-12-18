@@ -3,6 +3,8 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"strings"
 	"testing"
 
 	"mygo-immigration/backend/internal/logging"
@@ -149,9 +151,9 @@ func TestHomeConfigServiceGetPreservesFeaturedProjectIDOrder(t *testing.T) {
 		repo: repo,
 		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
 			return []model.Project{
-				{ID: 1, Slug: "one", Name: "项目一"},
-				{ID: 2, Slug: "two", Name: "项目二"},
-				{ID: 3, Slug: "three", Name: "项目三"},
+				{ID: 1, Slug: "one", Name: "项目一", Status: 1},
+				{ID: 2, Slug: "two", Name: "项目二", Status: 1},
+				{ID: 3, Slug: "three", Name: "项目三", Status: 1},
 			}, nil
 		}},
 	}
@@ -176,7 +178,7 @@ func TestHomeConfigServiceGetUsesLatestSlugForFeaturedProjectID(t *testing.T) {
 	svc := &HomeConfigService{
 		repo: repo,
 		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-			return []model.Project{{ID: 7, Slug: currentSlug}}, nil
+			return []model.Project{{ID: 7, Slug: currentSlug, Status: 1}}, nil
 		}},
 	}
 
@@ -218,7 +220,7 @@ func TestHomeConfigServiceGetRemovesStaleFeaturedProjectIDs(t *testing.T) {
 	svc := &HomeConfigService{
 		repo: repo,
 		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-			return []model.Project{{ID: 1, Slug: "one"}, {ID: 3, Slug: "three"}}, nil
+			return []model.Project{{ID: 1, Slug: "one", Status: 1}, {ID: 3, Slug: "three", Status: 1}}, nil
 		}},
 	}
 
@@ -229,6 +231,12 @@ func TestHomeConfigServiceGetRemovesStaleFeaturedProjectIDs(t *testing.T) {
 	got := data.ProjectShowcase.FeaturedProjects
 	if len(got) != 2 || got[0].Slug != "three" || got[1].Slug != "one" {
 		t.Fatalf("expected stale id to be removed without changing order, got %#v", got)
+	}
+	if repo.updateCalls != 0 || !slices.Equal(data.ProjectShowcase.FeaturedProjectIDs, []uint64{3, 1}) {
+		t.Fatal("public filtering must not rewrite the saved selection")
+	}
+	if _, err := svc.GetAdmin(); err != nil {
+		t.Fatal(err)
 	}
 
 	var stored struct {
@@ -243,6 +251,93 @@ func TestHomeConfigServiceGetRemovesStaleFeaturedProjectIDs(t *testing.T) {
 	}
 	if len(stored.FeaturedProjectIDs) != 2 || stored.FeaturedProjectIDs[0] != 3 || stored.FeaturedProjectIDs[1] != 1 {
 		t.Fatalf("expected cleaned ids [3 1], got %#v", stored.FeaturedProjectIDs)
+	}
+}
+
+func TestHomePublicProjectVisibility(t *testing.T) {
+	logging.Init("error")
+	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
+		"hero_slides": json.RawMessage(`[
+			{"project_slug":"hidden"},{"link":"/projects/hidden?x=1#detail"},
+			{"project_slug":"shown"},{"link":"/projects/category/demo"},{"link":"/contact"}
+		]`),
+		"project_showcase":     json.RawMessage(`{"featured_project_ids":[2,1]}`),
+		"case_showcase":        json.RawMessage(`{"featured_case_ids":[13,12,11]}`),
+		"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[23,22,21]}`),
+	}}
+	shown := model.Project{ID: 1, Name: "Shown", Slug: "shown", Status: 1}
+	hidden := model.Project{ID: 2, Name: "Hidden", Slug: "hidden"}
+	svc := &HomeConfigService{
+		repo: repo,
+		projectRepo: &mockProjectRepo{
+			findByIDsLightFn:   func([]uint64) ([]model.Project, error) { return []model.Project{shown, hidden}, nil },
+			findBySlugsLightFn: func([]string) ([]model.Project, error) { return []model.Project{shown, hidden}, nil },
+		},
+		caseRepo: &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
+			return []model.Case{
+				{ID: 11, ProjectID: &shown.ID, Project: &shown},
+				{ID: 12, ProjectID: &hidden.ID, Project: &hidden, Name: "Hidden Case"},
+				{ID: 13},
+			}, nil
+		}},
+		testimonialRepo: &mockTestimonialRepo{findByIDsFn: func([]uint64) ([]model.Testimonial, error) {
+			return []model.Testimonial{
+				{ID: 21, ProjectID: &shown.ID},
+				{ID: 22, ProjectID: &hidden.ID, Nickname: "Hidden Testimonial"},
+				{ID: 23},
+			}, nil
+		}},
+	}
+	data, err := svc.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(data)
+	if err != nil || strings.Contains(strings.ToLower(string(raw)), "hidden") ||
+		len(data.HeroSlides) != 3 || !slices.Equal(data.ProjectShowcase.FeaturedProjectIDs, []uint64{1}) ||
+		!slices.Equal(data.CaseShowcase.FeaturedCaseIDs, []uint64{13, 11}) ||
+		!slices.Equal(data.TestimonialShowcase.FeaturedTestimonialIDs, []uint64{23, 21}) ||
+		len(data.CaseShowcase.FeaturedCases) != 2 || len(data.TestimonialShowcase.FeaturedTestimonials) != 2 {
+		t.Fatalf("unexpected public homepage: %s, %v", raw, err)
+	}
+	admin, err := svc.GetAdmin()
+	if err != nil || len(admin.HeroSlides) != 5 || admin.ProjectShowcase.FeaturedProjects[0].Name != "Hidden" ||
+		admin.CaseShowcase.FeaturedCases[1].ProjectName != "Hidden" ||
+		admin.TestimonialShowcase.FeaturedTestimonials[1].ProjectName != "Hidden" || repo.updateCalls != 0 {
+		t.Fatalf("public filtering changed admin config: %+v, %v", admin, err)
+	}
+	hidden.Status = 1
+	restored, err := svc.Get()
+	if err != nil || len(restored.HeroSlides) != 5 || !slices.Equal(restored.ProjectShowcase.FeaturedProjectIDs, []uint64{2, 1}) {
+		t.Fatalf("publishing should restore the configured order: %+v, %v", restored, err)
+	}
+}
+
+func TestHomePublicDoesNotExposeEmbeddedSnapshots(t *testing.T) {
+	logging.Init("error")
+	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
+		"project_showcase":     json.RawMessage(`{"featured_project_ids":[9],"featured_projects":[{"slug":"withdrawn"}]}`),
+		"case_showcase":        json.RawMessage(`{"featured_case_ids":[8],"featured_cases":[{"project_name":"withdrawn"}]}`),
+		"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[],"featured_testimonials":[{"project_name":"withdrawn"}]}`),
+	}}
+	lookupErr := errors.New("lookup failed")
+	svc := &HomeConfigService{
+		repo: repo,
+		projectRepo: &mockProjectRepo{findByIDsLightFn: func([]uint64) ([]model.Project, error) {
+			return nil, lookupErr
+		}},
+		caseRepo: &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
+			return nil, lookupErr
+		}},
+	}
+	data, err := svc.Get()
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(data)
+	if err != nil || strings.Contains(string(raw), "withdrawn") || len(data.ProjectShowcase.FeaturedProjectIDs) != 0 ||
+		len(data.CaseShowcase.FeaturedCaseIDs) != 0 || repo.updateCalls != 0 {
+		t.Fatalf("unexpected fallback to unverified references: %s, %v", raw, err)
 	}
 }
 

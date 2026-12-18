@@ -59,6 +59,7 @@ async function loadOptions({ page, perPage, keyword }: PaginatedSelectRequest): 
 | --- | --- | --- | --- | --- |
 | [项目管理](../frontend/pages/admin/projects.vue)添加资讯 | 多选 | `/pages/options` | `title`、`page_type=news`、`status=published` | `page_ids` |
 | 项目管理关联类目 | 多选 | `/project-categories/options` | `name`，包含草稿 | `category_ids` |
+| 项目管理配置对比 | 多选 | `/projects/options` | `name` | `compare_with`，按选择顺序保存 slug |
 | [导航](../frontend/pages/admin/navigation.vue)关联页面 | 单选 | `/pages/options` | `title` | `page_id` |
 | 导航关联类目 | 单选 | `/project-categories/options` | `name`、`status=published` | `category_id` |
 | [首页配置](../frontend/pages/admin/homepage.vue)项目展示区 | 单选逐条添加 | `/projects/options` | `name` | `featured_project_ids` |
@@ -68,11 +69,21 @@ async function loadOptions({ page, perPage, keyword }: PaginatedSelectRequest): 
 - 添加资讯时，查询页面选项需要 `pages:read`，保存关联需要 `pages:write`。确认后向 `POST /api/v1/admin/projects/:id/news` 提交 `{ page_ids: [...] }`。取消不保存，弹窗关闭时销毁组件，重开时页面清空临时选择。
 - 三个展示区分别保存到 `PUT /api/v1/admin/home-config` 的 `project_showcase`、`case_showcase`、`testimonial_showcase`。每个区只提交标题、副标题和按展示顺序排列的 ID 数组。项目 ID 数组必填，清空传 `[]`，重复或不存在的项目 ID 会被拒绝。
 - 首次回显取自后台首页配置。`featured_projects` 与项目 ID 数组按位置对应，`featured_cases`、`featured_testimonials` 按明细 `id` 匹配。评价显示“昵称 · 项目名称”，无关联项目时仅显示昵称。轮播编辑器仍单独加载项目第一页，未接入此组件。
-- **清空后的官网展示与后台提示有差异。** [首页](../frontend/pages/index.vue)没有精选明细时，项目区使用三张内置卡片，案例区和评价区显示空状态。后台的“展示全部”提示与当前实现不符。
+- [首页](../frontend/pages/index.vue)没有精选明细时，项目、案例和评价区均显示空状态。后台的“展示全部”提示与当前实现不符。
+
+## 项目编辑抽屉
+
+项目列表需要 `projects:read`。新建项目时仅显示基本信息。已有项目首次切换到各页签时，按[后台路由权限](../backend/internal/router/admin_projects.go)分别读取数据。申请条件、费用明细、申请流程、项目优势和对比需要 `projects:read`，案例、评价和资讯分别需要 `cases:read`、`testimonials:read` 和 `pages:read`。写操作使用相应的 `:write` 权限，后端仍独立鉴权。
+
+同一次打开抽屉期间，成功读取的内容可复用。某页签失败时可单独重试，增删改子项后只刷新对应页签。关闭重开或切换项目后，旧请求不会更新新抽屉。
+
+对比页签读取字段和配置，展开选择器才查询项目选项。配置中的 `compare_with` 仅含 slug，当前项目不在配置中时默认补在首位。已知选项优先显示名称，未加载且当前列表中也找不到的项目暂时显示 slug。保存需选择至少两个项目，通过 `PUT /api/v1/admin/projects/:id/compare-config` 提交 `project_id`、`compare_with` 和 `compare_fields`。
 
 ## 验收要点
 
-在 `frontend/` 下运行 `npm run build` 和 `npx nuxi typecheck`。交互可使用模拟分页响应验证。
+在 `frontend/` 下运行 `npm ci`、`npx nuxi typecheck` 和 `npm run build`。回到仓库根目录运行 [`node scripts/test-admin-projects.mjs`](../scripts/test-admin-projects.mjs)。脚本使用系统 Chrome，也可通过 `CHROME_PATH` 指定 Chrome 或 Chromium 可执行文件。脚本在本机随机端口启动构建产物，模拟所有业务请求，验证抽屉权限、按需加载、重试、迟到响应和跨页选择第 501 个项目。
+
+其他场景可使用模拟分页响应手工验收。
 
 1. 用 ID 为 1～625 的已发布新闻测试。首次展开只请求第 1 页，每页 20 条，第 32 页有 5 条。
 2. 前两页分别选择 1、21，再搜索并选择 620。清空关键词后标题保留，确认提交 `[1, 21, 620]`。空结果与请求失败应分别显示，重试保留条件。

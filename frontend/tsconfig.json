@@ -2,6 +2,7 @@
   "extends": "./.nuxt/tsconfig.json",
   "compilerOptions": {
     "importHelpers": true,
+    "noUncheckedIndexedAccess": false,
     "ignoreDeprecations": "6.0"
   }
 }

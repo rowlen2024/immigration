@@ -1,12 +1,14 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 const SITE_URL = 'https://www.northstarvisa.com'
+// 页眉、页脚也有项目链接。公开 HTML 和站点地图须逐次使用当前发布状态。
+const publicPage = { headers: { 'cache-control': 'no-store' } }
 
 export default defineNuxtConfig({
   // admin.css 只在后台布局里引入：它有 934 行，占全局 CSS 的 63%，
   // 历史实现下所有公开页面都在下载这部分无用样式。
   css: ['~/assets/css/variables.css', '~/assets/css/global.css'],
 
-  modules: ['@pinia/nuxt', '@element-plus/nuxt', '@nuxtjs/sitemap'],
+  modules: ['@element-plus/nuxt', '@nuxtjs/sitemap'],
 
   site: {
     url: SITE_URL,
@@ -21,12 +23,15 @@ export default defineNuxtConfig({
 
   sitemap: {
     autoLastmod: true,
+    cacheMaxAgeSeconds: false,
     exclude: ['/admin/**', '/preview/**'],
     sources: ['/sitemap-urls'],
   },
 
   experimental: {
     appManifest: false,
+    // 数据随 HTML 一起返回，避免为 _payload.json 再渲染一遍。
+    payloadExtraction: false,
   },
 
   devServer: {
@@ -39,24 +44,18 @@ export default defineNuxtConfig({
       '/uploads': 'http://localhost:8080',
     },
     routeRules: {
-      // ISR — SSR on first request / after 5min TTL, cached static HTML otherwise
-      '/': { swr: 300 },
-      '/projects': { swr: 300 },
-      '/projects/**': { ssr: true, swr: 300 },
-      // 类目页保持不缓存（与主干一致）：
-      // 类目会随运营活动下线而「撤回」，撤回后必须立刻 404。
-      // 若改成 SWR，撤回后 5 分钟内仍会返回 200 + 可索引的旧页面。
-      '/projects/category/**': { ssr: true, swr: false, cache: false },
-      '/pages/**': { ssr: true, swr: 300 },
-      '/case/**': { ssr: true, swr: 300 },
-      // '/projects/cies': { swr: 300 },
-      // '/projects/panama': { swr: 300 },
-      '/cases': { swr: 300 },
-      '/faq': { swr: 300 },
-      '/contact': { swr: 300 },
-      '/about': { swr: 300 },
-      // Comparison selections come from the query, so the payload must stay with each SSR response.
-      '/compare': { swr: false, cache: false },
+      '/': publicPage,
+      '/projects': publicPage,
+      '/projects/**': publicPage,
+      '/pages/**': publicPage,
+      '/case/**': publicPage,
+      '/cases': publicPage,
+      '/faq': publicPage,
+      '/contact': publicPage,
+      '/about': publicPage,
+      '/compare': publicPage,
+      '/compare/**': publicPage,
+      '/sitemap-urls': publicPage,
 
       // Admin — never SSR
       '/admin/**': { ssr: false },

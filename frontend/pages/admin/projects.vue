@@ -2,12 +2,12 @@
   <div>
     <AdminPageHeader title="项目管理">
       <template #actions>
-        <el-button type="primary" @click="openCreate">新建项目</el-button>
+        <el-button v-if="canWriteProjects" type="primary" @click="openCreate">新建项目</el-button>
       </template>
     </AdminPageHeader>
 
     <!-- Toolbar -->
-    <AdminToolbar>
+    <AdminToolbar v-if="canReadProjects">
       <el-input
         v-model="searchQuery"
         placeholder="搜索项目名称..."
@@ -31,7 +31,7 @@
     </AdminToolbar>
 
     <!-- Table -->
-    <AdminTableShell :loading="loading">
+    <AdminTableShell v-if="canReadProjects" :loading="loading">
       <el-table :data="list">
         <el-table-column prop="name" label="项目名称" min-width="180">
           <template #default="{ row }">
@@ -73,8 +73,9 @@
         <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
             <AdminRowActions>
-              <button class="action-btn" type="button" title="编辑" aria-label="编辑" @click="openEdit(row)" v-html="getIconSvg('pencil', 16)"></button>
+              <button class="action-btn" type="button" :title="canWriteProjects ? '编辑' : '查看'" :aria-label="canWriteProjects ? '编辑' : '查看'" @click="openEdit(row)" v-html="getIconSvg(canWriteProjects ? 'pencil' : 'eye', 16)"></button>
               <el-popconfirm
+                v-if="canWriteProjects"
                 title="确定删除该项目？"
                 confirm-button-text="删除"
                 cancel-button-text="取消"
@@ -91,12 +92,13 @@
     </AdminTableShell>
 
     <!-- Empty state -->
+    <AdminEmptyState v-if="permissionsLoaded && !canReadProjects" title="无权查看项目" />
     <AdminEmptyState
-      v-if="!loading && list.length === 0"
+      v-else-if="canReadProjects && !loading && list.length === 0"
       icon="folder"
       title="暂无项目"
-      description="点击上方按钮创建第一个项目"
-      action-label="新建项目"
+      :description="canWriteProjects ? '点击上方按钮创建第一个项目' : ''"
+      :action-label="canWriteProjects ? '新建项目' : ''"
       @action="openCreate"
     />
 
@@ -113,14 +115,23 @@
     <!-- Drawer -->
     <el-drawer
       v-model="drawerVisible"
-      :title="editingId ? '编辑项目' : '新建项目'"
+      :title="!editingId ? '新建项目' : canWriteProjects ? '编辑项目' : '查看项目'"
       size="750px"
       destroy-on-close
       @opened="onDialogOpened"
     >
       <el-tabs v-model="activeTab">
+        <div v-if="activeStatus === 'loading'" class="admin-loading-state" role="status" aria-label="加载中">
+          <el-skeleton :rows="3" animated />
+        </div>
+        <AdminEmptyState
+          v-else-if="activeStatus === 'error'"
+          title="当前页签加载失败"
+          action-label="重试"
+          @action="loadTab(activeTab, true)"
+        />
         <el-tab-pane label="基本信息" name="basic">
-          <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
+          <el-form ref="formRef" :model="form" :rules="rules" :disabled="!canWriteProjects" label-position="top">
             <section class="project-form-section">
               <h3 class="project-form-section-title">基础信息</h3>
             <el-row :gutter="12">
@@ -276,11 +287,11 @@
           </el-form>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadProjectChildren" label="申请条件" name="requirements">
-          <AdminSubResourceActions>
-            <el-button v-if="canWriteProjectChildren" type="primary" size="small" @click="openSubDialog('requirement')">添加条件</el-button>
+        <el-tab-pane v-if="editingId && canReadProjects" label="申请条件" name="requirements">
+          <AdminSubResourceActions v-if="canWriteProjects && isTabReady('requirements')">
+            <el-button type="primary" size="small" @click="openSubDialog('requirement')">添加条件</el-button>
           </AdminSubResourceActions>
-          <el-table :data="subData.requirements" border size="small">
+          <el-table v-if="isTabReady('requirements')" :data="subData.requirements" border size="small">
             <el-table-column prop="label" label="条件描述" min-width="180">
               <template #default="{ row: r }">{{ r.label || '—' }}</template>
             </el-table-column>
@@ -294,7 +305,7 @@
             <el-table-column prop="sort_order" label="排序" width="60">
               <template #default="{ row: r }">{{ r.sort_order ?? '—' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column v-if="canWriteProjects" label="操作" width="120" fixed="right">
               <template #default="{ row: r }">
                 <div class="table-actions">
                   <button class="action-btn" title="编辑" aria-label="编辑" @click="openSubDialog('requirement', r)" v-html="getIconSvg('pencil', 16)"></button>
@@ -309,11 +320,11 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadProjectChildren" label="费用明细" name="costItems">
-          <AdminSubResourceActions>
-            <el-button v-if="canWriteProjectChildren" type="primary" size="small" @click="openSubDialog('costItem')">添加费用</el-button>
+        <el-tab-pane v-if="editingId && canReadProjects" label="费用明细" name="costItems">
+          <AdminSubResourceActions v-if="canWriteProjects && isTabReady('costItems')">
+            <el-button type="primary" size="small" @click="openSubDialog('costItem')">添加费用</el-button>
           </AdminSubResourceActions>
-          <el-table :data="subData.costItems" border size="small">
+          <el-table v-if="isTabReady('costItems')" :data="subData.costItems" border size="small">
             <el-table-column prop="name" label="费用名称" min-width="140">
               <template #default="{ row: r }">{{ r.name || '—' }}</template>
             </el-table-column>
@@ -326,7 +337,7 @@
             <el-table-column prop="sort_order" label="排序" width="60">
               <template #default="{ row: r }">{{ r.sort_order ?? '—' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column v-if="canWriteProjects" label="操作" width="120" fixed="right">
               <template #default="{ row: r }">
                 <div class="table-actions">
                   <button class="action-btn" title="编辑" aria-label="编辑" @click="openSubDialog('costItem', r)" v-html="getIconSvg('pencil', 16)"></button>
@@ -341,11 +352,11 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadProjectChildren" label="申请流程" name="timelinePhases">
-          <AdminSubResourceActions>
-            <el-button v-if="canWriteProjectChildren" type="primary" size="small" @click="openSubDialog('timelinePhase')">添加步骤</el-button>
+        <el-tab-pane v-if="editingId && canReadProjects" label="申请流程" name="timelinePhases">
+          <AdminSubResourceActions v-if="canWriteProjects && isTabReady('timelinePhases')">
+            <el-button type="primary" size="small" @click="openSubDialog('timelinePhase')">添加步骤</el-button>
           </AdminSubResourceActions>
-          <el-table :data="subData.timelinePhases" border size="small">
+          <el-table v-if="isTabReady('timelinePhases')" :data="subData.timelinePhases" border size="small">
             <el-table-column prop="phase_number" label="步骤号" width="70">
               <template #default="{ row: r }">{{ r.phase_number ?? '—' }}</template>
             </el-table-column>
@@ -361,7 +372,7 @@
             <el-table-column prop="sort_order" label="排序" width="60">
               <template #default="{ row: r }">{{ r.sort_order ?? '—' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column v-if="canWriteProjects" label="操作" width="120" fixed="right">
               <template #default="{ row: r }">
                 <div class="table-actions">
                   <button class="action-btn" title="编辑" aria-label="编辑" @click="openSubDialog('timelinePhase', r)" v-html="getIconSvg('pencil', 16)"></button>
@@ -376,11 +387,11 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadProjectChildren" label="项目优势" name="advantages">
-          <AdminSubResourceActions>
-            <el-button v-if="canWriteProjectChildren" type="primary" size="small" @click="openSubDialog('advantage')">添加优势</el-button>
+        <el-tab-pane v-if="editingId && canReadProjects" label="项目优势" name="advantages">
+          <AdminSubResourceActions v-if="canWriteProjects && isTabReady('advantages')">
+            <el-button type="primary" size="small" @click="openSubDialog('advantage')">添加优势</el-button>
           </AdminSubResourceActions>
-          <el-table :data="subData.advantages" border size="small">
+          <el-table v-if="isTabReady('advantages')" :data="subData.advantages" border size="small">
             <el-table-column label="图标" width="70">
               <template #default="{ row: r }">
                 <span
@@ -400,7 +411,7 @@
             <el-table-column prop="sort_order" label="排序" width="60">
               <template #default="{ row: r }">{{ r.sort_order ?? '—' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column v-if="canWriteProjects" label="操作" width="120" fixed="right">
               <template #default="{ row: r }">
                 <div class="table-actions">
                   <button class="action-btn" title="编辑" aria-label="编辑" @click="openSubDialog('advantage', r)" v-html="getIconSvg('pencil', 16)"></button>
@@ -415,11 +426,11 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadCases" label="成功案例" name="cases">
-          <AdminSubResourceActions>
-            <el-button v-if="canWriteCases" type="primary" size="small" @click="openSubDialog('caseItem')">添加案例</el-button>
+        <el-tab-pane v-if="editingId && canReadCases" label="成功案例" name="cases">
+          <AdminSubResourceActions v-if="canWriteCases && isTabReady('cases')">
+            <el-button type="primary" size="small" @click="openSubDialog('caseItem')">添加案例</el-button>
           </AdminSubResourceActions>
-          <el-table :data="subData.cases" border size="small" max-height="360">
+          <el-table v-if="isTabReady('cases')" :data="subData.cases" border size="small" max-height="360">
             <el-table-column prop="name" label="名称" min-width="120">
               <template #default="{ row: r }">{{ r.name || '—' }}</template>
             </el-table-column>
@@ -435,7 +446,7 @@
             <el-table-column prop="sort_order" label="排序" width="60">
               <template #default="{ row: r }">{{ r.sort_order ?? '—' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column v-if="canWriteCases" label="操作" width="120" fixed="right">
               <template #default="{ row: r }">
                 <div class="table-actions">
                   <button class="action-btn" title="编辑" aria-label="编辑" @click="openSubDialog('caseItem', r)" v-html="getIconSvg('pencil', 16)"></button>
@@ -450,11 +461,11 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadTestimonials" label="客户评价" name="testimonials">
-          <AdminSubResourceActions>
-            <el-button v-if="canWriteTestimonials" type="primary" size="small" @click="openSubDialog('testimonial')">添加评价</el-button>
+        <el-tab-pane v-if="editingId && canReadTestimonials" label="客户评价" name="testimonials">
+          <AdminSubResourceActions v-if="canWriteTestimonials && isTabReady('testimonials')">
+            <el-button type="primary" size="small" @click="openSubDialog('testimonial')">添加评价</el-button>
           </AdminSubResourceActions>
-          <el-table :data="subData.testimonials" border size="small" max-height="360">
+          <el-table v-if="isTabReady('testimonials')" :data="subData.testimonials" border size="small" max-height="360">
             <el-table-column label="头像" width="64">
               <template #default="{ row }">
                 <ResponsiveImage v-if="row.avatar_url" :src="row.avatar_url" variant="thumb" class="thumb-preview" />
@@ -475,7 +486,7 @@
             <el-table-column prop="sort_order" label="排序" width="60">
               <template #default="{ row: r }">{{ r.sort_order ?? '—' }}</template>
             </el-table-column>
-            <el-table-column label="操作" width="120" fixed="right">
+            <el-table-column v-if="canWriteTestimonials" label="操作" width="120" fixed="right">
               <template #default="{ row: r }">
                 <div class="table-actions">
                   <button class="action-btn" title="编辑" aria-label="编辑" @click="openSubDialog('testimonial', r)" v-html="getIconSvg('pencil', 16)"></button>
@@ -490,11 +501,11 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadPages" label="资讯" name="news">
-          <AdminSubResourceActions>
-            <el-button v-if="canWritePages" type="primary" size="small" @click="openNewsDialog">添加资讯</el-button>
+        <el-tab-pane v-if="editingId && canReadPages" label="资讯" name="news">
+          <AdminSubResourceActions v-if="canWritePages && isTabReady('news')">
+            <el-button type="primary" size="small" @click="openNewsDialog">添加资讯</el-button>
           </AdminSubResourceActions>
-          <el-table :data="subNews" border size="small" max-height="360">
+          <el-table v-if="isTabReady('news')" :data="subNews" border size="small" max-height="360">
             <el-table-column label="标题" min-width="180">
               <template #default="{ row }">
                 <span>{{ row.title || '—' }}</span>
@@ -510,7 +521,7 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="80" fixed="right">
+            <el-table-column v-if="canWritePages" label="操作" width="80" fixed="right">
               <template #default="{ row }">
                 <div class="table-actions">
                   <el-popconfirm title="确定解除关联？" @confirm="removeNewsLink(row.id)">
@@ -524,15 +535,25 @@
           </el-table>
         </el-tab-pane>
 
-        <el-tab-pane v-if="canReadProjectChildren" label="项目对比" name="compare">
-          <AdminSubResourceActions>
+        <el-tab-pane v-if="editingId && canReadProjects" label="项目对比" name="compare">
+          <AdminSubResourceActions v-if="canWriteProjects && isTabReady('compare')">
             <el-button type="primary" size="small" :disabled="compareConfig.compare_with.length < 2" @click="saveCompareConfig">保存对比配置</el-button>
           </AdminSubResourceActions>
-          <el-form label-position="top">
+          <el-form v-if="isTabReady('compare')" :disabled="!canWriteProjects" label-position="top">
             <el-form-item label="对比项目（至少 2 个）">
-              <el-select v-model="compareConfig.compare_with" multiple filterable placeholder="选择对比项目" class="admin-full-width">
-                <el-option v-for="p in projectOptions" :key="p.slug" :label="p.name" :value="p.slug" />
-              </el-select>
+              <PaginatedMultiSelect
+                v-model="compareConfig.compare_with"
+                :load-options="loadProjectOptions"
+                :disabled="!canWriteProjects"
+                placeholder="输入项目名称搜索..."
+                empty-text="未找到匹配的项目"
+                aria-label="选择对比项目"
+                class="admin-full-width"
+              >
+                <template #label="{ label, value }">
+                  {{ label === value ? compareLabel(value) : label }}
+                </template>
+              </PaginatedMultiSelect>
               <div v-if="compareConfig.compare_with.length < 2" class="compare-helper compare-helper--danger">
                 当前项目默认在内，请至少追加 1 个其他项目
               </div>
@@ -553,10 +574,12 @@
 
       <template #footer>
         <AdminDrawerFooter
+          v-if="canWriteProjects"
           :loading="saving"
           @cancel="drawerVisible = false"
           @confirm="handleSave"
         />
+        <el-button v-else @click="drawerVisible = false">关闭</el-button>
       </template>
     </el-drawer>
 
@@ -709,7 +732,7 @@ import { generateSlugFromText } from '~/utils/slug';
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
 const notify = useNotify();
-const { hasPermission } = usePermissions();
+const { hasPermission, loaded: permissionsLoaded } = usePermissions();
 
 interface Project {
   id: string;
@@ -800,7 +823,7 @@ const regionsLoadFailed = ref(false);
 const drawerVisible = ref(false);
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
-const activeTab = ref('basic');
+const activeTab = ref<ProjectTab>('basic');
 
 const searchQuery = ref('');
 const statusFilter = ref('');
@@ -875,10 +898,31 @@ interface SubState {
   requirements: any[];
   costItems: any[];
   timelinePhases: any[];
-  cases: any[];
+  cases: CaseItem[];
   advantages: any[];
   testimonials: any[];
 }
+
+type ChildTab = keyof SubState | 'news' | 'compare';
+type ProjectTab = ChildTab | 'basic';
+type TabLoad = { status: 'loading' | 'ready' | 'error' };
+
+const subTabs: Record<SubType, keyof SubState> = {
+  requirement: 'requirements',
+  costItem: 'costItems',
+  timelinePhase: 'timelinePhases',
+  caseItem: 'cases',
+  advantage: 'advantages',
+  testimonial: 'testimonials',
+};
+const subPaths: Record<keyof SubState, string> = {
+  requirements: 'requirements',
+  costItems: 'cost-items',
+  timelinePhases: 'timeline-phases',
+  cases: 'cases',
+  advantages: 'advantages',
+  testimonials: 'testimonials',
+};
 
 const subData = reactive<SubState>({
   requirements: [],
@@ -908,10 +952,10 @@ const newsSelected = ref<number[]>([]);
 
 const compareFields = ref<CompareField[]>([]);
 const compareConfig = reactive<CompareConfig>({ compare_with: [], compare_fields: [] });
-const projectOptions = ref<ProjectOption[]>([]);
+const currentProject = ref<ProjectOption | null>(null);
 
-const canReadProjectChildren = computed(() => hasPermission('projects:read'));
-const canWriteProjectChildren = computed(() => hasPermission('projects:write'));
+const canReadProjects = computed(() => hasPermission('projects:read'));
+const canWriteProjects = computed(() => hasPermission('projects:write'));
 const canReadCases = computed(() => hasPermission('cases:read'));
 const canWriteCases = computed(() => hasPermission('cases:write'));
 const canReadTestimonials = computed(() => hasPermission('testimonials:read'));
@@ -936,7 +980,10 @@ const defaultSubForm = (type: SubType): Record<string, any> => {
   }
 };
 
+let listRequest = 0;
 const loadList = async () => {
+  if (!canReadProjects.value) return;
+  const request = ++listRequest;
   loading.value = true;
   try {
     const api = useApi();
@@ -944,13 +991,16 @@ const loadList = async () => {
     if (searchQuery.value) url += `&name=${encodeURIComponent(searchQuery.value)}`;
     if (statusFilter.value) url += `&status=${statusFilter.value}`;
     const data = await api<{ items: Project[]; total: number }>(url);
+    if (request !== listRequest) return;
     list.value = data.items ?? [];
     total.value = data.total ?? 0;
   } catch {
+    if (request !== listRequest) return;
     list.value = [];
+    total.value = 0;
     ElMessage.error('加载项目列表失败');
   } finally {
-    loading.value = false;
+    if (request === listRequest) loading.value = false;
   }
 };
 
@@ -985,6 +1035,8 @@ const loadCategoryOptions = async (request: PaginatedSelectRequest): Promise<Pag
 };
 
 const openCreate = () => {
+  if (!canWriteProjects.value) return;
+  currentProject.value = null;
   editingId.value = null;
   Object.assign(form, defaultForm());
   categoryLabels.value = new Map();
@@ -994,6 +1046,7 @@ const openCreate = () => {
 };
 
 const openEdit = (row: Project) => {
+  currentProject.value = { slug: row.slug, name: row.name };
   editingId.value = row.id;
   const { id, created_at, updated_at, deleted_at, categories, category_ids, ...cleanRow } = row;
   categoryLabels.value = new Map((categories || []).map(category => [
@@ -1010,50 +1063,79 @@ const openEdit = (row: Project) => {
 };
 
 const onDialogOpened = () => {
-  if (!regions.value.length) loadRegions();
-  if (editingId.value) {
-    loadSubData();
-    loadNews();
-    loadCompareConfig();
-    loadProjectOptions();
-  }
+  if (canReadProjects.value && !regions.value.length) loadRegions();
 };
 
-const loadSubData = async () => {
-  if (!editingId.value) return;
+// 抽屉关闭重开会清空请求表，即使仍是同一项目也不能沿用之前的响应。
+let drawerSession = 0;
+const tabLoads = reactive(new Map<ChildTab, TabLoad>());
+const isTabReady = (tab: ChildTab) => tabLoads.get(tab)?.status === 'ready';
+const activeStatus = computed(() => activeTab.value === 'basic' ? undefined : tabLoads.get(activeTab.value)?.status);
+
+const canReadTab = (tab: ChildTab) => {
+  if (tab === 'cases') return canReadCases.value;
+  if (tab === 'testimonials') return canReadTestimonials.value;
+  if (tab === 'news') return canReadPages.value;
+  return canReadProjects.value;
+};
+
+const loadTab = async (tab: ProjectTab, refresh = false) => {
+  const id = editingId.value;
+  if (tab === 'basic' || !id || !drawerVisible.value || !canReadTab(tab)) return;
+  if (!refresh && tabLoads.has(tab)) return;
+  const request = reactive<TabLoad>({ status: 'loading' });
+  tabLoads.set(tab, request);
+  const current = () => tabLoads.get(tab) === request && drawerVisible.value && editingId.value === id && canReadTab(tab);
   const api = useApi();
   try {
-    const [reqs, costs, phases, cases, advs, testimonials] = await Promise.all([
-      api<any[]>(`/admin/projects/${editingId.value}/requirements`),
-      api<any[]>(`/admin/projects/${editingId.value}/cost-items`),
-      api<any[]>(`/admin/projects/${editingId.value}/timeline-phases`),
-      api<CaseItem[]>(`/admin/projects/${editingId.value}/cases`),
-      api<any[]>(`/admin/projects/${editingId.value}/advantages`),
-      api<any[]>(`/admin/projects/${editingId.value}/testimonials`),
-    ]);
-    subData.requirements = reqs ?? [];
-    subData.costItems = costs ?? [];
-    subData.timelinePhases = phases ?? [];
-    subData.cases = cases ?? [];
-    subData.advantages = advs ?? [];
-    subData.testimonials = testimonials ?? [];
+    if (tab === 'compare') {
+      const [fields, config] = await Promise.all([
+        api<CompareField[]>('/admin/compare-fields'),
+        api<CompareConfig | null>(`/admin/projects/${id}/compare-config`),
+      ]);
+      if (!current()) return;
+      compareFields.value = fields ?? [];
+      compareConfig.compare_with = config?.compare_with ?? [];
+      compareConfig.compare_fields = config?.compare_fields ?? [];
+      const slug = currentProject.value?.slug;
+      if (slug && !compareConfig.compare_with.includes(slug)) compareConfig.compare_with.unshift(slug);
+    } else if (tab === 'news') {
+      const data = await api<NewsItem[]>(`/admin/projects/${id}/news`);
+      if (!current()) return;
+      subNews.value = data ?? [];
+    } else {
+      const data = await api<SubState[typeof tab]>(`/admin/projects/${id}/${subPaths[tab]}`);
+      if (!current()) return;
+      subData[tab] = data ?? [];
+    }
+    request.status = 'ready';
   } catch {
-    // best-effort sub-data load
+    if (current()) request.status = 'error';
   }
 };
 
+watch(activeTab, tab => loadTab(tab));
+
 const resetSubData = () => {
-  subData.requirements = [];
-  subData.costItems = [];
-  subData.timelinePhases = [];
-  subData.cases = [];
-  subData.advantages = [];
-  subData.testimonials = [];
+  drawerSession++;
+  saving.value = false;
+  tabLoads.clear();
+  subDialogVisible.value = false;
+  subSaving.value = false;
+  newsDialogVisible.value = false;
+  newsSelected.value = [];
+  subNews.value = [];
+  compareFields.value = [];
+  compareConfig.compare_with = [];
+  compareConfig.compare_fields = [];
+  for (const key of Object.keys(subData) as (keyof SubState)[]) subData[key] = [];
 };
 
 const handleSave = async () => {
+  if (!canWriteProjects.value) return;
+  const session = drawerSession;
   const valid = await formRef.value?.validate().catch(() => false);
-  if (!valid) return;
+  if (!valid || session !== drawerSession || !drawerVisible.value) return;
 
   saving.value = true;
   try {
@@ -1063,24 +1145,22 @@ const handleSave = async () => {
         method: 'PUT',
         body: form,
       });
-      notify.success('更新成功');
     } else {
-      const created = await api<{ id: string }>('/admin/projects', { method: 'POST', body: form });
-      if (created?.id) {
-        editingId.value = String(created.id);
-      }
-      notify.success('创建成功');
+      await api('/admin/projects', { method: 'POST', body: form });
     }
-    drawerVisible.value = false;
     loadList();
+    if (session !== drawerSession) return;
+    notify.success(editingId.value ? '更新成功' : '创建成功');
+    drawerVisible.value = false;
   } catch (e) {
-    notify.error(e, editingId.value ? '更新项目失败' : '创建项目失败');
+    if (session === drawerSession) notify.error(e, editingId.value ? '更新项目失败' : '创建项目失败');
   } finally {
-    saving.value = false;
+    if (session === drawerSession) saving.value = false;
   }
 };
 
 const handleDelete = async (id: string) => {
+  if (!canWriteProjects.value) return;
   try {
     const api = useApi();
     await api(`/admin/projects/${id}`, { method: 'DELETE' });
@@ -1109,6 +1189,7 @@ const openSubDialog = (type: SubType, row?: any) => {
     ElMessage.warning('无权限操作');
     return;
   }
+  for (const key of Object.keys(subForm)) delete subForm[key];
   subType.value = type;
   subEditingId.value = row?.id ?? null;
   if (row) {
@@ -1127,67 +1208,41 @@ const openSubDialog = (type: SubType, row?: any) => {
 const canWriteSubType = (type: SubType) => {
   if (type === 'caseItem') return canWriteCases.value;
   if (type === 'testimonial') return canWriteTestimonials.value;
-  return canWriteProjectChildren.value;
+  return canWriteProjects.value;
 };
 
 const handleSubSave = async () => {
-  if (!editingId.value) {
-    ElMessage.warning('请先保存项目基本信息');
-    return;
-  }
+  if (!editingId.value || !canWriteSubType(subType.value)) return;
+  const session = drawerSession;
+  const tab = subTabs[subType.value];
+  const id = subEditingId.value;
   subSaving.value = true;
   try {
-    const api = useApi();
-    let endpoint = `/admin/projects/${editingId.value}`;
-    if (subType.value === 'requirement') endpoint += '/requirements';
-    else if (subType.value === 'costItem') endpoint += '/cost-items';
-    else if (subType.value === 'caseItem') endpoint += '/cases';
-    else if (subType.value === 'advantage') endpoint += '/advantages';
-    else if (subType.value === 'testimonial') endpoint += '/testimonials';
-    else endpoint += '/timeline-phases';
-
-    if (subEditingId.value) {
-      endpoint += `/${subEditingId.value}`;
-      await api(endpoint, { method: 'PUT', body: subForm });
-    } else {
-      await api(endpoint, { method: 'POST', body: subForm });
-    }
-    notify.success(subEditingId.value ? '更新成功' : '添加成功');
+    const endpoint = `/admin/projects/${editingId.value}/${subPaths[tab]}`;
+    await useApi()(id ? `${endpoint}/${id}` : endpoint, { method: id ? 'PUT' : 'POST', body: subForm });
+    if (session !== drawerSession) return;
+    notify.success(id ? '更新成功' : '添加成功');
     subDialogVisible.value = false;
-    loadSubData();
+    loadTab(tab, true);
   } catch (e) {
-    notify.error(e, '保存失败');
+    if (session === drawerSession) notify.error(e, '保存失败');
   } finally {
-    subSaving.value = false;
+    if (session === drawerSession) subSaving.value = false;
   }
 };
 
 const deleteSubItem = async (type: SubType, id: number) => {
-  if (!editingId.value) return;
+  if (!editingId.value || !canWriteSubType(type)) return;
+  const session = drawerSession;
+  const tab = subTabs[type];
   try {
-    const api = useApi();
-    let endpoint = `/admin/projects/${editingId.value}`;
-    if (type === 'requirement') endpoint += `/requirements/${id}`;
-    else if (type === 'costItem') endpoint += `/cost-items/${id}`;
-    else if (type === 'caseItem') endpoint += `/cases/${id}`;
-    else if (type === 'advantage') endpoint += `/advantages/${id}`;
-    else if (type === 'testimonial') endpoint += `/testimonials/${id}`;
-    else endpoint += `/timeline-phases/${id}`;
-    await api(endpoint, { method: 'DELETE' });
+    await useApi()(`/admin/projects/${editingId.value}/${subPaths[tab]}/${id}`, { method: 'DELETE' });
+    if (session !== drawerSession) return;
     notify.success('已删除');
-    loadSubData();
+    loadTab(tab, true);
   } catch (e) {
-    notify.error(e, '删除失败');
+    if (session === drawerSession) notify.error(e, '删除失败');
   }
-};
-
-const loadNews = async () => {
-  if (!editingId.value) return;
-  try {
-    const api = useApi();
-    const data = await api<NewsItem[]>(`/admin/projects/${editingId.value}/news`);
-    subNews.value = data ?? [];
-  } catch { subNews.value = []; }
 };
 
 /** 打开资讯选择并清空本次待关联的页面。 */
@@ -1224,60 +1279,52 @@ const loadNewsOptions = async (request: PaginatedSelectRequest): Promise<Paginat
 };
 
 const addNewsLinks = async () => {
-  if (!editingId.value || newsSelected.value.length === 0) return;
+  if (!editingId.value || !canWritePages.value || newsSelected.value.length === 0) return;
+  const session = drawerSession;
   try {
     const api = useApi();
     await api(`/admin/projects/${editingId.value}/news`, { method: 'POST', body: { page_ids: newsSelected.value } });
+    if (session !== drawerSession) return;
     notify.success('已关联');
     newsDialogVisible.value = false;
-    loadNews();
-  } catch (e) { notify.error(e, '添加资讯失败'); }
+    loadTab('news', true);
+  } catch (e) {
+    if (session === drawerSession) notify.error(e, '添加资讯失败');
+  }
 };
 
 const removeNewsLink = async (pageId: number) => {
-  if (!editingId.value) return;
+  if (!editingId.value || !canWritePages.value) return;
+  const session = drawerSession;
   try {
     const api = useApi();
     await api(`/admin/projects/${editingId.value}/news/${pageId}`, { method: 'DELETE' });
+    if (session !== drawerSession) return;
     notify.success('已解除关联');
-    loadNews();
-  } catch (e) { notify.error(e, '解除关联失败'); }
+    loadTab('news', true);
+  } catch (e) {
+    if (session === drawerSession) notify.error(e, '解除关联失败');
+  }
 };
 
-const loadCompareConfig = async () => {
-  if (!editingId.value) return;
-  try {
-    const api = useApi();
-    const [fields, cfg] = await Promise.all([
-      api<CompareField[]>('/admin/compare-fields'),
-      api<CompareConfig>(`/admin/projects/${editingId.value}/compare-config`),
-    ]);
-    compareFields.value = fields ?? [];
-    if (cfg) {
-      compareConfig.compare_with = cfg.compare_with ?? [];
-      compareConfig.compare_fields = cfg.compare_fields ?? [];
-    } else {
-      compareConfig.compare_with = [];
-      compareConfig.compare_fields = [];
-    }
-    // Auto-include current project
-    const currentSlug = form.slug || '';
-    if (currentSlug && !compareConfig.compare_with.includes(currentSlug)) {
-      compareConfig.compare_with.unshift(currentSlug);
-    }
-  } catch {}
+const loadProjectOptions = async ({ page, perPage, keyword }: PaginatedSelectRequest): Promise<PaginatedSelectResult<string>> => {
+  const data = await useApi()<{ items: ProjectOption[]; total: number }>('/admin/projects/options', {
+    query: { page, per_page: perPage, name: keyword },
+  });
+  return {
+    items: data.items.map(project => ({ value: project.slug, label: project.name })),
+    total: data.total,
+  };
 };
 
-const loadProjectOptions = async () => {
-  try {
-    const api = useApi();
-    const data = await api<{ items: ProjectOption[] }>('/admin/projects/options?page=1&per_page=500');
-    projectOptions.value = data.items ?? [];
-  } catch { projectOptions.value = []; }
-};
+// 配置只返回 slug，未加载的选项优先从当前项目和列表回显名称。
+const compareLabel = (slug: string) => currentProject.value?.slug === slug
+  ? currentProject.value.name
+  : list.value.find(project => project.slug === slug)?.name || slug;
 
 const saveCompareConfig = async () => {
-  if (!editingId.value) return;
+  if (!editingId.value || !canWriteProjects.value || activeStatus.value !== 'ready') return;
+  const session = drawerSession;
   if (compareConfig.compare_with.length < 2) {
     ElMessage.warning('请至少选择 2 个对比项目');
     return;
@@ -1292,13 +1339,25 @@ const saveCompareConfig = async () => {
         compare_fields: compareConfig.compare_fields,
       },
     });
-    notify.success('项目对比配置已保存');
-  } catch (e) { notify.error(e, '保存对比配置失败'); }
+    if (session === drawerSession) notify.success('项目对比配置已保存');
+  } catch (e) {
+    if (session === drawerSession) notify.error(e, '保存对比配置失败');
+  }
 };
 
+watch(canReadProjects, allowed => {
+  if (allowed) return loadList();
+  listRequest++;
+  list.value = [];
+  total.value = 0;
+  drawerVisible.value = false;
+}, { immediate: true });
 
-onMounted(() => {
-  loadList();
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer);
+  listRequest++;
+  drawerSession++;
+  tabLoads.clear();
 });
 </script>
 

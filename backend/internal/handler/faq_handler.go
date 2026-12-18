@@ -17,7 +17,7 @@ func (h *Handler) ListFAQs(c *gin.Context) {
 		return
 	}
 
-	faqs, total, err := h.svc.FAQ.List(req)
+	faqs, total, err := h.svc.FAQ.ListPublic(req)
 	if err != nil {
 		logging.Logger.Error("failed in ListFAQs", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))

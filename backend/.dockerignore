@@ -1,5 +1,10 @@
 .git
 .env
+.env.*
+uploads
+bin
+bin-server
+*.exe
 *.out
 coverage.out
 __debug_bin

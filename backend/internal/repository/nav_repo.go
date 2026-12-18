@@ -10,6 +10,18 @@ type NavRepo struct {
 	db *gorm.DB
 }
 
+func (r *PublicVersionRepo) NavigationVersion(position string) (PublicVersion, error) {
+	return r.VersionFromQuery(`
+		SELECT CAST(MAX(GREATEST(n.updated_at, COALESCE(c.updated_at, n.updated_at))) AS DATETIME(6)) AS updated_at,
+		       COUNT(*) AS count
+		FROM navigations AS n
+		LEFT JOIN project_categories AS c ON c.id = n.category_id AND n.link_type = 'category'
+		WHERE n.deleted_at IS NULL AND n.status = 1 AND n.display_position IN (?, 'both')
+		  AND (n.link_type <> 'project' OR EXISTS (
+		    SELECT 1 FROM projects p WHERE p.id = n.project_id AND p.status = 1 AND p.deleted_at IS NULL
+		  ))`, position)
+}
+
 func (r *NavRepo) FindAll() ([]model.Navigation, error) {
 	var items []model.Navigation
 	err := r.db.Where("deleted_at IS NULL").Order("sort_order asc, id asc").Find(&items).Error

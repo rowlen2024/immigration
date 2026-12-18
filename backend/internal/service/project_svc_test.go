@@ -18,6 +18,7 @@ type mockProjectRepo struct {
 	findAllFn               func(filter repository.ProjectFilter) ([]model.Project, int64, error)
 	findOptionsFn           func(filter repository.ProjectFilter) ([]repository.ProjectOptionRow, int64, error)
 	findBySlugsFn           func(slugs []string) ([]model.Project, error)
+	findBySlugsLightFn      func(slugs []string) ([]model.Project, error)
 	findByIDsLightFn        func(ids []uint64) ([]model.Project, error)
 	createFn                func(project *model.Project) error
 	updateFn                func(project *model.Project) error
@@ -40,6 +41,10 @@ func (m *mockProjectRepo) FindBySlug(slug string) (*model.Project, error) {
 		return m.findBySlugFn(slug)
 	}
 	return nil, errors.New("not found")
+}
+
+func (m *mockProjectRepo) FindPublishedBySlug(slug string) (*model.Project, error) {
+	return m.FindBySlug(slug)
 }
 
 func (m *mockProjectRepo) FindAll(filter repository.ProjectFilter) ([]model.Project, int64, error) {
@@ -173,7 +178,7 @@ func TestProject_List_Filter(t *testing.T) {
 }
 
 func TestProject_GetBySlug_Success(t *testing.T) {
-	expected := &model.Project{ID: 1, Name: "Test Project", Slug: "test-project"}
+	expected := &model.Project{ID: 1, Name: "Test Project", Slug: "test-project", Status: 1}
 	repo := &mockProjectRepo{
 		findBySlugFn: func(slug string) (*model.Project, error) {
 			if slug == "test-project" {
@@ -191,6 +196,37 @@ func TestProject_GetBySlug_Success(t *testing.T) {
 	}
 	if project.ID != 1 || project.Name != "Test Project" {
 		t.Errorf("unexpected project: %+v", project)
+	}
+}
+
+func TestPublishedComparisonConfig(t *testing.T) {
+	repo := &mockProjectRepo{
+		findBySlugsLightFn: func(slugs []string) ([]model.Project, error) {
+			return []model.Project{
+				{Slug: "one", Status: 1},
+				{Slug: "two", Status: 1},
+				{Slug: "draft", Status: 0},
+			}, nil
+		},
+	}
+	svc := NewProjectService(repo, nil)
+	for _, tc := range []struct {
+		stored string
+		want   string
+	}{
+		{`["two","draft","one","two"]`, `["two","one"]`},
+		{`["two","draft","two"]`, ""},
+		{`["one","missing"]`, ""},
+		{`{"slug":"draft"}`, ""},
+	} {
+		cfg := &model.CompareConfig{CompareWith: []byte(tc.stored)}
+		got, err := svc.publicCompareConfig(cfg)
+		if err != nil || string(cfg.CompareWith) != tc.stored {
+			t.Fatalf("unexpected configuration change or error: %v, %v", cfg, err)
+		}
+		if tc.want == "" && got != nil || tc.want != "" && (got == nil || string(got.CompareWith) != tc.want) {
+			t.Errorf("stored %s: got %v, want %q", tc.stored, got, tc.want)
+		}
 	}
 }
 
@@ -221,8 +257,8 @@ func TestProject_GetBySlug_EmptySlug(t *testing.T) {
 
 func TestProject_Compare_Success(t *testing.T) {
 	expected := []model.Project{
-		{ID: 1, Name: "Project A", Slug: "a"},
-		{ID: 2, Name: "Project B", Slug: "b"},
+		{ID: 1, Name: "Project A", Slug: "a", Status: 1},
+		{ID: 2, Name: "Project B", Slug: "b", Status: 1},
 	}
 
 	repo := &mockProjectRepo{
@@ -563,7 +599,12 @@ func TestProject_Compare_RepoError(t *testing.T) {
 	}
 }
 
-func (m *mockProjectRepo) FindBySlugsLight(slugs []string) ([]model.Project, error) { return nil, nil }
+func (m *mockProjectRepo) FindBySlugsLight(slugs []string) ([]model.Project, error) {
+	if m.findBySlugsLightFn != nil {
+		return m.findBySlugsLightFn(slugs)
+	}
+	return nil, nil
+}
 func (m *mockProjectRepo) FindByIDsLight(ids []uint64) ([]model.Project, error) {
 	if m.findByIDsLightFn != nil {
 		return m.findByIDsLightFn(ids)

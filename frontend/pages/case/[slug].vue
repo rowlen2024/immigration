@@ -93,22 +93,27 @@ const route = useRoute();
 const slug = computed(() => route.params.slug as string);
 const caseDataKey = computed(() => `public:case:${slug.value}`);
 
-usePublicDataFreshness(() => [caseDataKey.value]);
+// 当其他项目撤回时，侧栏按国家补充的相关案例也可能失效。
+usePublicDataFreshness(() => [
+  caseDataKey.value,
+  { versionKey: 'public:cases:list', dataKey: caseDataKey.value },
+]);
 
-onMounted(fetchRelatedCasesIfReady);
+onMounted(fetchRelatedCases);
 
-const { data, pending, error, refresh } = await useFetch<{ data: any }>(
-  () => `/api/v1/cases/${slug.value}`,
+const { data, pending, error } = await useFetch<{ data: any }>(
+  () => `/api/v1/cases/${encodeURIComponent(slug.value)}`,
   { key: caseDataKey },
 );
 
-if (error.value?.statusCode === 404) {
-  throw createError({
-    statusCode: 404,
-    statusMessage: '案例不存在',
-    fatal: true,
-  });
+function caseNotFound() {
+  return createError({ statusCode: 404, statusMessage: 'Case not found', message: '案例不存在', fatal: true });
 }
+
+if (error.value?.statusCode === 404) throw caseNotFound();
+watch(error, (issue) => {
+  if (issue?.statusCode === 404) showError(caseNotFound());
+});
 
 const item = computed(() => data.value?.data ?? null);
 
@@ -207,9 +212,10 @@ useHead(() => {
 const relatedCases = ref<any[]>([])
 
 async function fetchRelatedCases() {
+  const cur = item.value
+  relatedCases.value = []
+  if (!cur) return
   try {
-    const cur = item.value
-    if (!cur) return
     let cases: any[] = []
 
     // 先按项目筛选
@@ -229,15 +235,11 @@ async function fetchRelatedCases() {
     }
 
     // 前端过滤掉当前案例
-    relatedCases.value = cases.filter((c: any) => c.slug !== slug.value)
-  } catch { relatedCases.value = [] }
+    if (cur === item.value) relatedCases.value = cases.filter((c: any) => c.slug !== slug.value)
+  } catch { /* 已清空，过期请求失败时也不覆盖新结果 */ }
 }
 
-function fetchRelatedCasesIfReady() {
-  if (item.value) fetchRelatedCases()
-}
-
-watch(item, (v) => { if (v) fetchRelatedCases() })
+watch(item, fetchRelatedCases)
 </script>
 
 <style scoped>

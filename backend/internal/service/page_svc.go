@@ -24,10 +24,11 @@ func NewPageService(repo repository.PageRepository, navRepo repository.Navigatio
 
 func (s *PageService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	reg.Register("public:pages:list", func(string) (repository.PublicVersion, error) {
-		return tableVersion(s.versionRepo, "pages", "deleted_at IS NULL AND status = ?", "published")
+		return s.versionRepo.PagesVersion(nil)
 	})
 	reg.Register("public:page:", func(key string) (repository.PublicVersion, error) {
-		return tableVersion(s.versionRepo, "pages", "deleted_at IS NULL AND status = ? AND slug = ?", "published", publicSlug(key, "public:page:"))
+		slug := publicSlug(key, "public:page:")
+		return s.versionRepo.PagesVersion(&slug)
 	})
 }
 
@@ -89,7 +90,16 @@ func (s *PageService) GetRelatedBySlug(slug string) ([]dto.RelatedPage, error) {
 
 // List returns pages with optional filtering and pagination.
 func (s *PageService) List(req dto.PageListRequest) ([]model.Page, int64, error) {
+	return s.list(req, false)
+}
+
+func (s *PageService) ListPublic() ([]model.Page, int64, error) {
+	return s.list(dto.PageListRequest{}, true)
+}
+
+func (s *PageService) list(req dto.PageListRequest, public bool) ([]model.Page, int64, error) {
 	pages, total, err := s.repo.FindAll(repository.PageFilter{
+		Public:   public,
 		PageType: req.PageType,
 		Title:    req.Title,
 		Status:   req.Status,

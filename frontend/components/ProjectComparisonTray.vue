@@ -33,7 +33,7 @@
 
 <script setup lang="ts">
 /** 两个浏览页面及卡片共享的项目对比选择状态。 */
-const { selection, isFull, remove, compareTo } = useProjectComparison()
+const { selection, isFull, remove, compareTo } = useCheckedProjectComparison()
 /** 对比栏元素，用于移除项目后恢复键盘焦点。 */
 const tray = ref<HTMLElement | null>(null)
 

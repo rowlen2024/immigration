@@ -924,12 +924,6 @@
   font-family: var(--font-mono);
 }
 
-/* Monospace textarea */
-.monospace-input :deep(textarea) {
-  font-family: var(--font-mono);
-  font-size: 13px;
-}
-
 /* Array input (settings) */
 .array-input {
   flex: 1;

@@ -14,7 +14,6 @@ import (
 	"testing"
 	"time"
 
-	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/model"
 )
 
@@ -47,10 +46,7 @@ func TestTestimonialOptionsSQL(t *testing.T) {
 
 // TestTestimonialOptionsMySQL 验证真实查询返回项目名称，并保留未关联项目的评价。
 func TestTestimonialOptionsMySQL(t *testing.T) {
-	db, err := database.InitMySQL(repositoryTestConfig(t))
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openRepositoryTestDB(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatal(tx.Error)

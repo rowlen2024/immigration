@@ -1,34 +1,28 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"strings"
 )
 
 // ProjectService handles business logic for immigration projects.
 type ProjectService struct {
-	repo              repository.ProjectRepository
-	regionRepo        repository.ProjectRegionRepository
-	categoryRepo      *repository.ProjectCategoryRepo
-	categoryWriter    projectCategoryWriter
-	navRepo           repository.NavigationRepository
-	homeConfigSvc     *HomeConfigService
-	requirementRepo   repository.RequirementRepository
-	costItemRepo      repository.CostItemRepository
-	timelinePhaseRepo repository.TimelinePhaseRepository
-	milestoneRepo     repository.MilestoneRepository
-	advantageRepo     repository.ProjectAdvantageRepository
-	compareConfigRepo repository.CompareConfigRepository
-	caseRepo          repository.CaseRepository
-	testimonialRepo   repository.TestimonialRepository
-	faqRepo           repository.FAQRepository
-	versionRepo       *repository.PublicVersionRepo
+	repo           repository.ProjectRepository
+	regionRepo     repository.ProjectRegionRepository
+	categoryRepo   *repository.ProjectCategoryRepo
+	categoryWriter projectCategoryWriter
+	navRepo        repository.NavigationRepository
+	homeConfigSvc  *HomeConfigService
+	deleteRepos    *repository.Repository
+	versionRepo    *repository.PublicVersionRepo
 }
 
 // NewProjectService creates a new ProjectService with the given dependencies.
@@ -39,7 +33,7 @@ func NewProjectService(repo repository.ProjectRepository, navRepo repository.Nav
 
 func (s *ProjectService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	reg.Register("public:projects:list", func(string) (repository.PublicVersion, error) {
-		return tableVersion(s.versionRepo, "projects", "deleted_at IS NULL")
+		return s.versionRepo.PublishedProjectsVersion()
 	})
 	reg.Register("public:project-regions", s.publicProjectRegionsVersion)
 	reg.Register("public:project:", s.publicProjectVersion)
@@ -64,36 +58,76 @@ func (s *ProjectService) publicCompareVersion(key string) (repository.PublicVers
 }
 
 func (s *ProjectService) publicProjectVersion(key string) (repository.PublicVersion, error) {
-	slug := publicSlug(key, "public:project:")
-	query := `
-SELECT MAX(updated_at) AS updated_at, COUNT(*) AS count FROM (
-  SELECT projects.updated_at AS updated_at FROM projects WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT requirements.updated_at FROM requirements JOIN projects ON projects.id = requirements.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT cost_items.updated_at FROM cost_items JOIN projects ON projects.id = cost_items.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT timeline_phases.updated_at FROM timeline_phases JOIN projects ON projects.id = timeline_phases.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT milestones.updated_at FROM milestones JOIN projects ON projects.id = milestones.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT project_advantages.updated_at FROM project_advantages JOIN projects ON projects.id = project_advantages.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT compare_configs.updated_at FROM compare_configs JOIN projects ON projects.id = compare_configs.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT cases.updated_at FROM cases JOIN projects ON projects.id = cases.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT testimonials.updated_at FROM testimonials JOIN projects ON projects.id = testimonials.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT faqs.updated_at FROM faqs JOIN projects ON projects.id = faqs.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT project_news.created_at FROM project_news JOIN projects ON projects.id = project_news.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL
-  UNION ALL SELECT pages.updated_at FROM pages JOIN project_news ON project_news.page_id = pages.id JOIN projects ON projects.id = project_news.project_id WHERE projects.slug = ? AND projects.deleted_at IS NULL AND pages.deleted_at IS NULL
-) AS versions`
-	return s.versionRepo.VersionFromQuery(query, slug, slug, slug, slug, slug, slug, slug, slug, slug, slug, slug, slug)
+	return s.versionRepo.PublishedProjectVersion(publicSlug(key, "public:project:"))
 }
 
-// GetBySlug returns a project by its slug with all relations preloaded.
+func projectVisible(p *model.Project) bool {
+	return p != nil && p.Status == 1 && !p.DeletedAt.Valid
+}
+
+// Shared with public navigation and homepage links. Keep the underlying
+// historical lookup unrestricted for admin and lead notifications.
+func publishedLinkSlugs(repo repository.ProjectRepository, slugs []string) (map[string]bool, error) {
+	visible := make(map[string]bool)
+	if len(slugs) == 0 {
+		return visible, nil
+	}
+	projects, err := repo.FindBySlugsLight(slugs)
+	if err != nil {
+		return nil, err
+	}
+	for i := range projects {
+		if projectVisible(&projects[i]) {
+			visible[projects[i].Slug] = true
+		}
+	}
+	return visible, nil
+}
+
+// GetBySlug returns a published project without exposing withdrawn comparison targets.
 func (s *ProjectService) GetBySlug(slug string) (*model.Project, error) {
 	if slug == "" {
 		return nil, errors.New("slug is required")
 	}
-	project, err := s.repo.FindBySlug(slug)
+	project, err := s.repo.FindPublishedBySlug(slug)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get project by slug: %w", err)
 	}
+	if !projectVisible(project) {
+		return nil, errors.New("project not found")
+	}
+	project.CompareConfig, err = s.publicCompareConfig(project.CompareConfig)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check comparison targets: %w", err)
+	}
 	project.CoverImageVariants = ResolveImageVariants(project.CoverImage, UploadContextProject)
 	return project, nil
+}
+
+// Preserve configuration order without rewriting the stored list. Duplicate
+// slugs do not count as separate projects for the two-column minimum.
+func (s *ProjectService) publicCompareConfig(cfg *model.CompareConfig) (*model.CompareConfig, error) {
+	var slugs []string
+	if cfg == nil || json.Unmarshal(cfg.CompareWith, &slugs) != nil || len(slugs) < 2 {
+		return nil, nil
+	}
+	visible, err := publishedLinkSlugs(s.repo, slugs)
+	if err != nil {
+		return nil, err
+	}
+	targets := make([]string, 0, len(slugs))
+	for _, slug := range slugs {
+		if visible[slug] {
+			targets = append(targets, slug)
+			delete(visible, slug)
+		}
+	}
+	if len(targets) < 2 {
+		return nil, nil
+	}
+	filtered := *cfg
+	filtered.CompareWith, err = json.Marshal(targets)
+	return &filtered, err
 }
 
 // List returns projects with optional filtering and pagination.
@@ -126,7 +160,13 @@ func (s *ProjectService) Compare(slugs []string) ([]model.Project, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to compare projects: %w", err)
 	}
-	return projects, nil
+	visible := make([]model.Project, 0, len(projects))
+	for i := range projects {
+		if projectVisible(&projects[i]) {
+			visible = append(visible, projects[i])
+		}
+	}
+	return visible, nil
 }
 
 // fieldBuilder maps a compare field key to its label and value extraction function.
@@ -369,130 +409,70 @@ func (s *ProjectService) Delete(id uint64) error {
 		}
 	}
 
-	caseIDs, testimonialIDs := s.preDeleteCleanup(id)
-
-	err := repository.Tx(func(txRepo *repository.Repository) error {
-		if err := cascadeDeleteResources(txRepo, id); err != nil {
+	// Production uses this service's root connection. Standalone callers keep
+	// the legacy transaction entry point and its no-DB fallback.
+	run := repository.Tx
+	if s.deleteRepos != nil {
+		run = s.deleteRepos.Tx
+	}
+	var caseIDs, testimonialIDs []uint64
+	remove := func(repos *repository.Repository) error {
+		if repos == nil {
+			if err := s.repo.DeleteNewsByProjectID(id); err != nil {
+				return err
+			}
+			return s.repo.Delete(id)
+		}
+		if s.homeConfigSvc != nil {
+			cases, _, err := repos.Case.FindAll(repository.CaseFilter{ProjectID: &id})
+			if err != nil {
+				return err
+			}
+			for _, c := range cases {
+				caseIDs = append(caseIDs, c.ID)
+			}
+			testimonials, _, err := repos.Testimonial.FindAll(repository.TestimonialFilter{ProjectID: &id})
+			if err != nil {
+				return err
+			}
+			for _, item := range testimonials {
+				testimonialIDs = append(testimonialIDs, item.ID)
+			}
+		}
+		if err := cascadeDeleteResources(repos, id); err != nil {
 			return err
 		}
-		return txRepo.Project.Delete(id)
-	})
+		return repos.Project.Delete(id)
+	}
+	err := run(remove)
 	if errors.Is(err, repository.ErrTxNotReady) {
-		s.cascadeDeleteProjectResources(id)
-		if err := s.repo.Delete(id); err != nil {
-			return fmt.Errorf("failed to delete project: %w", err)
-		}
-	} else if err != nil {
+		err = remove(s.deleteRepos)
+	}
+	if err != nil {
 		return fmt.Errorf("failed to delete project: %w", err)
 	}
-
 	s.postDeleteHomeConfigCleanup(id, caseIDs, testimonialIDs)
 	return nil
 }
 
-// cascadeDeleteResources deletes all child resources of a project using the
-// given Repository. Any error triggers a rollback in the calling transaction.
 func cascadeDeleteResources(repo *repository.Repository, id uint64) error {
-	if err := repo.Requirement.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.CostItem.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.TimelinePhase.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.Milestone.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.ProjectAdvantage.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.CompareConfig.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.Project.DeleteNewsByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.Case.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.Testimonial.DeleteByProjectID(id); err != nil {
-		return err
-	}
-	if err := repo.FAQ.DeleteByProjectID(id); err != nil {
-		return err
+	for _, remove := range []func(uint64) error{
+		repo.Requirement.DeleteByProjectID,
+		repo.CostItem.DeleteByProjectID,
+		repo.TimelinePhase.DeleteByProjectID,
+		repo.Milestone.DeleteByProjectID,
+		repo.ProjectAdvantage.DeleteByProjectID,
+		repo.CompareConfig.DeleteByProjectID,
+		repo.Project.DeleteNewsByProjectID,
+		repo.Case.DeleteByProjectID,
+		repo.Testimonial.DeleteByProjectID,
+		repo.FAQ.DeleteByProjectID,
+	} {
+		if err := remove(id); err != nil {
+			return err
+		}
 	}
 	return nil
-}
-
-func (s *ProjectService) preDeleteCleanup(id uint64) (caseIDs, testimonialIDs []uint64) {
-	if s.caseRepo != nil {
-		if cases, _, err := s.caseRepo.FindAll(repository.CaseFilter{ProjectID: &id}); err == nil {
-			for _, c := range cases {
-				caseIDs = append(caseIDs, c.ID)
-			}
-		}
-	}
-	if s.testimonialRepo != nil {
-		if testimonials, _, err := s.testimonialRepo.FindAll(repository.TestimonialFilter{ProjectID: &id}); err == nil {
-			for _, t := range testimonials {
-				testimonialIDs = append(testimonialIDs, t.ID)
-			}
-		}
-	}
-	return
-}
-
-func (s *ProjectService) cascadeDeleteProjectResources(id uint64) {
-	if s.requirementRepo != nil {
-		if err := s.requirementRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete requirements failed", "project_id", id, "error", err)
-		}
-	}
-	if s.costItemRepo != nil {
-		if err := s.costItemRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete cost_items failed", "project_id", id, "error", err)
-		}
-	}
-	if s.timelinePhaseRepo != nil {
-		if err := s.timelinePhaseRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete timeline_phases failed", "project_id", id, "error", err)
-		}
-	}
-	if s.milestoneRepo != nil {
-		if err := s.milestoneRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete milestones failed", "project_id", id, "error", err)
-		}
-	}
-	if s.advantageRepo != nil {
-		if err := s.advantageRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete project_advantages failed", "project_id", id, "error", err)
-		}
-	}
-	if s.compareConfigRepo != nil {
-		if err := s.compareConfigRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete compare_config failed", "project_id", id, "error", err)
-		}
-	}
-	if err := s.repo.DeleteNewsByProjectID(id); err != nil {
-		logging.Logger.Warn("cascade delete project_news failed", "project_id", id, "error", err)
-	}
-	if s.caseRepo != nil {
-		if err := s.caseRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete cases failed", "project_id", id, "error", err)
-		}
-	}
-	if s.testimonialRepo != nil {
-		if err := s.testimonialRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete testimonials failed", "project_id", id, "error", err)
-		}
-	}
-	if s.faqRepo != nil {
-		if err := s.faqRepo.DeleteByProjectID(id); err != nil {
-			logging.Logger.Warn("cascade delete faqs failed", "project_id", id, "error", err)
-		}
-	}
 }
 
 func (s *ProjectService) postDeleteHomeConfigCleanup(id uint64, caseIDs, testimonialIDs []uint64) {

@@ -35,7 +35,7 @@ func (r *ProjectRepo) withAssociations(db *gorm.DB, scope preloadScope) *gorm.DB
 
 	if scope == preloadDetail {
 		db = db.
-			Preload("News", sorted).
+			Preload("News", func(db *gorm.DB) *gorm.DB { return publicPages(sorted(db)) }).
 			Preload("CompareConfig").
 			Preload("Testimonials", sorted)
 	}
@@ -51,10 +51,19 @@ func (r *ProjectRepo) FindByID(id uint64) (*model.Project, error) {
 	return &project, nil
 }
 
+// FindBySlug includes drafts for admin slug uniqueness checks.
 func (r *ProjectRepo) FindBySlug(slug string) (*model.Project, error) {
 	var project model.Project
+	if err := r.db.Where("slug = ?", slug).First(&project).Error; err != nil {
+		return nil, err
+	}
+	return &project, nil
+}
+
+func (r *ProjectRepo) FindPublishedBySlug(slug string) (*model.Project, error) {
+	var project model.Project
 	err := r.withAssociations(r.db, preloadDetail).
-		Where("slug = ?", slug).
+		Where("slug = ? AND status = 1", slug).
 		First(&project).Error
 	if err != nil {
 		return nil, err
@@ -121,9 +130,11 @@ func (r *ProjectRepo) FindOptions(filter ProjectFilter) ([]ProjectOptionRow, int
 	return options, total, nil
 }
 
+// FindBySlugs preloads public comparison columns only. Historical lead lookups
+// use the separate, unfiltered FindBySlugsLight query.
 func (r *ProjectRepo) FindBySlugs(slugs []string) ([]model.Project, error) {
 	var projects []model.Project
-	err := r.withAssociations(r.db.Where("slug IN ?", slugs), preloadCompare).
+	err := r.withAssociations(r.db.Where("slug IN ? AND status = 1", slugs), preloadCompare).
 		Find(&projects).Error
 	if err != nil {
 		return nil, err

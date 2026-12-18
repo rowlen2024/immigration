@@ -10,6 +10,10 @@ declare const process: { env: Record<string, string | undefined> }
 export default defineEventHandler(async (event) => {
   const path = event.path
   if (!path.startsWith('/api/')) return
+  // $fetch 仅转发响应体。经 Nitro 访问公开接口时与 Go 的缓存策略保持一致。
+  if (event.method === 'GET' && /^\/api\/v1\/(?!(?:admin|auth|health)(?:\/|\?|$))/.test(path)) {
+    setResponseHeader(event, 'Cache-Control', 'no-store')
+  }
 
   const backend = process.env.BACKEND_URL || 'http://localhost:8080'
   const start = Date.now()

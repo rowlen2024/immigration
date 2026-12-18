@@ -138,7 +138,7 @@
 import type { ImageVariantInfo } from '~/utils/image';
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
 import { prepareRichText, extractSummary, normalizeRoutePath } from '~/utils/richtext'
-import { recommendProjects } from '~/utils/project-recommend'
+import { recommendProjects, type RecommendableProject } from '~/utils/project-recommend'
 import { buildBlogPostingJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
 
 const route = useRoute();
@@ -179,8 +179,6 @@ interface RelatedPagesEnvelope {
   data: RelatedPage[];
 }
 
-usePublicDataFreshness(() => [pageDataKey.value]);
-
 const { data, pending, error: fetchError, refresh } = await useFetch(
   () => `/api/v1/pages/${slug.value}`,
   {
@@ -202,55 +200,57 @@ if (fetchError.value?.statusCode === 404) {
 
 const page = computed(() => data.value || null);
 
-/**
- * 富文本正文渲染前的统一处理。
- * 历史上编辑器允许输出 H1，导致一页多 H1；这里在渲染层兜底降级为 H2，
- * 保证 DOM 层面只有一个 H1（模板输出的页面标题）。
- */
 const richContent = computed(() => prepareRichText(page.value?.content || ''));
 
-/**
- * 相关项目推荐。
- *
- * 数据库里 853 篇文章没有任何一条关联到项目（projects 字段全空），
- * 文章与项目之间缺少双向内链。这里用前端关键词匹配为每篇文章挑出最相关的
- * 几个项目，把文章权重导向项目页，同时让项目页获得更多反向内链。
- */
-const recommendedProjects = ref<Array<{ name: string; slug: string }>>([]);
+const template = computed(() => page.value?.template || 'default');
+const isNewsPage = computed(() => page.value?.page_type === 'news');
+const relatedSlug = computed(() => isNewsPage.value && template.value === 'default' ? slug.value : '');
+const relatedDataKey = computed(() => `public:page:${relatedSlug.value}:related`);
+const projectsKey = 'public:projects:list:related';
 
-// ⚠️ 必须用 /api/v1/projects（完整项目对象），不能用 /api/v1/projects/options。
-//    options 接口只返回 id / slug / name 三个字段，
-//    而推荐算法的打分依赖 tagline / country / target_crowd，
-//    用 options 会让所有候选项目都只能靠 name 匹配，
-//    「香港优才」这类文章会匹配不到「香港身份」类项目。
-const { data: projectOptionsResponse } = await useFetch<{ data?: Array<{ slug: string; name: string; tagline?: string; country?: string; target_crowd?: string }> }>(
-  '/api/v1/projects',
-  // ⚠️ per_page 上限是 100（backend/internal/dto/request.go 的 PaginationRequest：
-  //    `binding:"omitempty,min=1,max=100"`），超过会直接 400。
-  //    传 200 会让整页推荐功能失效。线上项目总数 35，100 足够覆盖。
-  { key: 'public:projects:list:related', query: { status: '1', page: 1, per_page: 100 } },
-);
+usePublicDataFreshness(() => [
+  pageDataKey.value,
+  { versionKey: 'public:projects:list', dataKey: projectsKey },
+  ...(relatedSlug.value ? [
+    { versionKey: 'public:pages:list', dataKey: relatedDataKey.value },
+    { versionKey: pageDataKey.value, dataKey: relatedDataKey.value },
+  ] : []),
+]);
 
-watch(
-  [page, projectOptionsResponse],
-  ([currentPage, options]) => {
-    if (!currentPage || !options?.data?.length) {
-      recommendedProjects.value = [];
-      return;
+// 相关文章与推荐候选并行加载。响应式键隔离不同文章，接管时复用 SSR 结果。
+const [{ data: candidates }, { data: relatedResponse }] = await Promise.all([
+  useAsyncData(projectsKey, async (_app, { signal }) => {
+    const items: RecommendableProject[] = [];
+    const perPage = 100;
+    for (let current = 1; ; current++) {
+      const result = await $fetch<{ data?: RecommendableProject[]; pagination?: { total: number } }>('/api/v1/projects', {
+        query: { status: '1', page: current, per_page: perPage }, signal,
+      });
+      const rows = result?.data ?? [];
+      // 轻量 options 缺少推荐算法依赖的字段。只把打分所需字段放进 payload。
+      for (const { name, slug, tagline, country, target_crowd } of rows) {
+        items.push({ name, slug, tagline, country, target_crowd });
+      }
+      if (!rows.length || current * perPage >= (result?.pagination?.total ?? 0)) break;
     }
-    const articleText = [
-      currentPage.title,
-      ...(currentPage.tags ?? []),
-      extractSummary(currentPage.content ?? '', 600),
-    ].join(' ');
+    return items;
+  }),
+  useAsyncData(relatedDataKey, async (_app, { signal }) => {
+    const currentSlug = relatedSlug.value;
+    if (!currentSlug) return [];
+    const result = await $fetch<RelatedPagesEnvelope>('/api/v1/related-pages', {
+      query: { slug: currentSlug }, signal,
+    });
+    return result?.data?.slice(0, 4) ?? [];
+  }),
+]);
 
-    recommendedProjects.value = recommendProjects(articleText, options.data, 3).map(p => ({
-      name: p.name,
-      slug: p.slug,
-    }));
-  },
-  { immediate: true },
-);
+const relatedPages = computed(() => relatedResponse.value ?? []);
+const recommendedProjects = computed(() => {
+  if (!page.value || !candidates.value?.length) return [];
+  const text = [page.value.title, ...(page.value.tags ?? []), extractSummary(page.value.content ?? '', 600)].join(' ');
+  return recommendProjects(text, candidates.value, 3).map(({ name, slug }) => ({ name, slug }));
+});
 
 /** 仅在取得真实 CMS 标题后生成页面路径。 */
 const breadcrumbs = computed(() => {
@@ -262,24 +262,6 @@ const breadcrumbs = computed(() => {
     { label: title, href: route.path },
   ];
 });
-
-const template = computed(() => page.value?.template || 'default');
-const isNewsPage = computed(() => page.value?.page_type === 'news');
-
-const relatedDataKey = computed(() => `public:page:${slug.value}:related`);
-const { data: relatedResponse } = await useFetch<RelatedPagesEnvelope>(
-  () => `/api/v1/related-pages?slug=${encodeURIComponent(String(slug.value))}`,
-  {
-    key: relatedDataKey,
-    // 只有资讯页才请求相关文章（与主干一致）：
-    // 后端 FindRelatedBySlug 里有 page_type = 'news' 的硬条件，
-    // 普通 CMS 页面去请求只会拿到 404，白白多一次失败请求并拖慢首屏。
-    immediate: isNewsPage.value && template.value === 'default',
-    watch: false,
-  },
-);
-
-const relatedPages = computed(() => relatedResponse.value?.data?.slice(0, 4) ?? []);
 
 /**
  * 文章关联项目：后台手动关联优先，没有则用关键词匹配推荐补齐。
@@ -295,35 +277,6 @@ const linkedProjects = computed(() => {
 
   return [...manual, ...recommended].slice(0, 4);
 });
-
-let relatedRequestToken = 0;
-watch(
-  [slug, template, isNewsPage],
-  async ([currentSlug, currentTemplate, currentIsNews]) => {
-    if (!import.meta.client) return;
-    const requestToken = ++relatedRequestToken;
-    relatedResponse.value = null;
-    if (currentTemplate !== 'default') return;
-    // 只有资讯页才请求相关文章。
-    // 后端 FindRelatedBySlug 里有 page_type = 'news' 的硬条件，
-    // 普通 CMS 页面去请求只会拿到 404，白白多一次失败请求。
-    if (!currentIsNews) return;
-    try {
-      const response = await $fetch<RelatedPagesEnvelope>(
-        `/api/v1/related-pages?slug=${encodeURIComponent(String(currentSlug))}`,
-      );
-      if (
-        requestToken !== relatedRequestToken
-        || slug.value !== currentSlug
-        || template.value !== currentTemplate
-      ) return;
-      relatedResponse.value = response;
-    } catch {
-      // Related content is supplementary and must not block the article.
-    }
-  },
-  { immediate: true },
-);
 
 const readingMinutes = computed(() => {
   const plainText = (page.value?.content || '')

@@ -28,7 +28,7 @@ func (h *Handler) ListCases(c *gin.Context) {
 		return
 	}
 
-	cases, total, err := h.svc.Case.List(req)
+	cases, total, err := h.svc.Case.ListPublic(req)
 	if err != nil {
 		logging.Logger.Error("failed in ListCases", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))

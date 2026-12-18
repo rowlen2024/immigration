@@ -11,6 +11,14 @@ type HomeConfigRepo struct {
 	db *gorm.DB
 }
 
+func (r *PublicVersionRepo) FeaturedCasesVersion(ids []uint64) (PublicVersion, error) {
+	return r.publicAssociationVersion("cases", " AND c.id IN ?", ids)
+}
+
+func (r *PublicVersionRepo) FeaturedTestimonialsVersion(ids []uint64) (PublicVersion, error) {
+	return r.publicAssociationVersion("testimonials", " AND c.id IN ?", ids)
+}
+
 func (r *HomeConfigRepo) FindByKey(key string) (*model.HomeConfig, error) {
 	var cfg model.HomeConfig
 	err := r.db.Where("config_key = ?", key).First(&cfg).Error

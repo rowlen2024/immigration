@@ -74,6 +74,7 @@ type ProjectOptionRow struct {
 type ProjectRepository interface {
 	FindByID(id uint64) (*model.Project, error)
 	FindBySlug(slug string) (*model.Project, error)
+	FindPublishedBySlug(slug string) (*model.Project, error)
 	FindAll(filter ProjectFilter) ([]model.Project, int64, error)
 	FindOptions(filter ProjectFilter) ([]ProjectOptionRow, int64, error)
 	FindBySlugs(slugs []string) ([]model.Project, error)
@@ -100,6 +101,7 @@ type ProjectRegionRepository interface {
 
 // FAQQueryParams holds optional filters for FAQ queries.
 type FAQQueryParams struct {
+	Public    bool
 	ProjectID *uint64
 	IsGlobal  *bool
 	Search    string
@@ -121,6 +123,7 @@ type FAQRepository interface {
 
 // PageFilter holds optional query conditions for page list queries.
 type PageFilter struct {
+	Public   bool
 	PageType string
 	Title    string
 	Status   string
@@ -188,6 +191,7 @@ type NavigationRepository interface {
 
 // CaseFilter holds optional filters for case queries.
 type CaseFilter struct {
+	Public      bool
 	ProjectID   *uint64
 	CountryFrom string
 	Name        string
@@ -267,6 +271,7 @@ type MilestoneRepository interface {
 
 // TestimonialFilter holds optional filters for testimonial queries.
 type TestimonialFilter struct {
+	Public    bool
 	ProjectID *uint64
 	Nickname  string
 	Rating    *uint8

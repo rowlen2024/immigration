@@ -120,16 +120,6 @@
 <script setup lang="ts">
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
 
-interface ProjectOption {
-  slug: string
-  name: string
-}
-
-interface ProjectOptionsResponse {
-  data: ProjectOption[] | null
-  pagination?: { total: number }
-}
-
 interface ComparisonData {
   projects: Array<{ slug: string; title: string }>
   rows: Array<{ label: string; values: string[]; items?: (string[] | null)[] }>
@@ -152,30 +142,15 @@ const canCompare = computed(() => Boolean(selectedA.value && selectedB.value && 
 const requestSlugs = computed(() => canCompare.value ? [selectedA.value, selectedB.value].sort() : [])
 const compareKey = computed(() => `public:compare:${requestSlugs.value.join(':')}`)
 const optionsKey = 'public:project-options:comparison'
-const initialCompareKey = canCompare.value && (import.meta.server || useNuxtApp().isHydrating)
-  ? compareKey.value
-  : ''
 
 usePublicDataFreshness(() => [
   { versionKey: 'public:projects:list', dataKey: optionsKey },
-  // 手动选择会直接请求新结果，只对首屏 SSR 数据做版本复查。
-  ...(compareKey.value === initialCompareKey ? [initialCompareKey] : []),
+  // 通过站内导航或手动切换的组合也需要在项目撤回后失效。
+  ...(canCompare.value ? [compareKey.value] : []),
 ])
 
 const { data: projectOptions, pending: optionsPending, error: optionsError, refresh: refreshOptions } =
-  useAsyncData(optionsKey, async (_app, { signal }) => {
-    const projects: ProjectOption[] = []
-    const perPage = 500
-    for (let page = 1; ; page++) {
-      const { data, pagination } = await $fetch<ProjectOptionsResponse>('/api/v1/projects/options', {
-        query: { page, per_page: perPage },
-        signal,
-      })
-      if (!data?.length) return projects
-      projects.push(...data)
-      if (!pagination || page * perPage >= pagination.total) return projects
-    }
-  })
+  useAsyncData(optionsKey, (_app, { signal }) => fetchComparisonOptions(signal))
 
 const { data: result, pending, error, refresh: refreshComparison } =
   useAsyncData<{ data: ComparisonData | null }>(compareKey, (_app, { signal }) => {

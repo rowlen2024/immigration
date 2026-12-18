@@ -36,7 +36,11 @@ go run ./cmd/server generate-variants --help
 go run ./cmd/server generate-variants
 ```
 
-使用容器时，在[部署指南](../DEPLOY.md)定义的 Bash 会话中执行 `mygo_compose exec backend /app/server generate-variants` 即可。
+使用[镜像版部署](../DEPLOY.md)时，在服务器部署目录执行以下命令。
+
+```bash
+docker compose -f docker-compose.deploy.yml exec backend /app/server generate-variants
+```
 
 [命令](../backend/cmd/server/generate.go) 从项目、案例、页面、律师、评价的图片字段以及部分富文本和首页配置中查找引用。只处理本地存在的文件，按文件名去重。它不会遍历整个媒体库。首页配置里的引用依靠文本解析，需单独抽查轮播、二维码等图片。
 
@@ -46,4 +50,8 @@ go run ./cmd/server generate-variants
 
 `GET /api/v1/admin/media/unused` 需要 `media:read`，返回按已知引用位置扫描出的候选项。确认后用 `POST /api/v1/admin/media/cleanup` 提交非空 `ids` 数组，检查 `data.deleted` 和 `data.failed`。批量清理和单项 `DELETE /api/v1/admin/media/:id` 均需 `media:write`。
 
-**删除前再次核对引用。** [清理逻辑](../backend/internal/service/media_svc.go) 按提交的 ID 操作，不会重新判断是否仍未使用。主文件、已登记的变体和数据库记录分步删除，发生错误时可能只完成部分操作。
+**批量清理会重新扫描。** [媒体服务](../backend/internal/service/media_svc.go)在预览和提交时分别读取项目封面、案例照片与正文、页面封面与正文、律师照片、评价头像、首页与站点配置、导航链接。主文件和已登记变体只要有一项被引用，或多条媒体记录共用文件，该媒体就不会进入清理候选。任一来源查询失败会终止本次扫描，清理不会开始。提交时已被引用或已不存在的 ID 计入 `data.failed`。单项删除仍是显式删除，不做闲置判定。
+
+[文件删除](../backend/internal/service/media_files.go)逐条处理。先将现有文件移入同一上传目录下的临时子目录 `.cleanup-*`，删除数据库记录成功后才移除暂存文件。暂存或数据库写入失败时尝试还原该条记录的文件。进程意外退出或文件系统故障可能遗留暂存文件，应结合服务日志和数据库记录核对后恢复或清理。
+
+批量提交只在开始时复查一次，未锁定其他业务的内容编辑操作。清理期间避免同时编辑这些内容。站外引用、未写入数据库的编辑内容和模板中硬编码的路径不在扫描范围内。

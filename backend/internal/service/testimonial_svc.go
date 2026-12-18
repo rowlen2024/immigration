@@ -18,12 +18,21 @@ type TestimonialService struct {
 
 func (s *TestimonialService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	reg.Register("public:testimonials:list", func(string) (repository.PublicVersion, error) {
-		return tableVersion(s.versionRepo, "testimonials", "deleted_at IS NULL")
+		return s.versionRepo.TestimonialsVersion()
 	})
 }
 
 func (s *TestimonialService) List(req dto.TestimonialListRequest) ([]model.Testimonial, int64, error) {
+	return s.list(req, false)
+}
+
+func (s *TestimonialService) ListPublic(req dto.TestimonialListRequest) ([]model.Testimonial, int64, error) {
+	return s.list(req, true)
+}
+
+func (s *TestimonialService) list(req dto.TestimonialListRequest, public bool) ([]model.Testimonial, int64, error) {
 	items, total, err := s.repo.FindAll(repository.TestimonialFilter{
+		Public:    public,
 		ProjectID: req.ProjectID,
 		Nickname:  req.Nickname,
 		Rating:    req.Rating,

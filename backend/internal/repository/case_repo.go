@@ -22,7 +22,7 @@ func (r *CaseRepo) FindByID(id uint64) (*model.Case, error) {
 
 func (r *CaseRepo) FindBySlug(slug string) (*model.Case, error) {
 	var c model.Case
-	err := r.db.Preload("Project").Where("slug = ?", slug).First(&c).Error
+	err := r.db.Where(publicProjectAssociation).Preload("Project", "status = 1").Where("slug = ?", slug).First(&c).Error
 	if err != nil {
 		return nil, err
 	}
@@ -42,7 +42,12 @@ func (r *CaseRepo) FindAll(filter CaseFilter) ([]model.Case, int64, error) {
 	var cases []model.Case
 	var total int64
 
-	q := r.db.Model(&model.Case{}).Preload("Project")
+	q := r.db.Model(&model.Case{})
+	if filter.Public {
+		q = q.Where(publicProjectAssociation).Preload("Project", "status = 1")
+	} else {
+		q = q.Preload("Project")
+	}
 	if filter.ProjectID != nil {
 		q = q.Where("project_id = ?", *filter.ProjectID)
 	}

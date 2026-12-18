@@ -392,9 +392,8 @@ const error = computed(() => ({
 
 // Override slides from API if available
 function applyHomeConfigSlides(value: unknown) {
-  if (!value) return
-  const config = value as Record<string, unknown>;
-  const data = config.data as Record<string, unknown> | undefined;
+  const config = value as Record<string, unknown> | null;
+  const data = config?.data as Record<string, unknown> | undefined;
   if (data && Array.isArray(data.hero_slides)) {
     heroSlides.value = (data.hero_slides as ApiHeroSlide[]).map((s) => ({
       title: s.title || '',
@@ -405,7 +404,10 @@ function applyHomeConfigSlides(value: unknown) {
       gradient: s.gradient || '',
       project_slug: s.project_slug || '',
     }));
+  } else {
+    heroSlides.value = [];
   }
+  if (currentSlide.value >= heroSlides.value.length) currentSlide.value = 0;
 }
 watch(homeConfig, applyHomeConfigSlides, { immediate: true })
 
@@ -671,7 +673,7 @@ const resetAutoPlay = () => {
   // 没有轮播数据时不启动定时器（避免对空数组取模得到 NaN）。
   if (!heroSlides.value.length) return;
   autoTimer = setInterval(() => {
-    currentSlide.value = (currentSlide.value + 1) % heroSlides.value.length;
+    if (heroSlides.value.length) currentSlide.value = (currentSlide.value + 1) % heroSlides.value.length;
   }, 5000);
 };
 

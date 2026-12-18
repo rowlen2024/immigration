@@ -13,7 +13,7 @@ import (
 )
 
 func (h *Handler) ListPages(c *gin.Context) {
-	pages, _, err := h.svc.Page.List(dto.PageListRequest{Status: "published"})
+	pages, _, err := h.svc.Page.ListPublic()
 	if err != nil {
 		logging.Logger.Error("failed in ListPages", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))

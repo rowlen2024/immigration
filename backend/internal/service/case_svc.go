@@ -24,10 +24,10 @@ func NewCaseService(repo repository.CaseRepository, homeConfigSvc *HomeConfigSer
 
 func (s *CaseService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	reg.Register("public:cases:list", func(string) (repository.PublicVersion, error) {
-		return tableVersion(s.versionRepo, "cases", "deleted_at IS NULL")
+		return s.versionRepo.CasesVersion()
 	})
 	reg.Register("public:case:", func(key string) (repository.PublicVersion, error) {
-		return tableVersion(s.versionRepo, "cases", "deleted_at IS NULL AND slug = ?", publicSlug(key, "public:case:"))
+		return s.versionRepo.CaseVersion(publicSlug(key, "public:case:"))
 	})
 }
 
@@ -44,7 +44,16 @@ func (s *CaseService) GetBySlug(slug string) (*model.Case, error) {
 }
 
 func (s *CaseService) List(req dto.CaseListRequest) ([]model.Case, int64, error) {
+	return s.list(req, false)
+}
+
+func (s *CaseService) ListPublic(req dto.CaseListRequest) ([]model.Case, int64, error) {
+	return s.list(req, true)
+}
+
+func (s *CaseService) list(req dto.CaseListRequest, public bool) ([]model.Case, int64, error) {
 	cases, total, err := s.repo.FindAll(repository.CaseFilter{
+		Public:      public,
 		ProjectID:   req.ProjectID,
 		CountryFrom: req.CountryFrom,
 		Name:        req.Name,

@@ -3,30 +3,13 @@ package database
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
-	"gorm.io/driver/mysql"
-	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/testdb"
 )
 
 func TestProjectRegionMigration(t *testing.T) {
-	dsn := os.Getenv("MIGRATION_TEST_DSN")
-	if dsn == "" {
-		t.Skip("未设置 MIGRATION_TEST_DSN，跳过迁移集成测试")
-	}
-
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
-	if err != nil {
-		t.Fatalf("连接迁移测试数据库失败: %v", err)
-	}
-	var databaseName string
-	if err := db.Raw("SELECT DATABASE()").Scan(&databaseName).Error; err != nil {
-		t.Fatalf("获取测试数据库名称失败: %v", err)
-	}
-	if !strings.HasSuffix(databaseName, "_migration_test") {
-		t.Fatalf("迁移测试只能连接名称以 _migration_test 结尾的数据库，当前为 %q", databaseName)
-	}
+	db := testdb.Open(t, testdb.Migration)
 
 	run := func(sql string) {
 		t.Helper()

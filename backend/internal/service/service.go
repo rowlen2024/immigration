@@ -1,7 +1,6 @@
 package service
 
 import (
-	"reflect"
 	"strconv"
 	"time"
 
@@ -58,6 +57,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 			lawyerRepo:      repo.Lawyer,
 			testimonialRepo: repo.Testimonial,
 			homeConfigRepo:  repo.HomeConfig,
+			navRepo:         repo.Nav,
 		},
 		Nav:           &NavService{repo: repo.Nav, projectRepo: repo.Project, pageRepo: repo.Page, categoryRepo: repo.ProjectCategory},
 		Search:        &SearchService{faqRepo: repo.FAQ, pageRepo: repo.Page},
@@ -81,16 +81,8 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 	// Wire projectRepo into LeadService for preloading project names
 	svc.Lead.projectRepo = repo.Project
 
-	// Post-wire cascade delete dependencies into ProjectService
-	svc.Project.requirementRepo = repo.Requirement
-	svc.Project.costItemRepo = repo.CostItem
-	svc.Project.timelinePhaseRepo = repo.TimelinePhase
-	svc.Project.milestoneRepo = repo.Milestone
-	svc.Project.advantageRepo = repo.ProjectAdvantage
-	svc.Project.compareConfigRepo = repo.CompareConfig
-	svc.Project.caseRepo = repo.Case
-	svc.Project.testimonialRepo = repo.Testimonial
-	svc.Project.faqRepo = repo.FAQ
+	svc.Project.deleteRepos = repo
+	svc.User.transaction = repo.Tx
 	svc.Project.regionRepo = repo.Project
 	svc.Project.categoryRepo = repo.ProjectCategory
 	svc.Project.versionRepo = repo.PublicVersion
@@ -108,15 +100,11 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 }
 
 func registerPublicVersionRegistrars(svc *Service) {
-	v := reflect.ValueOf(svc).Elem()
-	t := v.Type()
-	for i := 0; i < v.NumField(); i++ {
-		if t.Field(i).PkgPath != "" || t.Field(i).Name == "PublicVersion" {
-			continue
-		}
-		if registrar, ok := v.Field(i).Interface().(PublicVersionRegistrar); ok {
-			registrar.RegisterPublicVersions(svc.PublicVersion.registry)
-		}
+	for _, registrar := range []PublicVersionRegistrar{
+		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,
+		svc.Lawyer, svc.HomeConfig, svc.Nav, svc.Testimonial,
+	} {
+		registrar.RegisterPublicVersions(svc.PublicVersion.registry)
 	}
 }
 

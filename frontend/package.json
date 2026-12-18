@@ -6,12 +6,12 @@
     "dev": "nuxt dev",
     "build": "nuxt build",
     "generate": "nuxt generate",
-    "preview": "nuxt preview"
+    "preview": "nuxt preview",
+    "typecheck": "nuxt typecheck"
   },
   "dependencies": {
     "@element-plus/nuxt": "^1.0.0",
     "@nuxtjs/sitemap": "^8.2.1",
-    "@pinia/nuxt": "^0.5.0",
     "@tiptap/extension-code-block-lowlight": "3.22.5",
     "@tiptap/extension-color": "3.22.5",
     "@tiptap/extension-blockquote": "3.22.5",
@@ -41,17 +41,21 @@
     "@tiptap/extension-floating-menu": "3.22.5",
     "@tiptap/extensions": "3.22.5",
     "@tiptap/vue-3": "3.22.5",
-    "bcryptjs": "^3.0.3",
     "element-plus": "^2.8.0",
     "lowlight": "^3.3.0",
-    "nuxt": "^3.21.6",
-    "pinia": "^2.2.0",
+    "nuxt": "4.7.1",
     "pinyin-pro": "^3.28.1",
-    "vue": "^3.5.0"
+    "vue": "^3.5.0",
+    "vue-router": "5.7.5"
   },
   "devDependencies": {
+    "playwright-core": "1.66.1",
     "sass": "^1.78.0",
     "sharp": "^0.34.5",
-    "typescript": "^5.5.0"
+    "typescript": "6.0.3",
+    "vue-tsc": "3.4.3"
+  },
+  "engines": {
+    "node": "^22.22.3 || ^24.15.0 || >=26.0.0"
   }
 }

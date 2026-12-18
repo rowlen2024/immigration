@@ -1,13 +1,17 @@
 package service
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
+	"html"
+	"io"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
+	"sync"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
@@ -23,6 +27,8 @@ type MediaService struct {
 	lawyerRepo      repository.LawyerRepository
 	testimonialRepo repository.TestimonialRepository
 	homeConfigRepo  repository.HomeConfigRepository
+	navRepo         repository.NavigationRepository
+	deleteMu        sync.Mutex
 }
 
 // List returns paginated media entries.
@@ -55,203 +61,176 @@ func (s *MediaService) Upload(media *model.Media) (*model.Media, error) {
 	return media, nil
 }
 
-// Delete removes a media entry by ID, including its physical files and variants.
+// Delete preserves the explicit single-record delete action, even for linked media.
 func (s *MediaService) Delete(id uint64) error {
 	if id == 0 {
 		return errors.New("media id is required")
 	}
+	s.deleteMu.Lock()
+	defer s.deleteMu.Unlock()
 
 	m, err := s.repo.FindByID(id)
 	if err != nil {
 		return fmt.Errorf("media not found: %w", err)
 	}
+	return deleteMediaFiles(*m, s.repo.Delete)
+}
 
-	filesToDelete := make(map[string]bool)
-	if m.Filename != "" {
-		filesToDelete[m.Filename] = true
+// Imported filenames may contain spaces, commas or parentheses. These are
+// ambiguous in srcset, CSS and plain text, so check every plausible end
+// against registered names instead of cutting at the first separator.
+var uploadPath = regexp.MustCompile(`/uploads/([^<>?#/\\]+)`)
+
+func (s *MediaService) markReferencedFiles(refs map[string]bool) error {
+	maxEncodedLen := 0
+	for name := range refs {
+		maxEncodedLen = max(maxEncodedLen, 3*len(name)) // each byte may be escaped as %XX
 	}
-	if m.Variants != nil {
-		var v map[string]string
-		if err := json.Unmarshal(m.Variants, &v); err == nil {
-			for _, url := range v {
-				name := filepath.Base(url)
-				if name != "" {
-					filesToDelete[name] = true
+	add := func(value string) {
+		for _, match := range uploadPath.FindAllStringSubmatch(html.UnescapeString(value), -1) {
+			path := match[1]
+			for end := 1; end <= min(len(path), maxEncodedLen); end++ {
+				if end < len(path) && strings.IndexByte("\"' \t\r\n\f,()", path[end]) < 0 {
+					continue
+				}
+				name, err := url.PathUnescape(path[:end])
+				if err != nil {
+					name = path[:end]
+				}
+				if _, known := refs[name]; known {
+					refs[name] = true
 				}
 			}
 		}
 	}
-	for name := range filesToDelete {
-		filePath := filepath.Join("./uploads", name)
-		if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("failed to delete file %s: %w", name, err)
+
+	// Any failed source makes the entire unused list unreliable.
+	for _, source := range []struct {
+		name string
+		load func() ([]string, error)
+	}{
+		{"projects.cover_image", s.projectRepo.FindAllCoverImages},
+		{"cases.photo_url", s.caseRepo.FindAllPhotoURLs},
+		{"pages.cover_image", s.pageRepo.FindAllCoverImages},
+		{"lawyers.photo_url", s.lawyerRepo.FindAllPhotoURLs},
+		{"testimonials.avatar_url", s.testimonialRepo.FindAllAvatarURLs},
+		{"cases.content", s.caseRepo.FindAllContents},
+		{"pages.content", s.pageRepo.FindAllContents},
+	} {
+		values, err := source.load()
+		if err != nil {
+			return fmt.Errorf("scan %s: %w", source.name, err)
+		}
+		for _, value := range values {
+			add(value)
 		}
 	}
 
-	if err := s.repo.Delete(id); err != nil {
-		return fmt.Errorf("failed to delete media: %w", err)
+	if s.navRepo != nil {
+		items, err := s.navRepo.FindAll()
+		if err != nil {
+			return fmt.Errorf("scan navigation links: %w", err)
+		}
+		for _, item := range items {
+			if item.Link != nil {
+				add(*item.Link)
+			}
+		}
+	}
+
+	values, err := s.homeConfigRepo.FindAllConfigValues()
+	if err != nil {
+		return fmt.Errorf("scan home config: %w", err)
+	}
+	for _, raw := range values {
+		// Decode escaped slashes and strings embedded in nested site settings.
+		if !json.Valid(raw) {
+			return errors.New("invalid home config JSON")
+		}
+		decoder := json.NewDecoder(bytes.NewReader(raw))
+		for {
+			token, err := decoder.Token()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				return fmt.Errorf("decode home config: %w", err)
+			}
+			if value, ok := token.(string); ok {
+				add(value)
+			}
+		}
 	}
 	return nil
 }
 
-var imgSrcRegex = regexp.MustCompile(`<img[^>]*\s+src\s*=\s*["']([^"']*)["'][^>]*>`)
-
-var uploadURLRegex = regexp.MustCompile(`(?:https?://[^/"'\s,}]+)?(/uploads/[^"'\s,}]+)`)
-
-// FindUnused returns non-deleted media records whose URL is not referenced anywhere.
+// FindUnused returns non-deleted media whose original and registered variants are all unused.
 func (s *MediaService) FindUnused() ([]model.Media, error) {
-	mediaList, _, err := s.repo.FindAll(repository.MediaFilter{})
+	media, _, err := s.repo.FindAll(repository.MediaFilter{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to list media: %w", err)
 	}
-	if len(mediaList) == 0 {
-		return nil, nil
+	unused := make([]model.Media, 0)
+	if len(media) == 0 {
+		return unused, nil
 	}
 
-	referenced := make(map[string]bool)
-	s.collectColumnURLs(referenced)
-	s.collectRichTextURLs(referenced)
-	s.collectHomeConfigURLs(referenced)
-
-	var unused []model.Media
-	for _, m := range mediaList {
-		url := m.URL
-		if !referenced[url] {
-			unused = append(unused, m)
+	// Legacy rows can share a file. Keep both records out of automatic cleanup.
+	files := make([][]string, len(media))
+	refs := make(map[string]bool)
+	for i, item := range media {
+		names, err := mediaFilenames(item)
+		if err != nil {
+			return nil, fmt.Errorf("scan media %d: %w", item.ID, err)
+		}
+		files[i] = names
+		for _, name := range names {
+			_, shared := refs[name]
+			refs[name] = shared
+		}
+	}
+	if err := s.markReferencedFiles(refs); err != nil {
+		return nil, err
+	}
+	for i, names := range files {
+		if !slices.ContainsFunc(names, func(name string) bool { return refs[name] }) {
+			unused = append(unused, media[i])
 		}
 	}
 	return unused, nil
 }
 
-func (s *MediaService) collectColumnURLs(refs map[string]bool) {
-	addURL := func(u string) {
-		u = strings.TrimSpace(u)
-		if u != "" {
-			refs[u] = true
-		}
-	}
-	if urls, err := s.projectRepo.FindAllCoverImages(); err == nil {
-		for _, u := range urls {
-			addURL(u)
-		}
-	}
-	if urls, err := s.caseRepo.FindAllPhotoURLs(); err == nil {
-		for _, u := range urls {
-			addURL(u)
-		}
-	}
-	if urls, err := s.pageRepo.FindAllCoverImages(); err == nil {
-		for _, u := range urls {
-			addURL(u)
-		}
-	}
-	if urls, err := s.lawyerRepo.FindAllPhotoURLs(); err == nil {
-		for _, u := range urls {
-			addURL(u)
-		}
-	}
-	if urls, err := s.testimonialRepo.FindAllAvatarURLs(); err == nil {
-		for _, u := range urls {
-			addURL(u)
-		}
-	}
-}
-
-func (s *MediaService) collectRichTextURLs(refs map[string]bool) {
-	addMatches := func(content string) {
-		matches := imgSrcRegex.FindAllStringSubmatch(content, -1)
-		for _, m := range matches {
-			if len(m) > 1 {
-				u := strings.TrimSpace(m[1])
-				if u != "" {
-					refs[u] = true
-				}
-			}
-		}
-	}
-	if contents, err := s.caseRepo.FindAllContents(); err == nil {
-		for _, c := range contents {
-			addMatches(c)
-		}
-	}
-	if contents, err := s.pageRepo.FindAllContents(); err == nil {
-		for _, c := range contents {
-			addMatches(c)
-		}
-	}
-}
-
-func (s *MediaService) collectHomeConfigURLs(refs map[string]bool) {
-	values, err := s.homeConfigRepo.FindAllConfigValues()
-	if err != nil {
-		return
-	}
-	for _, raw := range values {
-		s.extractUploadURLs(string(raw), refs)
-	}
-}
-
-func (s *MediaService) extractUploadURLs(content string, refs map[string]bool) {
-	matches := uploadURLRegex.FindAllStringSubmatch(content, -1)
-	for _, m := range matches {
-		if len(m) > 1 && m[1] != "" {
-			refs[m[1]] = true
-		}
-	}
-}
-
-// CleanupUnused deletes the specified media DB records and their physical files.
-// Returns the number successfully deleted and a list of failures.
+// CleanupUnused rechecks the submitted IDs against a fresh scan, independent of the preview.
 func (s *MediaService) CleanupUnused(ids []uint64) (int, []string, error) {
 	if len(ids) == 0 {
 		return 0, nil, nil
 	}
+	s.deleteMu.Lock()
+	defer s.deleteMu.Unlock()
+
+	unused, err := s.FindUnused()
+	if err != nil {
+		return 0, nil, err
+	}
+	candidates := make(map[uint64]model.Media, len(unused))
+	for _, item := range unused {
+		candidates[item.ID] = item
+	}
 
 	var deleted int
 	var failed []string
-
 	for _, id := range ids {
-		m, err := s.repo.FindByID(id)
-		if err != nil {
-			failed = append(failed, fmt.Sprintf("id=%d: not found", id))
+		item, ok := candidates[id]
+		if !ok {
+			failed = append(failed, fmt.Sprintf("id=%d: 媒体不存在或仍被引用", id))
 			continue
 		}
-
-		// Delete physical files: original + variants
-		filesToDelete := make(map[string]bool)
-		if m.Filename != "" {
-			filesToDelete[m.Filename] = true
-		}
-		if m.Variants != nil {
-			var v map[string]string
-			if err := json.Unmarshal(m.Variants, &v); err == nil {
-				for _, url := range v {
-					name := filepath.Base(url)
-					if name != "" {
-						filesToDelete[name] = true
-					}
-				}
-			}
-		}
-		var delErr error
-		for name := range filesToDelete {
-			filePath := filepath.Join("./uploads", name)
-			if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {
-				delErr = err
-				break
-			}
-		}
-		if delErr != nil && !os.IsNotExist(delErr) {
-			failed = append(failed, fmt.Sprintf("%s: %v", m.Filename, delErr))
-			continue
-		}
-
-		if err := s.repo.DeleteByIDPermanently(id); err != nil {
-			failed = append(failed, fmt.Sprintf("%s: %v", m.Filename, err))
+		delete(candidates, id)
+		if err := deleteMediaFiles(item, s.repo.DeleteByIDPermanently); err != nil {
+			failed = append(failed, fmt.Sprintf("id=%d: %v", id, err))
 			continue
 		}
 		deleted++
 	}
-
 	return deleted, failed, nil
 }

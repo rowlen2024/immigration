@@ -1,85 +1,19 @@
 # SEO 优化上线部署清单
 
-> 面向站主 / 运维。分支：`feature/seo-optimization-northstarvisa`
-> 结论：**不能只合并代码就上线**，还有 3 个必须手动完成的步骤（见「二」）。
->
-> 本清单已对齐仓库主干的 [DEPLOY.md](DEPLOY.md)（站主 2026-12-17 整理的版本）。
-> 命令以 `DEPLOY.md` 的 `mygo_compose` 封装为准，容器名已按实际 compose 文件校正。
+本清单补充[部署指南](../DEPLOY.md)，用于从 SEO 改造前的版本首次升级。已完成的清洗、导入和文案修订不应在日常发布时重复执行。下文的历史数据量、镜像与证书信息只作核对参考。
 
-> 🚨 **先看这条：SSL 证书 2026-12-24 到期，只剩 7 天。**
-> 线上实测：`notAfter=Dec 24 23:59:59 2026 GMT`（DigiCert 签发）。
-> 证书过期会直接导致全站 HTTPS 不可用，比本次全部 SEO 改动加起来更严重。
-> **请先处理证书，再做本次上线。** 详见「三、证书与配置挂载」。
+下文的 `docker compose` 命令在服务器的镜像版部署目录执行，目录中应有 `.env`、`docker-compose.deploy.yml` 和存放证书及私钥的 `cert/`。
 
----
+**使用 Git 更新部署目录时**，首次同步取消跟踪 `.env` 的版本前，将现有 `.env` 备份到仓库外的受限目录。更新后检查文件是否仍在，若缺失则从备份恢复，核实配置后再执行部署命令。
 
-## 一、代码部署
+## 一、部署顺序
 
-### 方式 A：镜像仓库部署（当前 `docker-compose.deploy.yml` 用的方式）
+1. 从确定的提交构建镜像，指定唯一 `RELEASE_TAG`，记录新旧镜像摘要。按[部署指南](../DEPLOY.md)核对实际 MySQL 版本和卷、证书挂载、后台 HTTPS、SMTP 与 SSR 代理。
+2. **首次启动新版后端或执行任何 SQL 之前**，暂停写入，备份数据库和上传目录，在隔离环境验证可以恢复。当前后端默认启动时会执行迁移。
+3. 优先按主指南单独执行 `./server migrate` 和 `./server migrate --check`。确认 `000032` 类目 FAQ 和 `000033` 媒体变体列已就绪，分别核对结构与数据。
+4. 根据下文核对需要导入的内容，审核变更范围后再执行。核验服务、SSR 和站点地图，确认无误后恢复流量。
 
-这个 compose 文件用的是**预构建镜像**（`image: .../immigration/frontend:latest`），
-**不是**源码构建。所以合并代码后，必须有人重新构建并推送三个镜像，否则拉到的还是旧镜像。
-
-```bash
-# 1. 拉取分支
-git fetch origin && git checkout feature/seo-optimization-northstarvisa
-
-# 2. 登录 ACR（必须！否则连基础镜像都拉不到）
-#    三个 Dockerfile 的基础镜像都在站主的阿里云 ACR 私有仓库：
-#      .../immigration/node:22-alpine
-#      .../immigration/golang:1.25-alpine
-#      .../immigration/alpine:3.21
-#    未登录时报错：
-#      pull access denied: insufficient_scope: authorization failed
-docker login --username=<阿里云账号> registry.cn-shenzhen.personal.cr.aliyuncs.com
-
-# 3. 构建三个镜像（frontend 构建吃内存，建议 4GB+）
-docker build -t $NS/immigration/frontend:latest ./frontend
-docker build -t $NS/immigration/backend:latest  ./backend
-docker build -t $NS/immigration/nginx:latest    ./nginx
-
-# 4. 推送（同一仓库，同样需要已登录）
-docker push $NS/immigration/frontend:latest
-docker push $NS/immigration/backend:latest
-docker push $NS/immigration/nginx:latest
-
-# 5. 服务器上拉取并重启
-cd /opt/mygo
-mygo_compose pull
-mygo_compose up -d mysql backend frontend
-mygo_compose up -d nginx
-```
-
-> ⚠️ **构建时 Go 依赖可能拉不动**：`proxy.golang.org` 在国内不稳定，
-> 超时会报 `dial tcp ...:443: i/o timeout`。若遇到，改用国内代理：
-> ```bash
-> cd backend && GOPROXY=https://goproxy.cn,direct go mod download
-> ```
-> 或在 Dockerfile 的 `RUN go mod download` 前加上该环境变量。
-
-> ⚠️ **前端镜像 tag 是 `latest` 但基础镜像 tag 是 floating（`node:22-alpine`）**。
-> 如果 ACR 里缓存了旧的 base layer，Docker 可能不会重新拉取依赖，
-> 导致 `package-lock.json` 变化没生效。本次前端**没有**新增依赖，风险低；
-> 但如果以后加了依赖，需要 `docker build --no-cache` 或手动清 layer。
-
-### 方式 B：服务器上直接构建
-
-按 `DEPLOY.md` 的说明，把 `mygo_compose` 封装里的主文件换成 `docker-compose.yml`，
-然后在仓库根目录用 `mygo_compose pull mysql` 和 `mygo_compose build` 代替整组拉取。
-
-> ⚠️ 源码版**缺少前端 SSR 所需的 `BACKEND_URL`**。用源码版时必须在
-> `compose.runtime.yml` 的 `services` 下加：
-> ```yaml
->   frontend:
->     environment:
->       BACKEND_URL: "http://backend:8080"
-> ```
-> 否则 `frontend/server/middleware/api-proxy.ts` 会去访问前端容器自身的 `localhost:8080`。
-> 镜像版已配置此项，不受影响。
-
----
-
-## 二、必须手动做的 3 件事（不做则优化不完整）
+## 二、首次升级的内容和代理检查
 
 ### 1. 执行存量内容清洗 SQL —— **必做**
 
@@ -100,10 +34,14 @@ mygo_compose up -d nginx
 
 ```bash
 # 先备份（必做）
-mygo_compose exec -T mysql sh -ec \
+docker compose -f docker-compose.deploy.yml exec -T mysql sh -ec \
   'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump --single-transaction --no-tablespaces -u "$MYSQL_USER" "$MYSQL_DATABASE"' \
   > backup_$(date +%F).sql
+```
 
+确认备份成功后，再单独执行清洗。
+
+```bash
 # 再执行清洗（用 mysqldump 出来的库名替换实际库名）
 docker exec -i immigration-mysql mysql -u root -p$PASS immigration < scripts/sql/seo-content-cleanup.sql
 ```
@@ -216,23 +154,11 @@ python3 scripts/seo-content-verify.py
 > （正文以 `<h2>标题` 结尾、后面没有 `</h2>`）——
 > 这类残缺在浏览器里看不出来，但会影响页面大纲与无障碍阅读。
 
-### 1.5 执行数据库迁移 —— **必做**
+### 1.5 核对迁移与 FAQ 字段
 
-本轮新增一条迁移：`000032_add_project_category_guide_questions`
-（给 `project_categories` 加 `guide_questions` JSON 列，
-用于存放类目页的 FAQ 问答）。
+先按[部署指南](../DEPLOY.md)完成备份和迁移，用 `./server migrate --check` 校验记录及关键列。若检查失败，先排查工作目录、数据库和镜像版本，按主指南补齐迁移。单独导入某个 SQL 文件不会登记迁移记录。
 
-部署流程本身会跑 `RunMigrations`，正常情况下无需手动干预。
-**但如果站主的部署流程没有自动执行迁移**，需要手动补：
-
-```bash
-docker exec -i immigration-mysql mysql -u root -p$PASS immigration \
-  < backend/database/migrations/000032_add_project_category_guide_questions.up.sql
-```
-
-> 回滚脚本：同目录的 `000032_add_project_category_guide_questions.down.sql`。
->
-> 该迁移是幂等的 —— 重复执行会先检测列是否已存在，不会报「重复列」错误。
+`000032_add_project_category_guide_questions.up.sql` 为 `project_categories` 增加 `guide_questions` JSON 列。该列存在只代表表结构已就绪，首次升级还需检查下一节所列的类目 FAQ 是否已回填。
 
 ### 1.6 导入项目类目 FAQ 存量数据 —— **必做**
 
@@ -356,35 +282,32 @@ hero_title      = 北极星移民｜深圳海外身份规划与全球资产配�
 ```bash
 docker build -t $NS/immigration/nginx:latest ./nginx
 docker push $NS/immigration/nginx:latest
+```
 
-# 启动前先验配置语法（能挡住绝大多数低级错误）
-mygo_compose run --rm --no-deps nginx nginx -t
+在服务器部署目录检查配置语法，通过后启动 Nginx。
 
-mygo_compose up -d nginx
+```bash
+docker compose -f docker-compose.deploy.yml run --rm --no-deps nginx nginx -t
+
+docker compose -f docker-compose.deploy.yml up -d nginx
 ```
 
 > 前提：已 `docker login` 到 ACR（见第一节步骤 2），否则拉不到 nginx 基础镜像。
 
-> 如果沿用正在运行的 nginx 容器、只是更新了挂载的配置或证书，
-> 执行 `mygo_compose exec nginx nginx -s reload` 即可，不需要重建容器。
+如果运行中的 Nginx 已挂载同一个 `cert/` 目录，只替换了证书或私钥，检查通过后重载即可。首次添加挂载时需执行上面的 `up -d nginx` 更新容器。
+
+```bash
+docker compose -f docker-compose.deploy.yml exec nginx nginx -t &&
+  docker compose -f docker-compose.deploy.yml exec nginx nginx -s reload
+```
 
 ---
 
 ## 三、证书与配置挂载
 
-### 🚨 SSL 证书 7 天后到期 —— 优先处理
+### 核对证书有效期
 
-线上实测：
-
-```
-subject = /C=CN/ST=广东省/L=深圳市/O=深圳福瑞特出入境信息咨询有限公司/CN=northstarvisa.com
-issuer  = DigiCert GeoTrust G2 TLS CN RSA4096 SHA256 2022 CA1
-notBefore = Jun  9 00:00:00 2026 GMT
-notAfter  = Dec 24 23:59:59 2026 GMT
-```
-
-**2026-12-24 到期，只剩 7 天。** 建议用 acme.sh 申请自动续期，
-按 `DEPLOY.md` 的证书章节把新证书链和私钥放进部署目录的 `cert/`：
+曾记录的证书到期时间为 2026-12-24 23:59:59 GMT。上线前以实际对外服务及挂载证书的有效期和 SAN 为准。续期可使用已有流程，以下为 acme.sh 示例。
 
 ```bash
 # 签发（用 acme.sh 的 nginx 模式，或站主现有流程）
@@ -400,33 +323,28 @@ acme.sh --install-cert -d northstarvisa.com \
 > `northstarvisa.com.pem` + `northstarvisa.com.key`。
 > **两个域名都要在证书的 SAN 里**，否则 `www` 会报证书不匹配。
 
-续期后重载：
+续期后在部署目录检查证书和配置，通过后重载 Nginx。
 
 ```bash
-mygo_compose exec nginx nginx -s reload
+docker compose -f docker-compose.deploy.yml exec nginx nginx -t &&
+  docker compose -f docker-compose.deploy.yml exec nginx nginx -s reload
 ```
 
-### 证书挂载路径（已验证，无需改动）
+### 证书挂载路径
 
-nginx 镜像**只复制配置文件，不含证书**（`nginx/Dockerfile` 只有一行 `COPY nginx.conf`），
-两个主 compose 文件也都**没有**挂载证书。证书靠部署目录里的 `compose.runtime.yml` 挂载：
-
-```yaml
-services:
-  nginx:
-    volumes:
-      - ./cert:/etc/ssl/cert:ro
-```
-
-路径与 `nginx/nginx.conf` 里的一致，可以对上：
+[Nginx 镜像](../nginx/Dockerfile)只复制配置文件。镜像版 [docker-compose.deploy.yml](../docker-compose.deploy.yml) 和源码版 [docker-compose.yml](../docker-compose.yml) 均在 `nginx` 服务下直接将主配置文件旁的 `cert/` 目录只读挂载到容器。证书链和私钥的文件名须与 [nginx.conf](../nginx/nginx.conf) 一致。
 
 | 位置 | 值 |
 |---|---|
 | `nginx.conf` 的 `ssl_certificate` | `/etc/ssl/cert/northstarvisa.com.pem` |
 | `nginx.conf` 的 `ssl_certificate_key` | `/etc/ssl/cert/northstarvisa.com.key` |
-| 宿主机 `compose.runtime.yml` 挂载 | `./cert` → `/etc/ssl/cert:ro` |
+| 两份主配置的 `nginx.volumes` | `./cert:/etc/ssl/cert:ro` |
 
-→ **站主现有环境已配好，本次无需改动。** 缺证书时 nginx 会启动失败。
+每次发布前在部署目录检查证书挂载和配置语法。
+
+```bash
+docker compose -f docker-compose.deploy.yml run --rm --no-deps nginx nginx -t
+```
 
 ### 关于本次改动的 nginx 配置
 
@@ -452,31 +370,11 @@ nginx: configuration file /etc/nginx/nginx.conf test is successful
 
 ---
 
-## 四、代码之外「不需要」做的事
+## 四、交接检查
 
-| 项目 | 是否需要 | 说明 |
-|---|---|---|
-| 数据库结构迁移 | ❌ 不需要 | 本次无新增 migration，后端启动时自动跑既有 migration（`root.go` 里依次执行 `*.up.sql` + GORM `AutoMigrate`） |
-| 前端依赖安装 | ❌ 不需要 | `package.json` 未变更 |
-| 后端依赖变更 | ❌ 不需要 | `go.mod` 改动只是 `go mod tidy` 提升依赖层级，依赖版本未变，`go.sum` 无需更新 |
-| 环境变量 / `.env` | ❌ 不需要 | 本次未新增任何运行时配置读取 |
-| 反向代理额外配置 | ❌ 不需要 | Nginx 改动全在仓库内的 `nginx/nginx.conf` |
-| 证书挂载调整 | ❌ 不需要 | 站主现有的 `compose.runtime.yml` 已按 `/etc/ssl/cert` 挂载，与本次配置一致 |
-| 百度推送 token | ⚠️ 可选 | `scripts/baidu-push.mjs` 是手动工具，需要时才用 |
-
-> 百度推送脚本的**退出码是有意义的**：
-> 推送失败（HTTP 状态非 200 / 业务 `error_code` 非 0 / token 失效 / 响应非 JSON）
-> 一律返回退出码 1，成功才返回 0。
-> 所以可以直接挂到定时任务或 CI 里 —— token 掉了会立刻暴露，
-> 不会像以前那样「失败也返回 0」而无人察觉。
->
-> ```bash
-> node scripts/baidu-push.mjs <token>            # 推送全站 sitemap
-> node scripts/baidu-push.mjs <token> --limit 200 # 分批推送
-> node scripts/baidu-push.mjs <token> --url <单条URL>
-> ```
-
----
+- 记录完整提交号与镜像摘要。Go 1.27.5、Nuxt 4 及锁文件变更均需重建。先运行 `node scripts/check.mjs --install --build`。
+- 核对已登记的完整迁移文件名和内容回填结果。迁移成功不会自动执行 `scripts/sql/` 下的运营脚本。
+- 区分已配置、明确清空和未配置的类目 FAQ。以当前运营数据为准。
 
 ## 五、上线后验证（10 分钟）
 
@@ -521,27 +419,16 @@ curl -s https://www.northstarvisa.com/pages/<某篇文章slug> | grep -o 'href="
 # 期望：无输出
 ```
 
-也可以用仓库里自带的体检脚本（需本地起服务）：
+仓库可在构建后运行 `node scripts/test-ssr.mjs`，用模拟数据核对首屏、站点地图、下架类目、缓存和对比。该检查不访问线上。内部的 `seo-audit.mjs` 和 `seo-linkcheck.mjs` 不随仓库交付，站点验收使用上方实际 URL 检查。
 
-```bash
-node scripts/seo-audit.mjs      # SEO 体检
-node scripts/seo-linkcheck.mjs  # 内链体检
-```
 
 ---
 
 ## 六、回滚
 
-本次是纯代码 + 数据清洗，无 schema 变更，出问题好回滚。
+### 6.1 应用回滚
 
-### 6.1 代码回滚（首选，零数据风险）
-
-```bash
-mygo_compose pull && mygo_compose up -d   # 用旧 tag 重启
-# 或 git 回退到 main 后重新构建
-```
-
-代码回滚不影响任何数据，**优先走这一步**。
+本次包含表结构变更。核对旧应用对新增列的兼容性后，恢复旧的 `RELEASE_TAG` 和对应摘要，再按主部署指南重新发布。保留已写入的 FAQ 与媒体变体，避免直接删除列。MySQL 版本切换必须使用兼容的数据卷和恢复计划。
 
 ### 6.2 数据回滚（仅在必要时，且必须限定范围）
 
@@ -578,10 +465,7 @@ docker exec -i immigration-mysql mysql -u root -p$PASS immigration \
 
 ## 七、注意事项
 
-1. **`.env` 仍在版本控制内**（历史遗留）。本轮未动它，因为移除会影响现网部署读环境变量。
-   建议后续单独处理，不要混在本次 SEO 上线里。
-   > 站主新版 `DEPLOY.md` 已明确要求「生产密钥不要写入受 Git 跟踪的根目录 `.env`」，
-   > 这件事本来就该做，可以和本次上线分开安排。
+1. **保留服务器部署目录的 `.env`**。Git 已忽略根目录的 `.env`，发布时不要用示例文件覆盖线上配置。
 
 2. **本次改动已验证**：前端构建通过、Go 测试 9/9 package 全绿、
    nginx 配置实测 `nginx -t` 通过、本地全栈用线上 853 篇真实数据实测

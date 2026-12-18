@@ -34,19 +34,12 @@ const resolveFreshnessEntries = (keys: PublicFreshnessKeys): FreshnessEntry[] =>
   return Array.from(new Map(entries.map((item) => [`${item.versionKey}:${item.dataKey}`, item])).values())
 }
 
-const hasNuxtPayloadData = (nuxtApp: ReturnType<typeof useNuxtApp>, dataKey: string) => {
-  const payloadData = nuxtApp.payload?.data as Record<string, unknown> | undefined
-  const staticData = nuxtApp.static?.data as Record<string, unknown> | undefined
-
-  return Object.prototype.hasOwnProperty.call(payloadData || {}, dataKey)
-    || Object.prototype.hasOwnProperty.call(staticData || {}, dataKey)
-}
-
 const scheduleFreshnessCheck = (
-  nuxtApp: ReturnType<typeof useNuxtApp>,
+  initialKeys: ReadonlySet<string>,
   entries: FreshnessEntry[],
   routeKey: string,
   force: boolean,
+  resumed: boolean,
   versions: Ref<Record<string, string>>,
   refreshing: Ref<Record<string, boolean>>,
   checked: Ref<Record<string, number>>,
@@ -55,7 +48,7 @@ const scheduleFreshnessCheck = (
   for (const entry of entries) {
     const checkKey = `${routeKey}:${entry.versionKey}:${entry.dataKey}`
     const lastCheckedAt = checked.value[checkKey] || 0
-    if (!force && now - lastCheckedAt < CHECK_DEDUPE_MS) continue
+    if (!force && !resumed && now - lastCheckedAt < CHECK_DEDUPE_MS) continue
     pendingEntries.set(`${entry.versionKey}:${entry.dataKey}`, entry)
     checked.value[checkKey] = now
   }
@@ -64,14 +57,14 @@ const scheduleFreshnessCheck = (
 
   flushTimer = setTimeout(() => {
     flushTimer = null
-    inflight = flushFreshnessQueue(nuxtApp, force, versions, refreshing).finally(() => {
+    inflight = flushFreshnessQueue(initialKeys, force, versions, refreshing).finally(() => {
       inflight = null
     })
   }, 0)
 }
 
 const flushFreshnessQueue = async (
-  nuxtApp: ReturnType<typeof useNuxtApp>,
+  initialKeys: ReadonlySet<string>,
   force: boolean,
   versions: Ref<Record<string, string>>,
   refreshing: Ref<Record<string, boolean>>,
@@ -96,7 +89,7 @@ const flushFreshnessQueue = async (
         const previous = versions.value[entry.versionKey]
         return force
           || (previous !== undefined && previous !== next)
-          || (previous === undefined && hasNuxtPayloadData(nuxtApp, entry.dataKey))
+          || (previous === undefined && initialKeys.has(entry.dataKey))
       })
       .map((entry) => entry.dataKey)
 
@@ -126,48 +119,66 @@ export const usePublicDataFreshness = (keys: PublicFreshnessKeys) => {
   const checked = useState<Record<string, number>>('public-data-checked', () => ({}))
 
   if (import.meta.server) {
-    onServerPrefetch(async () => {
-      const entries = resolveFreshnessEntries(keys)
-      const versionKeys = Array.from(new Set(entries.map((entry) => entry.versionKey)))
-      const missingKeys = versionKeys.filter((key) => !versions.value[key])
-      if (missingKeys.length === 0) return
-
-      try {
-        const response = await $fetch<PublicVersionsResponse>('/api/v1/public-versions', {
-          query: { keys: missingKeys.join(',') },
-        })
-        const freshVersions = response?.data || {}
-        for (const key of missingKeys) {
-          if (freshVersions[key]) versions.value[key] = freshVersions[key]
+    // Layout and page components register independently. Keep their keys on
+    // this request only and populate the initial versions before serialization.
+    const context = nuxtApp.ssrContext?.event.context
+    if (!context) return
+    let keysForRequest: Set<string> | undefined = context.mygoVersionKeys
+    if (!keysForRequest) {
+      const batch = new Set<string>()
+      context.mygoVersionKeys = keysForRequest = batch
+      nuxtApp.hook('app:rendered', async () => {
+        const missing = [...batch].filter(key => !versions.value[key])
+        if (!missing.length) return
+        try {
+          const response = await $fetch<PublicVersionsResponse>('/api/v1/public-versions', {
+            query: { keys: missing.join(',') },
+          })
+          for (const key of missing) {
+            const value = response?.data?.[key]
+            if (value) versions.value[key] = value
+          }
+        } catch {
+          // A missing baseline is retried on the client without breaking SSR.
         }
-      } catch {
-        // Freshness baselines should never break SSR rendering.
-      }
-    })
+      })
+    }
+    for (const entry of resolveFreshnessEntries(keys)) keysForRequest.add(entry.versionKey)
     return
   }
 
-  const check = () => {
+  // 版本基线缺失时仅重取初始 SSR 数据。客户端导航刚加载的结果也会写入
+  // payload.data，不能依据异步检查返回时的 payload 判断数据来自 SSR。
+  const initialKeys = useState('public-ssr-keys', () =>
+    new Set(nuxtApp.isHydrating ? Object.keys(nuxtApp.payload.data) : []),
+  )
+  const check = (resumed = false) => {
     const entries = resolveFreshnessEntries(keys)
     if (entries.length === 0) return
-    scheduleFreshnessCheck(nuxtApp, entries, route.fullPath, route.query.fresh === '1', versions, refreshing, checked)
+    scheduleFreshnessCheck(initialKeys.value, entries, route.fullPath, route.query.fresh === '1', resumed, versions, refreshing, checked)
   }
 
-  const handleFocus = () => check()
+  // 页面切回时即使刚刚检查过，也重新验证发布状态。只有版本变化才刷新数据。
+  const handleFocus = () => check(true)
   const handleVisibilityChange = () => {
-    if (document.visibilityState === 'visible') check()
+    if (document.visibilityState === 'visible') check(true)
+  }
+  const handlePageShow = (event: PageTransitionEvent) => {
+    if (event.persisted) check(true)
   }
 
   onMounted(() => {
     check()
     window.addEventListener('focus', handleFocus)
+    window.addEventListener('pageshow', handlePageShow)
     document.addEventListener('visibilitychange', handleVisibilityChange)
   })
 
   onUnmounted(() => {
     window.removeEventListener('focus', handleFocus)
+    window.removeEventListener('pageshow', handlePageShow)
     document.removeEventListener('visibilitychange', handleVisibilityChange)
   })
-  watch(() => resolveFreshnessEntries(keys).map((entry) => `${entry.versionKey}:${entry.dataKey}`).join(','), check)
-  watch(() => route.fullPath, check)
+  watch(() => resolveFreshnessEntries(keys).map((entry) => `${entry.versionKey}:${entry.dataKey}`).join(','), () => check())
+  watch(() => route.fullPath, () => check())
 }

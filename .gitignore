@@ -38,6 +38,9 @@
 /scripts/seo-linkcheck.mjs
 /scripts/seo-nofollow-audit.py
 
-# Production environment
+# Local and production configuration
+/.env
 .env.production
+/cert/
+/backups/
 D:/mygo/src/immigration-worktrees/

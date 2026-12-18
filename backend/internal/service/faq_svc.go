@@ -23,11 +23,7 @@ func NewFAQService(repo repository.FAQRepository) *FAQService {
 
 func (s *FAQService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	resolver := func(string) (repository.PublicVersion, error) {
-		return s.versionRepo.VersionFromQuery(`
-SELECT MAX(updated_at) AS updated_at, COUNT(*) AS count FROM (
-  SELECT faqs.updated_at AS updated_at FROM faqs
-  UNION ALL SELECT projects.updated_at FROM projects INNER JOIN faqs ON faqs.project_id = projects.id WHERE projects.deleted_at IS NULL
-) AS versions`)
+		return s.versionRepo.FAQsVersion()
 	}
 	reg.Register("public:faqs:list", resolver)
 	reg.Register("public:faqs:projects", resolver)
@@ -35,7 +31,16 @@ SELECT MAX(updated_at) AS updated_at, COUNT(*) AS count FROM (
 
 // List returns FAQs with optional filtering and pagination.
 func (s *FAQService) List(req dto.FAQListRequest) ([]dto.FAQResponse, int64, error) {
+	return s.list(req, false)
+}
+
+func (s *FAQService) ListPublic(req dto.FAQListRequest) ([]dto.FAQResponse, int64, error) {
+	return s.list(req, true)
+}
+
+func (s *FAQService) list(req dto.FAQListRequest, public bool) ([]dto.FAQResponse, int64, error) {
 	results, total, err := s.repo.FindAll(repository.FAQQueryParams{
+		Public:    public,
 		ProjectID: req.ProjectID,
 		IsGlobal:  req.IsGlobal,
 		Search:    req.Search,

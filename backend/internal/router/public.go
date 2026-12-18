@@ -11,10 +11,13 @@ import (
 
 func registerPublicRoutes(api *gin.RouterGroup, h *handler.Handler) {
 	api.GET("/health", h.Health)
-	api.GET("/public-versions", h.PublicVersions)
-
 	api.POST("/leads", middleware.RateLimit(10, time.Minute), h.CreateLead)
 
+	// 项目下架后，公开数据和版本检查都必须重新取数。独立分组不影响后台。
+	api = api.Group("", func(c *gin.Context) {
+		c.Header("Cache-Control", "no-store")
+	})
+	api.GET("/public-versions", h.PublicVersions)
 	api.GET("/projects", h.ListProjects)
 	api.GET("/projects/options", h.ListProjectOptions)
 	api.GET("/projects/compare", h.CompareProjects)

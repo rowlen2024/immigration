@@ -4,8 +4,24 @@ import (
 	"testing"
 	"time"
 
+	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/repository"
 )
+
+func TestPublicVersionRegistration(t *testing.T) {
+	svc := New(&repository.Repository{}, &config.Config{})
+	for _, prefix := range []string{
+		"public:projects:list", "public:project-regions", "public:project:", "public:compare:",
+		"public:project-categories:list", "public:project-categories:detail:",
+		"public:faqs:list", "public:faqs:projects", "public:cases:list", "public:case:",
+		"public:pages:list", "public:page:", "public:lawyers:list", "public:testimonials:list",
+		"public:site-config", "public:home", "public:navigation:",
+	} {
+		if svc.PublicVersion.registry.resolvers[prefix] == nil {
+			t.Errorf("缺少公开数据版本注册 %q", prefix)
+		}
+	}
+}
 
 func TestPublicVersionRegistryResolve(t *testing.T) {
 	reg := NewPublicVersionRegistry()

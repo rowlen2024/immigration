@@ -45,6 +45,9 @@ func (m *handlerMockProjectRepo) FindBySlug(slug string) (*model.Project, error)
 	}
 	return nil, errors.New("not found")
 }
+func (m *handlerMockProjectRepo) FindPublishedBySlug(slug string) (*model.Project, error) {
+	return m.FindBySlug(slug)
+}
 func (m *handlerMockProjectRepo) FindAll(filter repository.ProjectFilter) ([]model.Project, int64, error) {
 	if m.findAll != nil {
 		return m.findAll(filter)
@@ -122,8 +125,8 @@ func TestProjectHandler_ListProjects(t *testing.T) {
 				t.Errorf("expected pagination 1/10, got %d/%d", filter.Page, filter.PerPage)
 			}
 			return []model.Project{
-				{ID: 1, Name: "Project A", Slug: "project-a"},
-				{ID: 2, Name: "Project B", Slug: "project-b"},
+				{ID: 1, Name: "Project A", Slug: "project-a", Status: 1},
+				{ID: 2, Name: "Project B", Slug: "project-b", Status: 1},
 			}, 2, nil
 		},
 	}
@@ -167,7 +170,7 @@ func TestProjectHandler_ListProjects_InvalidPagination(t *testing.T) {
 func TestProjectHandler_GetProject_Success(t *testing.T) {
 	mockRepo := &handlerMockProjectRepo{
 		findBySlug: func(slug string) (*model.Project, error) {
-			return &model.Project{ID: 1, Name: "Test Project", Slug: slug}, nil
+			return &model.Project{ID: 1, Name: "Test Project", Slug: slug, Status: 1}, nil
 		},
 	}
 
@@ -232,8 +235,8 @@ func TestProjectHandler_CompareProjects_Success(t *testing.T) {
 	mockRepo := &handlerMockProjectRepo{
 		findBySlugs: func(slugs []string) ([]model.Project, error) {
 			return []model.Project{
-				{ID: 1, Name: "Project A", Slug: "a"},
-				{ID: 2, Name: "Project B", Slug: "b"},
+				{ID: 1, Name: "Project A", Slug: "a", Status: 1},
+				{ID: 2, Name: "Project B", Slug: "b", Status: 1},
 			}, nil
 		},
 	}
@@ -294,9 +297,9 @@ func TestProjectHandler_CompareProjects_ThreeWay(t *testing.T) {
 	mockRepo := &handlerMockProjectRepo{
 		findBySlugs: func(slugs []string) ([]model.Project, error) {
 			return []model.Project{
-				{ID: 1, Name: "Project A", Slug: "a", InvestmentAmount: "100万", ProcessingPeriod: "12月", TargetCrowd: "投资者"},
-				{ID: 2, Name: "Project B", Slug: "b", InvestmentAmount: "200万", ProcessingPeriod: "24月", TargetCrowd: "企业家"},
-				{ID: 3, Name: "Project C", Slug: "c", InvestmentAmount: "300万", ProcessingPeriod: "36月", TargetCrowd: "高净值"},
+				{ID: 1, Name: "Project A", Slug: "a", Status: 1, InvestmentAmount: "100万", ProcessingPeriod: "12月", TargetCrowd: "投资者"},
+				{ID: 2, Name: "Project B", Slug: "b", Status: 1, InvestmentAmount: "200万", ProcessingPeriod: "24月", TargetCrowd: "企业家"},
+				{ID: 3, Name: "Project C", Slug: "c", Status: 1, InvestmentAmount: "300万", ProcessingPeriod: "36月", TargetCrowd: "高净值"},
 			}, nil
 		},
 	}

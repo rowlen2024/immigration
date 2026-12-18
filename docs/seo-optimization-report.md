@@ -153,7 +153,7 @@
 
 | 项 | 命令 | 结果 |
 |---|---|---|
-| 前端类型检查 | `npx nuxi typecheck` | ⚠️ **静默空跑**，见 3.3 |
+| 前端类型检查 | `npx nuxi typecheck` | 已用错误样例复查，见 3.3 |
 | 前端生产构建 | `npm run build` | ✅ Build complete，12.6 MB / 2.86 MB gzip |
 | 后端编译 | `docker run golang:1.25 go build ./...` | ✅ 通过 |
 | 后端全量测试 | `docker run --network host golang:1.25 go test ./...` | ✅ 12/12 package 全绿（含 2 个 MySQL 集成测试） |
@@ -200,23 +200,9 @@
 | `x-powered-by` | `Nuxt` | **已移除** | ✅ |
 | 安全响应头 | 全缺失 | 五项齐全 | ✅ |
 
-### 3.3 ⚠️ 类型检查工具链失效（遗留问题，非本轮引入）
+### 3.3 类型检查复核
 
-`frontend/package.json` 的 devDependencies 里**没有 `vue-tsc`**，也没有 `typecheck`
-script。`nuxi typecheck` 在缺少 `vue-tsc` 时会**静默退出并返回 0** —— 不输出任何
-报错，也不实际检查类型。所以「`nuxi typecheck` 0 error」这句话此前并不能证明类型正确。
-
-本轮改动的类型正确性由 `npm run build` 保证（Vite 会编译全部改动过的 TS/Vue
-文件）。若要把类型检查纳入 CI，需要先补依赖：
-
-```bash
-cd frontend && npm i -D vue-tsc
-# package.json 加一条：
-# "typecheck": "nuxi typecheck"
-```
-
-改完记得用 `npx nuxi typecheck` 验证一次确实有输出（能看到错误列表或类型统计，
-而不是空退出）。
+2026-12-18 复查发现，旧 CLI 在缺少本地 `vue-tsc` 时会回退到 npx。独立安装后，在 Vue 组件内把字符串赋给数字变量，`npx nuxi typecheck` 报 TS2322 并以非零状态退出。当前工程已锁定 `vue-tsc` 和 TypeScript。日常使用 `npm run typecheck`，生产构建单独执行。最新命令见 [README](../README.md)。
 
 ### 3.4 ✅ 本轮验证中发现并已修复的三个真实缺陷
 
@@ -355,15 +341,26 @@ docker build -t $NS/immigration/nginx:latest    ./nginx
 docker push $NS/immigration/frontend:latest
 docker push $NS/immigration/backend:latest
 docker push $NS/immigration/nginx:latest
+```
 
-# 2. 服务器上拉取并重启
+若通过 Git 更新部署目录，在首次同步取消跟踪 `.env` 的版本前，将现有 `.env` 备份到仓库外的受限目录。更新后检查文件，缺失时从备份恢复。
+
+在服务器上按[部署指南](../DEPLOY.md)核对部署目录的 `.env` 和 `cert/` 中的证书与私钥。以下示例使用部署目录 `/opt/mygo`。
+
+```bash
+# 2. 服务器上拉取镜像
 cd /opt/mygo
-mygo_compose pull
-mygo_compose up -d mysql backend frontend
+docker compose -f docker-compose.deploy.yml pull
+```
+
+按部署指南完成备份和迁移后，在同一目录启动服务。
+
+```bash
+docker compose -f docker-compose.deploy.yml up -d mysql backend frontend
 
 # 3. nginx 配置校验后启动（-t 能挡住 http2 on; 这类版本相关的语法问题）
-mygo_compose run --rm --no-deps nginx nginx -t
-mygo_compose up -d nginx
+docker compose -f docker-compose.deploy.yml run --rm --no-deps nginx nginx -t
+docker compose -f docker-compose.deploy.yml up -d nginx
 ```
 
 ### 4.3 🟠 存量数据清洗（上线后立即执行）
@@ -422,7 +419,7 @@ node scripts/baidu-push.mjs <你的token>
 
 | 事项 | 说明 |
 |---|---|
-| `.env` 被提交进 git | 含数据库密码与 SMTP 账号。建议 `git rm --cached .env` + 补 `.gitignore`，但这会影响现网部署的环境变量读取，需你评估 |
+| 历史凭据轮换 | 根目录的 `.env` 已取消跟踪并加入忽略规则，历史提交仍保留旧内容。请核对并轮换其中仍在使用的凭据。 |
 | WebP 转换 | 全站 0 张 WebP。纯 Go WebP 编码需给后端加依赖，与「少改后端」冲突，本轮未做 |
 | 案例 slug UUID 化 | 案例 URL 是 UUID（如 `/case/b5448b6c-f960-11f1-...`），对 SEO 极不友好。改为可读串需改 `UpdateCaseRequest` + 批量改库 + 旧 URL 301 映射表，风险与收益需单独评估 |
 | `/hk/` `/us/` 地域目录 | 审计建议的地域目录体系，本轮未做 |
@@ -435,8 +432,9 @@ node scripts/baidu-push.mjs <你的token>
 本轮所有结论都可以在本地重新跑一遍（不依赖生产环境）：
 
 ```bash
-# 1. 起数据库
-cd immigration && docker compose up -d mysql
+# 1. 在独立的本地开发目录准备 .env 并启动数据库，保留已有配置
+cd immigration && (test -f .env || cp .env.example .env) &&
+  docker compose -f docker-compose.yml up -d --wait mysql
 
 # 2. 编译并起后端（Go 用容器跑，避免本机没装 Go）
 cd backend
@@ -488,7 +486,7 @@ python3 scripts/seo-nofollow-audit.py
 1. **数据库里 853 篇文章与项目 0 关联** —— `pages.projects` 全空，说明后台的「文章关联项目」功能从未被使用过。本轮用前端关键词匹配做了兜底，但后台功能本身应纳入运营流程。
 2. **853 篇文章里 201 篇没有标签（23.6%）** —— 后端「相关文章」推荐的三段式逻辑是「同项目 → 同标签 → 最新兜底」。项目关联全空，这 201 篇无标签文章只能吃到第三段兜底，推荐出的「相关文章」与主题无关。这会直接削弱本轮刚建立的文章间内链网络。补标签成本很低（后台文章编辑页已有标签输入框），建议尽快处理。
 3. **`organization_name` 尾部有多余空格** —— 线上值是 `'深圳福瑞特出入境信息咨询有限公司 '`，会污染结构化数据的 `Organization.name`。已在 `scripts/sql/seo-site-config-fix.sql` 里修正。
-4. **`.env` 在 git 里** —— 见 4.6。
+4. **历史提交中的凭据**。见 4.6。
 5. **sitemap 的 `lastmod` 去重值 891 / 总数 1009** —— 说明有 118 个 URL 的 lastmod 相同或缺失，内容更新节奏偏慢。
 
 ### 附：数量口径说明

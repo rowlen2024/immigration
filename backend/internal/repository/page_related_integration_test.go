@@ -1,26 +1,18 @@
 package repository
 
 import (
-	"bufio"
 	"errors"
 	"fmt"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
-	"mygo-immigration/backend/internal/config"
-	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/model"
 
 	"gorm.io/gorm"
 )
 
 func TestPageRepoFindRelatedBySlugMySQL(t *testing.T) {
-	db, err := database.InitMySQL(repositoryTestConfig(t))
-	if err != nil {
-		t.Fatalf("connect to MySQL: %v", err)
-	}
+	db := openRepositoryTestDB(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatalf("begin transaction: %v", tx.Error)
@@ -139,29 +131,18 @@ func TestPageRepoFindRelatedBySlugMySQL(t *testing.T) {
 	if len(projectSummaries) != 2 || projectSummaries[0].ID != projects[0].ID || projectSummaries[1].ID != projects[1].ID {
 		t.Fatalf("unexpected project summaries: %#v", projectSummaries)
 	}
-}
 
-func repositoryTestConfig(t *testing.T) *config.Config {
-	t.Helper()
-	file, err := os.Open("../../../.env")
-	if err != nil {
-		t.Fatalf("open project .env: %v", err)
+	// The newest article only shares P2. Once P2 is hidden it no longer
+	// outranks articles linked through a published project.
+	if err := tx.Model(&projects[1]).UpdateColumn("status", 0).Error; err != nil {
+		t.Fatal(err)
 	}
-	defer file.Close()
-
-	values := make(map[string]string)
-	scanner := bufio.NewScanner(file)
-	for scanner.Scan() {
-		parts := strings.SplitN(strings.TrimSpace(scanner.Text()), "=", 2)
-		if len(parts) == 2 {
-			values[parts[0]] = parts[1]
-		}
+	got, err = repo.FindRelatedBySlug(pages[0].Slug, 4)
+	if err != nil || len(got) != 4 || got[1].ID != pages[1].ID || got[3].ID != pages[5].ID {
+		t.Fatalf("hidden association contributed to priority: %#v, err=%v", got, err)
 	}
-	if err := scanner.Err(); err != nil {
-		t.Fatalf("read project .env: %v", err)
-	}
-	return &config.Config{
-		DBHost: values["DB_HOST"], DBPort: values["DB_PORT"], DBUser: values["DB_USER"],
-		DBPassword: values["DB_PASSWORD"], DBName: values["DB_NAME"],
+	projectSummaries, err = repo.FindProjectsByPageID(pages[0].ID)
+	if err != nil || len(projectSummaries) != 1 || projectSummaries[0].ID != projects[0].ID {
+		t.Fatalf("unexpected visible projects: %#v, err=%v", projectSummaries, err)
 	}
 }

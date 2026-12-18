@@ -30,6 +30,11 @@ type Repository struct {
 
 func New(db *gorm.DB) *Repository {
 	SetDefaultDB(db)
+	return newRepository(db)
+}
+
+// A transaction-scoped repository must never replace the default connection.
+func newRepository(db *gorm.DB) *Repository {
 	return &Repository{
 		db:               db,
 		Project:          &ProjectRepo{db: db},
@@ -58,14 +63,5 @@ func New(db *gorm.DB) *Repository {
 // Tx executes fn within a database transaction, passing a new Repository whose
 // repos all share the same tx. If fn returns an error the tx is rolled back.
 func (r *Repository) Tx(fn func(txRepo *Repository) error) error {
-	tx := r.db.Begin()
-	if tx.Error != nil {
-		return tx.Error
-	}
-	txRepo := New(tx)
-	if err := fn(txRepo); err != nil {
-		tx.Rollback()
-		return err
-	}
-	return tx.Commit().Error
+	return withTransaction(r.db, fn)
 }

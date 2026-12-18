@@ -2,34 +2,16 @@ package repository
 
 import (
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
-	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/model"
 
-	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 )
 
 func TestProjectCategoryMembershipsMySQL(t *testing.T) {
-	dsn := os.Getenv("PROJECT_CATEGORY_TEST_DSN")
-	if dsn == "" {
-		t.Skip("未设置 PROJECT_CATEGORY_TEST_DSN，跳过类目写入集成测试")
-	}
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var schema string
-	if err := db.Raw("SELECT DATABASE()").Scan(&schema).Error; err != nil || !strings.HasSuffix(schema, "_migration_test") {
-		t.Fatalf("类目写入测试仅支持隔离数据库，实际为 %q，错误 %v", schema, err)
-	}
-	if err := database.RunMigrations(db, filepath.Join("..", "..", "database", "migrations")); err != nil {
-		t.Fatal(err)
-	}
+	db := openRepositoryTestDB(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatal(tx.Error)

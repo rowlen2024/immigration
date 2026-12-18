@@ -2,6 +2,8 @@ package service
 
 import (
 	"fmt"
+	"net/url"
+	"path"
 	"strings"
 	"sync"
 
@@ -26,12 +28,15 @@ type NavService struct {
 func (s *NavService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	reg.Register("public:navigation:", func(key string) (repository.PublicVersion, error) {
 		position := publicSlug(key, "public:navigation:")
-		return s.versionRepo.VersionFromQuery(`
-			SELECT MAX(GREATEST(n.updated_at, COALESCE(c.updated_at, n.updated_at))) AS updated_at,
-			       COUNT(*) AS count
-			FROM navigations AS n
-			LEFT JOIN project_categories AS c ON c.id = n.category_id AND n.link_type = 'category'
-			WHERE n.deleted_at IS NULL AND n.status = 1 AND n.display_position IN (?, 'both')`, position)
+		nav, err := s.versionRepo.NavigationVersion(position)
+		if err != nil {
+			return repository.PublicVersion{}, err
+		}
+		projects, err := s.versionRepo.PublishedProjectsVersion()
+		if err != nil {
+			return repository.PublicVersion{}, err
+		}
+		return repository.MergePublicVersions(nav, projects), nil
 	})
 }
 
@@ -40,10 +45,78 @@ func (s *NavService) GetTree(position string) ([]model.Navigation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.fillLinks(items); err != nil {
+	items, err = s.publicProjectLinks(items)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.fillLinks(items, true); err != nil {
 		return nil, err
 	}
 	return removeUnavailableCategoryLinks(buildTree(items, nil)), nil
+}
+
+// 首页轮播和自定义导航也可直接填写项目路径，类目与总览不对应单个项目。
+func projectSlugFromLink(link string) string {
+	u, err := url.Parse(strings.TrimSpace(link))
+	if err != nil {
+		return ""
+	}
+	slug, ok := strings.CutPrefix(path.Clean(u.Path), "/projects/")
+	if !ok || strings.Contains(slug, "/") {
+		return ""
+	}
+	return slug
+}
+
+// 在建树前排除不可见的父节点，使其子树不会被提升到根级。
+func (s *NavService) publicProjectLinks(items []model.Navigation) ([]model.Navigation, error) {
+	var ids []uint64
+	var slugs []string
+	for _, item := range items {
+		if item.LinkType == "project" && item.ProjectID != nil {
+			ids = append(ids, *item.ProjectID)
+		} else if item.LinkType == "custom" && item.Link != nil {
+			if slug := projectSlugFromLink(*item.Link); slug != "" {
+				slugs = append(slugs, slug)
+			}
+		}
+	}
+	byID := make(map[uint64]string, len(ids))
+	if len(ids) > 0 {
+		rows, err := s.projectRepo.FindByIDsLight(ids)
+		if err != nil {
+			return nil, fmt.Errorf("load navigation projects: %w", err)
+		}
+		for _, p := range rows {
+			if projectVisible(&p) {
+				byID[p.ID] = p.Slug
+			}
+		}
+	}
+	bySlug, err := publishedLinkSlugs(s.projectRepo, slugs)
+	if err != nil {
+		return nil, err
+	}
+	visible := items[:0]
+	for _, item := range items {
+		item.Project = nil
+		if item.LinkType == "project" {
+			if item.ProjectID == nil || byID[*item.ProjectID] == "" {
+				continue
+			}
+			link := "/projects/" + byID[*item.ProjectID]
+			item.Link = &link
+		} else {
+			item.ProjectID = nil
+			if item.LinkType == "custom" && item.Link != nil {
+				if slug := projectSlugFromLink(*item.Link); slug != "" && !bySlug[slug] {
+					continue
+				}
+			}
+		}
+		visible = append(visible, item)
+	}
+	return visible, nil
 }
 
 func removeUnavailableCategoryLinks(items []model.Navigation) []model.Navigation {
@@ -64,7 +137,7 @@ func (s *NavService) GetAdminTree() ([]model.Navigation, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := s.fillLinks(items); err != nil {
+	if err := s.fillLinks(items, false); err != nil {
 		return nil, err
 	}
 	return buildTree(items, nil), nil
@@ -85,7 +158,7 @@ func (s *NavService) AdminList(page, pageSize int) ([]model.Navigation, int64, e
 		end = int(total)
 	}
 	items := allItems[offset:end]
-	if err := s.fillLinks(items); err != nil {
+	if err := s.fillLinks(items, false); err != nil {
 		return nil, 0, err
 	}
 	return items, total, nil
@@ -251,7 +324,7 @@ func (s *NavService) fillLink(nav *model.Navigation) {
 	}
 }
 
-func (s *NavService) fillLinks(items []model.Navigation) error {
+func (s *NavService) fillLinks(items []model.Navigation, projectsResolved bool) error {
 	ids := make([]uint64, 0)
 	for _, item := range items {
 		if item.LinkType == "category" && item.CategoryID != nil {
@@ -270,6 +343,9 @@ func (s *NavService) fillLinks(items []model.Navigation) error {
 	}
 	for i := range items {
 		item := &items[i]
+		if projectsResolved && item.LinkType == "project" {
+			continue
+		}
 		if item.LinkType == "category" && item.CategoryID != nil {
 			item.Category = categories[*item.CategoryID]
 		}

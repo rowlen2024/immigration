@@ -44,8 +44,8 @@
                   placeholder="例如 EB-5 或黄金签证"
                 />
               </div>
-              <button type="submit" class="public-button public-button--dark" :disabled="searching">
-                {{ searching ? '查找中…' : '查找项目' }}
+              <button type="submit" class="public-button public-button--dark" :disabled="initialLoading">
+                {{ initialLoading ? '查找中…' : '查找项目' }}
               </button>
             </form>
           </template>
@@ -108,7 +108,6 @@
 
 <script setup lang="ts">
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
-import type { ImageVariantInfo } from '~/utils/image'
 import { projectRegionLabel } from '~/utils/project-browse'
 import { toProjectCard, type ProjectCardItem, type ProjectCardSource } from '~/utils/project-card'
 import { buildItemListJsonLd, toJsonLdScripts } from '~/utils/jsonld'
@@ -155,12 +154,7 @@ interface ProjectFilters {
 
 interface OverviewSnapshot {
   filters: ProjectFilters
-  heroImages: { src: string; variants?: Record<string, ImageVariantInfo> }[]
-  results: {
-    items: ProjectCardItem[]
-    page: number
-    totalCount: number
-  } | null
+  page: number
 }
 
 const PER_PAGE = 6
@@ -171,11 +165,10 @@ const previousBrowse = useState<OverviewSnapshot | null>('project-overview:previ
 const restored = previousBrowse.value
 const draftFilters = reactive<ProjectFilters>(restored ? { ...restored.filters } : { country: '', name: '' })
 const appliedFilters = reactive<ProjectFilters>({ ...draftFilters })
-const items = ref<ProjectCardItem[]>(restored?.results?.items ?? [])
-const page = ref(restored?.results?.page ?? 1)
-const totalCount = ref(restored?.results?.totalCount ?? 0)
-const hasLoaded = ref(Boolean(restored?.results))
-const searching = ref(false)
+const items = ref<ProjectCardItem[]>([])
+const page = ref(restored?.page ?? 1)
+const totalCount = ref(0)
+const hasLoaded = ref(false)
 const loadingMore = ref(false)
 const interactionError = ref('')
 const results = ref<HTMLElement | null>(null)
@@ -206,11 +199,11 @@ useHead(() => {
   }
 })
 
-function buildProjectsUrl(targetPage: number) {
+function buildProjectsUrl(targetPage: number, perPage = PER_PAGE) {
   const params = new URLSearchParams({
     status: '1',
     page: String(targetPage),
-    per_page: String(PER_PAGE),
+    per_page: String(perPage),
   })
   if (appliedFilters.country) {
     params.set('country', appliedFilters.country === '中国香港' ? '香港' : appliedFilters.country)
@@ -287,13 +280,25 @@ const countrySelectOptions = computed(() => [
   ...countries.value.map(country => ({ value: country, label: country })),
 ])
 
-const { data: firstPageResponse, pending, error: fetchError } = await useFetch<ProjectsResponse>(
-  initialUrl,
-  { key: initialKey, immediate: !restored?.results },
+// 返回列表时保留筛选和已浏览的页数，不还原可能已下架的项目或封面。
+// 每批保持 6 的倍数并遵守 per_page <= 100，便于继续按 6 条翻页。
+const { data: firstPageResponse, pending, error: fetchError, refresh } = await useAsyncData<ProjectsResponse>(
+  initialKey,
+  async (_app, { signal }) => {
+    const limit = page.value * PER_PAGE
+    const batch = Math.min(limit, Math.floor(100 / PER_PAGE) * PER_PAGE)
+    const rows: CatalogProject[] = []
+    for (let current = 1; ; current++) {
+      const body = await $fetch<ProjectsResponse>(buildProjectsUrl(current, batch), { signal })
+      if (body.data) rows.push(...body.data)
+      if (!body.data?.length || rows.length >= Math.min(limit, body.pagination?.total ?? rows.length)) {
+        return { data: rows.slice(0, limit), pagination: body.pagination }
+      }
+    }
+  },
 )
 
 const heroImages = computed(() => {
-  if (restored) return restored.heroImages
   const projects = firstPageResponse.value?.data ?? []
   const project = projects.find(item => item.cover_image && item.slug === 'cies')
     ?? projects.find(item => item.cover_image && projectRegionLabel(item.country) === '中国香港')
@@ -304,52 +309,38 @@ const heroImages = computed(() => {
 })
 
 onBeforeRouteLeave((to) => {
-  // 进入项目详情或类目后返回时，恢复结果高度和筛选条件。
   previousBrowse.value = to.path.startsWith('/projects/')
-    ? {
-        filters: { ...appliedFilters },
-        heroImages: heroImages.value,
-        results: hasLoaded.value ? { items: items.value, page: page.value, totalCount: totalCount.value } : null,
-      }
+    ? { filters: { ...appliedFilters }, page: page.value }
     : null
 })
 
-const initialLoading = computed(() => searching.value || (!hasLoaded.value && requestToken === 0 && pending.value))
+const initialLoading = computed(() => pending.value && !hasLoaded.value)
 const hasMore = computed(() => hasLoaded.value && page.value * PER_PAGE < totalCount.value)
 const loadError = computed(() => interactionError.value
-  || (requestToken === 0 && fetchError.value && !hasLoaded.value ? '项目加载失败，请重试。' : ''))
+  || (fetchError.value && !hasLoaded.value ? '项目加载失败，请重试。' : ''))
 
-function replaceResults(body: ProjectsResponse) {
-  items.value = (body.data ?? []).map(toProjectCard)
-  totalCount.value = body.pagination?.total ?? items.value.length
-  page.value = 1
-  hasLoaded.value = true
+function cancelLoadMore() {
+  requestToken++
+  requestController?.abort()
+  loadingMore.value = false
+  interactionError.value = ''
 }
 
 watch(firstPageResponse, (body) => {
-  if (body && requestToken === 0) replaceResults(body)
-}, { immediate: !restored?.results })
+  cancelLoadMore()
+  items.value = (body?.data ?? []).map(toProjectCard)
+  totalCount.value = body?.pagination?.total ?? items.value.length
+  page.value = Math.max(1, Math.ceil(items.value.length / PER_PAGE))
+  hasLoaded.value = Boolean(body)
+}, { immediate: true })
 
-async function fetchFirstPage() {
-  const token = ++requestToken
-  requestController?.abort()
-  requestController = new AbortController()
-  searching.value = true
-  loadingMore.value = false
-  interactionError.value = ''
+function fetchFirstPage() {
+  cancelLoadMore()
   page.value = 1
   items.value = []
   totalCount.value = 0
   hasLoaded.value = false
-
-  try {
-    const body = await $fetch<ProjectsResponse>(buildProjectsUrl(1), { signal: requestController.signal })
-    if (token === requestToken) replaceResults(body)
-  } catch {
-    if (token === requestToken) interactionError.value = '项目加载失败，请重试。'
-  } finally {
-    if (token === requestToken) searching.value = false
-  }
+  return refresh()
 }
 
 function searchProjects() {
@@ -369,7 +360,7 @@ function resetSearch() {
 }
 
 async function loadMore() {
-  if (loadingMore.value || searching.value || !hasMore.value) return
+  if (loadingMore.value || pending.value || !hasMore.value) return
   const token = requestToken
   const nextPage = page.value + 1
   const previousLength = items.value.length

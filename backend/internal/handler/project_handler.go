@@ -19,6 +19,8 @@ func (h *Handler) ListProjects(c *gin.Context) {
 		return
 	}
 
+	// 公开列表的筛选与总数必须使用相同的发布条件，后台仍使用传入的状态。
+	req.Status = "1"
 	projects, total, err := h.svc.Project.List(req)
 	if err != nil {
 		logging.Logger.Error("failed in ListProjects", "error", err)

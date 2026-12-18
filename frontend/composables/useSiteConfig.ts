@@ -36,6 +36,11 @@ interface SiteConfig {
 export const useMygoSiteConfig = () => {
   const { data } = useFetch('/api/v1/site-config', {
     key: 'public:site-config',
+    // 同次 SSR 内并发调用共享请求，后渲染的组件直接读取本次 payload。
+    dedupe: 'defer',
+    getCachedData: import.meta.server
+      ? (key, app, ctx) => ctx.cause === 'initial' ? app.payload.data[key] : undefined
+      : undefined,
     transform: (response: any) => response?.data ?? response,
   })
 

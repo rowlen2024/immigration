@@ -182,7 +182,7 @@
 
         <section
           id="compare"
-          v-if="project.compare_config && project.compare_config.compare_with.length >= 2"
+          v-if="compareConfig"
           class="detail-section"
         >
           <h2 class="detail-section-title">项目对比</h2>
@@ -290,7 +290,7 @@ const route = useRoute();
 const slug = computed(() => route.params.slug as string);
 const projectDataKey = computed(() => `public:project:${slug.value}`);
 const consultationLink = computed(() => `/contact?project=${encodeURIComponent(slug.value)}`);
-const { isSelected, isFull, toggle, compareTo } = useProjectComparison();
+const { isSelected, isFull, toggle, compareTo } = useCheckedProjectComparison();
 
 interface ApiRequirement { label: string; is_required: boolean; }
 interface ApiCostItem { name: string; amount: string; note: string; }
@@ -354,23 +354,22 @@ interface ApiProject {
   advantages: ApiAdvantage[];
 }
 
-usePublicDataFreshness(() => [projectDataKey.value]);
-
 onMounted(setupSectionObserver);
 onUnmounted(cleanupSectionObserver);
 
 const { data, pending, error, refresh } = await useFetch<{ data: ApiProject }>(
-  () => `/api/v1/projects/${slug.value}`,
+  () => `/api/v1/projects/${encodeURIComponent(slug.value)}`,
   { key: projectDataKey },
 );
 
-if (error.value?.statusCode === 404) {
-  throw createError({
-    statusCode: 404,
-    statusMessage: '项目不存在',
-    fatal: true,
-  });
+function projectNotFound() {
+  return createError({ statusCode: 404, statusMessage: 'Project not found', message: '项目不存在', fatal: true });
 }
+
+if (error.value?.statusCode === 404) throw projectNotFound();
+watch(error, (issue) => {
+  if (issue?.statusCode === 404) showError(projectNotFound());
+});
 
 const project = computed(() => {
   const p = data.value?.data;
@@ -452,51 +451,47 @@ interface CompareTableData {
   rows: CompareRowData[];
 }
 
-const compareSlugs = computed(() => {
+const compareConfig = computed(() => {
   const cfg = project.value.compare_config;
-  if (!cfg || !cfg.compare_with || cfg.compare_with.length < 2) return '';
-  return cfg.compare_with.join(',');
+  return cfg && cfg.compare_with?.length >= 2 ? cfg : null;
 });
 
-const compareQuery = computed(() => {
-  const slugs = compareSlugs.value;
-  if (!slugs) return {};
-  const params: Record<string, string> = { slugs };
-  const fields = project.value.compare_config?.compare_fields;
-  if (fields && fields.length > 0) {
-    params.fields = fields.join(',');
-  }
-  return params;
+// 版本按项目集合检查，表格数据则必须区分配置的项目顺序和字段顺序。
+const compareDataKey = computed(() => {
+  const cfg = compareConfig.value;
+  return `${projectDataKey.value}:compare:${cfg?.compare_with.join(',') || ''}:${cfg?.compare_fields?.join(',') || ''}`;
+});
+
+usePublicDataFreshness(() => {
+  const cfg = compareConfig.value;
+  if (!cfg) return [projectDataKey.value];
+  return [projectDataKey.value, {
+    versionKey: `public:compare:${[...cfg.compare_with].sort().join(':')}`,
+    dataKey: compareDataKey.value,
+  }];
 });
 
 const {
-  data: compareRaw,
+  data: compareData,
   pending: comparePending,
-  error: compareErrorRaw,
+  error: compareError,
   refresh: refreshCompare,
-} = useFetch<{ data: CompareTableData }>('/api/v1/projects/compare', {
-  query: compareQuery,
-  immediate: false,
-  watch: false,
+} = await useAsyncData<CompareTableData>(compareDataKey, async (_app, { signal }) => {
+  const cfg = compareConfig.value;
+  if (!cfg) return { projects: [], rows: [] };
+  const result = await $fetch<{ data: CompareTableData } | CompareTableData>('/api/v1/projects/compare', {
+    query: {
+      slugs: cfg.compare_with.join(','),
+      fields: cfg.compare_fields?.join(',') || undefined,
+    },
+    signal,
+  });
+  return 'data' in result ? result.data : result;
 });
-
-watch(compareSlugs, (slugs) => {
-  if (slugs) refreshCompare();
-}, { immediate: true });
-
-const compareData = computed<CompareTableData | null>(() => {
-  const raw = compareRaw.value as any;
-  if (raw?.data?.rows) return raw.data;
-  if (raw?.rows) return raw as CompareTableData;
-  return null;
-});
-
-const compareError = computed(() =>
-  compareErrorRaw.value ? '加载对比数据失败' : null
-);
 
 // 移动端 — 当前对比属性索引 + 触摸滑动
 const compareIdx = ref(0);
+watch(compareDataKey, () => { compareIdx.value = 0; });
 const compareCardRef = ref<HTMLElement | null>(null);
 const compareDimensionOptions = computed(() => (compareData.value?.rows ?? []).map((row, index) => ({
   value: index,
@@ -695,7 +690,6 @@ const changeFaqPage = (p: number) => {
 
 watch(slug, () => {
   faqPage.value = 1;
-  compareIdx.value = 0;
   activeTab.value = 'overview';
 });
 
@@ -714,7 +708,7 @@ const tabs = computed<TabItem[]>(() => {
   if (project.value.cases.length > 0) items.push({ id: 'cases', label: '成功案例' });
   if (project.value.testimonials.length > 0) items.push({ id: 'testimonials', label: '客户评价' });
   if (project.value.news.length > 0) items.push({ id: 'news', label: '最新资讯' });
-  if (project.value.compare_config && project.value.compare_config.compare_with.length >= 2) {
+  if (compareConfig.value) {
     items.push({ id: 'compare', label: '项目对比' });
   }
   if (faqs.value.length > 0) items.push({ id: 'faqs', label: '常见问题' });

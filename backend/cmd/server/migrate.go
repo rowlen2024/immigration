@@ -1,0 +1,103 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"slices"
+	"strings"
+
+	"mygo-immigration/backend/internal/config"
+	"mygo-immigration/backend/internal/database"
+	"mygo-immigration/backend/internal/logging"
+
+	"github.com/spf13/cobra"
+	"gorm.io/gorm"
+)
+
+const migrationsDir = "./database/migrations"
+
+func init() {
+	var check bool
+	cmd := &cobra.Command{
+		Use:   "migrate",
+		Short: "应用 SQL 与模型迁移，或只读检查迁移记录",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			files, err := migrationFiles()
+			if err != nil {
+				return err
+			}
+			cfg := config.Load()
+			logging.Init(cfg.LogLevel)
+			db, err := database.InitMySQL(cfg)
+			if err != nil {
+				return err
+			}
+			pool, err := db.DB()
+			if err != nil {
+				return err
+			}
+			defer pool.Close()
+			if err := prepareDatabase(db, files, check); err != nil {
+				return err
+			}
+			cmd.Println("数据库迁移记录已核对")
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&check, "check", false, "只读检查待执行的 SQL 和关键列，不修改数据库")
+	rootCmd.AddCommand(cmd)
+}
+
+// The repository root also contains a legacy database/migrations directory.
+// Reject that directory before opening a connection or executing any DDL.
+func migrationFiles() ([]string, error) {
+	entries, err := os.ReadDir(migrationsDir)
+	if err != nil {
+		return nil, err
+	}
+	var files []string
+	for _, file := range entries {
+		if file.Type().IsRegular() && strings.HasSuffix(file.Name(), ".up.sql") {
+			files = append(files, file.Name())
+		}
+	}
+	for _, required := range []string{"000001_create_users.up.sql", "000033_add_media_variants.up.sql"} {
+		if !slices.Contains(files, required) {
+			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
+		}
+	}
+	return files, nil
+}
+
+// Keep the manual command and startup on the same path, including legacy
+// schema changes that have not yet been replaced by explicit SQL.
+func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
+	if !checkOnly {
+		if err := database.RunMigrations(db, migrationsDir); err != nil {
+			return err
+		}
+		if err := database.AutoMigrate(db); err != nil {
+			return err
+		}
+	}
+	var applied []string
+	if err := db.Table("migrations").Pluck("name", &applied).Error; err != nil {
+		return err
+	}
+	done := make(map[string]bool, len(applied))
+	for _, name := range applied {
+		done[name] = true
+	}
+	for _, file := range files {
+		if !done[file] {
+			return fmt.Errorf("未执行迁移 %s，请先运行 server migrate", file)
+		}
+	}
+	for _, field := range []struct{ table, column string }{{"media", "variants"}, {"project_categories", "guide_questions"}} {
+		if !db.Migrator().HasColumn(field.table, field.column) {
+			return fmt.Errorf("缺失或无法读取 %s.%s", field.table, field.column)
+		}
+	}
+	return nil
+}

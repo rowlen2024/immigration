@@ -11,6 +11,15 @@ type PageRepo struct {
 	db *gorm.DB
 }
 
+// 文章独立发布。旧字段 project_id 只在项目仍公开时返回，不影响后台配置。
+func publicPages(db *gorm.DB) *gorm.DB {
+	return db.Where("pages.status = ?", "published").Select(`pages.id,
+		(SELECT p.id FROM projects p WHERE p.id = pages.project_id AND p.status = 1 AND p.deleted_at IS NULL) AS project_id,
+		pages.title, pages.slug, pages.content, pages.cover_image, pages.tags, pages.meta_title,
+		pages.meta_description, pages.template, pages.page_type, pages.status, pages.sort_order,
+		pages.is_pinned, pages.created_at, pages.updated_at`)
+}
+
 func (r *PageRepo) FindByID(id uint64) (*model.Page, error) {
 	var page model.Page
 	err := r.db.First(&page, id).Error
@@ -34,6 +43,9 @@ func (r *PageRepo) FindAll(filter PageFilter) ([]model.Page, int64, error) {
 	var total int64
 
 	q := r.db.Model(&model.Page{})
+	if filter.Public {
+		q = publicPages(q)
+	}
 	if filter.PageType != "" {
 		q = q.Where("page_type = ?", filter.PageType)
 	}
@@ -93,7 +105,7 @@ func (r *PageRepo) FindOptions(filter PageFilter) ([]PageOptionRow, int64, error
 
 func (r *PageRepo) FindBySlugPublished(slug string) (*model.Page, error) {
 	var page model.Page
-	err := r.db.Where("slug = ? AND status = ?", slug, "published").First(&page).Error
+	err := publicPages(r.db).Where("slug = ?", slug).First(&page).Error
 	if err != nil {
 		return nil, err
 	}
@@ -105,7 +117,7 @@ func (r *PageRepo) FindProjectsByPageID(pageID uint64) ([]model.PageProject, err
 	err := r.db.Model(&model.Project{}).
 		Select("projects.id, projects.name, projects.slug").
 		Joins("JOIN project_news ON project_news.project_id = projects.id").
-		Where("project_news.page_id = ?", pageID).
+		Where("project_news.page_id = ? AND projects.status = 1", pageID).
 		Order("projects.id asc").
 		Find(&projects).Error
 	if err != nil {
@@ -131,6 +143,7 @@ func (r *PageRepo) FindRelatedBySlug(slug string, limit int) ([]model.Page, erro
 	err := r.db.Model(&model.Page{}).
 		Distinct("pages.*").
 		Joins("JOIN project_news ON project_news.page_id = pages.id").
+		Joins("JOIN projects ON projects.id = project_news.project_id AND projects.status = 1 AND projects.deleted_at IS NULL").
 		Where("project_news.project_id IN (?)", projectIDs).
 		Where("pages.id <> ? AND pages.status = ? AND pages.page_type = ?", current.ID, "published", "news").
 		Order("pages.is_pinned desc, pages.created_at desc, pages.id desc").
@@ -211,7 +224,7 @@ func (r *PageRepo) FindAllContents() ([]string, error) {
 
 func (r *PageRepo) Search(keyword string) ([]model.Page, error) {
 	var pages []model.Page
-	err := r.db.
+	err := publicPages(r.db).
 		Where("title LIKE ? OR content LIKE ?", "%"+keyword+"%", "%"+keyword+"%").
 		Order("sort_order asc, id desc").
 		Find(&pages).Error

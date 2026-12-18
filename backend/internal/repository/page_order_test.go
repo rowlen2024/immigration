@@ -60,6 +60,7 @@ func TestPageRepoFindRelatedBySlugBuildsScopedDistinctQuery(t *testing.T) {
 	checks := []string{
 		"select distinct pages.*",
 		"join project_news on project_news.page_id = pages.id",
+		"join projects on projects.id = project_news.project_id and projects.status = 1 and projects.deleted_at is null",
 		"project_news.project_id in (select project_id from project_news where page_id = 0)",
 		"pages.id <> 0",
 		"pages.status = 'published'",

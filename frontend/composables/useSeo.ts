@@ -1,5 +1,4 @@
-import { buildBreadcrumbListJsonLd, buildWebPageJsonLd, toJsonLdScript } from '~/utils/jsonld'
-import type { Link, Meta, Script } from '@unhead/vue'
+import { buildBreadcrumbListJsonLd, buildWebPageJsonLd, toJsonLdScripts } from '~/utils/jsonld'
 import type { MaybeRefOrGetter } from 'vue'
 import type { BreadcrumbItem } from '~/utils/breadcrumb'
 
@@ -114,9 +113,7 @@ export const useSeo = (options: SeoOptions) => {
   })
 
   const head = computed(() => {
-    const metas: Meta[] = []
-    const links: Link[] = []
-    const scripts: Script[] = []
+    const metas: Array<{ name: string; content: string } | { property: string; content: string }> = []
 
     // 百度统计
     metas.push({ name: 'baidu-site-verification', content: 'codeva-spiwx4inGs' })
@@ -184,16 +181,8 @@ export const useSeo = (options: SeoOptions) => {
       )
     }
 
-    // ── Canonical ──
-    links.push({ rel: 'canonical', href: canonicalUrl.value })
-
     // ── Robots ──
     metas.push({ name: 'robots', content: toValue(options.robots) || 'index, follow' })
-
-    // ── JSON-LD: custom (兼容旧用法) ──
-    if (options.jsonLd) {
-      scripts.push(toJsonLdScript(options.jsonLd)!)
-    }
 
     // ── JSON-LD: WebPage ──
     const webPageLd = buildWebPageJsonLd({
@@ -203,22 +192,16 @@ export const useSeo = (options: SeoOptions) => {
       datePublished: toValue(options.datePublished),
       dateModified: toValue(options.dateModified),
     })
-    const webPageScript = toJsonLdScript(webPageLd)
-    if (webPageScript) scripts.push(webPageScript)
-
-    // ── JSON-LD: BreadcrumbList ──
     const breadcrumbs = toValue(options.breadcrumbs) ?? []
-    if (breadcrumbs.length > 1) {
-      const breadcrumbLd = buildBreadcrumbListJsonLd(breadcrumbs, canonicalBase.value)
-      const script = toJsonLdScript(breadcrumbLd)
-      if (script) scripts.push(script)
-    }
+    const breadcrumbLd = breadcrumbs.length > 1
+      ? buildBreadcrumbListJsonLd(breadcrumbs, canonicalBase.value)
+      : null
 
     return {
       title: fullTitle.value,
       meta: metas,
-      link: links,
-      script: scripts,
+      link: [{ rel: 'canonical' as const, href: canonicalUrl.value }],
+      script: toJsonLdScripts(options.jsonLd ?? null, webPageLd, breadcrumbLd),
     }
   })
 

@@ -1,0 +1,243 @@
+// 从生产构建启动独立 Nitro 服务，所有 API 请求只发往本机模拟后端。
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join, resolve } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
+
+const output = new URL('../frontend/.output/', import.meta.url)
+assert(existsSync(new URL('server/index.mjs', output)), '请先在 frontend 下运行 npm run build')
+
+const calls = []
+let browserMode = false
+const fixtures = {
+  'site-config': { site_name: 'Fixture Site', hero_title: 'Fixture Hero' },
+  'pages/audit-news': { id: 1, slug: 'audit-news', title: 'SSR Test Headline', content: '<p>Fixture article body</p>', page_type: 'news' },
+  'pages/general': { id: 2, slug: 'general', title: 'CMS Page', content: '<p>General content</p>', page_type: 'page' },
+  'pages/browser-news': { id: 4, slug: 'browser-news', title: '香港优才', content: '<p>香港身份</p>', page_type: 'news' },
+  'pages/related': { id: 3, slug: 'related', title: 'Second Article', content: '<p>Second body</p>', page_type: 'news' },
+  'related-pages': [{ id: 3, title: 'Fixture Related', slug: 'related' }],
+  'project-categories': [{ id: 1, slug: 'demo', name: 'Category Demo', intro: '', projects: [] }],
+  'project-categories/demo': { id: 1, slug: 'demo', name: 'Category Demo', intro: '', projects: [] },
+  'projects/options': [{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }],
+  'projects/compare': { projects: [{ slug: 'alpha', title: 'Alpha' }, { slug: 'beta', title: 'Beta' }], rows: [{ label: 'Test Row', values: ['100', '200'] }] },
+  pages: [{ slug: 'audit-news' }],
+  home: {},
+  'home-config': {},
+}
+const backend = createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost')
+  const name = url.pathname.slice('/api/v1/'.length)
+  calls.push(name)
+  if (browserMode && name === 'projects' && url.searchParams.get('per_page') === '100') {
+    const first = url.searchParams.get('page') === '1'
+    const data = first
+      ? Array.from({ length: 100 }, (_, i) => ({ name: 'Unused ' + i, slug: 'other-' + i, content: 'excluded-field' }))
+      : [{ name: '香港优才计划', slug: 'project-101' }]
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ code: 200, data, pagination: { total: 101 } }))
+    return
+  }
+  const keys = (url.searchParams.get('keys') || '').split(',')
+  const data = name === 'public-versions'
+    ? Object.fromEntries(keys.map(key => [key, 'baseline-' + key]))
+    : name === 'related-pages' && url.searchParams.get('slug') === 'related'
+    ? [{ id: 4, title: 'First Article', slug: 'browser-news' }]
+    : fixtures[name] ?? []
+  const status = name === 'project-categories/gone' || (['projects/recalled', 'cases/recalled'].includes(name) && !fixtures[name]) ? 404 : 200
+  res.writeHead(status, { 'Content-Type': 'application/json' })
+  res.end(JSON.stringify({ code: status, message: status === 404 ? 'withdrawn' : 'ok', data }))
+})
+
+async function listen(server) {
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  return server.address().port
+}
+
+function checkCaching(response, path) {
+  // Nitro 对没有项目数据的错误页固定返回 no-cache，重发前必须重新验证。
+  const expected = response.status === 404 ? /no-cache|no-store/ : /no-store/
+  assert.match(response.headers.get('cache-control') ?? '', expected, path + ' 必须核对当前发布状态')
+}
+
+async function checkWithdrawal(base) {
+  const target = '/projects/recalled'
+  const project = { id: 10, slug: 'recalled', name: 'Recalled Project' }
+  const related = { id: 9, slug: 'recalled', name: 'Related Case', project, content: '<p>Case body</p>' }
+  const paths = [target, '/projects', '/', '/pages/audit-news', '/about', '/case/recalled', '/cases', '/sitemap.xml', '/sitemap-urls']
+  for (const published of [true, false, true]) {
+    fixtures['projects/recalled'] = published ? project : undefined
+    fixtures.projects = published ? [project] : []
+    fixtures['cases/recalled'] = published ? related : undefined
+    fixtures.cases = published ? [related] : []
+    fixtures.navigation = published ? [{ id: 8, link: target, label: project.name, children: [], status: true }] : []
+    fixtures['home-config'] = published ? {
+      hero_slides: [{ project_slug: project.slug, title: project.name }],
+      project_showcase: { featured_projects: [project] },
+    } : { hero_slides: [], project_showcase: { featured_projects: [] } }
+    for (const path of paths) {
+      const response = await fetch(base + path, { headers: { accept: path.startsWith('/sitemap') ? '*/*' : 'text/html' } })
+      const html = await response.text()
+      const hidden = (path === target || path === '/case/recalled') && !published
+      assert.equal(response.status, hidden ? 404 : 200, path)
+      checkCaching(response, path)
+      if (hidden) assert.match(html, /noindex/)
+      const marker = path.startsWith('/sitemap') ? target : project.name
+      assert.equal(html.includes(marker), published, path + ' 当前发布状态应为 ' + published)
+      if (path.startsWith('/sitemap')) assert.equal(html.includes('/case/recalled'), published)
+      if (path.startsWith('/case')) assert.equal(html.includes(related.name), published)
+    }
+  }
+  for (const path of ['/api/v1/projects', '/api/v1/projects/recalled', '/api/v1/public-versions?keys=public:projects:list']) {
+    const response = await fetch(base + path)
+    assert.equal(response.status, 200)
+    checkCaching(response, path)
+    await response.json()
+  }
+  fixtures.navigation = []
+  fixtures.projects = []
+  fixtures.cases = []
+  fixtures['home-config'] = {}
+  console.log('项目发布、下架、重发的详情、列表、首页、导航、文章、案例、站点地图与 API 缓存策略通过')
+}
+
+async function checkArticleNavigation(base) {
+  const { chromium } = createRequire(new URL('../frontend/package.json', import.meta.url))('playwright-core')
+  const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
+  browserMode = true
+  try {
+    for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
+      const page = await browser.newPage({ viewport, reducedMotion: 'reduce' })
+      page.setDefaultTimeout(10000)
+      const errors = []
+      const requests = []
+      const leads = []
+      page.on('pageerror', err => errors.push(err.message))
+      page.on('console', msg => {
+        if (/hydration.*mismatch/i.test(msg.text())) errors.push(msg.text())
+      })
+      await page.route('**/*', route => {
+        const url = new URL(route.request().url())
+        if (url.origin !== base) return route.abort()
+        if (/\/pages\/browser-news\/_payload\./.test(url.pathname)) errors.push('接管时重复渲染文章')
+        if (url.pathname === '/api/v1/related-pages') requests.push(url.searchParams.get('slug'))
+        if (url.pathname === '/api/v1/leads') {
+          leads.push(route.request().postDataJSON())
+          return route.fulfill({ json: { code: 200, data: { id: 1 } } })
+        }
+        return route.continue()
+      })
+      const initial = await page.goto(base + '/pages/browser-news', { waitUntil: 'networkidle' })
+      assert(!(await initial.text()).includes('excluded-field'))
+      await page.locator('.related-card[href="/projects/project-101"]').waitFor()
+      assert.deepEqual(requests, [], '接管 SSR 结果时重复请求相关文章')
+      await page.locator('.related-item[href="/pages/related"]').click()
+      await page.getByRole('heading', { name: 'Second Article', level: 1 }).waitFor()
+      await page.locator('.related-item[href="/pages/browser-news"]').waitFor()
+      await page.waitForLoadState('networkidle')
+      assert.deepEqual(requests, ['related'])
+      console.log('文章接管、候选跨页和客户端导航通过', viewport.width)
+      await page.goto(base + '/contact?project=alpha&compare=beta', { waitUntil: 'networkidle' })
+      const form = page.locator('form.contact-form')
+      await form.locator('input[type="text"]').first().fill('测试顾客')
+      await form.locator('input[type="tel"]').fill('+1 202 555 0142')
+      await form.evaluate(el => {
+        el.requestSubmit()
+        el.requestSubmit()
+      })
+      await page.locator('.success-message').waitFor()
+      assert.equal(leads.length, 1)
+      assert.equal(leads[0].interested_project, 'alpha')
+      assert.match(leads[0].message, /Alpha.*Beta/)
+      assert.deepEqual(errors, [])
+      console.log('咨询预填与防重复提交通过', viewport.width)
+      await page.close()
+    }
+  } finally {
+    await browser.close()
+  }
+}
+
+const temp = resolve(tmpdir())
+const work = mkdtempSync(join(temp, 'mygo-ssr-'))
+let proc
+let errors = ''
+try {
+  cpSync(output, join(work, '.output'), { recursive: true })
+  const backendPort = await listen(backend)
+  const reserve = createServer()
+  const port = await listen(reserve)
+  await new Promise(done => reserve.close(done))
+  proc = spawn(process.execPath, ['.output/server/index.mjs'], {
+    cwd: work, windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'],
+    env: {
+      ...process.env, NODE_PATH: '', NITRO_HOST: '127.0.0.1', NITRO_PORT: String(port),
+      BACKEND_URL: 'http://127.0.0.1:' + backendPort,
+    },
+  })
+  proc.stderr.on('data', buf => { errors = (errors + buf).slice(-2000) })
+  for (const path of [
+    '/pages/audit-news', '/pages/audit-news', '/pages/general', '/projects', '/projects',
+    '/admin/login', '/', '/projects/category/demo', '/projects/category/gone',
+    '/compare?a=alpha&b=beta', '/compare/alpha-vs-beta', '/sitemap.xml',
+    '/about', '/faq', '/contact', '/cases', '/robots.txt',
+  ]) {
+    calls.length = 0
+    let response
+    for (let i = 0; i < 60 && !response && proc.exitCode === null; i++) {
+      try {
+        response = await fetch('http://127.0.0.1:' + port + path, { redirect: 'manual', signal: AbortSignal.timeout(12000) })
+      } catch (err) {
+        if (err.cause?.code !== 'ECONNREFUSED') throw err
+        await sleep(150)
+      }
+    }
+    assert(response, '独立 Nitro 服务启动失败')
+    const html = await response.text()
+    const markup = html.replace(/<script[\s\S]*?<\/script>/gi, '')
+    const count = name => calls.filter(item => item === name).length
+    console.log(path, response.status, 'requests', calls.length, 'site-config', count('site-config'), 'versions', count('public-versions'))
+    assert.equal(response.status, path.endsWith('/gone') ? 404 : 200, path)
+    if (!['/admin/login', '/robots.txt'].includes(path)) {
+      checkCaching(response, path)
+      assert(!markup.includes('href="/projects/eb5"'), '空导航不能回填固定的项目入口')
+    }
+    if (path === '/pages/audit-news' || path === '/projects') {
+      assert.equal(count('site-config'), 1, path)
+      assert.equal(count('public-versions'), 1, path)
+      assert(html.includes('baseline-public:site-config'), 'SSR 应把版本基线序列化到页面')
+      assert(html.includes('baseline-public:projects:list'), '项目列表与推荐候选都应有版本基线')
+    }
+    if (path === '/pages/audit-news') {
+      assert.match(markup, /<h1[^>]*>[^<]*SSR Test Headline/)
+      assert(markup.includes('Fixture article body') && markup.includes('Fixture Related'))
+    }
+    if (path === '/pages/general') assert.equal(count('related-pages'), 0)
+    if (path === '/projects/category/demo') assert(markup.includes('Category Demo'))
+    if (path.startsWith('/compare')) assert(markup.includes('Test Row'))
+    if (path === '/sitemap.xml') assert(markup.includes('/projects/category/demo') && markup.includes('/pages/audit-news') && !markup.includes('/admin'))
+    if (path === '/admin/login') assert(html.includes('__nuxt') && !calls.length)
+  }
+  const base = 'http://127.0.0.1:' + port
+  await checkWithdrawal(base)
+  if (process.argv.includes('--browser')) await checkArticleNavigation(base)
+} catch (err) {
+  console.error(errors)
+  throw err
+} finally {
+  if (proc?.pid && proc.exitCode === null && proc.signalCode === null) {
+    const exited = once(proc, 'exit')
+    proc.kill()
+    await exited
+  }
+  backend.closeAllConnections()
+  backend.close()
+  if (dirname(work) === temp && basename(work).startsWith('mygo-ssr-')) {
+    rmSync(work, { recursive: true, force: true, maxRetries: 3 })
+  }
+}

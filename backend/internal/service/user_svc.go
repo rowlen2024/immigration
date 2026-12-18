@@ -13,8 +13,9 @@ import (
 
 // UserService handles business logic for user management.
 type UserService struct {
-	repo     repository.UserRepository
-	rbacRepo repository.RBACRepository
+	repo        repository.UserRepository
+	rbacRepo    repository.RBACRepository
+	transaction func(func(*repository.Repository) error) error
 }
 
 // NewUserService creates a new UserService with the given repository.
@@ -57,16 +58,13 @@ func (s *UserService) Create(username, password, displayName, role string, overr
 			return nil, fmt.Errorf("role not found: %w", err)
 		}
 	}
-	var overrideInputs []repository.PermissionOverrideInput
-	if s.rbacRepo != nil && len(overrides) > 0 {
-		var err error
-		overrideInputs, err = buildOverrideInputs(overrides[0])
-		if err != nil {
-			return nil, err
-		}
-		if err := validateOverridePermissions(s.rbacRepo, overrideInputs); err != nil {
-			return nil, err
-		}
+	var requested []dto.PermissionOverrideRequest
+	if len(overrides) > 0 {
+		requested = overrides[0]
+	}
+	inputs, err := s.prepareOverrides(requested)
+	if err != nil {
+		return nil, err
 	}
 
 	hash, err := bcrypt.GenerateFromPassword([]byte(password), bcrypt.DefaultCost)
@@ -81,18 +79,17 @@ func (s *UserService) Create(username, password, displayName, role string, overr
 		Role:         role,
 		Status:       1,
 	}
-	if err := s.repo.Create(user); err != nil {
-		return nil, fmt.Errorf("failed to create user: %w", err)
-	}
-	if s.rbacRepo != nil && len(overrides) > 0 {
-		if err := s.rbacRepo.ReplaceUserPermissionOverrides(user.ID, overrideInputs); err != nil {
-			return nil, fmt.Errorf("failed to save user permission overrides: %w", err)
-		}
+	if err := s.saveUser(user, inputs, true); err != nil {
+		return nil, err
 	}
 	return user, nil
 }
 
-func buildOverrideInputs(overrides []dto.PermissionOverrideRequest) ([]repository.PermissionOverrideInput, error) {
+// nil 保留现有权限，显式空数组则清空。写入用户前先验证整个覆盖列表。
+func (s *UserService) prepareOverrides(overrides []dto.PermissionOverrideRequest) ([]repository.PermissionOverrideInput, error) {
+	if s.rbacRepo == nil || overrides == nil {
+		return nil, nil
+	}
 	inputs := make([]repository.PermissionOverrideInput, 0, len(overrides))
 	for _, override := range overrides {
 		if override.PermissionCode == "" {
@@ -106,7 +103,34 @@ func buildOverrideInputs(overrides []dto.PermissionOverrideRequest) ([]repositor
 			Effect:         override.Effect,
 		})
 	}
+	if err := validateOverridePermissions(s.rbacRepo, inputs); err != nil {
+		return nil, err
+	}
 	return inputs, nil
+}
+
+func (s *UserService) saveUser(user *model.User, inputs []repository.PermissionOverrideInput, create bool) error {
+	save := func(users repository.UserRepository, rbac repository.RBACRepository) error {
+		if create {
+			if err := users.Create(user); err != nil {
+				return fmt.Errorf("failed to create user: %w", err)
+			}
+		} else if err := users.Update(user); err != nil {
+			return fmt.Errorf("failed to update user: %w", err)
+		}
+		if inputs != nil {
+			if err := rbac.ReplaceUserPermissionOverrides(user.ID, inputs); err != nil {
+				return fmt.Errorf("failed to save user permission overrides: %w", err)
+			}
+		}
+		return nil
+	}
+	if inputs == nil || s.transaction == nil {
+		return save(s.repo, s.rbacRepo)
+	}
+	return s.transaction(func(tx *repository.Repository) error {
+		return save(tx.User, tx.RBAC)
+	})
 }
 
 func validateOverridePermissions(repo repository.RBACRepository, inputs []repository.PermissionOverrideInput) error {
@@ -135,9 +159,6 @@ func (s *UserService) Update(id uint64, req dto.UpdateUserRequest) (*model.User,
 		return nil, fmt.Errorf("user not found: %w", err)
 	}
 
-	if req.DisplayName != "" {
-		existing.DisplayName = req.DisplayName
-	}
 	if req.Role != "" {
 		if existing.Username == protectedAdminUsername && req.Role != protectedAdminUsername {
 			return nil, errors.New("protected admin role cannot be changed")
@@ -147,44 +168,43 @@ func (s *UserService) Update(id uint64, req dto.UpdateUserRequest) (*model.User,
 				return nil, fmt.Errorf("role not found: %w", err)
 			}
 		}
-		existing.Role = req.Role
 	}
-	if req.Status != nil {
-		if existing.Username == protectedAdminUsername && *req.Status != 1 {
+	if existing.Username == protectedAdminUsername {
+		if req.Status != nil && *req.Status != 1 {
 			return nil, errors.New("protected admin cannot be disabled")
 		}
-		existing.Status = *req.Status
+		for _, override := range req.PermissionOverrides {
+			if s.rbacRepo != nil && override.Effect == "deny" && (override.PermissionCode == "users:write" || override.PermissionCode == "roles:write") {
+				return nil, errors.New("protected admin must keep user and role management permissions")
+			}
+		}
+	}
+	inputs, err := s.prepareOverrides(req.PermissionOverrides)
+	if err != nil {
+		return nil, err
+	}
+	updated := *existing
+	if req.DisplayName != "" {
+		updated.DisplayName = req.DisplayName
+	}
+	if req.Role != "" {
+		updated.Role = req.Role
+	}
+	if req.Status != nil {
+		updated.Status = *req.Status
 	}
 	if req.Password != "" {
 		hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 		if err != nil {
 			return nil, fmt.Errorf("failed to hash password: %w", err)
 		}
-		existing.PasswordHash = string(hash)
+		updated.PasswordHash = string(hash)
 	}
 
-	if err := s.repo.Update(existing); err != nil {
-		return nil, fmt.Errorf("failed to update user: %w", err)
+	if err := s.saveUser(&updated, inputs, false); err != nil {
+		return nil, err
 	}
-	if s.rbacRepo != nil && req.PermissionOverrides != nil {
-		for _, override := range req.PermissionOverrides {
-			if existing.Username == protectedAdminUsername && override.Effect == "deny" && (override.PermissionCode == "users:write" || override.PermissionCode == "roles:write") {
-				return nil, errors.New("protected admin must keep user and role management permissions")
-			}
-		}
-		inputs, err := buildOverrideInputs(req.PermissionOverrides)
-		if err != nil {
-			return nil, err
-		}
-		if err := validateOverridePermissions(s.rbacRepo, inputs); err != nil {
-			return nil, err
-		}
-		if err := s.rbacRepo.ReplaceUserPermissionOverrides(id, inputs); err != nil {
-			return nil, fmt.Errorf("failed to save user permission overrides: %w", err)
-		}
-	}
-
-	return existing, nil
+	return &updated, nil
 }
 
 // ChangePassword updates the current user's password after verifying the old password.

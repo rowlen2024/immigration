@@ -354,6 +354,36 @@ func TestUser_Update_ZeroID(t *testing.T) {
 	}
 }
 
+func TestUser_Update_RejectOverridesBeforeSaving(t *testing.T) {
+	for _, tc := range []struct {
+		name, username, code, effect string
+	}{
+		{"受保护账号", protectedAdminUsername, "users:write", "deny"},
+		{"无效操作", "editor", "cases:read", "invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			user := model.User{ID: 7, Username: tc.username, DisplayName: "原名"}
+			repo := &userSvcMockUserRepo{
+				findByIDFn: func(uint64) (*model.User, error) { return &user, nil },
+				updateFn: func(*model.User) error {
+					t.Error("无效权限覆盖不应写入用户")
+					return nil
+				},
+			}
+			rbac := &rbacSvcMockRepo{}
+			_, err := NewUserService(repo, rbac).Update(user.ID, dto.UpdateUserRequest{
+				DisplayName: "新名",
+				PermissionOverrides: []dto.PermissionOverrideRequest{
+					{PermissionCode: tc.code, Effect: tc.effect},
+				},
+			})
+			if err == nil || rbac.userOverridesCalled || user.DisplayName != "原名" {
+				t.Fatalf("权限校验失败时不应留下任何修改: %v", err)
+			}
+		})
+	}
+}
+
 func TestUser_Update_NotFound(t *testing.T) {
 	repo := &userSvcMockUserRepo{
 		findByIDFn: func(id uint64) (*model.User, error) {

@@ -163,9 +163,8 @@ const { data: firstPageResponse, pending, error: fetchError } = await useFetch<C
 )
 
 watch(firstPageResponse, (body) => {
-  if (!body) return
-  items.value = body.data.map(mapCase)
-  totalCount.value = body.pagination?.total ?? 0
+  items.value = (body?.data ?? []).map(mapCase)
+  totalCount.value = body?.pagination?.total ?? 0
   page.value = 1
 }, { immediate: true })
 
@@ -175,13 +174,14 @@ const loadError = computed(() => computedError.value)
 const computedError = computed(() => (fetchError.value ? '加载失败，请刷新重试' : null))
 
 async function loadMore() {
-  if (loadingMore.value || allLoaded.value) return
+  if (loadingMore.value || pending.value || !firstPageResponse.value || allLoaded.value) return
+  const firstPage = firstPageResponse.value
   loadingMore.value = true
   const nextPage = page.value + 1
   try {
-    const raw = await $fetch(`/api/v1/cases?page=${nextPage}&per_page=${PER_PAGE}`)
-    const body = raw as any
-    const newItems = (body.data as ApiCaseItem[]).map(mapCase)
+    const body = await $fetch<CasesResponse>(`/api/v1/cases?page=${nextPage}&per_page=${PER_PAGE}`)
+    if (firstPage !== firstPageResponse.value) return
+    const newItems = (body.data ?? []).map(mapCase)
     items.value.push(...newItems)
     totalCount.value = body.pagination?.total ?? totalCount.value
     page.value = nextPage

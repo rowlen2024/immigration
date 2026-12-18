@@ -12,32 +12,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
+	"slices"
 	"testing"
 	"time"
 
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-
-	"gorm.io/driver/mysql"
-	"gorm.io/gorm"
 )
 
 // TestHomeFeaturedTestimonialsMySQL 验证前后台评价明细、配置顺序及项目改名后的缓存版本。
 func TestHomeFeaturedTestimonialsMySQL(t *testing.T) {
-	dsn := os.Getenv("TESTIMONIAL_TEST_DSN")
-	if dsn == "" {
-		t.Skip("未设置 TESTIMONIAL_TEST_DSN，跳过首页评价集成测试")
-	}
-	db, err := gorm.Open(mysql.Open(dsn), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { sqlDB.Close() })
+	db := openServiceTestDB(t)
 	tx := db.Begin()
 	if tx.Error != nil {
 		t.Fatal(tx.Error)
@@ -126,6 +111,55 @@ func TestHomeFeaturedTestimonialsMySQL(t *testing.T) {
 	data, err := svc.GetAdmin()
 	if err != nil || data.TestimonialShowcase.FeaturedTestimonials[1].ProjectName != "已更新的项目名称" {
 		t.Fatalf("项目改名后回显未更新: data=%#v err=%v", data, err)
+	}
+
+	// 只改发布状态，不更新 updated_at，验证轮播、导航和评价按实际发布状态刷新。
+	nav := model.Navigation{Label: project.Name, ProjectID: &project.ID, LinkType: "project", DisplayPosition: "both"}
+	if err := tx.Create(&nav).Error; err != nil {
+		t.Fatal(err)
+	}
+	navSvc := &NavService{repo: repos.Nav, projectRepo: repos.Project, pageRepo: repos.Page, categoryRepo: repos.ProjectCategory, versionRepo: repos.PublicVersion}
+	reg := NewPublicVersionRegistry()
+	navSvc.RegisterPublicVersions(reg)
+	svc.RegisterPublicVersions(reg)
+	if err := svc.Update(map[string]json.RawMessage{
+		"hero_slides": json.RawMessage(fmt.Sprintf(`[{"project_slug":%q}]`, project.Slug)),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	keys := []string{"public:home", "public:navigation:header", "public:navigation:footer"}
+	versions, err := reg.Resolve(keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []int8{0, 1} {
+		if err := tx.Model(&project).UpdateColumn("status", status).Error; err != nil {
+			t.Fatal(err)
+		}
+		next, err := reg.Resolve(keys)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range keys {
+			if next[key] == versions[key] {
+				t.Fatalf("项目状态变更至 %d 未刷新 %s", status, key)
+			}
+		}
+		versions = next
+		tree, err := navSvc.GetTree("header")
+		if err != nil || slices.ContainsFunc(tree, func(n model.Navigation) bool { return n.ID == nav.ID }) != (status == 1) {
+			t.Fatalf("项目状态 %d 与公开导航不符: %v", status, err)
+		}
+		home, err := svc.Get()
+		if err != nil || len(home.HeroSlides) != int(status) ||
+			len(home.TestimonialShowcase.FeaturedTestimonials) != 1+int(status) ||
+			home.TestimonialShowcase.FeaturedTestimonials[0].ID != items[1].ID {
+			t.Fatalf("项目状态 %d 与公开轮播或评价不符: %v", status, err)
+		}
+		admin, err := svc.GetAdmin()
+		if err != nil || len(admin.HeroSlides) != 1 || len(admin.TestimonialShowcase.FeaturedTestimonials) != 2 {
+			t.Fatalf("后台配置不应随项目状态变化: %v", err)
+		}
 	}
 	lookupError := errors.New("项目读取失败")
 	svc.projectRepo = &mockProjectRepo{

@@ -34,6 +34,9 @@ func (r *FAQRepo) FindAll(params FAQQueryParams) ([]FAQWithProject, int64, error
 		Select("faqs.*, projects.name AS project_name, projects.slug AS project_slug").
 		Joins("LEFT JOIN projects ON projects.id = faqs.project_id AND projects.deleted_at IS NULL")
 
+	if params.Public {
+		q = q.Where("(faqs.project_id IS NULL OR projects.status = 1)")
+	}
 	if params.ProjectID != nil {
 		q = q.Where("faqs.project_id = ?", *params.ProjectID)
 	}
@@ -81,8 +84,8 @@ func (r *FAQRepo) FindDistinctProjects() ([]model.Project, error) {
 	var projects []model.Project
 	err := r.db.
 		Distinct("projects.*").
-		Joins("INNER JOIN faqs ON faqs.project_id = projects.id").
-		Where("projects.deleted_at IS NULL").
+		Joins("INNER JOIN faqs ON faqs.project_id = projects.id AND faqs.deleted_at IS NULL").
+		Where("projects.status = 1").
 		Order("projects.is_pinned desc, projects.sort_order asc, projects.id asc").
 		Find(&projects).Error
 	if err != nil {
@@ -93,7 +96,7 @@ func (r *FAQRepo) FindDistinctProjects() ([]model.Project, error) {
 
 func (r *FAQRepo) Search(keyword string) ([]model.FAQ, error) {
 	var faqs []model.FAQ
-	err := r.db.
+	err := r.db.Where(publicProjectAssociation).
 		Where("question LIKE ? OR answer LIKE ?", "%"+keyword+"%", "%"+keyword+"%").
 		Order("sort_order asc, id desc").
 		Find(&faqs).Error

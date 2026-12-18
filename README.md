@@ -2,17 +2,19 @@
 
 本仓库包含投资移民服务官网和内容管理后台。访客可以按类目或地区浏览项目、比较方案、阅读案例与资讯、提交咨询。运营人员可以管理项目、导航、首页、内容、媒体、咨询线索以及角色权限。
 
-官网与后台共用一个 Nuxt 3 应用。官网使用服务端渲染，部分页面缓存 300 秒，后台在浏览器中渲染。Go 服务通过 Gin 提供 `/api/v1` 接口，通过 GORM 访问 MySQL 8.0，并从 `/uploads/` 提供本地上传文件。
+官网与后台共用一个 Nuxt 4 应用。官网使用服务端渲染，后台在浏览器中渲染。Go 服务通过 Gin 提供 `/api/v1` 接口，通过 GORM 访问 MySQL，并从 `/uploads/` 提供本地上传文件。
+
+官网只展示已发布且未删除的项目。项目下架后，公开详情返回 404，列表、导航、首页推荐、对比和站点地图同步排除该项目。为避免返回旧导航或正文，公开动态页面不再复用整页缓存。后台保留未发布项目和关联配置，详见[项目可见范围](docs/api-contracts.md#项目可见范围)。
 
 ## 本地开发
 
 以下 PowerShell 命令从仓库根目录开始。推荐只用 Docker 运行 MySQL，在宿主机分别运行 Go 和 Nuxt，这样无需构建私有仓库的应用镜像或配置 HTTPS 证书。
 
-准备 [Go 1.25](backend/go.mod)、Node.js 22.12+ 和 npm。使用容器数据库时需要已启动的 Docker 和 Compose v2。已有 MySQL 8.0 实例时，先为开发创建独立的库和账号，跳过下方 Docker 命令。
+工作区使用 [Go 1.27.5](go.work)，Go 模块保持最低版本 1.25。前端使用 Node.js 24.15.0 和 npm，其他版本见 [engines](frontend/package.json)。使用容器数据库时需要已启动的 Docker 和 Compose v2。新空卷推荐 MySQL 8.4，已有 MySQL 8.0 实例时，先为开发创建独立的库和账号，跳过下方 Docker 命令。
 
 ### 1. 准备数据库
 
-根目录 `.env` 已受 Git 跟踪。保留已有文件，缺失时才从 [.env.example](.env.example) 复制。不要向受版本控制的文件写入生产密钥。
+Git 忽略根目录的 `.env`。本地开发保留已有文件，缺失时才从 [.env.example](.env.example) 复制。线上使用服务器部署目录自己的 `.env`，首次部署参考 [.env.production.example](.env.production.example)。从仍跟踪 `.env` 的旧版本更新前，先将该文件备份到仓库外，更新后检查并按需恢复。
 
 ```powershell
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
@@ -20,7 +22,7 @@ docker compose up -d --wait mysql
 docker compose ps mysql
 ```
 
-[默认 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。
+[默认 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。新模板设置 `MYSQL_IMAGE=mysql:8.4`，未指定时 Compose 保留旧版 8.0 以保护已有卷。先确认原镜像版本，升级前按[隔离测试说明](docs/database-testing.md)演练。
 
 ### 2. 终端一启动后端
 
@@ -33,7 +35,7 @@ go run ./cmd/server
 
 上面的端口覆盖了示例文件中的 `3306`。自备数据库时改用其实际地址。Go 优先使用非空的进程环境变量，启动时先找当前目录的 `.env`，打不开才尝试 `../.env`，两个文件不会合并。常用配置见 [config.go](backend/internal/config/config.go)。
 
-**启动会写入数据库。** [服务入口](backend/cmd/server/root.go) 按文件名执行 [backend/database/migrations](backend/database/migrations) 下尚未登记的 `*.up.sql`，写入 `migrations` 表后再执行 GORM `AutoMigrate`。初始数据包含[示例账号与内容](backend/database/migrations/000012_seed_data.up.sql)。上传文件保存在 `backend/uploads/`。迁移和文件路径都依赖工作目录。
+**默认启动会写入数据库。** [服务入口](backend/cmd/server/root.go) 按文件名执行 [backend/database/migrations](backend/database/migrations) 下尚未登记的 `*.up.sql`，写入 `migrations` 表后再执行 GORM `AutoMigrate`。初始数据包含[示例账号与内容](backend/database/migrations/000012_seed_data.up.sql)。也可单独执行 `go run ./cmd/server migrate`，再执行 `go run ./cmd/server migrate --check` 只读校验。已完成迁移的环境可设置 `MIGRATION_MODE=check` 跳过启动写库。上传文件保存在 `backend/uploads/`。迁移和文件路径都依赖工作目录。
 
 ### 3. 终端二检查接口并启动前端
 
@@ -52,22 +54,26 @@ npm run dev
 
 ## 构建与验证
 
+[本地检查](scripts/check.mjs)与 [CI](.github/workflows/check.yml) 共用以下命令。日常检查不需要 Docker 或数据库。
+
 | 执行目录 | 命令 | 用途 |
 | --- | --- | --- |
-| `backend/` | `go build ./...` | 编译全部 Go 包 |
-| `backend/` | `go test ./internal/handler ./internal/router` | 检查请求处理和路由匹配 |
-| `backend/` | `go test ./... -skip 'MySQL$'` | 跳过名称以 MySQL 结尾的测试。未设置 `MIGRATION_TEST_DSN` 时可脱离数据库运行 |
-| `backend/` | `go test ./...` | 运行全套测试，先准备隔离测试库 |
-| `backend/` | `go run ./cmd/server --help` | 查看图片变体和地区导航等子命令 |
-| `frontend/` | `npx nuxi typecheck` | Nuxt 类型检查，未安装 `vue-tsc` 时 CLI 会通过 npx 获取 |
-| `frontend/` | `npm run build` | 构建 Nuxt 应用到 `.output/` |
+| 根目录 | `node scripts/check.mjs` | 检查文档与迁移路径，后端编译、无库测试、前端类型检查 |
+| 根目录 | `node scripts/check.mjs --install --build` | 重新安装前端依赖并完成上述检查，随后构建及独立 SSR 冒烟 |
+| 根目录 | `node scripts/check.mjs --browser` | 基础校验、构建、SSR、文章跳转、咨询防重复提交、后台登录与项目管理、桌面和手机对比回归 |
+| 根目录 | `node scripts/test-ssr.mjs --browser` | 用已构建产物测试 SSR、缓存、文章推荐和咨询表单 |
+| 根目录 | `node scripts/test-project-compare.mjs` | 用已构建产物测试详情内嵌表、对比栏、两种对比地址、刷新与重试 |
+| 根目录 | `node scripts/test-admin-projects.mjs` | 用本机 Chrome 和模拟接口验证权限、跨页选择及迟到响应。先构建前端 |
+| 根目录 | `node scripts/test-mysql.mjs 8.4` | Docker 临时库集成测试，也可指定 `8.0` 或 `upgrade` |
+| `backend/` | `go build ./...`、`go test -count=1 ./...` | 构建并测试，未配置 DSN 时跳过数据库用例 |
+| `backend/` | `go run ./cmd/server --help` | 查看迁移、图片变体及地区导航等子命令 |
+| `frontend/` | `npx nuxi typecheck`、`npm run build` | 使用锁定的 vue-tsc 和 TypeScript 检查类型，单独构建生产包 |
 
-运行完整测试前请确认数据库指向。
+浏览器回归用本机 Chrome 和模拟接口，默认调用系统 Chrome，也可用 `CHROME_PATH` 指定路径。执行 `node scripts/check.mjs --install --build --browser` 可复现 CI 的应用检查。SSR 与浏览器测试不连接业务服务，不会提交真实咨询。
 
-- [关联页面](backend/internal/repository/page_related_integration_test.go)和[评价选项](backend/internal/repository/testimonial_options_test.go)测试直接解析根目录 `.env`，忽略终端中对 `DB_PORT` 等变量的覆盖。两者在已迁移的库中写入测试数据，结束时回滚事务。
-- 迁移、类目归属和首页评价集成用例分别读取 `MIGRATION_TEST_DSN`、`PROJECT_CATEGORY_TEST_DSN` 和 `TESTIMONIAL_TEST_DSN`，未设置时跳过。迁移用例会重建表，类目归属用例会执行迁移，两者应各用独立的专用库，库名均须以 `_migration_test` 结尾。首页评价用例需要已迁移的库。
+[数据库测试](docs/database-testing.md)使用三个独立的专库。显式传入测试 DSN 才会连接，迁移用例会重建表。集成任务设置 `MYGO_REQUIRE_MYSQL=1`，缺少任一 DSN 都会失败。不要使用业务数据库。
 
-[Makefile](Makefile) 的容器目标调用 `docker-compose`。`make up` 启动整套服务，`make build` 构建容器镜像，`make dev` 仅打印提示。`make migrate` 引用的 `backend/cmd/migrate` 当前不存在，正常启动后端即可执行迁移。`make clean` 会删除数据卷。
+[Makefile](Makefile) 使用 Compose v2，默认目标是构建镜像。`make dev` 启动 MySQL 并提示如何开两个终端，端口按上文设置。`make up` 启动全套服务，Nginx 会将 `./cert` 只读挂载到 `/etc/ssl/cert`，请先按[部署指南](DEPLOY.md)准备证书和私钥。`make migrate` 执行迁移，`make migrate-check` 只读检查。`make clean` 只清理前端构建缓存，保留数据卷。
 
 ## 代码与文档索引
 

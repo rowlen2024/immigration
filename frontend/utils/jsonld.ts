@@ -389,12 +389,14 @@ export function toJsonLdConfig(raw: unknown): JsonLdSiteConfig {
   }
 }
 
-export function toJsonLdScript(ld: Record<string, unknown> | null): { type: string; innerHTML: string } | null {
+type JsonLdScript = { type: 'application/ld+json'; innerHTML: string }
+
+export function toJsonLdScript(ld: Record<string, unknown> | null): JsonLdScript | null {
   if (!ld) return null
   return { type: 'application/ld+json', innerHTML: JSON.stringify(ld) }
 }
 
 /** 批量转换，过滤 null */
-export function toJsonLdScripts(...items: (Record<string, unknown> | null)[]): { type: string; innerHTML: string }[] {
-  return items.map(toJsonLdScript).filter((s): s is { type: string; innerHTML: string } => s !== null)
+export function toJsonLdScripts(...items: (Record<string, unknown> | null)[]): JsonLdScript[] {
+  return items.map(toJsonLdScript).filter((s) => s !== null)
 }

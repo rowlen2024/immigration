@@ -33,6 +33,9 @@ func (r *TestimonialRepo) FindAll(filter TestimonialFilter) ([]model.Testimonial
 	var total int64
 
 	q := r.db.Model(&model.Testimonial{})
+	if filter.Public {
+		q = q.Where(publicProjectAssociation)
+	}
 	if filter.ProjectID != nil {
 		q = q.Where("project_id = ?", *filter.ProjectID)
 	}

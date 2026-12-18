@@ -33,11 +33,13 @@
 
 ## 普通列表
 
+每种资源用独立的 `XxxListRequest` 表达筛选条件。前后台处理器分别绑定查询参数，共用服务与仓储查询。子资源按路径 ID 组装请求。调整时同步检查 [仓储接口与过滤器](../backend/internal/repository/interfaces.go)、模拟仓储、选项查询和两端参数。覆盖有无分页、空结果、总数、同值排序与显式 ID 顺序。
+
 下表的 GET 接口使用 [PaginationRequest](../backend/internal/dto/request.go)。`page` 从 1 开始，`per_page` 上限 100。两项都大于 0 时执行 SQL 分页并返回顶层 `pagination`。省略任一项会返回全部匹配项，调用时应同时传入或同时省略。无需 `all=true`。
 
 | 公开路径 | 后台路径 | 实际查询字段 |
 | --- | --- | --- |
-| `/projects` | `/admin/projects` | `name`、`country` 均为子串匹配，`status` 精确匹配 |
+| `/projects` | `/admin/projects` | `name`、`country` 均为子串匹配。公开端固定 `status=1`，后台 `status` 精确匹配 |
 | `/cases` | `/admin/cases` | `name` 子串匹配，`country_from`、`project_id` 精确匹配 |
 | `/faqs` | `/admin/faqs` | `project_id`、`is_global`、`search`，关键词匹配问题或答案 |
 | `/testimonials` | `/admin/testimonials` | `project_id`、`nickname`、`rating` |
@@ -47,7 +49,25 @@
 | — | `/admin/media` | `search` 匹配文件名或原始文件名 |
 | — | `/admin/users` | `role`、`status`、`username` |
 
-**项目发布状态要显式区分。** 官网列表按 `/projects?status=1` 请求已发布项目。[普通项目列表](../backend/internal/handler/project_handler.go)会转交调用方传入的状态，[按 slug 查询](../backend/internal/repository/project_repo.go)也没有自动追加发布条件。公开的 `/projects/options` 则由[选项服务](../backend/internal/service/options.go)固定筛选 `status=1`。后台项目列表另附 `region_id`、`category_ids` 和 `categories`。
+### 项目可见范围
+
+所有公开入口只提供 `status=1` 且未删除的项目。访问公开路径时，即使带登录令牌也应用相同规则。授权后台继续通过 `/admin/…` 访问未发布项目。
+
+| 路径或场景 | 公开行为 |
+| --- | --- |
+| [项目列表](../backend/internal/handler/project_handler.go)与 [选项](../backend/internal/service/options.go) | 省略 `status`、传入 `0` 或重复传参都不能扩大范围。先筛选已发布项目，再计数、排序与分页 |
+| [项目详情](../backend/internal/repository/project_repo.go) | 未发布、已删除和不存在均返回 404。关联资讯只含已发布文章。内嵌对比配置按保存顺序过滤并去重，不足两个可见项目时省略 `compare_config` |
+| `/projects/compare` | 排除不可见项目和对应列。剩余不足两个项目时返回 400。原有最多五个 slug 的限制不变 |
+| 首页和导航 | 隐藏下架项目的结构化链接、轮播、精选项及对应导航分支。公开读取不会写回过滤结果，重新发布后原配置可再次生效 |
+| 案例、评价、FAQ、搜索 | 仅显示无项目关联或绑定到可见项目的记录。绑定到下架项目的案例详情返回 404。公开搜索只返回已发布文章 |
+| 文章、相关资讯 | 已发布文章独立可见。失效项目从 `projects` 移除，旧字段 `project_id` 返回 `null`。相关资讯只按可见项目匹配，再按标签与其他资讯补足 |
+| 公开版本与站点地图 | 下架项目的详情版本与不存在的项目一致。项目列表、关联文章、对比、首页和导航随发布状态刷新。站点地图排除下架项目及其关联案例 |
+
+后台项目列表另附 `region_id`、`category_ids` 和 `categories`。后台选项、配置、编辑、跨状态 slug 查重、历史线索查询保持原范围。手工编写的正文和独立上传文件不随项目下架自动删除。
+
+### 项目删除
+
+[ProjectService.Delete](../backend/internal/service/project_svc.go) 先检查导航引用。应用入口注入根仓储的实例事务，收集案例和评价 ID，清理子资源及项目。事务成功后才更新首页精选引用，清理失败记日志。独立构造的服务仍兼容包级事务及 `ErrTxNotReady` 回退，不能把事务失败当作未初始化重试。保留软删除字段，硬删除带 `gorm.DeletedAt` 的记录用 `Unscoped()`。同步检查[删除与回滚用例](../backend/internal/service/project_delete_integration_test.go)和[事务复用测试](../backend/internal/repository/tx_test.go)。
 
 ## 其他列表与搜索
 
@@ -75,4 +95,4 @@
 
 - `GET /projects/compare?slugs=slug-a,slug-b&fields=country,investment_amount` 用逗号分隔参数。[服务](../backend/internal/service/project_svc.go)最多接收 5 个 slug，至少要查到两个项目。省略 `fields` 使用[默认字段](../backend/internal/config/compare_fields.go)，未知字段会跳过。
 - `data.projects` 含 `title` 和 `slug`。每个 `data.rows` 元素含 `label`、`values` 和可选的 `items`。列索引对应响应中的项目顺序，按 slug 映射回界面选择顺序。两个页面入口与详情内嵌条件见[官网组件规范](public-ui.md)。
-- [usePublicDataFreshness](../frontend/composables/usePublicDataFreshness.ts) 在 SSR 期间记录版本，客户端挂载、切换路由或重新聚焦时合并检查 `GET /public-versions?keys=…`。接口返回版本键到字符串的映射。版本变化时按数据键调用 `refreshNuxtData`。数据缓存键与版本键不同时传 `{ versionKey, dataKey }`，并确认服务端已[注册对应前缀](../backend/internal/service/public_version_svc.go)。
+- [usePublicDataFreshness](../frontend/composables/usePublicDataFreshness.ts) 在同一次 SSR 结束时合并查询并记录版本，客户端挂载、切换路由或重新聚焦时合并检查 `GET /public-versions?keys=…`。接口返回版本键到字符串的映射。版本变化时按数据键调用 `refreshNuxtData`。数据缓存键与版本键不同时传 `{ versionKey, dataKey }`，并确认服务端已[注册对应前缀](../backend/internal/service/service.go)。`public:page:<slug>` 同时覆盖文章和关联项目的 ID、名称、slug。版本字符串仅用于相等比较。

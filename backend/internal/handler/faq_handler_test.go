@@ -80,6 +80,9 @@ func (m *handlerMockFAQRepo) Search(keyword string) ([]model.FAQ, error) {
 func TestFAQHandler_ListFAQs(t *testing.T) {
 	mockRepo := &handlerMockFAQRepo{
 		findAllFn: func(params repository.FAQQueryParams) ([]repository.FAQWithProject, int64, error) {
+			if !params.Public {
+				t.Error("公开 FAQ 列表必须限定关联项目的发布状态")
+			}
 			return []repository.FAQWithProject{
 				{FAQ: model.FAQ{ID: 1, Question: "How to apply?", Answer: "Fill the form.", CreatedAt: time.Now(), UpdatedAt: time.Now()}},
 				{FAQ: model.FAQ{ID: 2, Question: "Processing time?", Answer: "2-3 months.", CreatedAt: time.Now(), UpdatedAt: time.Now()}},
@@ -154,6 +157,9 @@ func TestFAQHandler_ListFAQs_ServiceError(t *testing.T) {
 func TestFAQHandler_AdminListFAQs_Success(t *testing.T) {
 	mockRepo := &handlerMockFAQRepo{
 		findAllFn: func(params repository.FAQQueryParams) ([]repository.FAQWithProject, int64, error) {
+			if params.Public {
+				t.Error("后台 FAQ 列表应保留未发布项目")
+			}
 			return []repository.FAQWithProject{
 				{FAQ: model.FAQ{ID: 1, Question: "Q1", Answer: "A1", CreatedAt: time.Now(), UpdatedAt: time.Now()}},
 				{FAQ: model.FAQ{ID: 2, Question: "Q2", Answer: "A2", CreatedAt: time.Now(), UpdatedAt: time.Now()}},

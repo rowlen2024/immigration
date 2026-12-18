@@ -31,6 +31,48 @@ func (f categoryNavFixture) FindAllActiveByPosition(string) ([]model.Navigation,
 	return append([]model.Navigation(nil), f.items...), nil
 }
 
+func (f categoryNavFixture) FindAll() ([]model.Navigation, error) {
+	return append([]model.Navigation(nil), f.items...), nil
+}
+
+func TestPublicNavOnlyShowsPublishedProjectBranches(t *testing.T) {
+	project := model.Project{ID: 971, Slug: "private", Status: 1}
+	parentID := uint64(80)
+	custom := "/projects/%70rivate?x=1#notes"
+	category := "/projects/category/hot"
+	svc := &NavService{
+		repo: categoryNavFixture{items: []model.Navigation{
+			{ID: parentID, LinkType: "project", ProjectID: &project.ID},
+			{ID: 81, ParentID: &parentID, LinkType: "custom", Label: "child"},
+			{ID: 82, LinkType: "custom", Link: &custom},
+			{ID: 83, LinkType: "custom", Link: &category},
+		}},
+		projectRepo: &mockProjectRepo{
+			findByIDFn:         func(uint64) (*model.Project, error) { return &project, nil },
+			findByIDsLightFn:   func([]uint64) ([]model.Project, error) { return []model.Project{project}, nil },
+			findBySlugsLightFn: func([]string) ([]model.Project, error) { return []model.Project{project}, nil },
+		},
+	}
+	tree, err := svc.GetTree("header")
+	if err != nil || len(tree) != 3 || len(tree[0].Children) != 1 || *tree[0].Link != "/projects/private" {
+		t.Fatalf("published: %+v (%v)", tree, err)
+	}
+	project.Status = 0
+	tree, err = svc.GetTree("header")
+	if err != nil || len(tree) != 1 || tree[0].ID != 83 {
+		t.Fatalf("unpublished: %+v (%v)", tree, err)
+	}
+	admin, err := svc.GetAdminTree()
+	if err != nil || len(admin) != 3 || len(admin[0].Children) != 1 || *admin[0].Link != "/projects/private" {
+		t.Fatalf("admin: %+v (%v)", admin, err)
+	}
+	project.Status, project.Slug = 1, "renamed"
+	tree, err = svc.GetTree("header")
+	if err != nil || len(tree) != 2 || *tree[0].Link != "/projects/renamed" {
+		t.Fatalf("republished: %+v (%v)", tree, err)
+	}
+}
+
 func TestCategoryNavResolvesURLWithoutReplacingShortcuts(t *testing.T) {
 	parentID, categoryID := uint64(8), uint64(9)
 	shortcut := "/projects/eb5"
@@ -39,6 +81,9 @@ func TestCategoryNavResolvesURLWithoutReplacingShortcuts(t *testing.T) {
 	}}
 	svc := &NavService{
 		categoryRepo: categories,
+		projectRepo: &mockProjectRepo{findBySlugsLightFn: func([]string) ([]model.Project, error) {
+			return []model.Project{{Slug: "eb5", Status: 1}}, nil
+		}},
 		repo: categoryNavFixture{items: []model.Navigation{
 			{ID: parentID, LinkType: "category", CategoryID: &categoryID},
 			{ID: 10, ParentID: &parentID, LinkType: "custom", Link: &shortcut},

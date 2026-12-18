@@ -32,6 +32,10 @@ func Execute() {
 }
 
 func runServer(cmd *cobra.Command, args []string) {
+	files, err := migrationFiles()
+	if err != nil {
+		log.Fatalf("Invalid migrations directory: %v", err)
+	}
 	cfg := config.Load()
 	logging.Init(cfg.LogLevel)
 
@@ -40,12 +44,12 @@ func runServer(cmd *cobra.Command, args []string) {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
 
-	if err := database.RunMigrations(db, "./database/migrations"); err != nil {
-		log.Fatalf("Failed to run migrations: %v", err)
+	mode := os.Getenv("MIGRATION_MODE")
+	if mode != "" && mode != "auto" && mode != "check" {
+		log.Fatalf("Unknown MIGRATION_MODE %q, expected auto or check", mode)
 	}
-
-	if err := database.AutoMigrate(db); err != nil {
-		log.Fatalf("Failed to run auto-migration: %v", err)
+	if err := prepareDatabase(db, files, mode == "check"); err != nil {
+		log.Fatalf("Failed to prepare database: %v", err)
 	}
 
 	r := router.Setup(db, cfg)

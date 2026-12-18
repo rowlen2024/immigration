@@ -1,4 +1,5 @@
-FROM crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/golang:1.25-alpine AS builder
+ARG GO_IMAGE=golang:1.27.5-alpine
+FROM ${GO_IMAGE} AS builder
 WORKDIR /build
 COPY go.mod go.sum ./
 RUN go mod download

@@ -35,7 +35,7 @@ func (h *Handler) ListAllTestimonials(c *gin.Context) {
 		return
 	}
 
-	items, total, err := h.svc.Testimonial.List(req)
+	items, total, err := h.svc.Testimonial.ListPublic(req)
 	if err != nil {
 		logging.Logger.Error("failed in ListAllTestimonials", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
