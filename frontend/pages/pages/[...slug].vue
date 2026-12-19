@@ -1,7 +1,7 @@
 <template>
   <div class="cms-page">
     <div class="container">
-      <div v-if="pending" class="page-skeleton-wrapper"><PageSkeleton variant="content" /></div>
+      <div v-if="pending" class="page-skeleton-wrapper"><LazyPageSkeleton variant="content" /></div>
       <div v-else-if="error" class="error-state">
         <template v-if="error === 'NOT_FOUND'">
           <h1 class="not-found-title">404</h1>

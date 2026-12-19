@@ -51,8 +51,8 @@
   --color-info-soft:          #dbeafe;
 
   /* ── Typography ── */
-  --font-sans:  'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', 'Helvetica Neue', sans-serif;
-  --font-serif: 'Noto Serif SC', Georgia, 'Noto Serif CJK SC', 'Songti SC', serif;
+  --font-sans:  'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans SC', 'Helvetica Neue', sans-serif;
+  --font-serif: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Noto Serif SC', Georgia, 'SimSun', serif;
   --font-mono:  'SF Mono', 'Fira Code', 'Courier New', monospace;
 
   /* Type Scale (1.25 Major Third) */

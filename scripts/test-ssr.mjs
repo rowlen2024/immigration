@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { cpSync, existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -17,7 +17,11 @@ let browserMode = false
 let unavailable = ''
 const fixtures = {
   'site-config': { site_name: 'Fixture Site', hero_title: 'Fixture Hero', contact_email: 'support@example.com' },
-  'pages/audit-news': { id: 1, slug: 'audit-news', title: 'SSR Test Headline', content: '<p>Fixture article body</p>', page_type: 'news' },
+  'pages/audit-news': {
+    id: 1, slug: 'audit-news', title: 'SSR Test Headline', content: '<p>Fixture article body</p>',
+    page_type: 'news', cover_image: '/uploads/cover.jpg',
+    projects: [{ id: 1, slug: 'alpha', name: '项目一' }, { id: 2, slug: 'beta', name: '项目二' }],
+  },
   'pages/general': { id: 2, slug: 'general', title: 'CMS Page', content: '<p>General content</p>', page_type: 'page' },
   'pages/browser-news': {
     id: 4, slug: 'browser-news', title: '香港优才', page_type: 'news',
@@ -85,6 +89,39 @@ function checkCaching(response, path) {
   assert.match(response.headers.get('cache-control') ?? '', expected, path + ' 必须核对当前发布状态')
 }
 
+function checkPublicResources(html, path) {
+  const head = html.match(/<head\b[\s\S]*?<\/head>/i)?.[0]
+  assert(head, path + ' 缺少 SSR head')
+  assert.doesNotMatch(head, /\.el-rate\b/, path + ' 不应内联评分控件样式')
+  const links = head.match(/<link\b[^>]*>/gi) ?? []
+  const preloads = links.filter(link => link.includes('rel="preload"') && link.includes('as="image"'))
+  const image = html.match(/<img\b[^>]*fetchpriority="high"[^>]*>/)?.[0]
+  assert(image, path + ' 缺少高优先级首图')
+  assert.equal(preloads.length, 1, path + ' 应只预加载首图')
+  if (path === '/') {
+    const candidates = image.match(/ srcset="([^"]+)"/)?.[1]
+    assert(candidates && preloads[0].includes(`imagesrcset="${candidates}"`))
+    assert(preloads[0].includes('imagesizes="100vw"') && image.includes(' sizes="100vw"'))
+    assert(!preloads[0].includes(' href='), '有响应式候选时不应额外预载默认大图')
+  } else {
+    assert(preloads[0].includes('href="/uploads/cover.jpg"') && image.includes('src="/uploads/cover.jpg"'))
+  }
+  for (const link of links) {
+    if (/\sdisabled\b/i.test(link)) continue
+    assert.doesNotMatch(link, /fonts\.(?:googleapis|gstatic)\.com/i, path + ' 不应连接 Google Fonts')
+    if (!/\srel="(?:stylesheet|prefetch|preload)"/i.test(link)) continue
+    const href = link.match(/\shref="(\/_nuxt\/[\w.-]+\.css)(?:\?[^"]*)?"/i)?.[1]
+    if (!href) continue
+    assert.doesNotMatch(href, /\/admin\..*\.css$/, path + ' 不应加载或预取后台布局样式')
+    if (link.includes('rel="stylesheet"')) {
+      assert.doesNotMatch(href, /\/(?:entry|PageSkeleton)\./, path + ' 不应阻塞首屏 ' + href)
+    }
+    // Element Plus 的样式文件名可能只含构建哈希，按实际选择器检查。
+    const css = readFileSync(join(work, '.output/public', href), 'utf8')
+    assert.doesNotMatch(css, /\.el-rate\b/, path + ' 不应引入评分控件样式 ' + href)
+  }
+}
+
 function sitemapPaths(xml) {
   return Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), ([, loc]) => new URL(loc).pathname).sort()
 }
@@ -114,20 +151,30 @@ async function checkWithdrawal(base) {
   const project = { id: 10, slug: 'recalled', name: 'Recalled Project' }
   const preview = { id: 9, slug: 'recalled', name: 'Related Case', country_from: '香港', photo_url: '' }
   const card = { ...preview, summary: 'Visible case summary' }
+  const testimonial = { id: 1, nickname: 'Test User', content: 'Visible testimonial', rating: 4, avatar_url: '' }
   const caseMeta = { investment_amount: '10万元', processing_period: '3个月' }
   const detail = { ...preview, ...caseMeta, project, content: '<p>Full case body</p>' }
   const paths = [target, '/projects', '/', '/pages/audit-news', '/about', '/case/recalled', '/cases', '/sitemap.xml', '/sitemap-urls']
   for (const published of [true, false, true]) {
     let xmlPaths
-    fixtures['projects/recalled'] = published ? { ...project, cases: [{ ...card, ...caseMeta }] } : undefined
+    fixtures['projects/recalled'] = published ? {
+      ...project, cases: [{ ...card, ...caseMeta }], testimonials: [testimonial], cover_image: '/uploads/cover.jpg',
+    } : undefined
     fixtures.projects = published ? [project] : []
     fixtures['cases/recalled'] = published ? detail : undefined
     fixtures.cases = published ? [{ ...card, project }] : []
     fixtures.navigation = published ? [{ id: 8, link: target, label: project.name, children: [], status: true }] : []
     fixtures['home-config'] = published ? {
-      hero_slides: [{ project_slug: project.slug, title: project.name }],
+      hero_slides: [{
+        project_slug: project.slug, title: project.name, image: '/uploads/hero.jpg',
+        image_variants: {
+          md: { url: '/uploads/hero-md.webp', width: 960, height: 540 },
+          lg: { url: '/uploads/hero-lg.webp', width: 1920, height: 1080 },
+        },
+      }],
       project_showcase: { featured_projects: [project] },
       case_showcase: { featured_cases: [{ ...card, project_name: project.name }] },
+      testimonial_showcase: { featured_testimonials: [{ ...testimonial, project_name: project.name }] },
     } : { hero_slides: [], project_showcase: { featured_projects: [] }, case_showcase: { featured_cases: [] } }
     for (const path of paths) {
       const response = await fetch(base + path, { headers: { accept: path.startsWith('/sitemap') ? '*/*' : 'text/html' } })
@@ -135,6 +182,11 @@ async function checkWithdrawal(base) {
       const hidden = (path === target || path === '/case/recalled') && !published
       assert.equal(response.status, hidden ? 404 : 200, path)
       checkCaching(response, path)
+      if (published && ['/', target, '/pages/audit-news'].includes(path)) checkPublicResources(html, path)
+      if (path === '/' || path === target) {
+        assert.equal(html.includes('>' + testimonial.content + '</blockquote>'), published, path + ' 应按发布状态渲染客户评价')
+        if (published) assert(html.includes('aria-label="评分 4 分，满分 5 分"'), path + ' 应提供可读的评分')
+      }
       if (hidden) assert.match(html, /noindex/)
       const marker = path.startsWith('/sitemap') ? target : project.name
       assert.equal(html.includes(marker), published, path + ' 当前发布状态应为 ' + published)
@@ -171,6 +223,15 @@ async function checkArticleNavigation(base) {
   browserMode = true
   try {
     for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
+      // 禁用脚本，确认首屏不需要等 matchMedia 执行后再收起多余的链接。
+      const ssr = await browser.newPage({ viewport, javaScriptEnabled: false })
+      await ssr.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
+      await ssr.goto(base + '/pages/audit-news')
+      const picker = ssr.locator('.news-projects')
+      assert.equal(await picker.getByRole('link').count(), viewport.width < 768 ? 1 : 2)
+      assert.equal(await picker.getByRole('button', { name: /更多项目\s*1/ }).isVisible(), viewport.width < 768)
+      await ssr.context().close()
+
       const page = await browser.newPage({ viewport, reducedMotion: 'reduce' })
       page.setDefaultTimeout(10000)
       const errors = []

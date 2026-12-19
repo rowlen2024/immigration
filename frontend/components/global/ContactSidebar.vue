@@ -332,8 +332,9 @@ onUnmounted(() => {
   margin-bottom: 4px;
 }
 
+/* 隐藏的浮层仍在视口内。让原生懒加载等到悬停或键盘聚焦后再请求二维码。 */
 .tt-qr-img {
-  display: block;
+  display: none;
   width: 130px;
   aspect-ratio: 1;
   border-radius: 6px;
@@ -341,6 +342,12 @@ onUnmounted(() => {
   border: 1px solid #e8e8ef;
   object-fit: contain;
   background: #f8f9fb;
+  transition: display var(--public-motion-fast) allow-discrete;
+}
+
+.cs-item:hover .tt-qr-img,
+.cs-item:focus-visible .tt-qr-img {
+  display: block;
 }
 
 /* 回到顶部 */
@@ -452,6 +459,15 @@ onUnmounted(() => {
   }
 }
 
+/* 五个入口并排时，窄屏改为上下排列图标和文字。 */
+@media (max-width: 374px) {
+  .cs-item {
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 2px;
+  }
+}
+
 .contact-popup-content {
   text-align: center;
 }
@@ -500,6 +516,7 @@ onUnmounted(() => {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tt-qr-img,
   .cs-tooltip,
   .cs-item:hover .cs-tooltip,
   .cs-item:focus-visible .cs-tooltip {

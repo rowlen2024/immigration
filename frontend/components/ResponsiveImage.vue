@@ -33,6 +33,20 @@ watch(() => [props.src, props.variant, props.variants], () => { failed.value = f
 
 const attrs = computed(() => imageAttrs(props, failed.value))
 
+// 首图优先于脚本发现。与 img 共用候选和尺寸，避免手机先下载桌面图。
+if (import.meta.server && props.loading === 'eager' && props.fetchpriority === 'high' && attrs.value.src) {
+  const { src, srcset } = attrs.value
+  useHead({
+    link: [{
+      rel: 'preload',
+      as: 'image',
+      fetchpriority: 'high',
+      tagPriority: 'critical',
+      ...(srcset ? { imagesrcset: srcset, imagesizes: props.sizes } : { href: src }),
+    }],
+  })
+}
+
 function onError() {
   if (!failed.value && (attrs.value.src !== props.src || attrs.value.srcset)) {
     failed.value = true

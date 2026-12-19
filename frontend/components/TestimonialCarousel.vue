@@ -15,8 +15,13 @@
           <div class="tm-accent-top"></div>
 
           <!-- 星级评分 -->
-          <div class="tm-stars">
-            <el-rate v-model="item.rating" disabled size="small" />
+          <div class="tm-stars" role="img" :aria-label="`评分 ${item.rating} 分，满分 5 分`">
+            <ElIconStarFilled
+              v-for="star in 5"
+              :key="star"
+              :class="{ filled: star <= item.rating }"
+              aria-hidden="true"
+            />
           </div>
 
           <!-- 评价正文 -->
@@ -231,10 +236,23 @@ defineExpose({ goToPage });
 /* 星级 — 居中 */
 .tm-stars {
   display: flex;
+  align-items: center;
   justify-content: center;
+  gap: 6px;
+  height: 24px;
+  color: #f0f2f5;
   margin-bottom: 16px;
   position: relative;
   z-index: 1;
+}
+
+.tm-stars svg {
+  width: 14px;
+  height: 14px;
+}
+
+.tm-stars .filled {
+  color: #f7ba2a;
 }
 
 /* 评价正文 */

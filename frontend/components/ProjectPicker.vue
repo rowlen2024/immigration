@@ -12,11 +12,11 @@
           {{ allLabel }}
         </button>
         <button
-          v-for="project in visibleProjects"
+          v-for="(project, index) in visibleProjects"
           :key="project.slug"
           type="button"
           class="filter-btn"
-          :class="{ active: modelValue === project.slug }"
+          :class="{ active: modelValue === project.slug, 'desktop-only': index >= MOBILE_VISIBLE_PROJECT_LIMIT }"
           :aria-pressed="modelValue === project.slug"
           @click="selectProject(project.slug)"
         >
@@ -35,28 +35,32 @@
 
       <template v-else>
         <NuxtLink
-          v-for="project in visibleProjects"
+          v-for="(project, index) in visibleProjects"
           :key="project.slug"
           :to="`/projects/${project.slug}`"
           class="project-link"
+          :class="{ 'desktop-only': index >= MOBILE_VISIBLE_PROJECT_LIMIT }"
         >
           {{ project.name }}
         </NuxtLink>
       </template>
 
       <button
-        v-if="hiddenProjects.length > 0"
+        v-if="projects.length > MOBILE_VISIBLE_PROJECT_LIMIT"
         ref="trigger"
         type="button"
         class="filter-btn more-projects-btn"
-        :class="{ open: showProjectPicker }"
+        :class="{ open: showProjectPicker, 'mobile-only': projects.length <= DESKTOP_VISIBLE_PROJECT_LIMIT }"
         :aria-expanded="showProjectPicker"
         :aria-controls="panelId"
         aria-haspopup="dialog"
         @click="showProjectPicker = true"
       >
         更多项目
-        <span class="more-projects-count">{{ hiddenProjects.length }}</span>
+        <span v-if="projects.length > DESKTOP_VISIBLE_PROJECT_LIMIT" class="more-projects-count desktop-only">
+          {{ projects.length - DESKTOP_VISIBLE_PROJECT_LIMIT }}
+        </span>
+        <span class="more-projects-count mobile-only">{{ projects.length - MOBILE_VISIBLE_PROJECT_LIMIT }}</span>
       </button>
     </div>
 
@@ -342,7 +346,18 @@ onBeforeUnmount(() => {
   line-height: 1;
 }
 
+/* SSR 期间按视口折叠项目并显示对应数量，避免接管后整行收起推移正文。 */
+@media (min-width: 768px) {
+  .mobile-only {
+    display: none;
+  }
+}
+
 @media (max-width: 767px) {
+  .desktop-only {
+    display: none;
+  }
+
   .project-picker-bar {
     gap: 8px;
   }

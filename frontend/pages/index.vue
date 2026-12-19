@@ -39,9 +39,13 @@
             代码里不内置具体文案。
           -->
           <h1 class="hero-title">{{ heroTitle }}</h1>
-          <p v-if="activeHeroSubtitle" class="hero-subtitle">{{ activeHeroSubtitle }}</p>
-          <p v-if="activeHeroSlide?.title" class="hero-slide-caption">{{ activeHeroSlide.title }}</p>
-          <div class="hero-actions">
+          <div class="hero-copy">
+            <template v-for="(slide, index) in heroSlides" :key="index">
+              <p v-if="slide.subtitle" class="hero-subtitle" :aria-hidden="index !== currentSlide">{{ slide.subtitle }}</p>
+              <p v-if="slide.title" class="hero-slide-caption" :aria-hidden="index !== currentSlide">{{ slide.title }}</p>
+            </template>
+          </div>
+          <div class="hero-actions" :class="{ 'has-project-link': heroSlides.some(slide => slide.link) }">
             <NuxtLink v-if="activeHeroSlide?.link" :to="activeHeroSlide.link" class="btn-hero-primary">
               查看项目详情
             </NuxtLink>
@@ -78,7 +82,7 @@
       <div class="trust-bar">
         <template v-for="(item, index) in trustItems" :key="index">
           <div class="trust-bar-item">
-            <span class="trust-bar-number" :data-target="parseTrustNumber(item.number)">{{ animatedNumbers[index] ?? formatTrustNumber(item.number) }}</span>
+            <span class="trust-bar-number" :data-value="item.number">{{ animatedNumbers[index] ?? item.number }}</span>
             <span class="trust-bar-label">{{ item.label }}</span>
           </div>
           <div v-if="index < trustItems.length - 1" class="trust-bar-divider"></div>
@@ -95,7 +99,7 @@
         </div>
 
         <div v-if="pending.projects" class="page-skeleton-wrapper">
-          <PageSkeleton variant="cards" :count="3" />
+          <LazyPageSkeleton variant="cards" :count="3" />
         </div>
         <div v-else-if="error.projects" class="error-state">
           <div class="error-card">
@@ -138,7 +142,7 @@
         </div>
 
         <div v-if="pending.cases" class="page-skeleton-wrapper">
-          <PageSkeleton variant="cards" :count="3" />
+          <LazyPageSkeleton variant="cards" :count="3" />
         </div>
         <div v-else-if="error.cases" class="error-state">
           <div class="error-card">
@@ -175,7 +179,7 @@
           <p v-if="testimonialSubtitle">{{ testimonialSubtitle }}</p>
         </div>
 
-        <TestimonialCarousel v-if="featuredTestimonials.length > 0" :testimonials="featuredTestimonials" />
+        <LazyTestimonialCarousel v-if="featuredTestimonials.length > 0" :testimonials="featuredTestimonials" />
         <div v-else class="empty-state">暂无客户评价</div>
       </div>
     </section>
@@ -330,17 +334,20 @@ const heroTitle = computed(() => {
 
 const heroSlides = ref<HeroSlide[]>(defaultSlides);
 const activeHeroSlide = computed(() => heroSlides.value[currentSlide.value] || defaultSlides[0] || null);
-// 副标题直接用轮播配置里的文案，代码不拼接品牌前缀。
-const activeHeroSubtitle = computed(() => activeHeroSlide.value?.subtitle?.trim() || '');
 
 let trustObserver: IntersectionObserver | null = null;
+let reducedMotion: MediaQueryList | undefined;
 
 onMounted(() => {
-  resetAutoPlay();
+  reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
+  reducedMotion.addEventListener('change', resetAutoPlay);
+  watch(() => heroSlides.value.length, resetAutoPlay, { immediate: true });
 });
 
 onUnmounted(() => {
+  reducedMotion?.removeEventListener('change', resetAutoPlay);
   if (autoTimer) clearInterval(autoTimer);
+  trustAnimationRun++;
   if (trustObserver) trustObserver.disconnect();
 });
 
@@ -393,7 +400,7 @@ function applyHomeConfigSlides(value: unknown) {
   if (data && Array.isArray(data.hero_slides)) {
     heroSlides.value = (data.hero_slides as ApiHeroSlide[]).map((s) => ({
       title: s.title || '',
-      subtitle: s.desc || '',
+      subtitle: s.desc?.trim() || '',
       image: s.image || '',
       image_variants: s.image_variants,
       link: s.link || (s.project_slug ? `/projects/${s.project_slug}` : ''),
@@ -518,12 +525,8 @@ function parseTrustNumber(raw: string): number {
   return match ? parseInt(match[1], 10) : 0;
 }
 
-function formatTrustNumber(raw: string): string {
-  return raw;
-}
-
 function startTrustCountUp(items: Array<{ number: string }>) {
-  if (trustAnimating) return;
+  if (trustAnimating || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   trustAnimating = true;
   const runId = ++trustAnimationRun;
 
@@ -545,7 +548,7 @@ function startTrustCountUp(items: Array<{ number: string }>) {
 
     animatedNumbers.value = targets.map((t, i) => {
       const val = Math.floor(eased * t);
-      return val.toLocaleString() + suffixes[i];
+      return (items[i].number.includes(',') ? val.toLocaleString('en-US') : String(val)) + suffixes[i];
     });
 
     if (progress < 1) {
@@ -618,8 +621,7 @@ const goToSlide = (index: number) => {
 
 const resetAutoPlay = () => {
   if (autoTimer) clearInterval(autoTimer);
-  // 没有轮播数据时不启动定时器（避免对空数组取模得到 NaN）。
-  if (!heroSlides.value.length) return;
+  if (heroSlides.value.length < 2 || reducedMotion?.matches) return;
   autoTimer = setInterval(() => {
     if (heroSlides.value.length) currentSlide.value = (currentSlide.value + 1) % heroSlides.value.length;
   }, 5000);
@@ -814,7 +816,18 @@ watch([trustBarRef, trustItems], ([el, items]) => {
   max-width: 520px;
 }
 
+/* 同行叠放文案，按最长的一条占位，切换时不推动下方按钮和内容。 */
+.hero-copy {
+  display: grid;
+  overflow-wrap: anywhere;
+}
+
+.hero-copy [aria-hidden="true"] {
+  visibility: hidden;
+}
+
 .hero-subtitle {
+  grid-area: 1 / 1;
   font-size: 16px;
   opacity: 0.65;
   line-height: 1.7;
@@ -824,6 +837,7 @@ watch([trustBarRef, trustItems], ([el, items]) => {
 
 /* 轮播项目名：原 H1 的动态部分降级为普通段落，保持 H1 文本稳定 */
 .hero-slide-caption {
+  grid-area: 2 / 1;
   font-size: 15px;
   opacity: 0.55;
   line-height: 1.6;
@@ -859,11 +873,11 @@ watch([trustBarRef, trustItems], ([el, items]) => {
   content: '';
   position: absolute;
   top: 0;
-  left: -100%;
+  left: 0;
   width: 60%;
   height: 100%;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
-  transform: skewX(-25deg);
+  transform: translateX(-170%) skewX(-25deg);
   animation: shimmer 3s ease-in-out infinite 1s;
 }
 
@@ -877,8 +891,7 @@ watch([trustBarRef, trustItems], ([el, items]) => {
 }
 
 @keyframes shimmer {
-  0%   { left: -100%; }
-  100% { left: 150%; }
+  to { transform: translateX(250%) skewX(-25deg); }
 }
 
 .btn-hero-secondary {
@@ -929,12 +942,21 @@ watch([trustBarRef, trustItems], ([el, items]) => {
 }
 
 .trust-bar-number {
+  text-align: center;
   font-family: var(--font-serif);
   font-size: 36px;
   font-weight: 700;
   color: var(--color-accent);
   letter-spacing: -0.5px;
   font-variant-numeric: tabular-nums;
+}
+
+/* 按最终数字占位，计数过程中不挤动相邻指标。 */
+.trust-bar-number::before {
+  content: attr(data-value);
+  display: block;
+  height: 0;
+  visibility: hidden;
 }
 
 .trust-bar-label {
@@ -1059,22 +1081,51 @@ watch([trustBarRef, trustItems], ([el, items]) => {
 
 @media (max-width: 767px) {
   .hero-carousel {
-    height: 460px;
+    height: auto;
+    min-height: 400px;
+  }
+
+  .hero-content {
+    height: auto;
+    padding-top: 24px;
+    /* 预留轮播指示器的点击区，长标题换行时也不遮挡咨询按钮。 */
+    padding-bottom: 56px;
+  }
+
+  .hero-badge {
+    margin-bottom: 14px;
+  }
+
+  .hero-badge span {
+    font-size: 11px;
+    padding: 4px 10px;
+    letter-spacing: 1px;
   }
 
   .hero-title {
-    font-size: 32px;
+    font-size: 28px;
     max-width: 100%;
+  }
+
+  .hero-title,
+  .hero-subtitle {
+    text-wrap: balance;
   }
 
   .hero-subtitle {
     font-size: 15px;
     max-width: 100%;
+    margin-bottom: 16px;
   }
 
   .hero-actions {
     flex-direction: column;
-    margin-bottom: 32px;
+    margin-bottom: 0;
+  }
+
+  .hero-actions.has-project-link {
+    min-height: 114px;
+    justify-content: flex-end;
   }
 
   .btn-hero-primary,
@@ -1433,33 +1484,6 @@ watch([trustBarRef, trustItems], ([el, items]) => {
 
   .section-header h2 {
     font-size: 24px;
-  }
-
-  .hero-carousel {
-    height: 400px;
-  }
-
-  .hero-content {
-    justify-content: flex-start;
-    padding-top: 48px;
-  }
-
-  .hero-title {
-    font-size: 28px;
-  }
-
-  .hero-subtitle {
-    font-size: 15px;
-  }
-
-  .hero-badge {
-    margin-bottom: 14px;
-  }
-
-  .hero-badge span {
-    font-size: 11px;
-    padding: 4px 10px;
-    letter-spacing: 1px;
   }
 
   .hero-glow--gold {

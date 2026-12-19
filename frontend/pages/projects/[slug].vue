@@ -79,7 +79,7 @@
     </div>
 
     <div class="container">
-      <div v-if="pending" class="page-skeleton-wrapper"><PageSkeleton variant="detail" /></div>
+      <div v-if="pending" class="page-skeleton-wrapper"><LazyPageSkeleton variant="detail" /></div>
       <div v-else-if="error" class="error-state">{{ error }}</div>
       <template v-else>
         <section id="overview" class="detail-section">
@@ -141,7 +141,7 @@
 
         <section id="testimonials" v-if="project.testimonials.length > 0" class="detail-section">
           <h2 class="detail-section-title">客户评价</h2>
-          <TestimonialCarousel :testimonials="project.testimonials" />
+          <LazyTestimonialCarousel :testimonials="project.testimonials" />
         </section>
 
         <section id="news" v-if="project.news.length > 0" class="detail-section">

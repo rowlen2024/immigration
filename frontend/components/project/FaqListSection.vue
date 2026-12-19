@@ -2,7 +2,7 @@
   <div class="fls-root">
     <!-- Loading -->
     <div v-if="loading" class="fls-skeleton">
-      <PageSkeleton variant="list" :count="6" />
+      <LazyPageSkeleton variant="list" :count="6" />
     </div>
 
     <!-- Error -->
