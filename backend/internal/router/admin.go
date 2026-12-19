@@ -22,12 +22,7 @@ func registerAdminRoutes(api *gin.RouterGroup, h *handler.Handler, cfg *config.C
 		admin.PUT("/faqs/:id", middleware.RBAC("faqs:write"), h.UpdateFAQ)
 		admin.DELETE("/faqs/:id", middleware.RBAC("faqs:write"), h.DeleteFAQ)
 
-		admin.GET("/pages/preview", middleware.RBAC("pages:read"), h.PreviewPage)
-		admin.GET("/pages/options", middleware.RBAC("pages:read"), h.AdminListPageOptions)
-		admin.GET("/pages", middleware.RBAC("pages:read"), h.AdminListPages)
-		admin.POST("/pages", middleware.RBAC("pages:write"), h.CreatePage)
-		admin.PUT("/pages/:id", middleware.RBAC("pages:write"), h.UpdatePage)
-		admin.DELETE("/pages/:id", middleware.RBAC("pages:write"), h.DeletePage)
+		registerAdminPageRoutes(admin, h)
 
 		admin.GET("/cases/options", middleware.RBAC("cases:read"), h.AdminListCaseOptions)
 		admin.GET("/cases", middleware.RBAC("cases:read"), h.AdminListCases)
@@ -81,4 +76,16 @@ func registerAdminRoutes(api *gin.RouterGroup, h *handler.Handler, cfg *config.C
 		admin.DELETE("/roles/:id", middleware.RBAC("roles:write"), h.DeleteRole)
 		admin.PUT("/roles/:id/permissions", middleware.RBAC("roles:write"), h.SaveRolePermissions)
 	}
+}
+
+func registerAdminPageRoutes(admin *gin.RouterGroup, h *handler.Handler) {
+	pages := admin.Group("/pages")
+	pages.GET("/preview", middleware.RBAC("pages:read"), h.PreviewPage)
+	pages.GET("/options", middleware.RBAC("pages:read"), h.AdminListPageOptions)
+	pages.GET("", middleware.RBAC("pages:read"), h.AdminListPages)
+	pages.POST("", middleware.RBAC("pages:write"), h.CreatePage)
+	pages.PUT("/:id", middleware.RBAC("pages:write"), h.UpdatePage)
+	pages.DELETE("/:id", middleware.RBAC("pages:write"), h.DeletePage)
+	pages.GET("/:id/projects", middleware.RBAC("pages:read"), middleware.RBAC("projects:read"), h.AdminListPageProjects)
+	pages.POST("/:id/projects", middleware.RBAC("pages:write"), middleware.RBAC("projects:read"), h.AddPageProjects)
 }

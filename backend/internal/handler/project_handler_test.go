@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 // handlerMockProjectRepo implements repository.ProjectRepository.
@@ -26,6 +27,7 @@ type handlerMockProjectRepo struct {
 	findBySlugs           func(slugs []string) ([]model.Project, error)
 	create                func(project *model.Project) error
 	update                func(project *model.Project) error
+	unpublish             func(id uint64) error
 	delete                func(id uint64) error
 	findNews              func(projectID uint64) ([]model.Page, error)
 	addNews               func(projectID uint64, pageIDs []uint64) error
@@ -83,6 +85,12 @@ func (m *handlerMockProjectRepo) Update(project *model.Project) error {
 }
 func (m *handlerMockProjectRepo) UpdateWithCategories(project *model.Project, _ []uint64) error {
 	return m.Update(project)
+}
+func (m *handlerMockProjectRepo) Unpublish(id uint64) error {
+	if m.unpublish != nil {
+		return m.unpublish(id)
+	}
+	return nil
 }
 func (m *handlerMockProjectRepo) Delete(id uint64) error {
 	if m.delete != nil {
@@ -541,6 +549,49 @@ func TestProjectHandler_UpdateProject_Success(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"is_pinned":true`) {
 		t.Errorf("expected response to include is_pinned, body: %s", w.Body.String())
+	}
+}
+
+func TestProjectHandler_UnpublishProject(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		id   string
+		err  error
+		want int
+	}{
+		{"success", "5", nil, http.StatusOK},
+		{"invalid", "abc", nil, http.StatusBadRequest},
+		{"zero", "0", nil, http.StatusBadRequest},
+		{"missing", "5", gorm.ErrRecordNotFound, http.StatusNotFound},
+		{"database failure", "5", errors.New("database failure"), http.StatusInternalServerError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls int
+			repo := &handlerMockProjectRepo{unpublish: func(id uint64) error {
+				calls++
+				if id != 5 {
+					t.Fatalf("unexpected project ID %d", id)
+				}
+				return tc.err
+			}}
+			h := &Handler{svc: &service.Service{Project: service.NewProjectService(repo, nil)}}
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = httptest.NewRequest(http.MethodPut, "/api/v1/admin/projects/"+tc.id+"/unpublish", nil)
+			c.Params = gin.Params{{Key: "id", Value: tc.id}}
+			h.UnpublishProject(c)
+
+			var resp dto.Response
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != tc.want || resp.Code != tc.want || resp.Data != nil {
+				t.Fatalf("unexpected response %d: %s", w.Code, w.Body.String())
+			}
+			if tc.want == http.StatusBadRequest && calls != 0 || tc.want != http.StatusBadRequest && calls != 1 {
+				t.Fatalf("unexpected unpublish calls: %d", calls)
+			}
+		})
 	}
 }
 

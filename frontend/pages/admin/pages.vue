@@ -69,10 +69,16 @@
         <el-table-column prop="updated_at" label="修改时间" width="160">
           <template #default="{ row }">{{ formatDateTime(row.updated_at) }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <AdminRowActions>
               <button class="action-btn" type="button" title="预览" aria-label="预览" @click="handlePreview(row)" v-html="getIconSvg('external-link', 16)"></button>
+              <el-button
+                v-if="row.page_type === 'news' && canReadProjects"
+                link
+                type="primary"
+                @click="activeNews = row"
+              >关联项目</el-button>
               <button
                 class="action-btn"
                 :class="row.status === 'published' ? 'warning' : 'success'"
@@ -106,6 +112,14 @@
     <div class="admin-pagination-wrap" v-if="total > pageSize">
       <el-pagination v-model:current-page="page" :page-size="pageSize" :total="total" layout="total, prev, pager, next" @current-change="loadList" />
     </div>
+
+    <NewsProjectsDrawer
+      v-if="activeNews && canReadProjects"
+      :key="activeNews.id"
+      :news="activeNews"
+      :can-write="hasPermission('pages:write')"
+      @closed="activeNews = null"
+    />
 
     <el-drawer v-model="drawerVisible" :title="editingId ? '编辑页面' : '新建页面'" size="900px" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
@@ -204,12 +218,16 @@ import { useNotify } from '~/composables/useNotify';
 import { formatDateTime } from '~/utils/date';
 import { generateSlugFromText } from '~/utils/slug';
 import ImageInput from '~/components/admin/ImageInput.vue';
+import NewsProjectsDrawer from '~/components/admin/NewsProjectsDrawer.vue';
 import RichEditor from '~/components/RichEditor.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
 const notify = useNotify();
+const { hasPermission } = usePermissions();
+const canReadProjects = computed(() => hasPermission('pages:read') && hasPermission('projects:read'));
+const activeNews = ref<Page | null>(null);
 
 interface PageForm {
   project_id: number | null;

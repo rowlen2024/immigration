@@ -67,13 +67,22 @@ async function checkLogin() {
   console.log('未登录跳转、登录响应和权限令牌通过')
 }
 
-async function scenario(permissions) {
+async function scenario(permissions, target = path) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
   page.setDefaultTimeout(10000)
   page.on('pageerror', e => errors.push(e.message))
   await page.addInitScript(() => localStorage.setItem('token', 'local-fixture'))
   const calls = []
   const release = Promise.withResolvers()
+  const user = { id: 1, username: '测试用户', role: 'viewer', status: 1 }
+  const news = { id: 8, title: '测试资讯', slug: 'news-8', page_type: 'news', status: 'published', tags: [] }
+  const ordinary = { ...news, id: 9, title: '普通页面', slug: 'ordinary', page_type: 'default' }
+  const newsProjects = Array.from({ length: 522 }, (_, i) => ({
+    id: i + 1, name: '测试项目' + (i + 1), slug: 'p-' + (i + 1), status: i === 501 ? 0 : 1,
+  }))
+  const linkedProjects = new Set(newsProjects.slice(501).map(item => item.id))
+  const projects = [project(1), { ...project(2), status: 0 }]
+  let rejectBatch = true
   let failOnce = true
   await page.route('**/*', async route => {
     const req = route.request()
@@ -81,7 +90,7 @@ async function scenario(permissions) {
     if (origin !== base) return route.abort()
     if (!pathname.startsWith('/api/')) return route.continue()
     const api = pathname.replace('/api/v1/admin/', '')
-    calls.push({ api, query: Object.fromEntries(searchParams) })
+    calls.push({ api, query: Object.fromEntries(searchParams), req })
     const respond = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
     const paginate = items => {
       const page = Number(searchParams.get('page'))
@@ -89,7 +98,32 @@ async function scenario(permissions) {
       return respond(items.slice((page - 1) * per_page, page * per_page), { page, per_page, total: items.length })
     }
     if (api === 'me/permissions') return respond({ permissions })
-    if (api === 'projects') return paginate(options.slice(0, 2))
+    if (api === 'roles' || api === 'permissions') return respond([])
+    if (api === 'users') return paginate([user])
+    if (api === 'pages') return paginate([news, ordinary])
+    if (api === 'pages/8/projects' && req.method() === 'GET') {
+      const linked = searchParams.get('linked') === 'true'
+      const name = searchParams.get('name') || ''
+      return paginate(newsProjects.filter(item => linkedProjects.has(item.id) === linked && item.name.includes(name)))
+    }
+    if (api === 'pages/8/projects' && req.method() === 'POST') {
+      if (rejectBatch) {
+        rejectBatch = false
+        return route.fulfill({ status: 400, json: { code: 400, message: '模拟整批关联失败' } })
+      }
+      for (const id of req.postDataJSON().project_ids) linkedProjects.add(id)
+      return respond()
+    }
+    if (req.method() === 'PUT' && (api === 'users/1' || api === 'pages/8')) {
+      const row = api === 'users/1' ? user : news
+      row.status = req.postDataJSON().status
+      return respond(row)
+    }
+    if (api === 'projects') return paginate(projects)
+    if (api === 'projects/1/unpublish' && req.method() === 'PUT') {
+      projects[0].status = 0
+      return respond()
+    }
     if (api === 'projects/regions') return respond([{ id: 1, name: '测试地区' }])
     if (api === 'projects/1/requirements') return respond([{ id: 1, label: '测试申请条件' }])
     if (api === 'projects/1/cost-items') {
@@ -107,7 +141,7 @@ async function scenario(permissions) {
     if (api === 'projects/2/timeline-phases') return respond([{ id: 5, title: '测试步骤' }])
     if (api === 'projects/2/advantages') return respond([{ id: 6, title: '测试优势' }])
     if (api === 'projects/2/testimonials') return respond([{ id: 7, nickname: '测试评价' }])
-    if (api === 'projects/2/news') return respond([{ id: 8, title: '测试资讯' }])
+    if (api === 'projects/2/news') return respond([news])
     if (api === 'compare-fields') return respond([{ key: 'country', label: '国家' }])
     if (api === 'projects/2/compare-config') {
       return respond({ compare_with: ['p-1', 'p-420'], compare_fields: ['country'] })
@@ -119,11 +153,141 @@ async function scenario(permissions) {
     errors.push('意料外的请求 ' + api)
     return route.fulfill({ status: 400, json: { code: 400 } })
   })
-  await page.goto(base + path)
+  await page.goto(base + target)
   const tab = name => page.getByRole('tab', { name, exact: true })
   const button = name => page.getByRole('button', { name, exact: true })
   const visible = text => page.getByText(text, { exact: true }).first().waitFor()
   return { page, calls, release, tab, button, visible }
+}
+
+async function checkActionIcon(action) {
+  const shape = action.locator('svg > :first-child')
+  await shape.waitFor()
+  const stroke = await shape.evaluate(el => getComputedStyle(el).stroke)
+  assert.ok(!['none', 'rgb(255, 255, 255)', 'rgba(0, 0, 0, 0)'].includes(stroke), `操作图标不可见：${stroke}`)
+}
+
+async function checkStatusActions() {
+  for (const [resource, id, steps] of [
+    ['users', 1, [['禁用', 0], ['启用', 1]]],
+    ['pages', 8, [['下架', 'draft'], ['发布', 'published']]],
+  ]) {
+    const { page, button } = await scenario([`${resource}:read`, `${resource}:write`], '/admin/' + resource)
+    const row = page.locator('.el-table__row').first()
+    for (const [label, status] of steps) {
+      const action = row.getByRole('button', { name: label, exact: true })
+      await checkActionIcon(action)
+      const saved = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(`/${resource}/${id}`))
+      await action.click()
+      assert.equal((await saved).postDataJSON().status, status)
+    }
+    await row.getByRole('button', { name: steps[0][0], exact: true }).waitFor()
+    if (resource === 'pages') assert.equal(await button('关联项目').count(), 0, '无项目读取权限时不显示关联入口')
+    await page.close()
+  }
+  console.log('用户禁用与启用、页面下架与发布的图标和状态切换通过')
+}
+
+async function checkNewsProjects() {
+  for (const writable of [false, true]) {
+    const permissions = ['pages:read', 'projects:read']
+    if (writable) permissions.push('pages:write')
+    const { page, button, tab, calls, visible } = await scenario(permissions, '/admin/pages')
+    const drawer = page.getByRole('dialog', { name: '关联项目' })
+    const select = page.getByRole('combobox', { name: '选择关联项目' })
+    const status = (id, text) => drawer.locator('.el-table__row')
+      .filter({ has: page.getByText('测试项目' + id, { exact: true }) }).getByText(text, { exact: true }).waitFor()
+    const go = n => drawer.locator('.el-pager:visible').getByText(String(n), { exact: true }).click()
+    const mark = id => drawer.getByRole('checkbox', { name: '选择 测试项目' + id, exact: true }).press('Space')
+    const requests = method => calls.filter(({ api, req }) => api === 'pages/8/projects' && req.method() === method)
+    await visible('普通页面')
+    const ordinary = page.locator('.el-table__row').filter({ hasText: '普通页面' })
+    assert.equal(await ordinary.getByRole('button', { name: '关联项目' }).count(), 0)
+    await button('关联项目').click()
+    await status(502, '草稿')
+    await status(521, '已发布')
+    assert.equal(requests('GET').length, 1)
+    assert.equal(requests('GET')[0].query.linked, 'true')
+    assert.equal(await drawer.getByRole('checkbox').count(), 0)
+    await go(2)
+    await status(522, '已发布')
+    if (!writable) {
+      assert.equal(await tab('可关联项目').count(), 0)
+      assert.equal(await select.count(), 0)
+      assert.equal(await button('确认关联').count(), 0)
+      assert.ok(requests('GET').every(({ query }) => query.linked === 'true'))
+      await page.close()
+      continue
+    }
+
+    await tab('可关联项目').click()
+    await status(1, '已发布')
+    const togglePage = drawer.getByRole('checkbox', { name: /全选本页/ })
+    await togglePage.press('Space')
+    await visible('待关联 20 项')
+    await go(2)
+    await status(21, '已发布')
+    await mark(21)
+    await visible('待关联 21 项')
+    await go(1)
+    await status(1, '已发布')
+    await togglePage.press('Space')
+    await visible('待关联 1 项')
+
+    const picker = drawer.locator('.el-select__wrapper').filter({ has: select })
+    const option = id => page.getByRole('option', { name: '测试项目' + id, exact: true })
+    await picker.click()
+    await option(1).click()
+    await page.locator('.el-select-dropdown:visible .el-pager').getByText('26', { exact: true }).click()
+    await option(501).click()
+    await select.fill('项目322')
+    await option(322).click()
+    await select.press('Escape')
+    await visible('待关联 4 项')
+    assert.ok(requests('GET').some(({ query }) => query.linked === 'false' && query.name === '项目322' && query.page === '1'))
+
+    // 首次整批失败，四项都应保留。重试成功后自动回到已关联列表。
+    await button('确认关联').click()
+    await visible('模拟整批关联失败')
+    await visible('待关联 4 项')
+    assert.equal(requests('POST').length, 1)
+    await button('确认关联').click()
+    await visible('待关联 0 项')
+    await status(501, '已发布')
+    await status(502, '草稿')
+    assert.equal(await tab('已关联项目').getAttribute('aria-selected'), 'true')
+    assert.equal(requests('POST').length, 2)
+    for (const { req } of requests('POST')) {
+      const body = req.postDataJSON()
+      body.project_ids.sort((a, b) => a - b)
+      assert.deepEqual(body, { project_ids: [1, 21, 322, 501] })
+    }
+    await picker.click()
+    await option(2).waitFor()
+    assert.equal(await option(1).count(), 0, '保存后不再复用旧候选页')
+    await select.press('Escape')
+
+    // 取消不写入，重开后从服务器重新取数，候选列表不再包含刚刚关联的项目。
+    await tab('可关联项目').click()
+    await status(2, '已发布')
+    await mark(2)
+    await visible('待关联 1 项')
+    await button('取消').click()
+    await drawer.waitFor({ state: 'hidden' })
+    const before = requests('GET').length
+    await button('关联项目').click()
+    await status(1, '已发布')
+    await visible('待关联 0 项')
+    assert.equal(requests('GET').length, before + 1)
+    await tab('可关联项目').click()
+    await status(2, '已发布')
+    assert.equal(await drawer.getByText('测试项目1', { exact: true }).count(), 0)
+    assert.equal(requests('POST').length, 2)
+    assert.ok(requests('GET').every(({ query }) => query.per_page === '20' && ['true', 'false'].includes(query.linked)))
+    assert.equal(calls.some(({ api }) => api.startsWith('projects/')), false)
+    await page.close()
+  }
+  console.log('新闻关联权限、分页回显、跨页全选、整批重试与重开刷新通过')
 }
 
 async function checkNoAccess() {
@@ -134,10 +298,30 @@ async function checkNoAccess() {
   console.log('无项目读取权限时不请求项目列表')
 }
 
+async function checkUnpublish() {
+  const { page, button, calls } = await scenario(['projects:read', 'projects:write'])
+  const action = page.locator('.table-actions [aria-label="下架"]')
+  await checkActionIcon(action)
+  assert.equal(await action.count(), 1, '草稿不应显示下架按钮')
+  await action.click()
+  await button('取消').click()
+  assert.equal(calls.some(({ req }) => req.method() === 'PUT'), false)
+  await action.press('Enter')
+  const saved = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith('/projects/1/unpublish'))
+  await page.locator('.el-popconfirm:visible').getByRole('button', { name: '下架' }).click()
+  assert.equal((await saved).postData(), null, '下架不应提交项目表单')
+  await action.waitFor({ state: 'hidden' })
+  assert.equal(calls.filter(({ req }) => req.method() === 'PUT').length, 1)
+  assert.equal(await page.locator('.el-table .status-pill').filter({ hasText: /^草稿$/ }).count(), 2)
+  await page.close()
+  console.log('项目下架确认、取消、无请求体与刷新通过')
+}
+
 async function checkReadOnly() {
   const { page, calls, tab, button, visible } = await scenario(['projects:read'])
   const table = page.locator('.el-table__inner-wrapper').first()
   await table.waitFor()
+  assert.equal(await button('下架').count(), 0)
   assert.equal(await table.evaluate(el => getComputedStyle(el).display), 'flex', '直接进入项目管理时表格缺少组件样式')
   await button('查看').first().click()
   await tab('申请条件').waitFor()
@@ -230,6 +414,9 @@ try {
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await checkLogin()
+  await checkStatusActions()
+  await checkNewsProjects()
+  await checkUnpublish()
   await checkNoAccess()
   await checkReadOnly()
   await checkEditing()

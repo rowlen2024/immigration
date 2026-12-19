@@ -25,6 +25,8 @@ type handlerMockPageRepo struct {
 	createFn            func(page *model.Page) error
 	updateFn            func(page *model.Page) error
 	findRelatedBySlugFn func(slug string, limit int) ([]model.Page, error)
+	findNewsProjectsFn  func(uint64, repository.PageProjectFilter) ([]model.Project, int64, error)
+	addNewsProjectsFn   func(uint64, []uint64) error
 }
 
 func (m *handlerMockPageRepo) FindByID(id uint64) (*model.Page, error) {
@@ -54,6 +56,12 @@ func (m *handlerMockPageRepo) FindRelatedBySlug(slug string, limit int) ([]model
 }
 func (m *handlerMockPageRepo) FindProjectsByPageID(uint64) ([]model.PageProject, error) {
 	return nil, nil
+}
+func (m *handlerMockPageRepo) FindNewsProjects(id uint64, filter repository.PageProjectFilter) ([]model.Project, int64, error) {
+	return m.findNewsProjectsFn(id, filter)
+}
+func (m *handlerMockPageRepo) AddNewsProjects(id uint64, ids []uint64) error {
+	return m.addNewsProjectsFn(id, ids)
 }
 func (m *handlerMockPageRepo) Create(page *model.Page) error {
 	if m.createFn != nil {

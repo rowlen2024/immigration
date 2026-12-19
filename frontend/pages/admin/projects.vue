@@ -31,7 +31,7 @@
     </AdminToolbar>
 
     <!-- Table -->
-    <AdminTableShell v-if="canReadProjects" :loading="loading">
+    <AdminTableShell v-if="canReadProjects" :loading="loading || unpublishing">
       <el-table :data="list">
         <el-table-column prop="name" label="项目名称" min-width="180">
           <template #default="{ row }">
@@ -72,7 +72,20 @@
         </el-table-column>
         <el-table-column label="操作" width="140" fixed="right">
           <template #default="{ row }">
-            <AdminRowActions>
+            <AdminRowActions :inert="unpublishing">
+              <el-popconfirm
+                v-if="canWriteProjects && row.status === 1"
+                :key="row.id"
+                title="下架后官网将不再展示该项目，确定下架？"
+                width="240"
+                confirm-button-text="下架"
+                cancel-button-text="取消"
+                @confirm="handleUnpublish(row)"
+              >
+                <template #reference>
+                  <button class="action-btn warning" type="button" title="下架" aria-label="下架" v-html="getIconSvg('archive', 16)"></button>
+                </template>
+              </el-popconfirm>
               <button class="action-btn" type="button" :title="canWriteProjects ? '编辑' : '查看'" :aria-label="canWriteProjects ? '编辑' : '查看'" @click="openEdit(row)" v-html="getIconSvg(canWriteProjects ? 'pencil' : 'eye', 16)"></button>
               <el-popconfirm
                 v-if="canWriteProjects"
@@ -812,6 +825,7 @@ interface ProjectOption {
 
 const list = ref<Project[]>([]);
 const loading = ref(false);
+const unpublishing = ref(false);
 const saving = ref(false);
 const page = ref(1);
 const pageSize = ref(10);
@@ -1157,6 +1171,23 @@ const handleSave = async () => {
     if (session === drawerSession) notify.error(e, editingId.value ? '更新项目失败' : '创建项目失败');
   } finally {
     if (session === drawerSession) saving.value = false;
+  }
+};
+
+const handleUnpublish = async (row: Project) => {
+  if (!canWriteProjects.value || row.status !== 1 || unpublishing.value || loading.value) return;
+  unpublishing.value = true;
+  try {
+    await useApi()(`/admin/projects/${row.id}/unpublish`, { method: 'PUT' });
+    notify.success('项目已下架');
+    if (statusFilter.value === '1' && page.value > 1 && list.value.length === 1 && list.value[0]?.id === row.id) {
+      page.value--;
+    }
+    await loadList();
+  } catch (e) {
+    notify.error(e, '下架项目失败');
+  } finally {
+    unpublishing.value = false;
   }
 };
 

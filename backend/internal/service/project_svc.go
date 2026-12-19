@@ -425,7 +425,13 @@ func (s *ProjectService) Update(id uint64, req dto.UpdateProjectRequest) (*model
 	return existing, nil
 }
 
-// Delete performs a soft delete on a project by ID.
+func (s *ProjectService) Unpublish(id uint64) error {
+	if id == 0 {
+		return errors.New("project id is required")
+	}
+	return s.repo.Unpublish(id)
+}
+
 // ListNews returns news pages linked to a project.
 func (s *ProjectService) ListNews(projectID uint64) ([]model.Page, error) {
 	return s.repo.FindNews(projectID)

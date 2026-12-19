@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
 func (h *Handler) ListProjects(c *gin.Context) {
@@ -151,6 +153,26 @@ func (h *Handler) respondAdminProject(c *gin.Context, status int, project model.
 		return
 	}
 	c.JSON(status, dto.Success(items[0]))
+}
+
+func (h *Handler) UnpublishProject(c *gin.Context) {
+	id, err := parseIDParam(c, "id")
+	if err != nil || id == 0 {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
+		return
+	}
+
+	if err := h.svc.Project.Unpublish(id); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			c.JSON(http.StatusNotFound, dto.Error(404, "project not found"))
+			return
+		}
+		logging.Logger.Error("failed in UnpublishProject", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.Success(nil))
 }
 
 func (h *Handler) DeleteProject(c *gin.Context) {

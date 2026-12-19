@@ -90,6 +90,7 @@
 | `/admin/project-categories`、`/admin/project-categories/options`、`/admin/project-categories/:id/projects` | 始终分页，默认第 1 页、每页 10 条，上限 100。前两者支持 `name` 和 `status=draft` 或 `published`，最后一项按类目 ID 取成员 |
 | `/pages`、`/lawyers` | 公开页面列表固定取 `published`，公开律师列表按空筛选条件查询，两者都不绑定分页查询参数 |
 | `/admin/projects/:id/cases`、`/admin/projects/:id/testimonials` | 按路径中的项目 ID 查询，返回不分页的列表 |
+| `/admin/pages/:id/projects` | 仅用于新闻，需同时具备 `pages:read` 和 `projects:read`。默认 `linked=true` 查已关联项目，`linked=false` 查可关联项目。支持 `name` 子串筛选，始终分页，默认第 1 页、每页 20 条，上限 100 条。包含草稿，排除已删除项目，每项仅含 `id`、`name`、`slug`、`status` |
 | `/navigation`、`/admin/navigation` | 返回树。公开导航接受 `position=header`（默认）或 `footer` |
 | `/project-categories`、`/project-categories/:slug`、`/project-regions` | 已发布类目列表、含项目卡片的详情、按项目 `ids` 批量查询地区。见[地区与类目](project-region-navigation.md) |
 | [`/search?q=…`](../backend/internal/dto/search.go) | `q` 必填。按问题或答案匹配的 `data.faqs` 只含 `id`、`question`、`answer`、`project_id`、`is_global`。按标题或正文匹配的 `data.pages` 使用下方资讯卡片字段。两组均返回所有匹配项 |
@@ -103,6 +104,8 @@
 | 路径 | 写入范围与注意事项 |
 | --- | --- |
 | `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project_svc.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
+| `PUT /admin/projects/:id/unpublish` | 需 `projects:write`，无请求体。仅将项目状态改为草稿并更新项目及所属类目的时间，保留其他字段和关联。重复下架成功，不存在或已删除返回 404 |
+| `POST /admin/pages/:id/projects` | 需 `pages:write` 和 `projects:read`。向草稿或已发布新闻提交非空 `{ project_ids: [...] }`，在同一事务中去重并追加关联，保留原有关联和旧字段 `project_id`。无效项目使整批失败。两种新闻关联请求对不存在、已删除或非新闻页面均返回 404 |
 | `PUT /admin/home-config` | [首页配置](../backend/internal/service/home_config_svc.go)按提交的顶层键逐个保存，保留未提交区块。每个已提交区块整体写入，多区块写入没有统一事务。展示区只提交标题、副标题和排序后的 ID 数组，详见[后台选择组件](admin-paginated-select.md) |
 | `PUT /admin/site-config` | 先用 `GET /admin/site-config` 读取最新值（需 `settings:read`），修改后完整提交（需 `settings:write`）。[配置服务](../backend/internal/service/home_config_svc.go)整体替换 `home_configs` 中键为 `site` 的 JSON。保存时使用后台返回的完整配置，避免清空 `notification_email`。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
 

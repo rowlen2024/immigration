@@ -88,6 +88,9 @@ export const lucideIcons: IconDef[] = [
   // === 通用 (General) ===
   { name: 'search', category: '通用', content: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>' },
   { name: 'check', category: '通用', content: '<polyline points="20 6 9 17 4 12"/>' },
+  { name: 'circle-check', category: '通用', content: '<circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/>' },
+  { name: 'ban', category: '通用', content: '<circle cx="12" cy="12" r="10"/><path d="m5 5 14 14"/>' },
+  { name: 'archive', category: '通用', content: '<rect x="2" y="3" width="20" height="5" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8M10 12h4"/>' },
   { name: 'x', category: '通用', content: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>' },
   { name: 'plus', category: '通用', content: '<path d="M5 12h14"/><path d="M12 5v14"/>' },
   { name: 'minus', category: '通用', content: '<path d="M5 12h14"/>' },

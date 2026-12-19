@@ -26,6 +26,7 @@ func registerAdminProjectRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 		projects.GET("/regions", middleware.RBAC("projects:read"), h.AdminListProjectRegions)
 		projects.POST("", middleware.RBAC("projects:write"), h.CreateProject)
 		projects.PUT("/:id", middleware.RBAC("projects:write"), h.UpdateProject)
+		projects.PUT("/:id/unpublish", middleware.RBAC("projects:write"), h.UnpublishProject)
 		projects.DELETE("/:id", middleware.RBAC("projects:write"), h.DeleteProject)
 
 		projects.GET("/:id/requirements", middleware.RBAC("projects:read"), h.ListRequirements)

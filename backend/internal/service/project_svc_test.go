@@ -22,6 +22,7 @@ type mockProjectRepo struct {
 	findByIDsLightFn        func(ids []uint64) ([]model.Project, error)
 	createFn                func(project *model.Project) error
 	updateFn                func(project *model.Project) error
+	unpublishFn             func(id uint64) error
 	deleteFn                func(id uint64) error
 	findNewsFn              func(projectID uint64) ([]model.Page, error)
 	addNewsFn               func(projectID uint64, pageIDs []uint64) error
@@ -78,6 +79,13 @@ func (m *mockProjectRepo) Create(project *model.Project) error {
 func (m *mockProjectRepo) Update(project *model.Project) error {
 	if m.updateFn != nil {
 		return m.updateFn(project)
+	}
+	return nil
+}
+
+func (m *mockProjectRepo) Unpublish(id uint64) error {
+	if m.unpublishFn != nil {
+		return m.unpublishFn(id)
 	}
 	return nil
 }

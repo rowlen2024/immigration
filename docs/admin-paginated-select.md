@@ -53,11 +53,12 @@ async function loadOptions({ page, perPage, keyword }: PaginatedSelectRequest): 
 
 ## 已接入的场景
 
-表中路径相对于 `/api/v1/admin`。所有选项请求均为 GET，显式传入 `page` 和 `per_page`。[类目选项](../backend/internal/handler/project_category_handler.go) 默认每页 10 条，上限 100 条。[其余四类选项](../backend/internal/handler/options_handler.go) 默认每页 500 条，上限 500 条。组件默认请求每页 20 条。
+表中路径相对于 `/api/v1/admin`。所有选项请求均为 GET，显式传入 `page` 和 `per_page`。[类目选项](../backend/internal/handler/project_category_handler.go)默认每页 10 条，新闻关联项目默认每页 20 条，两者上限均为 100 条。[其余四类选项](../backend/internal/handler/options_handler.go)默认每页 500 条，上限 500 条。组件默认请求每页 20 条。
 
 | 页面与场景 | 模式 | 选项路径 | 查询字段 | 保存字段 |
 | --- | --- | --- | --- | --- |
 | [项目管理](../frontend/pages/admin/projects.vue)添加资讯 | 多选 | `/pages/options` | `title`、`page_type=news`、`status=published` | `page_ids` |
+| [页面管理](../frontend/pages/admin/pages.vue)新闻关联项目 | 多选 | `/pages/:id/projects` | `linked=false`、`name`，包含未发布项目 | `project_ids` |
 | 项目管理关联类目 | 多选 | `/project-categories/options` | `name`，包含草稿 | `category_ids` |
 | 项目管理配置对比 | 多选 | `/projects/options` | `name` | `compare_with`，按选择顺序保存 slug |
 | [导航](../frontend/pages/admin/navigation.vue)关联页面 | 单选 | `/pages/options` | `title` | `page_id` |
@@ -71,9 +72,17 @@ async function loadOptions({ page, perPage, keyword }: PaginatedSelectRequest): 
 - 首次回显取自后台首页配置。`featured_projects` 与项目 ID 数组按位置对应，`featured_cases`、`featured_testimonials` 按明细 `id` 匹配。评价显示“昵称 · 项目名称”，无关联项目时仅显示昵称。轮播编辑器仍单独加载项目第一页，未接入此组件。
 - [首页](../frontend/pages/index.vue)没有精选明细时，项目、案例和评价区均显示空状态。后台的“展示全部”提示与当前实现不符。
 
+## 新闻关联项目
+
+[关联项目抽屉](../frontend/components/admin/NewsProjectsDrawer.vue)仅在新闻行提供入口。查看需要 `pages:read` 和 `projects:read`。打开时只查「已关联项目」第一页，每页 20 条，同时显示项目发布状态。有 `pages:write` 权限时可在「可关联项目」逐条勾选、全选本页，或使用顶部选择器搜索。翻页、搜索和切换页签保留待关联项，关闭后丢弃未提交的选择。
+
+确认后向 `POST /api/v1/admin/pages/:id/projects` 一次提交 `{ project_ids: [...] }`。成功后重新加载已关联项目并清空候选缓存，失败时保留整批选择供重试。已有关系保持不变，解除关联仍在项目编辑抽屉的「资讯」页签操作。
+
 ## 项目编辑抽屉
 
-项目列表需要 `projects:read`。新建项目时仅显示基本信息。已有项目首次切换到各页签时，按[后台路由权限](../backend/internal/router/admin_projects.go)分别读取数据。申请条件、费用明细、申请流程、项目优势和对比需要 `projects:read`，案例、评价和资讯分别需要 `cases:read`、`testimonials:read` 和 `pages:read`。写操作使用相应的 `:write` 权限，后端仍独立鉴权。
+项目列表需要 `projects:read`。有 `projects:write` 权限时可在列表确认下架已发布项目。下架调用 `PUT /api/v1/admin/projects/:id/unpublish`，无需提交编辑表单，保留项目内容和关联配置。
+
+新建项目时仅显示基本信息。已有项目首次切换到各页签时，按[后台路由权限](../backend/internal/router/admin_projects.go)分别读取数据。申请条件、费用明细、申请流程、项目优势和对比需要 `projects:read`，案例、评价和资讯分别需要 `cases:read`、`testimonials:read` 和 `pages:read`。写操作使用相应的 `:write` 权限，后端仍独立鉴权。
 
 同一次打开抽屉期间，成功读取的内容可复用。某页签失败时可单独重试，增删改子项后只刷新对应页签。关闭重开或切换项目后，旧请求不会更新新抽屉。
 

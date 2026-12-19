@@ -43,6 +43,27 @@ func (r *ProjectRepo) UpdateWithCategories(project *model.Project, categoryIDs [
 	})
 }
 
+// Unpublish 仅修改发布状态和更新时间，保留项目配置、类目归属及排序。
+func (r *ProjectRepo) Unpublish(id uint64) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var project model.Project
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status").First(&project, id).Error; err != nil {
+			return err
+		}
+		if project.Status == 0 {
+			return nil
+		}
+		if err := tx.Model(&project).Update("status", 0).Error; err != nil {
+			return err
+		}
+		categoryIDs, err := findProjectCategoryIDs(tx, id)
+		if err != nil {
+			return err
+		}
+		return touchProjectCategories(tx, categoryIDs)
+	})
+}
+
 func (r *ProjectRepo) deleteWithCategories(id uint64) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		err := lockProjectForCategoryUpdate(tx.Unscoped(), id)

@@ -84,6 +84,7 @@ type ProjectRepository interface {
 	FindFeaturedByIDs(ids []uint64) ([]model.Project, error)
 	Create(project *model.Project) error
 	Update(project *model.Project) error
+	Unpublish(id uint64) error
 	Delete(id uint64) error
 	FindNews(projectID uint64) ([]model.Page, error)
 	AddNews(projectID uint64, pageIDs []uint64) error
@@ -139,6 +140,13 @@ type PageOptionRow struct {
 	Title string
 }
 
+type PageProjectFilter struct {
+	Linked  bool
+	Name    string
+	Page    int
+	PerPage int
+}
+
 // PageRepository defines the interface for page data access.
 type PageRepository interface {
 	FindByID(id uint64) (*model.Page, error)
@@ -147,6 +155,8 @@ type PageRepository interface {
 	FindOptions(filter PageFilter) ([]PageOptionRow, int64, error)
 	FindBySlugPublished(slug string) (*model.Page, error)
 	FindProjectsByPageID(pageID uint64) ([]model.PageProject, error)
+	FindNewsProjects(pageID uint64, filter PageProjectFilter) ([]model.Project, int64, error)
+	AddNewsProjects(pageID uint64, projectIDs []uint64) error
 	FindRelatedBySlug(slug string, limit int) ([]model.Page, error)
 	Create(page *model.Page) error
 	Update(page *model.Page) error

@@ -76,6 +76,12 @@ func (m *mockPageRepo) FindProjectsByPageID(pageID uint64) ([]model.PageProject,
 	return nil, nil
 }
 
+func (m *mockPageRepo) FindNewsProjects(uint64, repository.PageProjectFilter) ([]model.Project, int64, error) {
+	return nil, 0, nil
+}
+
+func (m *mockPageRepo) AddNewsProjects(uint64, []uint64) error { return nil }
+
 func (m *mockPageRepo) Create(page *model.Page) error {
 	if m.createFn != nil {
 		return m.createFn(page)
