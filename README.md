@@ -54,6 +54,12 @@ npm run dev
 - 只需本地前端、容器后端时，可以在根目录执行 `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build backend`，代替前两步的启动命令。该方式需要基础镜像拉取权限，后端端口绑定到 `127.0.0.1:8080`。
 - 本地进程用 `Ctrl+C` 停止。只启动了 MySQL 时，在根目录执行 `docker compose stop mysql` 即可保留数据。
 
+## 后台 SEO 文案助手
+
+迁移 `000034` 至 `000037` 随后端发布。初始停用，默认仅给管理员授权。通过「系统设置 → AI 模型设置」填写 Sub2API 连接、模型及限额，测试通过再启用。模型配置无需环境变量。后台入口和公网模型网关均支持 HTTP 和 HTTPS，网关可指定端口。HTTP 会明文传输凭据，详见[部署与恢复](DEPLOY.md#文案助手的部署与恢复)。
+
+页面管理（含新闻）和项目类目支持生成建议、查看依据、分项采用和撤销。普通保存不调用模型。在「系统设置 → AI 技能管理」维护共用规范和三个场景技能。参见[编辑和运营流程](docs/seo.md#使用文案助手)与[权限边界](docs/api-contracts.md#后台文案助手)。
+
 ## 构建与验证
 
 [本地检查](scripts/check.mjs)与 [CI](.github/workflows/check.yml) 共用以下命令。日常检查不需要 Docker 或数据库。
@@ -69,6 +75,7 @@ npm run dev
 | 根目录 | `node scripts/test-nginx.mjs` | 用 Docker、OpenSSL 和模拟上游校验 Nginx 配置、安全头及上传缓存。CI 单独执行 |
 | 根目录 | `node scripts/test-project-compare.mjs` | 用已构建产物测试项目资讯分页、详情内嵌表、对比栏、两种对比地址、刷新与重试 |
 | 根目录 | `node scripts/test-rich-editor.mjs` | 用已构建产物测试正文标题、链接属性、源码编辑与保存 |
+| 根目录 | `node scripts/test-ai-editor.mjs`、`node scripts/test-ai-admin.mjs` | 使用生产构建与模拟接口检查 SEO 编辑、模型设置、技能试跑和发布回滚，已纳入 `--browser` |
 | 根目录 | `node scripts/test-admin-projects.mjs` | 用本机 Chrome 和模拟接口验证登录页、后台表格与抽屉样式、权限、跨页选择及迟到响应。先构建前端 |
 | 根目录 | `node scripts/test-mysql.mjs 8.4` | Docker 临时库集成测试，也可指定 `8.0` 或 `upgrade` |
 | 根目录 | `node scripts/release-check.mjs --template` | 使用生产示例变量检查部署配置、镜像及外部卷声明，无需连接服务器 |
@@ -92,5 +99,6 @@ npm run dev
 | 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
 | 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |
 | 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [站点地图监测](docs/seo.md#站点地图监测) · [百度增量推送](docs/seo.md#百度增量推送) · [SEO 待办](docs/todo.md) |
+| 查阅项目方案 | [方案目录](docs/plans/) · [后台 SEO 文案助手与产品路线](docs/plans/seo-copy-assistant.md) · [AI 技能管理与验收](docs/plans/seo-copy-skills.md) · [V1.0 接口与权限影响](docs/plans/seo-copy-assistant-impact.md) |
 | 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) |
 | 协作开发 | [项目工作规则](AGENTS.md) · [Claude Code 入口](CLAUDE.md) |

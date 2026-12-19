@@ -28,6 +28,7 @@ services:
     restart: unless-stopped
     volumes:
       - ./backend/uploads:/app/uploads
+      - ai_secrets:/app/ai-secrets
     environment:
       DB_HOST: mysql
       DB_PORT: "3306"
@@ -84,4 +85,5 @@ networks:
     driver: bridge
 
 volumes:
+  ai_secrets:
   mysql_data:

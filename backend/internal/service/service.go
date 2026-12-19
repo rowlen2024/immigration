@@ -13,6 +13,7 @@ import (
 
 type Service struct {
 	repo            *repository.Repository
+	AI              *AIService
 	Project         *ProjectService
 	ProjectCategory *ProjectCategoryService
 	Auth            *AuthService
@@ -39,6 +40,7 @@ type Service struct {
 func New(repo *repository.Repository, cfg *config.Config) *Service {
 	svc := &Service{
 		repo:            repo,
+		AI:              NewAIService(repo.AI),
 		Project:         NewProjectService(repo.Project, repo.Nav),
 		ProjectCategory: &ProjectCategoryService{repo: repo.ProjectCategory, versionRepo: repo.PublicVersion},
 		Auth:            NewAuthService(repo.User, cfg),

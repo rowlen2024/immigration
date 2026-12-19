@@ -100,7 +100,7 @@
     <el-drawer
       v-model="editorVisible"
       :title="editingId === null ? '新建类目' : '编辑类目'"
-      size="580px"
+      size="min(580px, 100%)"
       :before-close="closeEditor"
       destroy-on-close
     >
@@ -121,12 +121,18 @@
         <el-form-item label="类目简介">
           <el-input v-model="form.intro" type="textarea" :rows="4" />
         </el-form-item>
-        <el-form-item label="SEO 标题">
-          <el-input v-model="form.seo_title" maxlength="128" placeholder="留空时使用类目名称" />
-        </el-form-item>
-        <el-form-item label="SEO 描述">
-          <el-input v-model="form.seo_description" type="textarea" :rows="3" maxlength="512" />
-        </el-form-item>
+        <SeoAssistant
+          v-if="editorVisible"
+          :key="editingId ?? 'new'"
+          v-model:title="form.seo_title"
+          v-model:description="form.seo_description"
+          kind="category"
+          :subject="form.name"
+          :slug="form.slug"
+          :content="form.intro"
+          :published="form.status === 'published'"
+          :saving="saving"
+        />
         <el-form-item label="FAQ 问答">
           <div class="category-guide-editor">
             <div v-for="(question, index) in form.guide_questions" :key="index" class="category-guide-item">
@@ -215,6 +221,7 @@ import { Refresh, Search } from '@element-plus/icons-vue';
 import type { FormInstance, FormRules } from 'element-plus';
 import { getIconSvg } from '~/composables/lucideIcons';
 import { useNotify } from '~/composables/useNotify';
+import SeoAssistant from '~/components/admin/SeoAssistant.vue';
 import type { AdminProjectCategoryOption, ProjectCategoryStatus } from '~/types/admin-project-category';
 import { formatDateTime } from '~/utils/date';
 import { generateSlugFromText } from '~/utils/slug';

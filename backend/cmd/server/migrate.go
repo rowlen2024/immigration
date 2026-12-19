@@ -62,7 +62,11 @@ func migrationFiles() ([]string, error) {
 			files = append(files, file.Name())
 		}
 	}
-	for _, required := range []string{"000001_create_users.up.sql", "000033_add_media_variants.up.sql"} {
+	for _, required := range []string{
+		"000001_create_users.up.sql", "000033_add_media_variants.up.sql",
+		"000034_add_ai_permissions.up.sql", "000035_create_ai_model_settings.up.sql",
+		"000036_create_ai_daily_usage.up.sql", "000037_create_ai_skills.up.sql",
+	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
 		}
@@ -94,7 +98,11 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 			return fmt.Errorf("未执行迁移 %s，请先运行 server migrate", file)
 		}
 	}
-	for _, field := range []struct{ table, column string }{{"media", "variants"}, {"project_categories", "guide_questions"}} {
+	for _, field := range []struct{ table, column string }{
+		{"media", "variants"}, {"project_categories", "guide_questions"},
+		{"ai_model_settings", "token_cipher"}, {"ai_daily_usage", "calls"},
+		{"ai_skills", "active_version"}, {"ai_skill_versions", "rules"},
+	} {
 		if !db.Migrator().HasColumn(field.table, field.column) {
 			return fmt.Errorf("缺失或无法读取 %s.%s", field.table, field.column)
 		}

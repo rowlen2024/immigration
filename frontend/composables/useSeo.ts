@@ -1,3 +1,4 @@
+import { formatSeoDescription, formatSeoTitle } from '~/utils/seo-display'
 import { buildBreadcrumbListJsonLd, buildWebPageJsonLd, toJsonLdScripts } from '~/utils/jsonld'
 import type { MaybeRefOrGetter } from 'vue'
 import type { BreadcrumbItem } from '~/utils/breadcrumb'
@@ -28,33 +29,6 @@ const normalizePath = (path: string): string => {
   return trimmed || '/'
 }
 
-/**
- * 品牌后缀去重。
- *
- * 历史问题：标题拼接模板为 `{标题} - {站点名}`，而文章标题里常已含
- * 「北极星移民」，拼出来变成「…｜北极星移民 - 北极星移民官网」，
- * 浪费 6-8 个字的标题预算。这里在拼接前先剥离标题里已有的品牌表述。
- *
- * 这一条是标题拼接机制，不涉及具体文案内容，故保留在代码里。
- */
-const stripBrandSuffix = (title: string, brandNames: string[]): string => {
-  let result = title.trim()
-  for (const brand of brandNames) {
-    const name = brand?.trim()
-    if (!name) continue
-    // 剥离尾部品牌后缀：「标题 | 品牌」「标题 - 品牌」「标题 - 品牌名」
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    result = result.replace(new RegExp(`\\s*[|｜\\-–—·]\\s*${escaped}\\s*$`), '')
-    // 剥离尾部「品牌官网 / 品牌中文名」这类更长的写法（逐级去掉"官网"再试一次）
-    const shortName = name.replace(/官网$/, '')
-    if (shortName && shortName !== name) {
-      const escapedShort = shortName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-      result = result.replace(new RegExp(`\\s*[|｜\\-–—·]\\s*${escapedShort}(官网)?\\s*$`), '')
-    }
-  }
-  return result.trim()
-}
-
 export const useSeo = (options: SeoOptions) => {
   const { siteConfig } = useMygoSiteConfig()
   const route = useRoute()
@@ -71,45 +45,13 @@ export const useSeo = (options: SeoOptions) => {
   const canonicalPath = computed(() => normalizePath(toValue(options.canonicalPath) || route.path))
   const canonicalUrl = computed(() => `${canonicalBase.value}${canonicalPath.value}`)
 
-  /** 品牌名候选：站点名 + 其去"官网"短名 + 组织名。 */
-  const brandNames = computed(() => {
-    const list: string[] = []
-    const push = (v?: string | null) => {
-      const s = v?.trim()
-      if (s && !list.includes(s)) list.push(s)
-    }
-    push(siteConfig.value?.site_name)
-    push(siteConfig.value?.site_name?.replace(/官网$/, ''))
-    push(siteConfig.value?.organization_name)
-    return list
-  })
-
   const fullTitle = computed(() => {
     const rawTitle = toValue(options.title)?.trim()
+    if (rawTitle || normalizePath(route.path) !== '/') return formatSeoTitle(rawTitle, siteConfig.value)
 
-    if (rawTitle) {
-      const cleaned = stripBrandSuffix(rawTitle, brandNames.value)
-      const target = cleaned || rawTitle
-      // 先把 {site_name} 占位符替换成真实站点名，再判断是否已含品牌名。
-      // 顺序很重要：后台 seo_title 普遍写成「{site_name} - xxx」，
-      // 若在替换前判断，target 里只有占位符而不含「北极星移民」字面量，
-      // 会误判为「未含品牌」而追加后缀，拼出「北极星移民 - xxx - 北极星移民」。
-      const withSite = target.replace(/\{site_name\}/g, siteName.value)
-      const alreadyBranded = brandNames.value.some(
-        (b) => b && withSite.includes(b.replace(/官网$/, '')),
-      )
-      if (alreadyBranded) return withSite
-      // 站点名为空时不要拼出「标题 - 」这种悬空分隔符。
-      return siteName.value ? `${withSite} - ${siteName.value}` : withSite
-    }
-
-    if (normalizePath(route.path) !== '/') return siteName.value
-
-    // 首页标题只从后台 seo_title 读取；未配置时回落到后台站点名，
-    // 保证页面始终有 title 标签（不内置任何业务文案兜底）。
+    // 首页标题只从后台 seo_title 读取；未配置时回落到后台站点名。
     const homeTitle = siteConfig.value?.seo_title?.trim() || ''
-    const resolved = homeTitle.replace(/\{site_name\}/g, siteName.value)
-    return resolved || siteName.value
+    return homeTitle.replace(/\{site_name\}/g, siteName.value) || siteName.value
   })
 
   const head = computed(() => {
@@ -125,11 +67,7 @@ export const useSeo = (options: SeoOptions) => {
     // description 只从页面自身传入或后台站点配置读取，
     // 不在代码里内置各路由的中文描述文案 —— 那属于可运营内容，
     // 应由运营在后台配置（站点设置 → SEO 设置）。
-    const desc = (
-      toValue(options.description)?.trim() ||
-      siteConfig.value?.seo_description?.trim() ||
-      ''
-    ).replace(/[。．.，,、；;：:！!？?\s]+$/, '')
+    const desc = formatSeoDescription(toValue(options.description), siteConfig.value)
     if (desc) {
       metas.push(
         { name: 'description', content: desc },

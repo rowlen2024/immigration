@@ -121,7 +121,7 @@
       @closed="activeNews = null"
     />
 
-    <el-drawer v-model="drawerVisible" :title="editingId ? '编辑页面' : '新建页面'" size="900px" destroy-on-close>
+    <el-drawer v-model="drawerVisible" :title="editingId ? '编辑页面' : '新建页面'" size="min(900px, 100%)" destroy-on-close>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <el-form-item label="标题" prop="title">
           <el-input v-model="form.title" />
@@ -157,18 +157,20 @@
             style="width: 100%"
           />
         </el-form-item>
-        <el-row :gutter="12">
-          <el-col :span="12">
-            <el-form-item label="SEO 标题" prop="meta_title">
-              <el-input v-model="form.meta_title" />
-            </el-form-item>
-          </el-col>
-          <el-col :span="12">
-            <el-form-item label="SEO 描述" prop="meta_description">
-              <el-input v-model="form.meta_description" />
-            </el-form-item>
-          </el-col>
-        </el-row>
+        <SeoAssistant
+          v-if="drawerVisible"
+          :key="editingId ?? 'new'"
+          v-model:title="form.meta_title"
+          v-model:description="form.meta_description"
+          kind="page"
+          :page-type="form.page_type"
+          :subject="form.title"
+          :slug="form.slug"
+          :content="form.content"
+          :source-mode="bodyEditor?.isSourceMode()"
+          :published="form.status === 'published'"
+          :saving="saving"
+        />
         <el-form-item label="是否置顶" prop="is_pinned">
           <el-switch v-model="form.is_pinned" active-text="是" inactive-text="否" />
         </el-form-item>
@@ -219,6 +221,7 @@ import { formatDateTime } from '~/utils/date';
 import { generateSlugFromText } from '~/utils/slug';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import NewsProjectsDrawer from '~/components/admin/NewsProjectsDrawer.vue';
+import SeoAssistant from '~/components/admin/SeoAssistant.vue';
 import RichEditor from '~/components/RichEditor.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
 

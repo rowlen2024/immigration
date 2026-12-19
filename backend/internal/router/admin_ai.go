@@ -1,0 +1,25 @@
+package router
+
+import (
+	"github.com/gin-gonic/gin"
+
+	"mygo-immigration/backend/internal/handler"
+	"mygo-immigration/backend/internal/middleware"
+)
+
+func registerAdminAIRoutes(admin *gin.RouterGroup, h *handler.Handler) {
+	settings := admin.Group("/ai-settings", middleware.RBAC("ai:manage"), h.RequireActiveAIUser)
+	settings.GET("", h.AISettings)
+	settings.POST("/test", h.TestAISettings)
+	settings.PUT("", h.ChangeAISettings)
+
+	skills := admin.Group("/ai-skills", middleware.RBAC("ai:skills"))
+	skills.GET("", h.RequireActiveAIUser, h.AISkills)
+	skills.GET("/:key", h.RequireActiveAIUser, h.AISkill)
+	skills.PUT("/:key/draft", h.RequireActiveAIUser, h.AIDraft)
+	skills.POST("/:key/test", h.RequireActiveAIUser, h.AITrial)
+	skills.GET("/:key/versions", h.RequireActiveAIUser, h.AIHistory)
+	skills.GET("/:key/versions/:version", h.RequireActiveAIUser, h.AIHistoryItem)
+	skills.POST("/:key/publish", middleware.RBAC("ai:publish"), h.RequireActiveAIUser, h.AIPublish)
+	skills.POST("/:key/rollback", middleware.RBAC("ai:publish"), h.RequireActiveAIUser, h.AIRollback)
+}

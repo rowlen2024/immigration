@@ -2,6 +2,7 @@
 .env
 .env.*
 uploads
+ai-secrets
 bin
 bin-server
 *.exe

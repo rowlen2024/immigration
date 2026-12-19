@@ -31,6 +31,25 @@
 - `/admin/…` 经过 JWT 校验和 [LoadPermissions](../backend/internal/middleware/rbac.go)。[有效权限](../backend/internal/repository/rbac_repo.go)由数据库角色授权与用户级 `allow`、`deny` 覆盖共同决定。通过 `GET /admin/me/permissions` 查询，具体路由用 `RBAC` 或 `RBACAny` 检查权限码。不要从角色名推断所有操作权限。
 - [useApi()](../frontend/composables/useApi.ts) 收到 401 会清理本地登录信息并引导重新登录，未自动重试原请求。403 时检查当前有效权限和路由所需权限。
 
+## 后台文案助手
+
+下表均为后台专用路径，方法、请求白名单、响应示例和错误码详见 [V1.0 接口清单](plans/seo-copy-assistant-impact.md#新接口)和 [Go DTO](../backend/internal/dto/ai.go)。每次请求取当前有效权限，同时要求用户和角色均启用。默认只给 `admin` 角色增授四个权限码。角色授权与个人覆盖沿用原接口，授予新码前应核对对外发送和计费范围。
+
+| 调用方与路径 | 要求 | 关键行为 |
+| --- | --- | --- |
+| [模型设置](../frontend/pages/admin/ai-settings.vue)的 `GET/PUT /admin/ai-settings`、`POST /admin/ai-settings/test` | `ai:manage` | 返回 `has_token`，不回显凭据。测试用固定样例，连接变化或重新启用须带同账号、同连接、同版本的单次测试凭证，5 分钟过期 |
+| [技能管理](../frontend/pages/admin/ai-skills.vue)的 `GET /admin/ai-skills`、`GET /admin/ai-skills/:key` | `ai:skills` | 固定四项，详情含生效版、草稿、依赖、试跑进度和内置材料 |
+| 同一技能下的 `PUT /draft`、`POST /test`、`GET /versions`、`GET /versions/:version` | `ai:skills` | 草稿保存或丢弃均更新修订号。试跑一次只测一个版本的一份材料。历史始终分页，默认第 1 页、每页 20 条、上限 100，版本号倒序 |
+| 同一技能下的 `POST /publish`、`POST /rollback` | `ai:skills` 且 `ai:publish` | 校验版本、说明及人工确认。发布校验必测试跑标识，历史回滚创建新版本，保留并标记现有草稿待复核 |
+| [编辑抽屉](../frontend/components/admin/SeoAssistant.vue)的 `POST /admin/pages/seo-suggestions` | `pages:write` 且 `ai:seo` | 传 `page_type` 为 `default` 或 `news`，主题取当前页面标题 |
+| 同一组件的 `POST /admin/project-categories/seo-suggestions` | `projects:write` 且 `ai:seo` | 不传页面类型，主题取类目名称，摘录只取简介 |
+
+模型基址 `base_url` 接受公网 HTTP 和 HTTPS，可指定端口 1–65535。测试、技能试跑和正式生成均使用所选协议，后端追加 `/chat/completions`，不跟随重定向。读取时保留协议和非默认端口，省略 HTTP 的 80、HTTPS 的 443 及末尾斜杠。目标协议、主机、实际端口或路径变更后，须用 `token_action=replace` 重新输入 Token 并通过测试。字段 `protocol` 仍为 `chat_completions`。
+
+`timeout_seconds` 表示单次模型调用的超时秒数，取整数 1–30，默认 10。连接测试使用提交值。技能试跑、页面及类目建议使用已保存的值。已启用时仅修改超时无需重新测试。上述四个调用模型的接口允许 35 秒写入响应，浏览器最多等待 40 秒，普通接口时限不变。
+
+建议请求的其他字段为 `subject`、`title`、`description` 和可选的 `excerpt`。仅 `suggested` 带一对文案及三种采用组合的校验结果。`keep`、`needs_input`、`needs_review` 只作提示。无权返回 403，版本冲突 409，敏感内容或发布前置条件不符 422，限流 429，上游异常 502，停用或凭据不可用 503，超时 504。上游鉴权失败不会清理后台登录。所有生成和试跑均不自动重试，普通内容保存接口、公开数据和缓存逻辑不变。
+
 ## 普通列表
 
 每种资源用独立的 `XxxListRequest` 表达筛选条件。前后台处理器分别绑定查询参数，共用服务与仓储查询。子资源按路径 ID 组装请求。调整时同步检查 [仓储接口与过滤器](../backend/internal/repository/interfaces.go)、模拟仓储、选项查询和两端参数。覆盖有无分页、空结果、总数、同值排序与显式 ID 顺序。

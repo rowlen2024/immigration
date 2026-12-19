@@ -1,0 +1,64 @@
+package handler
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"mygo-immigration/backend/internal/dto"
+	"mygo-immigration/backend/internal/seo"
+)
+
+func TestAIWriteDeadline(t *testing.T) {
+	// A short server default reproduces the old connection cutoff without
+	// making every test run wait 15 seconds for a model response.
+	router := gin.New()
+	router.POST("/model", func(c *gin.Context) {
+		extendAIWriteDeadline(c)
+		time.Sleep(200 * time.Millisecond)
+		c.String(http.StatusGatewayTimeout, "timeout")
+	})
+	server := httptest.NewUnstartedServer(router)
+	server.Config.WriteTimeout = 100 * time.Millisecond
+	server.Start()
+	defer server.Close()
+	res, err := server.Client().Post(server.URL+"/model", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusGatewayTimeout {
+		t.Fatalf("expected a complete 504 response, got %d", res.StatusCode)
+	}
+}
+
+func TestAIBinding(t *testing.T) {
+	for _, tc := range []struct {
+		body string
+		out  any
+		ok   bool
+	}{
+		{`{"action":"disable","version":1}`, &dto.AISettingsChange{}, true},
+		{`{"action":"disable","version":1,"token":"x"}`, &dto.AISettingsChange{}, false},
+		{`{"version":1,"version":2}`, &dto.AIConnection{}, false},
+		{`{"reviewed":false,"REVIEWED":true}`, &dto.AISkillPublish{}, false},
+		{`{"dependencies":{"seo-page":1,"seo-page":2}}`, &dto.AISkillPublish{}, false},
+		{`{"dependencies":{"seo-page":1},"test_ids":["one"]}`, &dto.AISkillPublish{}, true},
+		{`{"version":1,"token":null}`, &dto.AIConnection{}, false},
+		{`{"subject":"主题","id":5}`, &seo.Input{}, false},
+		{`{"subject":"主题","page_type":"news"}`, &seo.Input{}, true},
+		{`{"rules":{"steps":"x","model":"override"}}`, &dto.AIDraftRequest{}, false},
+		{`{"subject":"hello"}{}`, &seo.Input{}, false},
+		{`{"subject":"` + strings.Repeat("x", 65536) + `"}`, &seo.Input{}, false},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
+		if ok := aiRead(c, tc.out); ok != tc.ok || (!ok && w.Code != 400) {
+			t.Errorf("unexpected binding for %T", tc.out)
+		}
+	}
+}

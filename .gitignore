@@ -4,6 +4,7 @@
 /.omc
 /.superpowers
 /backend/uploads
+/backend/ai-secrets/
 /backend/.omc
 /backend/*.exe
 # 本地编译产物（scripts/seed-local-*.py 联调时用 docker build 出的二进制）

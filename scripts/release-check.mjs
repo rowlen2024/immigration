@@ -38,6 +38,11 @@ for (const [name, service] of Object.entries({ backend, frontend, nginx })) {
   }
 }
 const uploads = backend?.volumes?.find(v => v.target === '/app/uploads')
+const secrets = backend?.volumes?.find(v => v.target === '/app/ai-secrets')
+if (secrets?.type !== 'volume' || secrets.source !== 'ai_secrets' || secrets.read_only ||
+    [frontend, nginx, mysql].some(service => service?.volumes?.some(v => v.source === secrets.source))) {
+  failures.push('AI 凭据保护卷必须独立持久化且仅挂载到后端')
+}
 if (uploads?.type !== 'bind' || uploads.source !== '/root/workspace/immigration/uploads' || uploads.read_only) {
   failures.push('核对生产上传目录 /root/workspace/immigration/uploads 的可写挂载')
 }

@@ -19,9 +19,11 @@
 | 服务 | 生产配置 | 发布时核对 |
 | --- | --- | --- |
 | MySQL | `mysql:8.4.13` 及文件中的 SHA-256 镜像摘要 | `mysql84_data` 声明为 `external: true`，实际卷名 `immigration_mysql84_data`，容器目录 `/var/lib/mysql` |
-| 后端 | `immigration/immgration:v2.0.3` | `/root/workspace/immigration/uploads:/app/uploads` 可写，`MIGRATION_MODE: check` |
-| 前端 | `immigration/immigration_frontend:v2.0.4` | `BACKEND_URL=http://backend:8080` |
+| 后端 | `immigration/immgration:v2.1.0` | 上传目录和独立的 `/app/ai-secrets` 卷可写，`MIGRATION_MODE: check` |
+| 前端 | `immigration/immigration_frontend:v2.1.0` | `BACKEND_URL=http://backend:8080` |
 | Nginx | `immigration/immgration_nginx:v2.0.2` | `/etc/ssl/cert:/etc/ssl/cert`，当前为读写挂载 |
+
+`v2.1.0` 同步发布文案助手的前后端，新增四项迁移与独立凭据卷。镜像摘要和对应提交记录在生产目录 `releases/v2.1.0-<短提交号>/images.txt`，同名备份位于 `release-backups/`。回退时可恢复上一版应用镜像和配置，保留新增表和凭据卷。
 
 2026-12-19 前端更新到 `v2.0.4`，基于 `f20233e` 和[官网自托管字体](docs/first-screen.md#官网自托管字体)改动单独构建。版本标识 `f20233e-fonts-29ed84cabf31` 包含前端文件清单摘要。镜像和源码清单摘要见 `releases/v2.0.4-f20233e-fonts-29ed84cabf31/images.txt`。本次只重建前端并重载 Nginx，原配置和容器信息见 `release-backups/v2.0.4-f20233e-fonts-29ed84cabf31/`。
 
@@ -45,6 +47,15 @@
 - 独立后台主机的 `/` 跳转到 `/admin`，仓库配置只为该主机监听 HTTP 80。登录响应的刷新 Cookie 带 `Secure` 标记。检查登录和刷新时注意实际访问协议及代理传入的 `Host`。
 - 更换域名时同步检查 Nginx 的主机名、跳转和证书，以及 [Nuxt 站点地址](frontend/nuxt.config.ts) 和 [robots.txt](frontend/public/robots.txt)。
 - 升级项目可见范围规则时，先更新后端，再替换所有前端实例。清除旧版本在 CDN 或反向代理中的公开 HTML、项目相关接口和站点地图缓存，确认代理遵守 `Cache-Control`。项目下架后核对详情 404、首页、列表、导航、对比和站点地图。动态 HTML 逐次渲染，发布后观察后端负载和首屏耗时。上传文件仍使用独立的缓存策略。
+
+### 文案助手的部署与恢复
+
+- 部署包含本次改动的前后端镜像。迁移 `000034` 至 `000037` 分别增加四个权限码、模型设置、每日用量、技能及其版本。按下方流程先备份再迁移，检查四条完整迁移登记、四项初始技能和管理员权限。初始状态为停用，旧内容保存及官网访问不依赖网关。
+- 两份 Compose 均将独立卷 `ai_secrets` 挂至后端 `/app/ai-secrets`。直接从 `backend/` 运行时使用 `backend/ai-secrets/`。第一次保存凭据时生成 `master.key`。数据库保存密文，密钥另行受限备份，不放入镜像、上传目录、仓库或前端。不要删除密钥卷或在没有对应密钥时恢复旧库后直接启用。镜像替换或跨主机恢复后核对卷、目录权限和密钥配对。
+- 后台可通过 HTTP 或 HTTPS 录入 Token、测试、保存和启用。独立后台主机在仓库中默认监听 HTTP。后台使用 HTTP 时登录凭据和新录入的 Token 以明文传输。网关使用 HTTP 时，每次调用的 Token 和请求材料以明文传输。设置页会分别提示风险，不拦截操作。条件允许时建议两段都使用 HTTPS。
+- Sub2API 基址支持公网 HTTP 和 HTTPS、自定义端口 1–65535。填写网关要求的版本前缀，例如 `http://gateway.example:8080/v1` 或 `https://gateway.example/v1`。后端追加 `/chat/completions`，拒绝内网、回环地址和重定向。更改协议、主机、实际端口或路径后，需重新输入 Token 并测试。核实分组支持 Chat Completions、中文单对象 JSON 和非流式输出，确认调用预算、转发目标及记录留存策略。模型配置无需环境变量。
+- 在「系统设置 → AI 模型设置」用固定虚构材料测试后启用，先用虚构内容完成三个场景的验收。模型请求超时默认 10 秒，可设为 1–30 秒。升级保留原值。若另有反向代理，建议其读取超时长于后端模型接口的 35 秒响应写入时限。默认单账号并发 1、每分钟 5 次、每日 30 次，生成和技能试跑共享，按北京时间计日。连接测试单独每分钟最多 3 次。测试凭证、分钟及并发限制在单进程内维护，扩容到多副本前须改用共享状态。每天的用量保存在数据库。
+- 故障时先立即停用。凭据卷缺失或不匹配会阻止使用旧凭据，可恢复对应密钥，或明确清除凭据后重新录入并测试。技能回滚用后台版本历史。回退应用镜像时保留表和卷，执行 down 会丢失授权、设置、用量或技能历史。
 
 ## 发布与验收
 

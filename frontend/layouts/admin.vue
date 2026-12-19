@@ -238,6 +238,8 @@ const baseNavGroups: NavGroup[] = [
     children: [
       { to: '/admin/users', label: '用户管理' },
       { to: '/admin/settings', label: '网站设置' },
+      { to: '/admin/ai-settings', label: 'AI 模型设置' },
+      { to: '/admin/ai-skills', label: 'AI 技能管理' },
     ],
   },
 ];
@@ -257,6 +259,8 @@ const routePermissions: Record<string, string[]> = {
   '/admin/users': ['users:read'],
   '/admin/roles': ['roles:read'],
   '/admin/settings': ['settings:read'],
+  '/admin/ai-settings': ['ai:manage'],
+  '/admin/ai-skills': ['ai:skills'],
 };
 
 const { loadPermissions, hasAnyPermission } = usePermissions();

@@ -59,4 +59,6 @@ if (browser) {
   run('.', process.execPath, 'scripts/test-admin-projects.mjs')
   run('.', process.execPath, 'scripts/test-project-compare.mjs')
   run('.', process.execPath, 'scripts/test-rich-editor.mjs')
+  run('.', process.execPath, 'scripts/test-ai-editor.mjs')
+  run('.', process.execPath, 'scripts/test-ai-admin.mjs')
 }

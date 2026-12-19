@@ -72,6 +72,9 @@
         <div class="permission-groups">
           <section v-for="group in permissionGroups" :key="group.module" class="permission-group">
             <h3>{{ moduleLabel(group.module) }}</h3>
+            <p v-if="group.module === 'ai'" class="admin-row-meta">
+              文案生成还需对应内容的写权限。发布和回滚须同时授予「编辑与试跑 AI 技能」。模型测试、生成与试跑可能计费。
+            </p>
             <el-checkbox-group v-model="selectedPermissions" :disabled="isEditingAdminRole">
               <el-checkbox v-for="permission in group.items" :key="permission.code" :label="permission.code">
                 {{ permission.name }}
@@ -165,6 +168,7 @@ const moduleLabel = (module: string) => {
     testimonials: '客户评价',
     leads: '咨询',
     settings: '网站设置',
+    ai: 'AI 文案助手',
     users: '用户',
     roles: '角色权限',
   };
@@ -189,7 +193,9 @@ const loadRoles = async () => {
   }
 };
 
+let editRequest = 0;
 const openCreate = () => {
+  editRequest++;
   editingId.value = null;
   editingRoleCode.value = '';
   Object.assign(form, { code: '', name: '', description: '', enabled: true });
@@ -198,6 +204,20 @@ const openCreate = () => {
 };
 
 const openEdit = async (row: Role) => {
+  const request = ++editRequest;
+  try {
+    const api = useApi();
+    const detail = await api<Role>(`/admin/roles/${row.id}`);
+    if (request !== editRequest) return;
+    // 显式空数组会清空该角色的授权，不能把加载失败当作空选择。
+    if (detail?.permission_codes !== null && !Array.isArray(detail?.permission_codes)) {
+      throw new Error('缺少角色权限');
+    }
+    selectedPermissions.value = detail.permission_codes ?? [];
+  } catch {
+    if (request === editRequest) ElMessage.error('加载角色权限失败，请重试');
+    return;
+  }
   editingId.value = row.id;
   editingRoleCode.value = row.code;
   Object.assign(form, {
@@ -206,14 +226,6 @@ const openEdit = async (row: Role) => {
     description: row.description,
     enabled: row.status === 1,
   });
-  try {
-    const api = useApi();
-    const detail = await api<Role>(`/admin/roles/${row.id}`);
-    selectedPermissions.value = detail?.permission_codes ?? [];
-  } catch {
-    selectedPermissions.value = [];
-    ElMessage.error('加载角色权限失败');
-  }
   drawerVisible.value = true;
 };
 

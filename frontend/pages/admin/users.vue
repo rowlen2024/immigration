@@ -78,6 +78,9 @@
         <div class="permission-groups">
           <section v-for="group in permissionGroups" :key="group.module" class="permission-group">
             <h3>{{ moduleLabel(group.module) }}</h3>
+            <p v-if="group.module === 'ai'" class="admin-row-meta">
+              文案生成还需对应内容的写权限。发布和回滚须同时具备「编辑与试跑 AI 技能」。个人拒绝优先于角色授权。
+            </p>
             <div class="permission-options">
               <div v-for="permission in group.items" :key="permission.code" class="permission-option">
                 <div class="permission-info">
@@ -193,6 +196,7 @@ const moduleLabel = (module: string) => {
     testimonials: '客户评价',
     leads: '咨询',
     settings: '网站设置',
+    ai: 'AI 文案助手',
     users: '用户',
     roles: '角色权限',
   };
@@ -238,7 +242,9 @@ const loadList = async () => {
   }
 };
 
+let editRequest = 0;
 const openCreate = async () => {
+  editRequest++;
   editingUserId.value = null;
   Object.assign(form, { username: '', password: '', display_name: '', role: roles.value[0]?.code || 'viewer' });
   resetOverrides();
@@ -246,20 +252,26 @@ const openCreate = async () => {
 };
 
 const openEdit = async (row: User) => {
-  editingUserId.value = row.id;
-  Object.assign(form, { username: row.username, password: '', display_name: row.display_name, role: row.role });
-  resetOverrides();
+  const request = ++editRequest;
   try {
     const api = useApi();
-    const data = await api<any>(`/admin/users/${row.id}`);
-    const overrides = data?.permission_overrides ?? [];
-    for (const item of overrides) {
-      const code = item.permission?.code;
-      if (code) overrideMap[code] = item.effect;
+    const data = await api<{
+      permission_overrides: Array<{ permission: Permission; effect: string }> | null;
+    }>(`/admin/users/${row.id}`);
+    if (request !== editRequest) return;
+    const overrides = data?.permission_overrides;
+    if (overrides !== null && !Array.isArray(overrides)) throw new Error('缺少个人权限');
+    resetOverrides();
+    for (const item of overrides ?? []) {
+      if (!item.permission?.code || !['allow', 'deny'].includes(item.effect)) throw new Error('个人权限不完整');
+      overrideMap[item.permission.code] = item.effect;
     }
   } catch {
-    ElMessage.error('加载用户权限失败');
+    if (request === editRequest) ElMessage.error('加载用户权限失败，请重试');
+    return;
   }
+  editingUserId.value = row.id;
+  Object.assign(form, { username: row.username, password: '', display_name: row.display_name, role: row.role });
   drawerVisible.value = true;
 };
 

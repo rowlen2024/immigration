@@ -45,6 +45,10 @@ $env:MYGO_REQUIRE_MYSQL = '1'
 go test -count=1 ./...
 ```
 
+## 文案助手测试
+
+运行上面的 `8.0`、`8.4` 或 `upgrade` 演练会同时执行 [AI 迁移与回滚](../backend/internal/database/ai_migration_test.go)和[模型设置与技能生命周期](../backend/internal/service/ai_integration_test.go)。网关由内存模拟，密钥写入测试临时目录。测试不读取业务模型配置、不会调用真实模型。另有 [20 份响应回放](../backend/internal/seo/acceptance_test.go)检查事实与组合规则，可独立运行 `go test ./internal/seo`。
+
 ## 迁移断言
 
 在 `backend/` 运行 `go run ./cmd/server migrate` 和 `go run ./cmd/server migrate --check`。服务启动和迁移命令都会在连接前校验工作目录，若缺少后端基线或媒体补列脚本则退出。只读检查校验 SQL 文件登记与关键列，无法替代全部模型结构对照。
