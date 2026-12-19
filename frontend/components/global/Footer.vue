@@ -166,7 +166,6 @@ const copyrightText = computed(() => {
 .footer-logo-img {
   height: 30px;
   width: auto;
-  filter: brightness(10) saturate(0);
 }
 
 .footer-logo-text {

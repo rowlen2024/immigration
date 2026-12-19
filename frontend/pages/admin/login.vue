@@ -58,6 +58,7 @@
 import type { FormInstance, FormRules } from 'element-plus';
 
 definePageMeta({ layout: false });
+useHead({ title: '北极星移民后台' });
 
 const formRef = ref<FormInstance>();
 const loading = ref(false);

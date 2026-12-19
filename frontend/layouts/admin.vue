@@ -160,6 +160,8 @@ import '~/assets/css/admin.css';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { getIconSvg } from '~/composables/lucideIcons';
 
+useHead({ title: '北极星移民后台' });
+
 const route = useRoute();
 
 const sidebarCollapsed = ref(false);
