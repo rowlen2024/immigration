@@ -61,6 +61,8 @@ useHead(() => {
 </script>
 
 <style>
+@import '~/assets/css/public-fonts.css';
+
 .public-layout {
   --public-contact-bar-height: 0px;
   min-height: 100vh;

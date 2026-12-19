@@ -19,9 +19,13 @@
 | 服务 | 生产配置 | 发布时核对 |
 | --- | --- | --- |
 | MySQL | `mysql:8.4.13` 及文件中的 SHA-256 镜像摘要 | `mysql84_data` 声明为 `external: true`，实际卷名 `immigration_mysql84_data`，容器目录 `/var/lib/mysql` |
-| 后端 | `immigration/immgration:v2.0.2` | `/root/workspace/immigration/uploads:/app/uploads` 可写，`MIGRATION_MODE: check` |
-| 前端 | `immigration/immigration_frontend:v2.0.2` | `BACKEND_URL=http://backend:8080` |
+| 后端 | `immigration/immgration:v2.0.3` | `/root/workspace/immigration/uploads:/app/uploads` 可写，`MIGRATION_MODE: check` |
+| 前端 | `immigration/immigration_frontend:v2.0.4` | `BACKEND_URL=http://backend:8080` |
 | Nginx | `immigration/immgration_nginx:v2.0.2` | `/etc/ssl/cert:/etc/ssl/cert`，当前为读写挂载 |
+
+2026-12-19 前端更新到 `v2.0.4`，基于 `f20233e` 和[官网自托管字体](docs/first-screen.md#官网自托管字体)改动单独构建。版本标识 `f20233e-fonts-29ed84cabf31` 包含前端文件清单摘要。镜像和源码清单摘要见 `releases/v2.0.4-f20233e-fonts-29ed84cabf31/images.txt`。本次只重建前端并重载 Nginx，原配置和容器信息见 `release-backups/v2.0.4-f20233e-fonts-29ed84cabf31/`。
+
+同日前后端从 `v2.0.2` 更新到 `v2.0.3`，对应提交 `f20233e`。当时只读检查迁移，未重建 MySQL 和 Nginx。部署目录中的 `releases/v2.0.3-f20233e/images.txt` 记录镜像摘要，`release-backups/v2.0.3-f20233e/previous-ids.txt` 记录原镜像摘要。备份包含生产密钥和业务数据，仅限授权运维人员访问。
 
 表中应用镜像省略了私仓域名，仓库名沿用线上拼写。发布新版本时只更新相应服务的 `image`，保留其他服务的版本，记录新旧镜像摘要。应用与 Nginx 可以独立发布。镜像、数据卷和后端迁移模式直接写在生产 Compose 文件中，修改 `.env` 里的 `RELEASE_TAG`、`MYSQL_IMAGE` 或 `MIGRATION_MODE` 不会改变它们。
 

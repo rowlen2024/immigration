@@ -1,0 +1,40 @@
+/* 仅官网使用。缺字时才尝试扩展字库，下载期间及未收录的字使用系统字体。 */
+@font-face {
+  font-family: 'Noto Sans SC Web';
+  src: url('../fonts/NotoSansSC.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Sans SC Extra';
+  src: url('../fonts/NotoSansSC-extra.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+  unicode-range: U+4E00-9FFF;
+}
+
+@font-face {
+  font-family: 'Noto Serif SC Web';
+  src: url('../fonts/NotoSerifSC.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Noto Serif SC Extra';
+  src: url('../fonts/NotoSerifSC-extra.woff2') format('woff2');
+  font-weight: 200 900;
+  font-display: swap;
+  unicode-range: U+4E00-9FFF;
+}
+
+html:has(.public-layout),
+.public-layout {
+  --font-sans: 'Noto Sans SC Web', 'Noto Sans SC Extra', var(--system-sans);
+  --font-serif: 'Noto Serif SC Web', 'Noto Serif SC Extra', var(--system-serif);
+}
+
+.public-layout {
+  font-family: var(--font-sans);
+}

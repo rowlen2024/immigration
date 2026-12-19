@@ -93,6 +93,10 @@ function checkPublicResources(html, path) {
   const head = html.match(/<head\b[\s\S]*?<\/head>/i)?.[0]
   assert(head, path + ' 缺少 SSR head')
   assert.doesNotMatch(head, /\.el-rate\b/, path + ' 不应内联评分控件样式')
+  assert.doesNotMatch(head, /fonts\.(?:googleapis|gstatic)\.com/i, path + ' 不应连接 Google Fonts')
+  for (const family of ['NotoSansSC', 'NotoSerifSC']) {
+    assert.match(head, new RegExp('/_nuxt/' + family + '\\.[\\w-]+\\.woff2'), path + ' 缺少同源字体 ' + family)
+  }
   const links = head.match(/<link\b[^>]*>/gi) ?? []
   const preloads = links.filter(link => link.includes('rel="preload"') && link.includes('as="image"'))
   const image = html.match(/<img\b[^>]*fetchpriority="high"[^>]*>/)?.[0]
@@ -108,7 +112,7 @@ function checkPublicResources(html, path) {
   }
   for (const link of links) {
     if (/\sdisabled\b/i.test(link)) continue
-    assert.doesNotMatch(link, /fonts\.(?:googleapis|gstatic)\.com/i, path + ' 不应连接 Google Fonts')
+    assert.doesNotMatch(link, /-extra\.[\w-]+\.woff2/i, path + ' 不应预取扩展字库')
     if (!/\srel="(?:stylesheet|prefetch|preload)"/i.test(link)) continue
     const href = link.match(/\shref="(\/_nuxt\/[\w.-]+\.css)(?:\?[^"]*)?"/i)?.[1]
     if (!href) continue
@@ -217,6 +221,21 @@ async function checkWithdrawal(base) {
   console.log('项目发布、下架、重发的详情、列表、首页、导航、文章、案例、站点地图与 API 缓存策略通过')
 }
 
+async function checkArticleFonts(page) {
+  await page.evaluate(async () => { await document.fonts.ready })
+  const session = await page.context().newCDPSession(page)
+  await session.send('DOM.enable')
+  await session.send('CSS.enable')
+  const { root } = await session.send('DOM.getDocument')
+  for (const [selector, family] of [['.news-title', 'Noto Serif SC'], ['.news-content p', 'Noto Sans SC']]) {
+    const { nodeId } = await session.send('DOM.querySelector', { nodeId: root.nodeId, selector })
+    const { fonts } = await session.send('CSS.getPlatformFontsForNode', { nodeId })
+    assert(fonts.length && fonts.every(f => f.isCustomFont && f.familyName.startsWith(family)),
+      selector + ' 中文应使用网站提供的 ' + family + '，实际为 ' + JSON.stringify(fonts))
+  }
+  await session.detach()
+}
+
 async function checkArticleNavigation(base) {
   const { chromium } = createRequire(new URL('../frontend/package.json', import.meta.url))('playwright-core')
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
@@ -262,6 +281,7 @@ async function checkArticleNavigation(base) {
         return route.continue()
       })
       const initial = await page.goto(base + '/pages/browser-news', { waitUntil: 'networkidle' })
+      await checkArticleFonts(page)
       const html = await initial.text()
       assert(!html.includes('excluded-field'))
       assert.match(html, /<img [^>]*srcset="\/uploads\/missing\.webp 320w"[^>]*width="640" height="480"/)
@@ -375,7 +395,10 @@ try {
         '/projects/category/demo', '/pages/audit-news', '/pages/nested/guide',
       ].sort(), '只收录公开页面，排除 /sitemap-urls、后台和预览路径')
     }
-    if (path === '/admin/login') assert(html.includes('__nuxt') && !calls.length)
+    if (path === '/admin/login') {
+      assert(html.includes('__nuxt') && !calls.length)
+      assert.doesNotMatch(html, /Noto(?:Sans|Serif)SC[^"']*\.woff2/, '后台不应引入官网字体')
+    }
   }
   const base = 'http://127.0.0.1:' + port
   await checkSitemapSource(base)
