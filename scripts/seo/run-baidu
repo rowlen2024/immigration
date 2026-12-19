@@ -1,0 +1,69 @@
+#!/usr/bin/python3 -I
+"""用生产前端的同一镜像启动短时 Node 任务，仅读取百度推送所需的单个配置项。"""
+
+import argparse
+import pwd
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+
+SEO_DIR = Path(__file__).resolve().parent
+
+
+def read_token():
+    env = SEO_DIR.parent / ".env"
+    if env.is_symlink() or not env.is_file() or env.stat().st_uid != 0:
+        sys.exit("生产环境文件应为 root 所有的普通文件")
+    lines = env.read_text(encoding="utf-8-sig").splitlines()
+    entries = [line for line in lines if re.match(r"^\s*(?:export\s+)?BAIDU_API_TOKEN\s*=", line)]
+    if not entries:
+        return ""
+    match = re.fullmatch(r"""\s*(?:export\s+)?BAIDU_API_TOKEN\s*=\s*(['"]?)([a-zA-Z0-9]{16})\1(?:\s+#.*)?\s*""", entries[0])
+    if len(entries) != 1 or not match:
+        sys.exit("请核实 BAIDU_API_TOKEN 是否重复或格式不正确")
+    return match[2]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--dry-run", action="store_true", help="强制预演，不读取令牌")
+    modes.add_argument("--verify-home", action="store_true", help="只提交首页，关闭重试")
+    args = parser.parse_args()
+    token = "" if args.dry_run else read_token()
+    if args.verify_home and not token:
+        sys.exit("验证首页需要 BAIDU_API_TOKEN")
+    if not token:
+        print("百度推送预演，不提交地址、不写入成功记录", flush=True)
+
+    # 仅本生产任务显式使用百度普通收录 HTTP 端点。令牌在公网链路上以明文传输。
+    options = ["--api", "http://data.zz.baidu.com/urls", "--state", "/state/baidu.json"]
+    if args.verify_home:
+        options += ["--url", "/", "--limit", "1", "--batch-size", "1", "--retries", "0"]
+    else:
+        options += ["--limit", "10", "--batch-size", "5", "--retries", "2"]
+    if not token:
+        options.insert(0, "--dry-run")
+
+    account = pwd.getpwnam("mygo-seo")
+    image = subprocess.check_output([
+        "docker", "inspect", "--type", "container", "--format", "{{.Image}}", "immigration-frontend",
+    ], text=True).strip()
+    # 经标准输入交给容器内的进程，不传入业务 .env，不在命令行和 Docker 配置中保存令牌。
+    command = [
+        "docker", "run", "--rm", "-i", "--name", "mygo-seo-baidu", "--pull", "never",
+        "--user", f"{account.pw_uid}:{account.pw_gid}", "--read-only", "--cap-drop", "ALL",
+        "--security-opt", "no-new-privileges", "--memory", "128m", "--cpus", "0.5", "--pids-limit", "64",
+        "--mount", f"type=bind,src={SEO_DIR}/baidu-push.mjs,dst=/job/baidu-push.mjs,readonly",
+        "--mount", f"type=bind,src={SEO_DIR}/state,dst=/state",
+        "--entrypoint", "/bin/sh", image, "-ec",
+        'IFS= read -r BAIDU_TOKEN; export BAIDU_TOKEN; exec /usr/local/bin/node /job/baidu-push.mjs "$@"',
+        "sh", *options,
+    ]
+    sys.exit(subprocess.run(command, input=token + "\n", text=True).returncode)
+
+
+if __name__ == "__main__":
+    main()

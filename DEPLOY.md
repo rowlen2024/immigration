@@ -19,9 +19,9 @@
 | 服务 | 生产配置 | 发布时核对 |
 | --- | --- | --- |
 | MySQL | `mysql:8.4.13` 及文件中的 SHA-256 镜像摘要 | `mysql84_data` 声明为 `external: true`，实际卷名 `immigration_mysql84_data`，容器目录 `/var/lib/mysql` |
-| 后端 | `immigration/immgration:v2.0.1` | `/root/workspace/immigration/uploads:/app/uploads` 可写，`MIGRATION_MODE: check` |
-| 前端 | `immigration/immigration_frontend:v2.0.1` | `BACKEND_URL=http://backend:8080` |
-| Nginx | `immigration/immgration_nginx:v2.0.0` | `/etc/ssl/cert:/etc/ssl/cert`，当前为读写挂载 |
+| 后端 | `immigration/immgration:v2.0.2` | `/root/workspace/immigration/uploads:/app/uploads` 可写，`MIGRATION_MODE: check` |
+| 前端 | `immigration/immigration_frontend:v2.0.2` | `BACKEND_URL=http://backend:8080` |
+| Nginx | `immigration/immgration_nginx:v2.0.2` | `/etc/ssl/cert:/etc/ssl/cert`，当前为读写挂载 |
 
 表中应用镜像省略了私仓域名，仓库名沿用线上拼写。发布新版本时只更新相应服务的 `image`，保留其他服务的版本，记录新旧镜像摘要。应用与 Nginx 可以独立发布。镜像、数据卷和后端迁移模式直接写在生产 Compose 文件中，修改 `.env` 里的 `RELEASE_TAG`、`MYSQL_IMAGE` 或 `MIGRATION_MODE` 不会改变它们。
 
@@ -184,12 +184,17 @@ docker compose -f docker-compose.yml logs --tail 100 nginx frontend backend
   test -s "$snapshot/database.sql"
   tar -czf "$snapshot/uploads.tar.gz" uploads
   (cd "$snapshot" && sha256sum database.sql uploads.tar.gz docker-compose.yml .env > SHA256SUMS)
+  if test -d seo; then
+    tar -czf "$snapshot/seo.tar.gz" --exclude='seo/.*.sw?' --exclude='seo/state/*.lock' --exclude='seo/state/*.tmp' seo
+    (cd "$snapshot" && sha256sum seo.tar.gz >> SHA256SUMS)
+  fi
   echo "$snapshot"
 )
 ```
 
 将备份转存到受控位置。定期在隔离环境中验证校验和、导入 SQL、解压上传目录，核对表结构、行数、迁移记录和图片。
 
+- **[SEO 定时任务](docs/seo.md#生产定时巡检与推送)** 的脚本、定时配置和推送记录在网站工作目录的 `seo/` 下。迁移主机时恢复该目录与 systemd 链接，保留最新的 `seo/state/`，避免重复提交。
 - **应用回滚**先检查旧应用与现有表结构的兼容性。只恢复相应应用镜像，保留 8.4 的镜像摘要和外部卷声明。不要直接恢复升级前的整份 Compose。
 - **数据库回滚**需单独安排停写、核对升级后新增的咨询和后台修改、验证数据恢复。原卷 `immigration_mysql_data` 停留在切换前的 8.0.27，不能直接切回。不要让 8.0 打开 8.4 的卷。
 - 普通停机使用 `docker compose -f docker-compose.yml stop`。保留两个数据库卷，不要用 `down -v` 或卷清理命令排障。

@@ -19,7 +19,7 @@
 
 [站内链接](../frontend/utils/internal-link.ts)包括相对地址、锚点、官网主域名和 www 地址。编辑器不再为内链默认添加 `nofollow`，作者明确填写的属性会保留。保存后核对页面主标题数量、链接目标和 `rel`。标题与描述的长度提示供编辑参考，验收时以准确描述该页内容为准。参见 Google 的[标题建议](https://developers.google.com/search/docs/appearance/title-link)和[摘要说明](https://developers.google.com/search/docs/appearance/snippet)。
 
-上传后保留原件，按用途生成一套 WebP。插入正文图片时描述图片传达的信息，纯装饰图勾选装饰选项，保留 `alt=""`。编辑按原图核实历史说明。旧图先做[图片回填预演](media-variants.md#历史图片补生成)。站点地图监测、百度增量推送和首屏性能见[后续待办](todo.md)。
+上传后保留原件，按用途生成一套 WebP。插入正文图片时描述图片传达的信息，纯装饰图勾选装饰选项，保留 `alt=""`。编辑按原图核实历史说明。旧图先做[图片回填预演](media-variants.md#历史图片补生成)。首屏性能见[后续待办](todo.md)。
 
 发布后在桌面和手机检查项目头图、轮播、文章及案例。对比 SSR 中的 `width`、`height`、`alt` 与实际图片，查看浏览器选择的 `currentSrc` 和请求大小。禁用缓存后阻止一个 WebP 请求，确认仅回退原图、无重复请求循环，检查图片加载前后布局和 CLS。
 
@@ -44,30 +44,83 @@ node scripts/test-nginx.mjs
 - [SSR 检查](../scripts/test-ssr.mjs) 核对文章首屏、项目上下架、JSON 数据源与 XML 成品。源接口可用和最终 XML 正确需分别验证。
 - 本机有 Chrome 时加上 `--browser` 运行 `node scripts/check.mjs --build --browser`，覆盖[项目资讯分页](../scripts/test-project-compare.mjs)和[编辑器保存内容](../scripts/test-rich-editor.mjs)。
 - [Nginx 检查](../scripts/test-nginx.mjs) 验证代理响应头。直连前端时由 [Nitro](../frontend/server/middleware/security-headers.ts) 提供保护。经 [Nginx](../nginx/nginx.conf) 时，由入口统一输出同名安全头。上传路径还要保留图片缓存头。
+- [监测回归](../scripts/test-check-seo.py)和[推送回归](../scripts/test-baidu-push.mjs)可单独运行，无需构建、登录或连接业务服务。CI 只运行离线用例。
+
+```bash
+python3 -B scripts/test-check-seo.py
+node --test scripts/test-baidu-push.mjs
+```
 
 ## 发布后验收
 
 前端镜像包含站点地图规则，Nginx 镜像包含代理配置。两处都改动时需分别发布对应镜像，重载旧入口容器无法更新镜像内的文件。
 
-从有仓库脚本和 Python 3 的电脑执行下列只读检查。它只读取公开首页、站点地图和 JSON 数据源，无需登录服务器或连接数据库。
+### 站点地图监测
+
+在仓库根目录运行[验收脚本](../scripts/check-seo.py)。使用 Python 3.9 以上版本的标准库，Windows 可将 `python3` 换成 `python -X utf8`，避免重定向日志时中文乱码。以下命令只发起公开 GET 请求，不写文件。
 
 ```bash
 python3 scripts/check-seo.py https://www.northstarvisa.com
 ```
 
-1. 确认首页 HTTPS 响应中每种安全头只有一份。若出现重复，检查 Nginx 的上游响应头过滤和各层配置继承。
-2. 以发布清单为准，抽查首页、文章、项目、类目、案例和下架地址的 HTTP 状态、首屏标题、canonical、robots 和结构化数据。核对新增及撤下的 URL，记录检查时间和样本。
-3. 若发布期间内容仍在变化，待更新完成后重查差异。保留失败路径与对应镜像版本，按[部署指南](../DEPLOY.md)排障或回滚。
+脚本检查首页六种安全头，再将七个静态入口、两个公开接口中的项目、内容页、案例及类目，逐条对照 `/sitemap-urls` 和 `/sitemap.xml`。动态时间按 UTC 比较，JSON 保留小数秒，XML 比到整秒。发布范围以公开接口为准，不读取后台草稿和业务库。
 
-### 按需提交百度
-
-先核对目标站点、URL、授权和剩余配额。确认需要提交时，在可信环境注入 `BAIDU_TOKEN`，以下命令会实际发送首页地址。脚本将令牌作为命令行参数传递，勿在共享主机或开启命令跟踪的任务中运行。
+定期巡检时给同一站点保留一份本地基线。下例在首页之外，再按每类的返回顺序检查前 3 个页面。
 
 ```bash
-node scripts/baidu-push.mjs "${BAIDU_TOKEN:?}" --url https://www.northstarvisa.com/
+python3 scripts/check-seo.py https://www.northstarvisa.com --baseline .seo/sitemap.json --drop-percent 20 --sample 3
 ```
 
-省略 `--url` 时，[推送脚本](../scripts/baidu-push.mjs) 从 sitemap 开头取最多 `--limit` 条，默认 2000 条。重复运行会再次提交相同地址。核对实际成功数和剩余配额，收录情况需在平台另查。
+- `--baseline` 首次通过时建档，以后与上一次通过时各类数量比较。任一类下降达到 `--drop-percent`（默认 20%）、接口失败、重复、漏项、多出、时间不符或抽查未直接返回 200，均以非零码退出并保留旧基线。确认是计划内批量下架后，可指定新文件重新建档。
+- `--sample` 默认每类 1 页。`0` 只查首页和四个数据源，`all` 逐页请求全部公开地址，宜在低峰期使用。抽查范围不影响全量地址比对。
+- 另按发布清单检查变更页面的首屏标题、canonical、robots、结构化数据和下架地址的 404。若发布期间内容仍在变化，待更新完成后重查。保留失败路径与镜像版本，按[部署指南](../DEPLOY.md)排障或回滚。
+
+### 百度增量推送
+
+先通过站点地图监测，再用 Node.js 预演。[推送脚本](../scripts/baidu-push.mjs)核对本站 Nuxt XML 与 JSON 中的地址，统一中文路径编码和尾斜杠，去重后跳过成功版本。预演不需要令牌，不联系百度，也不写入状态。
+
+```bash
+node scripts/baidu-push.mjs --dry-run --limit 10
+node scripts/baidu-push.mjs --dry-run --url /projects
+```
+
+**首次运行没有历史回执，所有当前地址都视为待提交。** 核对目标站点、预演列表及平台当日剩余配额后，在可信环境注入 `BAIDU_TOKEN`。下例会实际提交最多 10 条。兼容旧的位置参数令牌，避免在命令行或日志中暴露令牌。
+
+```bash
+node scripts/baidu-push.mjs --limit 10 --batch-size 5
+```
+
+| 设置 | 行为 |
+|---|---|
+| `--site`、`--url` | 默认站点为 `https://www.northstarvisa.com`。单条可给本站绝对地址或以 `/` 开头的路径，须在当前站点地图内，同样跳过已成功的版本 |
+| `--state` | 默认 `.seo/baidu.json`。每批按规范 URL 保存成功的 JSON `lastmod` 和当天剩余配额。静态入口没有内容时间，只在首次提交，忽略 XML 自动生成时间。每个站点使用独立、持久的文件，丢失记录可能重推 |
+| `--limit`、`--batch-size` | 本次总量和单批数量默认各 2000，单批上限 2000。按[百度普通收录回执](https://ziyuan.baidu.com/college/courseinfo?id=267&page=2)的 `remain` 缩小后续批次，降至 0 当天停止，按北京时间跨日重算。首次请求前无法从本地获知平台实时配额 |
+| `--retries` | 网络错误、HTTP 429 和 5xx 默认最多重试 2 次，可设 0 到 5。认证、业务错误或无法判定成功地址时非零退出。部分拒绝时仅保存能由成功数和拒绝清单确认的地址，核对后重跑。请求已送达但回执丢失时仍可能重复 |
+
+脚本默认使用 HTTPS，证书异常时不会自动转用 HTTP。自定义 `--api` 联调使用测试令牌和独立状态，默认写 `.seo/baidu-mock.json`。提交成功后的收录情况需在平台另查。
+
+### 生产定时巡检与推送
+
+生产机统一在 `/root/workspace/immigration/seo/` 维护任务。目录中有 `check-seo.py`、`baidu-push.mjs`、`run-baidu`、`mygo-seo.service` 和 `mygo-seo.timer`。`state/sitemap.json` 保存监测基线，`state/baidu.json` 保存成功记录与剩余配额。更新脚本时保留 `state/`，回滚代码时避免把成功记录覆盖成旧版本。
+
+生产机的 [mygo-seo.timer](../scripts/seo/mygo-seo.timer) 每天北京时间 **08:15** 启动[一次性服务](../scripts/seo/mygo-seo.service)，关机期间错过的任务会在开机后补跑。先核对全量地址、首页和每类前 3 页，任一类下降达到 20% 或其他检查失败时停止。通过后，[启动脚本](../scripts/seo/run-baidu)使用当前 `immigration-frontend` 的镜像启动独立容器，每次最多 10 条，每批最多 5 条。手动启动也可能消耗配额。
+
+令牌取自[百度搜索资源平台](https://ziyuan.baidu.com/linksubmit/index)对应站点的「普通收录 → API 提交」。只在生产 `/root/workspace/immigration/.env` 中配置 `BAIDU_API_TOKEN`，更新后下次运行自动读取。未配置时仅预演。不要把令牌或完整调用地址写入仓库、命令行或日志。
+
+**传输风险**　2026-12-19 从生产机验证时，`data.zz.baidu.com` 的 HTTPS 证书与域名不匹配。经确认，生产任务显式指定[百度公布的 HTTP 地址](https://ziyuan.baidu.com/college/articleinfo?id=3019) `http://data.zz.baidu.com/urls`，网络路径上的第三方可能读到令牌或篡改回执。HTTPS 可用后应切换、轮换令牌，并核对旧状态文件中的接口地址，避免重复推送。
+
+在生产机可执行以下只读检查和预演。
+
+```bash
+cd /root/workspace/immigration/seo
+systemctl list-timers --all mygo-seo.timer
+journalctl -u mygo-seo.service -n 40 --no-pager
+./run-baidu --dry-run
+```
+
+- `seo/` 和脚本由 root 管理，`run-baidu` 需可执行。只有 `state/` 归无登录权限的 `mygo-seo` 系统用户，目录权限 `700`，记录文件权限 `600`。巡检时 systemd 临时挂载脚本和状态目录到 `/run/mygo-seo/`，无需放宽 `/root` 权限。若遇遗留的 `state/baidu.json.lock`，先确认服务和 `mygo-seo-baidu` 容器都已退出。
+- `/etc/systemd/system/` 下的两个同名文件是指向 `seo/` 的软链接。修改单元后执行 `systemctl daemon-reload`，改时间后再执行 `systemctl restart mygo-seo.timer`，用 `list-timers` 核对下次执行时间。迁入新主机时，先恢复账号、文件和权限，再从 `seo/` 执行 `systemctl link "$PWD/mygo-seo.service" "$PWD/mygo-seo.timer"` 和 `systemctl enable --now mygo-seo.timer`。
+- 临时暂停用 `systemctl stop mygo-seo.timer`，恢复用 `systemctl start mygo-seo.timer`。只暂停百度提交时移除生产环境文件中的该令牌配置，巡检和预演继续运行。
 
 ## 历史数据修复
 

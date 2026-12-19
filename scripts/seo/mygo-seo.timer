@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily Northstar Visa sitemap check and Baidu submission
+
+[Timer]
+OnCalendar=*-*-* 08:15:00 Asia/Shanghai
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

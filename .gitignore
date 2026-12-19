@@ -39,4 +39,5 @@
 .env.production
 /cert/
 /backups/
+/.seo/
 D:/mygo/src/immigration-worktrees/

@@ -1,0 +1,23 @@
+[Unit]
+Description=Northstar Visa sitemap check and Baidu submission
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=mygo-seo
+Group=mygo-seo
+RuntimeDirectory=mygo-seo
+RuntimeDirectoryMode=0700
+UMask=0077
+TimeoutStartSec=15min
+NoNewPrivileges=yes
+ProtectHome=tmpfs
+ProtectSystem=strict
+PrivateTmp=yes
+# 仅在巡检进程中挂载脚本和状态目录，无需开放 /root 或网站 .env 的访问权限。
+BindReadOnlyPaths=/root/workspace/immigration/seo/check-seo.py:/run/mygo-seo/check-seo.py
+BindPaths=/root/workspace/immigration/seo/state:/run/mygo-seo/state
+ExecStart=/usr/bin/python3 -I -B -X utf8 /run/mygo-seo/check-seo.py https://www.northstarvisa.com --baseline /run/mygo-seo/state/sitemap.json --sample 3 --drop-percent 20
+# 只有前一步通过才启动一次性容器。仅启动器需要访问 Docker，巡检账号没有 Docker 权限。
+ExecStart=+/root/workspace/immigration/seo/run-baidu
