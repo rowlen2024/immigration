@@ -2,7 +2,7 @@
   <div>
     <AdminPageHeader
       :title="detail?.name || 'AI 技能管理'"
-      :description="detail ? detail.key + ' · ' + detail.scope : '维护 SEO 编辑规范。新版本只影响后续生成，不改动现有页面。'"
+      :description="detail ? detail.key + ' · ' + detail.scope : '维护写作、审核和 SEO 规则。发布规则后，新任务使用最新版本，已保存的文章保持原样。'"
     >
       <template #actions>
         <el-button v-if="detail" :disabled="!!busy" @click="back">返回列表</el-button>
@@ -92,11 +92,19 @@
                 <strong>适用范围</strong>
                 <p>{{ detail.scope }}</p>
                 <strong>输入和输出</strong>
-                <p>模型根据主题、SEO 标题和描述、脱敏摘录判断搜索意图，提供建议、理由、依据和风险提示。</p>
+                <p>各阶段同时使用通用规范和对应的专项规则。每次试跑只处理选中的阶段及脱敏材料。</p>
                 <strong>程序限制</strong>
                 <p>权限、脱敏、事实核对、输出格式和采用限制由程序控制。规则不能更改模型参数或场景。</p>
               </aside>
             </div>
+            <details v-if="recommended">
+              <summary>查看 v1 初版规则</summary>
+              <p class="admin-row-meta">载入只替换当前表单中的规则。请先检查差异，保存为团队草稿后再试跑。</p>
+              <AiRuleDiff :before="rules" :after="recommended" before-label="当前文本" after-label="初版规则" />
+              <el-button class="template-action" :disabled="!!busy || conflict || rulesMatch(recommended, rules)" @click="loadTemplate">
+                载入初版规则
+              </el-button>
+            </details>
             <details :open="stale">
               <summary>查看与生效版的规则差异</summary>
               <AiRuleDiff :before="detail.active" :after="rules" before-label="生效版" :after-label="dirty ? '本地修改' : '草稿'" />
@@ -126,7 +134,7 @@
           <el-button v-if="canPublish" type="primary" :disabled="!ready || !!busy" @click="review()">发布草稿</el-button>
         </div>
         <div v-for="sample in detail.samples" :key="sample.id" class="line">
-          {{ sample.name }}
+          {{ trialScope(sample) }} · {{ sample.name }}
           <span v-if="!detail.tests[sample.id]" class="admin-row-meta">待完成</span>
           <template v-else>
             <span :class="detail.tests[sample.id].passed ? 'passed' : 'warning'">
@@ -178,14 +186,14 @@ import AiRuleDiff from '~/components/admin/AiRuleDiff.vue';
 import AiSkillTests from '~/components/admin/AiSkillTests.vue';
 import AiSkillHistory from '~/components/admin/AiSkillHistory.vue';
 import {
-  ruleFields, describeVersions, rulesMatch, skillVersions, type SkillDetail,
+  ruleFields, describeVersions, rulesMatch, skillVersions, trialScope, writingSkillsPath, type SkillDetail,
   type SkillRow, type SkillRules, type PublishedSkill, type SkillTests,
 } from '~/utils/ai-skills';
 import { formatDateTime } from '~/utils/date';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
-const path = '/admin/ai-skills';
+const path = writingSkillsPath;
 const rows = ref<SkillRow[]>([]);
 const detail = ref<SkillDetail>();
 const latest = ref<SkillDetail>();
@@ -199,6 +207,7 @@ const note = ref('');
 const reviewed = ref(false);
 const rules = ref<SkillRules>({ steps: '', requirements: '', positive_example: '', negative_example: '' });
 const dirty = computed(() => !!detail.value && !rulesMatch(rules.value, detail.value.draft || detail.value.active));
+const recommended = computed(() => detail.value?.initial);
 const { allowed, loaded, loadPermissions, hasPermission, api, confirm, confirmLeave, notify, handleError } = useAiAdmin('ai:skills', dirty);
 const canPublish = computed(() => allowed.value && hasPermission('ai:publish'));
 const count = computed(() => Object.values(rules.value).reduce((n, value) => n + Array.from(value).length, 0));
@@ -217,6 +226,12 @@ const ready = computed(() => !testBlock.value && !!detail.value?.draft && !rules
 
 function resetRules() {
   if (detail.value) rules.value = { ...(detail.value.draft || detail.value.active) };
+}
+async function loadTemplate() {
+  const template = recommended.value;
+  if (!template || busy.value || conflict.value) return;
+  if (dirty.value && !await confirm('已有未保存的本地修改，确认用初版规则替换？')) return;
+  if (template === recommended.value && allowed.value) rules.value = { ...template };
 }
 function setDetail(value?: SkillDetail, keep = false) {
   detail.value = value;
@@ -335,6 +350,7 @@ async function release() {
 </script>
 
 <style scoped>
+.template-action { margin: 12px 0; }
 .line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 .line + .line, .summary .warning { margin-top: 10px; }
 .line .el-button + .el-button { margin-left: 0; }

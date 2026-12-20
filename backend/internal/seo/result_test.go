@@ -69,6 +69,20 @@ func TestParseRejectsInvalidModelData(t *testing.T) {
 	expectStatus(t, in, modelAnswer("标题", "描述"), "needs_review")
 }
 
+func TestExcerptBasisUsesOnlyCurrentInput(t *testing.T) {
+	const quote = "预约时请核对姓名和证件号码"
+	in := Input{PageType: "default", Subject: "青溪展馆预约", Excerpt: "展馆通过线上系统受理预约。"}
+	answer := modelAnswer("青溪展馆预约须知", quote+"。", quote)
+	_, original := Prompt(in, "seo-page", Rules{}, Rules{})
+	expectStatus(t, in, answer, "needs_review")
+	in.Excerpt += "\n" + quote + "。"
+	_, updated := Prompt(in, "seo-page", Rules{}, Rules{})
+	if strings.Contains(original, quote) || !strings.Contains(updated, quote) {
+		t.Fatal("试跑材料未随本次摘录更新")
+	}
+	expectStatus(t, in, answer, "suggested")
+}
+
 func TestParseReferenceAndFallback(t *testing.T) {
 	in := Input{PageType: "default", Subject: "海岬计划办事指南", Title: "海岬计划", Description: "了解更多。", Excerpt: "首次申请的费用与材料请参阅另一篇文章。\n本文仅介绍受雇人员续签时，如何核对在职证明和工资记录上的姓名及起止日期。"}
 	raw := modelAnswer("海岬计划续签指南", "核对在职证明和工资记录上的姓名及起止日期。", "核对在职证明和工资记录")

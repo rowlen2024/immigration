@@ -56,9 +56,9 @@ func (r *AIRepo) Reserve(user uint64, day string, limit int) (bool, error) {
 	return result.RowsAffected == 1, result.Error
 }
 
-func (r *AIRepo) Skills(lock bool) ([]model.AISkill, error) {
+func (r *AIRepo) Skills(lock bool, keys []string) ([]model.AISkill, error) {
 	var rows []model.AISkill
-	err := r.query(lock).Order("skill_key").Find(&rows).Error
+	err := r.query(lock).Where("skill_key IN ?", keys).Order("skill_key").Find(&rows).Error
 	return rows, err
 }
 
@@ -76,12 +76,12 @@ func (r *AIRepo) Version(key string, version uint64) (model.AISkillVersion, erro
 	return row, err
 }
 
-// The normal generation path never fetches a draft or other scenarios.
-func (r *AIRepo) ActiveRules(scene string) ([]model.AISkillVersion, error) {
+// Read a consistent snapshot in one statement, without drafts or test receipts.
+func (r *AIRepo) ActiveSkillRules(keys []string) ([]model.AISkillVersion, error) {
 	var rows []model.AISkillVersion
 	err := r.db.Table("ai_skill_versions v").Select("v.skill_key, v.version, v.rules").
 		Joins("JOIN ai_skills s ON s.skill_key = v.skill_key AND s.active_version = v.version").
-		Where("v.skill_key IN ?", []string{"seo-common", scene}).Find(&rows).Error
+		Where("v.skill_key IN ?", keys).Find(&rows).Error
 	return rows, err
 }
 

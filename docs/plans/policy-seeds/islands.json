@@ -1,0 +1,166 @@
+[
+  {
+    "policy_key": "gd-ntf-agent",
+    "draft": {
+      "title": "格林纳达 NTF 捐款所需的代理渠道",
+      "jurisdiction": "格林纳达",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人选择格林纳达国家转型基金（NTF）捐款入籍时",
+      "exceptions": "不能自行向基金直接捐款或绕过代理直接向投资入籍委员会递交申请",
+      "conclusion": "申请人选择格林纳达国家转型基金（NTF）捐款入籍时，须通过获授权的本地代理办理向该基金的一次性捐款。不能自行向基金直接捐款或绕过代理直接向投资入籍委员会递交申请。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "格林纳达投资移民局",
+          "title": "Becoming a Citizen",
+          "url": "https://imagrenada.gd/becoming-a-citizen/",
+          "section": "National Transformation Fund Contribution 与申请流程 Step 1",
+          "quote": "they must use the services of an Authorised Local Agent.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "先确认获授权的国际营销代理及其对接的本地代理，再办理申请与捐款。",
+      "counterexample": "声称申请人直接向基金汇款即可获批。"
+    }
+  },
+  {
+    "policy_key": "gd-cbi-transition-proposal",
+    "draft": {
+      "title": "格林纳达2026年第4号通告的时间表性质",
+      "jurisdiction": "格林纳达",
+      "program": "捐款入籍",
+      "topic": "过渡",
+      "subject_type": "申请人",
+      "event_type": "公告发布",
+      "conditions": "申请人查阅格林纳达投资移民局2026年12月1日第4号通告中的捐款入籍过渡安排时",
+      "exceptions": "不能仅凭这份通告断言最终截止日，须另核后续正式决定",
+      "conclusion": "申请人查阅格林纳达投资移民局2026年12月1日第4号通告中的捐款入籍过渡安排时，其中2029年2月1日起停收新申请、2030年1月1日完成终止的时间表在该通告中属于仍在磋商的提议。不能仅凭这份通告断言最终截止日，须另核后续正式决定。",
+      "valid_from": "2026-12-01",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "格林纳达投资移民局",
+          "title": "Circular No. 4 of 2026 – Grenada’s Citizenship by Investment Programme",
+          "url": "https://imagrenada.gd/wp-content/uploads/2026/12/Circular-No-4-of-2026-Grenadas-Citizenship-by-Investment-Programme-%E2%80%93-European-Commission-Communication.pdf",
+          "section": "第1至3项及签名前一段",
+          "quote": "The proposed arrangements remain the subject of ongoing dialogue between the Government of Grenada and the European Commission.",
+          "language": "英语",
+          "issued_on": "2026-12-01"
+        }
+      ],
+      "example": "转述该通告时应明确标注提议性质和文件日期。",
+      "counterexample": "直接把邻国已宣布的生效时间当作格林纳达已经确定的时间表。"
+    }
+  },
+  {
+    "policy_key": "ag-ndf-cost",
+    "draft": {
+      "title": "安提瓜和巴布达 NDF 捐款及费用的支付阶段",
+      "jurisdiction": "安提瓜",
+      "program": "捐款入籍",
+      "topic": "费用",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人选择安提瓜和巴布达国家发展基金（NDF）捐款入籍时",
+      "exceptions": "基金捐款不包含上述费用，其他投资路径的付款安排另核",
+      "conclusion": "申请人选择安提瓜和巴布达国家发展基金（NDF）捐款入籍时，递交申请时支付全部尽调费和政府处理费的10%，收到批准函后再支付余下政府处理费、护照费及捐款。基金捐款不包含上述费用，其他投资路径的付款安排另核。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "安提瓜和巴布达投资入籍局",
+          "title": "National Development Fund (NDF)",
+          "url": "https://cip.gov.ag/investment-options/ndf/",
+          "section": "Upon submission of your application 段落",
+          "quote": "pay the full due diligence fees and 10% of the government processing fee.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "向申请人列明递交阶段和批准函发出后的不同付款项目。",
+      "counterexample": "声称首次递交时只要付全额捐款就能办妥所有手续。"
+    }
+  },
+  {
+    "policy_key": "vu-dsp-screening",
+    "draft": {
+      "title": "瓦努阿图发展支持计划的审查程序",
+      "jurisdiction": "瓦努阿图",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人通过瓦努阿图发展支持计划（DSP）办理捐款入籍时",
+      "exceptions": "即使一次付清规定费用也不能免除筛查，其他入籍途径须另核",
+      "conclusion": "申请人通过瓦努阿图发展支持计划（DSP）办理捐款入籍时，公民事务办公室收到申请后须确保每份申请均按《公民法》第8C条进行筛查。即使一次付清规定费用也不能免除筛查，其他入籍途径须另核。",
+      "valid_from": "2024-04-17",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "瓦努阿图议会",
+          "title": "Citizenship (Development Support Program) Regulation, Consolidation Edition 2024",
+          "url": "https://parliament.gov.vu/bills-laws/archive/3400/file",
+          "section": "第67号命令第2条，2024年汇编第6条第1、3款",
+          "quote": "ensure the screening process under section 8C of the Act is carried out for each application.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "向申请人说明付款和背景审查是两个环节。",
+      "counterexample": "承诺付款即可跳过背景审查取得证书。"
+    }
+  },
+  {
+    "policy_key": "st-ntf-payment",
+    "draft": {
+      "title": "圣多美和普林西比基金捐款与原则批准的顺序",
+      "jurisdiction": "圣多美",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人通过圣多美和普林西比国家转型基金捐款入籍时",
+      "exceptions": "原则批准不能替代完成捐款等最终手续，申请提交费与基金捐款分开核算",
+      "conclusion": "申请人通过圣多美和普林西比国家转型基金捐款入籍时，申请须经过背景审查，收到原则批准后才进入完成最低捐款的阶段。原则批准不能替代完成捐款等最终手续，申请提交费与基金捐款分开核算。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "圣多美和普林西比投资入籍计划办公室",
+          "title": "Donation to the National Transformation Fund",
+          "url": "https://cip.gov.st/donation-to-the-national-transformation-fund",
+          "section": "Donation to the National Transformation Fund 与 Submission Fee",
+          "quote": "Once an applicant receives approval-in-principle, they are required to complete the minimum donation to the fund.",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "圣多美和普林西比投资入籍计划办公室",
+          "title": "Application Process",
+          "url": "https://cip.gov.st/application-process",
+          "section": "Step 04，背景核查",
+          "quote": "All applicants undergo background checks",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "收到原则批准后，核查官方要求的捐款与后续手续。",
+      "counterexample": "把递交申请、获得原则批准及取得国籍合并成同一步。"
+    }
+  }
+]

@@ -19,6 +19,8 @@ type Input struct {
 	Title       string `json:"title"`
 	Description string `json:"description"`
 	Excerpt     string `json:"excerpt,omitempty"`
+	// 仅由后端装配已鉴权的项目和政策资料，不允许试跑请求伪造。
+	Extra *Materials `json:"-"`
 }
 
 var errFormat = errors.New("SEO 文案数据格式无效")
@@ -95,10 +97,13 @@ func compact(s string) string {
 	}, s)
 }
 
+// 避免压缩空白时把 FAQ 小标题和中文问题的 Q：误拼为 QQ 联系方式。
+var faqQuestion = regexp.MustCompile(`(?im)(^|[\n\r›])[\s　]*FAQ[\s　]+Q[：:][\t 　]*([\p{Han}])`)
+
 // Sensitive 检查个人资料及凭据特征，含带空格、连字符和全角符号的写法。
 // 检测到风险时拦截，不把命中的片段放入错误或日志。
 func Sensitive(text string) bool {
-	value := compact(html.UnescapeString(text))
+	value := compact(faqQuestion.ReplaceAllString(html.UnescapeString(text), "${1}FAQ。Q:${2}"))
 	if secret.MatchString(value) {
 		return true
 	}
@@ -119,7 +124,7 @@ func plain(s string, max int) bool {
 
 // Validate 对编辑生成和技能试跑执行同一套检查。场景必须由调用端按路由确定。
 func Validate(in Input, scene string) (invalid string, unsafe bool) {
-	subjectLimit := 255
+	subjectLimit, excerptLimit := 255, 4000
 	switch scene {
 	case "seo-page":
 		if in.PageType != "default" {
@@ -133,7 +138,7 @@ func Validate(in Input, scene string) (invalid string, unsafe bool) {
 		if in.PageType != "" {
 			return "类目不接受页面类型", false
 		}
-		subjectLimit = 128
+		subjectLimit, excerptLimit = 128, 1200
 	default:
 		return "不支持的文案场景", false
 	}
@@ -141,7 +146,7 @@ func Validate(in Input, scene string) (invalid string, unsafe bool) {
 		name, text string
 		limit      int
 	}{
-		{"主题", in.Subject, subjectLimit}, {"标题", in.Title, 128}, {"描述", in.Description, 512}, {"摘录", in.Excerpt, 1200},
+		{"主题", in.Subject, subjectLimit}, {"标题", in.Title, 128}, {"描述", in.Description, 512}, {"摘录", in.Excerpt, excerptLimit},
 	} {
 		if !plain(f.text, f.limit) {
 			return f.name + "超长或含非纯文本内容", false

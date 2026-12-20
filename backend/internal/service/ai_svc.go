@@ -15,9 +15,13 @@ import (
 )
 
 type AIService struct {
+	writing writingStore
 	repo    *repository.AIRepo
 	vault   aigateway.Vault
 	gateway interface {
+		ProxyAvailable() bool
+		InternalBaseURL() string
+		NormalizeTarget(provider, rawBase string, useProxy bool) (string, error)
 		Complete(context.Context, aigateway.Request) (aigateway.Response, error)
 	}
 	limits    aiLimits
@@ -51,7 +55,7 @@ func safeGatewayError(err error) error {
 	case errors.Is(err, aigateway.ErrAuth), errors.Is(err, aigateway.ErrVault):
 		return &AIError{503, "模型凭据不可用，请联系管理员检查连接和密钥卷"}
 	case errors.Is(err, aigateway.ErrTarget):
-		return &AIError{422, "请使用有效的公网 HTTP 或 HTTPS 地址，端口范围为 1–65535"}
+		return &AIError{422, "请检查模型渠道和基址。Sub2API 仅支持公网地址或服务器预设的内网地址，OpenAI 仅支持官方 HTTPS 地址"}
 	case errors.Is(err, aigateway.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
 		return &AIError{504, "模型响应超时，请稍后重试"}
 	case errors.Is(err, aigateway.ErrBusy):
@@ -119,6 +123,8 @@ func validateAIInput(in seo.Input, scene string) error {
 }
 
 type aiRun struct {
+	reserved      func()
+	dailyLimit    func()
 	user          uint64
 	kind, scene   string
 	settings      model.AISettings
@@ -127,52 +133,28 @@ type aiRun struct {
 	draftRevision uint64
 }
 
-func (s *AIService) Suggest(ctx context.Context, uid uint64, scene string, in seo.Input) (seo.Result, error) {
-	var empty seo.Result
-	if err := validateAIInput(in, scene); err != nil {
-		return empty, err
-	}
-	run := aiRun{user: uid, kind: "suggest", scene: scene, input: in}
-	err := s.repo.ForRequest(ctx).Tx(func(r *repository.AIRepo) error {
-		settings, err := r.Settings(false)
-		if err != nil {
-			return err
-		}
-		if !settings.Enabled {
-			return aiDisabled
-		}
-		run.settings = settings
-		rules, err := r.ActiveRules(scene)
-		if err != nil {
-			return err
-		}
-		for _, row := range rules {
-			if row.SkillKey == commonSkill {
-				run.common = row
-			} else {
-				run.skill = row
-			}
-		}
-		if run.common.Version == 0 || run.skill.Version == 0 {
-			return aiDisabled
-		}
-		return nil
-	})
-	if err != nil {
-		return empty, err
-	}
-	if seo.Empty(in) {
-		return seo.Result{RequestID: uuid.NewString(), Status: "needs_input", Reason: "请补充本页要解决的问题或一段相关内容。", Warnings: []string{}, Basis: []seo.Basis{}}, nil
-	}
-	return s.generate(ctx, run)
-}
-
 // Formal suggestions and trials share the same gateway, quota and result checks.
 func (s *AIService) generate(ctx context.Context, run aiRun) (seo.Result, error) {
-	var empty seo.Result
+	system, user := seo.Prompt(run.input, run.scene, run.common.Rules, run.skill.Rules)
+	var result seo.Result
+	id, err := s.complete(ctx, run, system, user, func(raw string) (string, error) {
+		var err error
+		result, err = seo.Parse(run.input, raw)
+		return result.Status, err
+	})
+	result.RequestID = id
+	return result, err
+}
+
+func (s *AIService) complete(ctx context.Context, run aiRun, system, user string, parse func(string) (string, error)) (string, error) {
+	const empty = ""
 	cfg := run.settings
-	if !cfg.Enabled || cfg.Provider != "sub2api" || cfg.Protocol != "chat_completions" ||
+	if !cfg.Enabled || cfg.Protocol != "chat_completions" ||
 		!validAITimeout(cfg.TimeoutSeconds) || validateAIRules(run.common.Rules) != nil || validateAIRules(run.skill.Rules) != nil {
+		return empty, aiDisabled
+	}
+	// A removed server preset must stop the request before decrypting or reserving quota.
+	if base, err := s.gateway.NormalizeTarget(cfg.Provider, cfg.BaseURL, cfg.UseProxy); err != nil || base != cfg.BaseURL {
 		return empty, aiDisabled
 	}
 	token, err := s.vault.Open(cfg.TokenCipher, aiTarget(cfg))
@@ -182,7 +164,6 @@ func (s *AIService) generate(ctx context.Context, run aiRun) (seo.Result, error)
 	if err := checkVisibleSettings(cfg, token); err != nil {
 		return empty, aiDisabled
 	}
-	system, user := seo.Prompt(run.input, run.scene, run.common.Rules, run.skill.Rules)
 	release, err := s.limits.acquire(aiLimitKey{user: run.user}, cfg.MaxConcurrent, cfg.PerMinute)
 	if err != nil {
 		return empty, err
@@ -194,16 +175,21 @@ func (s *AIService) generate(ctx context.Context, run aiRun) (seo.Result, error)
 		return empty, err
 	}
 	if !ok {
+		if run.dailyLimit != nil {
+			run.dailyLimit()
+		}
 		return empty, aiRateLimited
+	}
+	if run.reserved != nil {
+		run.reserved()
 	}
 	id := uuid.NewString()
 	start := time.Now()
-	out, err := s.gateway.Complete(ctx, aigateway.Request{BaseURL: cfg.BaseURL, Model: cfg.Model, Token: token, System: system, User: user, Timeout: time.Duration(cfg.TimeoutSeconds) * time.Second})
-	var result seo.Result
+	out, err := s.gateway.Complete(ctx, aiGatewayRequest(cfg, token, system, user, run.kind == "body"))
+	status := ""
 	if err == nil {
-		result, err = seo.Parse(run.input, out.Content)
+		status, err = parse(out.Content)
 	}
-	status := result.Status
 	if err != nil {
 		status = "error"
 	}
@@ -214,6 +200,5 @@ func (s *AIService) generate(ctx context.Context, run aiRun) (seo.Result, error)
 	if err != nil {
 		return empty, safeGatewayError(err)
 	}
-	result.RequestID = id
-	return result, nil
+	return id, nil
 }

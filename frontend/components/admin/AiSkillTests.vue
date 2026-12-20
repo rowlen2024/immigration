@@ -2,21 +2,26 @@
   <section>
     <div class="controls">
       <el-select v-model="selection" aria-label="选择材料" :disabled="running" class="sample">
-        <el-option v-if="detail.samples.length > 1" label="全部必测样例" value="all" />
-        <el-option v-for="item in detail.samples" :key="item.id" :value="item.id" :label="item.name" />
+        <el-option-group label="发布必测">
+          <el-option v-if="detail.samples.length > 1" label="全部必测样例" value="all" />
+          <el-option v-for="item in detail.samples" :key="item.id" :value="item.id" :label="trialScope(item) + ' · ' + item.name" />
+        </el-option-group>
         <el-option label="临时材料" value="custom" />
       </el-select>
-      <el-select v-if="custom && detail.samples.length > 1" v-model="scene" aria-label="试跑场景" :disabled="running" class="scene">
-        <el-option v-for="item in detail.samples" :key="item.scene" :value="item.scene" :label="sceneLabels[item.scene]" />
+      <el-select v-if="custom && detail.samples.length > 1" v-model="customScope" aria-label="试跑阶段和场景" :disabled="running" class="scene">
+        <el-option v-for="item in detail.samples" :key="item.id" :value="item.id" :label="trialScope(item)" />
       </el-select>
       <span v-if="custom" class="admin-row-meta">仅限经授权的脱敏材料。临时结果不计入必测。</span>
+      <el-checkbox v-if="custom && scene !== 'seo-category'" v-model="enhanced" :disabled="running">
+        增强摘录 · 最多 4000 字
+      </el-checkbox>
     </div>
 
     <el-form v-if="custom" label-position="top" :disabled="running" @submit.prevent>
       <div class="columns">
         <el-form-item label="主题"><el-input v-model="input.subject" /></el-form-item>
-        <el-form-item label="SEO 标题"><el-input v-model="input.title" /></el-form-item>
-        <el-form-item label="SEO 描述"><el-input v-model="input.description" type="textarea" :rows="3" /></el-form-item>
+        <el-form-item v-if="stage === 'seo'" label="SEO 标题"><el-input v-model="input.title" /></el-form-item>
+        <el-form-item v-if="stage === 'seo'" label="SEO 描述"><el-input v-model="input.description" type="textarea" :rows="3" /></el-form-item>
         <el-form-item label="正文或类目介绍"><el-input v-model="input.content" type="textarea" :rows="3" /></el-form-item>
       </div>
       <div v-if="prepared.error" class="admin-row-meta">{{ prepared.error }}</div>
@@ -24,7 +29,7 @@
     <details v-if="samples.length" :open="custom">
       <summary>查看发送内容{{ custom && prepared.partial ? ' · 已选取部分正文' : '' }}</summary>
       <div v-for="item in samples" :key="item.id" class="panel">
-        <strong>{{ item.name }}</strong>
+        <strong>{{ trialScope(item) }} · {{ item.name }}</strong>
         <div v-for="(label, key) in sources" :key="key">{{ label }} · {{ item.input[key] || '—' }}</div>
       </div>
     </details>
@@ -47,12 +52,13 @@
           <template v-for="trial in [results[item.id]?.[target]]" :key="trial?.test_id">
             <div v-if="!trial" class="admin-row-meta">尚未完成</div>
             <template v-else>
-              <div class="admin-row-meta">{{ sceneLabels[trial.scene] }} · {{ describeVersions(trial) }}</div>
-              <div v-if="custom">已完成 · 不参与必测 · {{ trial.latency_ms }} ms</div>
+              <div class="admin-row-meta">{{ trialScope(trial) }} · {{ describeVersions(trial) }}</div>
+              <div v-if="trial.sample_kind === 'custom'">已完成 · 不参与必测 · {{ trial.latency_ms }} ms</div>
               <div v-else :class="trial.passed ? 'pass' : 'warning'">
                 {{ trial.passed ? '通过' : '未通过' }} · {{ trial.message }} · {{ trial.latency_ms }} ms
               </div>
-              <div :class="{ warning: trial.result.status.startsWith('needs_') }">{{ statuses[trial.result.status] }} · {{ trial.result.reason }}</div>
+              <div v-if="trial.preview" class="preview">{{ trial.preview }}</div>
+              <div v-else :class="{ warning: trial.result.status.startsWith('needs_') }">{{ statuses[trial.result.status] }} · {{ trial.result.reason }}</div>
               <div v-if="trial.result.focus">主题 · {{ trial.result.focus }}</div>
               <template v-if="trial.result.status === 'suggested' && trial.result.suggestion">
                 <div>标题 · {{ trial.result.suggestion.title }}</div>
@@ -64,6 +70,9 @@
                 </div>
               </template>
               <div v-for="(itemWarning, i) in trial.result.warnings" :key="i" class="warning">{{ itemWarning }}</div>
+              <div v-for="(issue, i) in trial.result.issues" :key="i" class="warning">
+                {{ issue.segment || issue.field }} {{ issue.quote }} · {{ issue.reason }}
+              </div>
               <details v-if="trial.result.basis?.length">
                 <summary>查看依据</summary>
                 <div v-for="(basis, i) in trial.result.basis" :key="i">{{ sources[basis.source] }} · {{ basis.quote }}</div>
@@ -79,7 +88,7 @@
 <script setup lang="ts">
 import { prepareSeoInput } from '~/utils/seo-input';
 import { AI_REQUEST_TIMEOUT_MS } from '~/utils/ai-timeout';
-import { describeVersions, skillVersions, type SkillDetail, type SkillSample, type SkillTests, type SkillTrial } from '~/utils/ai-skills';
+import { describeVersions, skillVersions, trialScope, writingSkillsPath, type SkillDetail, type SkillSample, type SkillTests, type SkillTrial } from '~/utils/ai-skills';
 
 type Target = 'active' | 'draft';
 const props = defineProps<{ detail: SkillDetail; locked: boolean }>();
@@ -89,21 +98,25 @@ const emit = defineEmits<{
   error: [error: unknown, message: string];
 }>();
 const api = useApi();
-const sceneLabels: Record<string, string> = { 'seo-page': '普通页面', 'seo-news': '新闻资讯', 'seo-category': '项目类目' };
 const statuses = { suggested: '已生成建议', keep: '保留原稿', needs_input: '需补充', needs_review: '需核实' };
 const sources = { subject: '主题', title: '标题', description: '描述', excerpt: '摘录' };
 const actions = { title: '仅标题', description: '仅描述', both: '同时采用' };
 const input = reactive({ subject: '', title: '', description: '', content: '' });
 const selection = ref(props.detail.samples.length > 1 ? 'all' : props.detail.samples[0]?.id);
-const scene = ref(props.detail.samples[0]?.scene || '');
+const customScope = ref(props.detail.samples[0]?.id);
+const selectedScope = computed(() => props.detail.samples.find(item => item.id === customScope.value));
+const scene = computed(() => selectedScope.value?.scene || '');
+const stage = computed(() => selectedScope.value?.stage || '');
 const custom = computed(() => selection.value === 'custom');
+const enhanced = ref(false);
 const prepared = computed(() => prepareSeoInput({
-  ...input, kind: scene.value === 'seo-category' ? 'category' : 'page',
+  ...input, title: stage.value === 'seo' ? input.title : '', description: stage.value === 'seo' ? input.description : '',
+  kind: scene.value === 'seo-category' ? 'category' : 'page',
   pageType: scene.value === 'seo-news' ? 'news' : 'default',
-}));
+}, { enhanced: enhanced.value && scene.value !== 'seo-category' }));
 const samples = computed<SkillSample[]>(() => {
-  if (custom.value) return prepared.value.error ? [] : [{
-    id: 'custom', name: '临时材料 · ' + sceneLabels[scene.value], scene: scene.value, input: prepared.value.payload,
+  if (custom.value) return prepared.value.error || !selectedScope.value ? [] : [{
+    id: 'custom', name: '临时材料', scene: scene.value, stage: stage.value, input: prepared.value.payload,
   }];
   return props.detail.samples.filter(item => selection.value === 'all' || selection.value === item.id);
 });
@@ -118,7 +131,7 @@ const canRun = computed(() => !props.locked && samples.value.length > 0);
 const targets = computed<Target[]>(() => comparing.value ? ['active', 'draft'] : ['draft']);
 let disposed = false;
 onBeforeUnmount(() => { disposed = true; });
-watch([selection, input, scene], () => {
+watch([selection, input, customScope, enhanced], () => {
   shown.value = [];
   results.value = {};
   queue.value = [];
@@ -148,10 +161,10 @@ async function run() {
         delete pending[sample.id];
         emit('tests', pending);
       }
-      const data = await api<SkillTrial>('/admin/ai-skills/' + props.detail.key + '/test', {
+      const data = await api<SkillTrial>(writingSkillsPath + '/' + props.detail.key + '/test', {
         method: 'POST', retry: 0, timeout: AI_REQUEST_TIMEOUT_MS,
         body: {
-          ...versions, target, scene: sample.scene,
+          ...versions, target, scene: sample.scene, stage: sample.stage,
           ...(custom.value ? { sample: sample.input } : { sample_id: sample.id }),
         },
       });
@@ -174,7 +187,8 @@ section { font-size: 14px; line-height: 1.7; }
 .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 14px 0; }
 .controls .el-button { margin-left: 0; }
 .sample { width: min(360px, 100%); }
-.scene { width: 140px; }
+.scene { width: min(210px, 100%); }
+.preview { margin-top: 10px; white-space: pre-wrap; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
 summary { color: var(--color-primary); cursor: pointer; }
 .outcome { margin-top: 20px; }

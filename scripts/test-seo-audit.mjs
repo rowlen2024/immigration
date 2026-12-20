@@ -1,0 +1,209 @@
+#!/usr/bin/env node
+// node --test scripts/test-seo-audit.mjs。仅加载前端纯函数和内存中的分页样本。
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import test from 'node:test'
+
+const ts = createRequire(new URL('../frontend/package.json', import.meta.url))('typescript')
+function loadModule(name) {
+  const source = readFileSync(new URL('../frontend/utils/' + name + '.ts', import.meta.url), 'utf8')
+  const { outputText } = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  })
+  const code = outputText.replace(/from '\.\/(richtext|seo-display)'/g, (_, dep) => "from '" + loadModule(dep) + "'")
+  return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
+}
+const { scanSeoAudit, loadAuditSource, auditRevision } = await import(loadModule('seo-audit'))
+
+const pages = '/admin/pages'
+const projects = '/admin/projects'
+const categories = '/admin/project-categories'
+const published = '/project-categories'
+const site = '/site-config'
+const current = { id: 1, slug: 'current', status: 'published', updated_at: '2026-12-20T00:00:00+08:00' }
+const page = {
+  ...current, title: '香港入境计划', page_type: 'default', meta_title: '', meta_description: '',
+  content: '<p>香港入境 <em>申请</em>须知。</p>',
+}
+const category = { ...current, name: '创业类', intro: '企业经营。', seo_title: '', seo_description: '', project_count: 3 }
+const project = {
+  ...current, status: 1, name: '创业项目', tagline: '经营企业！', overview_text: '<p>经营概览。</p>',
+  investment_amount: '八万元', processing_period: '两月', target_crowd: '企业家',
+}
+const all = () => true
+const permit = code => p => p === code
+const signal = () => new AbortController().signal
+function fixture() {
+  const calls = []
+  const data = {
+    [pages]: [{ ...page }], [categories]: [{ ...category }], [projects]: [{ ...project }],
+    [site]: { site_name: '青岚官网', organization_name: '青岚咨询', seo_title: '{site_name} - 留学', seo_description: '默认描述。', canonical_base: 'https://site.test/' },
+    [published]: [{ id: 1, slug: 'current', project_count: 1 }],
+  }
+  async function api(url, options) {
+    const { signal, retry, query } = options
+    assert.equal(options.method || 'GET', 'GET')
+    assert.equal(retry, 0)
+    assert.ok(signal instanceof AbortSignal)
+    assert.equal(options.cache, 'no-store')
+    assert.ok(Object.hasOwn(data, url))
+    calls.push(url)
+    if (url === published || url === site) return data[url]
+    assert.deepEqual(query, { page: query.page, per_page: 20, status: url === projects ? '1' : 'published' })
+    const start = (query.page - 1) * 20
+    return { items: data[url].slice(start, start + 20), total: data[url].length, page: query.page, perPage: 20 }
+  }
+  const scan = (can = all, stop = signal(), progress = () => {}) => scanSeoAudit(api, can, stop, progress)
+  return { api, data, calls, scan }
+}
+
+test('按权限读取，首页、文章、项目、类目均按官网展示；原始编辑稿单条重取', async () => {
+  const { api, data, scan, calls } = fixture()
+  assert.deepEqual(await scan(() => false), { rows: [], siteUrl: '' })
+  assert.deepEqual(calls, [])
+  const onlyPages = await scan(permit('pages:read'))
+  assert.deepEqual(calls, [site, pages])
+  assert.deepEqual(onlyPages.rows.map(r => r.key), ['page:1'])
+  calls.length = 0
+  assert.deepEqual((await scan(permit('settings:read'))).rows.map(r => r.key), ['home:0'])
+  assert.deepEqual(calls, [site])
+  const { rows, siteUrl } = await scan()
+  assert.equal(siteUrl, 'https://site.test')
+  assert.deepEqual(rows.map(r => [r.path, r.title, r.description]), [
+    ['/', '青岚官网 - 留学', '默认描述'],
+    ['/pages/current', '香港入境计划 - 青岚官网', '香港入境 申请 须知'],
+    ['/projects/category/current', '创业类 - 青岚官网', '企业经营'],
+    ['/projects/current', '创业项目｜八万元｜两月｜经营企业！ - 青岚官网', '经营企业。经营概览。投资金额 八万元，办理周期 两月，适合人群 企业家'],
+  ])
+  for (const row of rows) {
+    assert.deepEqual(row.issues, ['page', 'category'].includes(row.kind) ? ['内容回退'] : [])
+    assert.equal(row.indexable, true)
+    assert.ok(!Object.hasOwn(row, 'content'))
+  }
+  assert.deepEqual(await loadAuditSource(api, rows[1], signal()), {
+    kind: 'page', subject: page.title, pageType: 'default', title: '', description: '', content: page.content,
+  })
+  assert.deepEqual(await loadAuditSource(api, rows[2], signal()), {
+    kind: 'category', subject: category.name, title: '', description: '', content: category.intro,
+  })
+  for (const i of [0, 3]) await assert.rejects(loadAuditSource(api, rows[i], signal()), /不适用/)
+  data[site].canonical_base = 'https://bad@site.test'
+  data[projects][0].name = '超过二十个字符的项目名称不应在后面再附加标语'
+  assert.equal((await scan()).siteUrl, '')
+  assert.ok(!(await scan()).rows.at(-1).title.includes(project.tagline))
+})
+
+test('跨页归一、保留数字和地名、近似标题与描述冲突、按原页重取', async () => {
+  const { api, data, scan } = fixture()
+  data[pages] = Array.from({ length: 21 }, (_, i) => ({
+    ...page, id: i + 1, slug: 'info/' + i, meta_title: '公告第' + i + '条', meta_description: '事项' + i,
+  }))
+  const a = data[pages]
+  a[0].meta_title = '香港高才通 ２０２６ 年度申请条件详解｜青岚'
+  a[20].meta_title = '{site_name} - 香港高才通2026年度申请条件详解'
+  a[20].page_type = 'news'
+  a[1].meta_title = '香港高才通2026年度申请条件详解版'
+  a[2].meta_title = '香港高才通2027年度申请条件详解'
+  a[3].meta_title = '新加坡高才通2026年度申请条件详解'
+  a[4].meta_description = '事项 ０。'
+  a[5].content = '仅原文中保留的文字'
+  const progress = []
+  const { rows } = await scan(permit('pages:read'), signal(), n => progress.push(n))
+  assert.deepEqual(progress, [20, 21])
+  assert.equal(rows[20].kind, 'news')
+  assert.equal(rows[20].page, 2)
+  assert.equal(rows[20].path, '/pages/info/20')
+  assert.equal(rows[20].revision, auditRevision('news', { ...a[20], id: '21' }))
+  assert.ok(!JSON.stringify(rows).includes(a[5].content))
+  assert.ok(rows[0].issues.includes('标题重复'))
+  assert.ok(rows[20].similar.includes('page:1'))
+  assert.ok(rows[0].similar.includes('news:21'))
+  assert.ok(rows[1].issues.includes('标题相似') && rows[1].similar.includes('page:1'))
+  assert.ok(rows[0].issues.includes('描述重复') && rows[4].similar.includes('page:1'))
+  for (const i of [1, 2, 3]) assert.ok(!rows[i].issues.includes('标题重复'))
+  assert.equal((await loadAuditSource(api, rows[20], signal())).pageType, 'news')
+  a[20].content += '变动'
+  await assert.rejects(loadAuditSource(api, rows[20], signal()), /变更/)
+  a.pop()
+  await assert.rejects(loadAuditSource(api, rows[20], signal()), /变更/)
+})
+
+test('区分空类目、未核实、默认回退、真实缺失和重定向', async () => {
+  const { api, data, scan } = fixture()
+  const initial = (await scan()).rows[2]
+  data[published] = []
+  data[pages][0].content = '<script>skip</script>'
+  data[pages].push({ ...page, id: 2, slug: 'about', meta_title: '首页' })
+  Object.assign(data[projects][0], { overview_text: '', tagline: '', processing_period: '', investment_amount: '', target_crowd: '' })
+  const { rows } = await scan()
+  assert.ok(rows[1].issues.includes('全站回退') && !rows[1].issues.includes('描述重复'))
+  assert.equal(rows[1].description, '默认描述')
+  for (const i of [2, 3]) {
+    assert.equal(rows[i].indexable, false)
+    assert.deepEqual(rows[i].issues, ['不收录'])
+    await assert.rejects(loadAuditSource(api, rows[i], signal()), /不适用/)
+  }
+  assert.deepEqual(rows[4].issues, ['描述缺失'])
+  await assert.rejects(loadAuditSource(api, initial, signal()), /变更/)
+  data[published] = [{ id: 1, slug: 'other', project_count: 1 }]
+  assert.equal((await scan()).rows[3].indexable, null)
+  data[published] = null
+  assert.deepEqual((await scan()).rows[3].issues, ['待核实'])
+  await assert.rejects(loadAuditSource(api, initial, signal()), /无法核实/)
+  const failed = async (path, opts) => {
+    if (path === published) throw new Error('gateway')
+    return api(path, opts)
+  }
+  assert.equal((await scanSeoAudit(failed, all, signal(), () => {})).rows[3].indexable, null)
+  const denied = async (path, opts) => {
+    if (path === published) throw Object.assign(new Error('无权限'), { status: 403 })
+    return api(path, opts)
+  }
+  await assert.rejects(scanSeoAudit(denied, all, signal(), () => {}), /无权限/)
+  data[site] = { site_name: '', seo_title: '', seo_description: '' }
+  assert.deepEqual((await scan(permit('settings:read'))).rows[0].issues, ['标题缺失', '描述缺失'])
+})
+
+test('拒绝过期、重复、越权、下架、分页不完整和取消结果', async () => {
+  const { api, data, scan } = fixture()
+  const [row] = (await scan(permit('pages:read'))).rows
+  for (const change of [{ status: 'draft' }, { updated_at: 'updated' }, { page_type: 'news' }, { slug: 'another' }, { content: null }, { meta_title: '新标题' }]) {
+    data[pages] = [{ ...page, ...change }]
+    await assert.rejects(loadAuditSource(api, row, signal()), /变更/)
+  }
+  data[pages] = [page, page]
+  await assert.rejects(scan(), /变更/)
+  data[pages] = [page]
+  const partial = async (path, opts) => path === pages ? { items: [], total: 1 } : api(path, opts)
+  await assert.rejects(scanSeoAudit(partial, all, signal(), () => {}), /变更/)
+  const ctl = new AbortController()
+  await assert.rejects(scan(all, ctl.signal, () => ctl.abort()), { name: 'AbortError' })
+  await assert.rejects(loadAuditSource(api, row, ctl.signal), { name: 'AbortError' })
+  let allowed = true
+  await assert.rejects(scan(() => allowed, signal(), () => { allowed = false }), /权限已变化/)
+})
+
+test('扫描期间总量变更、跨页重复、失败或取消时不返回部分诊断', async () => {
+  const { api, data, scan } = fixture()
+  data[pages] = Array.from({ length: 21 }, (_, i) => ({ ...page, id: i + 1, slug: String(i) }))
+  const read = permit('pages:read')
+  const progress = n => {
+    if (n === 20) data[pages].push({ ...page, id: 22, slug: 'last' })
+  }
+  await assert.rejects(scan(read, signal(), progress), /变更/)
+  data[pages][20] = data[pages][0]
+  await assert.rejects(scan(read), /变更/)
+  const unusable = async (path, opts) => {
+    if (opts.query?.page === 2) throw new Error('无法加载第二页')
+    return api(path, opts)
+  }
+  await assert.rejects(scanSeoAudit(unusable, read, signal(), () => {}), /无法加载第二页/)
+  const ctl = new AbortController()
+  const stop = async (path, opts) => {
+    const value = await api(path, opts)
+    if (path === published) ctl.abort()
+    return value
+  }
+  await assert.rejects(scanSeoAudit(stop, permit('projects:read'), ctl.signal, () => {}), { name: 'AbortError' })
+})

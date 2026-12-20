@@ -17,35 +17,49 @@ export interface SeoInput {
 
 export type SeoFields = Pick<SeoInput, 'title' | 'description'>;
 export type SeoAction = keyof SeoFields | 'both';
+export interface SeoDiagnostic {
+  stage: 'source' | 'primary' | 'guide' | 'apply_title' | 'apply_description';
+  field: 'title' | 'description' | 'pair' | 'excerpt';
+  code: string;
+  marker?: string;
+  fact_refs?: string[];
+  reason: string;
+}
 export interface SeoResult {
+  review_mode?: 'guided' | 'clause';
+  variant?: 'primary' | 'guide';
+  diagnostics?: SeoDiagnostic[];
   request_id: string;
   status: 'suggested' | 'keep' | 'needs_input' | 'needs_review';
   focus: string;
   reason: string;
   warnings: string[];
   basis: { source: keyof Omit<SeoInput, 'page_type'>; quote: string }[];
+  issues?: { code: string; field: string; segment: string; quote: string; reason: string; blocking: boolean }[];
+  context_basis?: { ref: string; quote: string }[];
+  fact_refs?: { title: string[]; description: string[] };
   suggestion?: SeoFields;
   apply?: Record<SeoAction, { allowed: boolean; reason: string }>;
 }
 
-const maxExcerpt = 1200;
+export const enhancedLimit = 4000;
 const lengthOf = (value: string) => Array.from(value).length;
 const clean = (text: string) => text.replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').trim();
 const secret = /(?:sk|rk|pk|api|ghp|gho|glpat)[_-][\w-]{8,}|(?:token|api[_-]?key|密码|密钥|授权码)[:=]\S|bearer[\w.+-]{5,}|eyJ[\w-]+\.[\w-]+\.[\w-]+|-----BEGIN[A-Z]*PRIVATEKEY-----/i;
 const identity = /(?:姓名|联系人|住址|家庭地址|收件地址|身份证号?|护照号?|证件号|客户编号)[:=]\S|(?:区|县|镇|市)\p{Script=Han}{1,16}(?:路|街|巷|村)\d+号|(?:客户|申请人|当事人)\p{Script=Han}{1,4}(?:先生|女士|小姐|同学)|(?:先生|女士)的?(?:个案|案例|申请|护照|电话)|\b\d{17}[\dX]\b|\b[A-Z]{1,2}\d{6,9}\b/iu;
 
 // 归一化仅用于检测。不能可靠删除姓名、证件或密钥时，停止整个请求。
-function sensitive(text: string) {
+export function sensitive(text: string) {
   const normalized = clean(text).normalize('NFKC').replace(/\s/g, '');
   return secret.test(normalized) || identity.test(normalized.replace(/[-()·]/g, ''));
 }
 
-function unmaskedContact(text: string) {
+export function unmaskedContact(text: string) {
   const value = text.normalize('NFKC').replace(/[\s()·-]/g, '');
   return /[\w.+%]@[\w.]+\.[a-z]{2,}|1[3-9]\d{9}|\+\d{8,15}|(?:微信号?|QQ号?|联系(?:方式|电话)|电话|手机号?)[:=]?[\w+@.]{4,}/i.test(value);
 }
 
-function redact(text: string) {
+export function redact(text: string) {
   return clean(text)
     .replace(/(?:https?:\/\/|www\.)[^\s，。；！？、]+/gi, '')
     .replace(/[\w.+%-]{1,100}\s*[@＠]\s*[\w.-]+\.[a-z]{2,}/gi, '')
@@ -55,7 +69,7 @@ function redact(text: string) {
 }
 
 // 只在脱离文档的 template 中读取文字。图片、外链目标和嵌入内容均不加载。
-function readBlocks(html: string) {
+export function visibleContent(html: string) {
   const template = document.createElement('template');
   template.innerHTML = html;
   const content = template.content;
@@ -64,6 +78,11 @@ function readBlocks(html: string) {
   for (const node of content.querySelectorAll<HTMLElement>('[style]')) {
     if (node.style.display === 'none' || node.style.visibility === 'hidden' || node.style.opacity === '0') node.remove();
   }
+  return content;
+}
+
+function readBlocks(html: string) {
+  const content = visibleContent(html);
   const blocks: { text: string; level: number }[] = [];
   let buffered = '';
   const flush = () => {
@@ -81,8 +100,18 @@ function readBlocks(html: string) {
     if (block) flush();
     if (/^H[1-6]$/.test(node.nodeName)) {
       blocks.push({ text: clean(node.textContent || ''), level: Number(node.nodeName[1]) });
-    } else if (/^(UL|OL|DL|TABLE)$/.test(node.nodeName)) {
-      // 列表和表格作为整体入选，防止只带金额不带行标题或附注。
+    } else if (node.nodeName === 'TABLE') {
+      // 无法辨认表头、含合并单元格或另有附注时，宁可整表略过也不孤立选入金额。
+      const table = node as HTMLTableElement;
+      const rows = Array.from(table.rows).map(row => Array.from(row.cells, cell => clean(cell.textContent || '')).join(' / '));
+      const header = rows[0];
+      if (header && table.rows[0]?.querySelector('th') && !table.querySelector('[rowspan]:not([rowspan="1"]),[colspan]:not([colspan="1"]),tfoot,caption')
+        && rows.length > 1 && !rows.some(row => /注[：:]|另计|除外|仅限/.test(row))) {
+        for (const row of rows.slice(1)) blocks.push({ text: header + ' ｜ ' + row, level: 0 });
+      } else {
+        blocks.push({ text: clean(table.caption?.textContent || '') + ' ' + rows.join(' ｜ '), level: 0 });
+      }
+    } else if (/^(UL|OL|DL)$/.test(node.nodeName)) {
       (node as Element).querySelectorAll('li,dd,dt,td,th').forEach(cell => cell.append(' '));
       blocks.push({ text: clean(node.textContent || ''), level: 0 });
     } else {
@@ -99,7 +128,7 @@ const redirectOnly = /^(?:.{0,42}(?:详见|请参阅|请参考|请点击|点击�
 const qualification = /仅(?:限|适用|针对)|不含|另计|另收|除外|前提|条件是|不适用|无需|此前|但[是，,]|除非|^注[：:]|[：:]$/;
 const fact = /\d|[一二三四五六七八九十百千万]+[元天日周月年]/;
 
-function selectExcerpt(blocks: ReturnType<typeof readBlocks>, subject: string) {
+function selectExcerpt(blocks: ReturnType<typeof readBlocks>, topics: string, maxExcerpt: number) {
   const headings: string[] = [];
   const groups: { heading: string; body: string }[] = [];
   let previous = '';
@@ -113,7 +142,8 @@ function selectExcerpt(blocks: ReturnType<typeof readBlocks>, subject: string) {
     }
     if (!text || !/[\p{L}\p{N}]/u.test(text)) continue;
     const prev = groups.at(-1);
-    if (previous && prev && (qualification.test(text) || /[：:]$/.test(previous)
+    const answer = /^(?:答|A)\s*[:：]/i.test(text) || (/^(?:问|Q)\s*[:：]/i.test(previous) && !/^(?:问|Q)\s*[:：]/i.test(text));
+    if (previous && prev && (answer || qualification.test(text) || /[：:]$/.test(previous)
       || (qualification.test(previous) && fact.test(text)))) {
       prev.body += ' ' + text;
     } else {
@@ -121,18 +151,20 @@ function selectExcerpt(blocks: ReturnType<typeof readBlocks>, subject: string) {
     }
     previous = text;
   }
-  // 首段优先，然后是各小标题的首个有效段落。同级按与主题重合的双字词数排序。
-  const terms = [...new Set(Array.from(subject.matchAll(/(?=([\p{L}\p{N}]{2}))/gu), match => match[1]))];
+  // 用当前两个 SEO 字段反查正文里的事实和限定，保留首段与同一问答对。
+  const terms = [...new Set(Array.from(topics.matchAll(/(?=([\p{L}\p{N}]{2}))/gu), match => match[1]))];
   const seen = new Set<string>();
   const sections = new Set<string>();
   const ranked = groups.flatMap(({ heading, body }, index) => {
-    const text = heading ? heading + '　' + body : body;
+    const text = heading ? heading + ' › ' + body : body;
     if (seen.has(text)) return [];
     seen.add(text);
     const first = !!heading && !sections.has(heading);
     sections.add(heading);
-    const score = terms.reduce((n, term) => n + Number(text.includes(term)), 0);
-    return [{ index, text, rank: index === 0 ? 0 : first ? 1 : 2, score }];
+    const overlap = terms.reduce((n, term) => n + Number(body.includes(term)), 0);
+    const score = overlap + Number(first) * 3 + Number(fact.test(body) || qualification.test(body)) * 2
+      - Number(/联系我们|选择北极星|为什么选择|添加微信|预约咨询/.test(text)) * 10;
+    return [{ index, text, heading, rank: index === 0 ? 0 : 1, score }];
   });
   ranked.sort((a, b) => a.rank - b.rank || b.score - a.score || a.index - b.index);
   let remaining = maxExcerpt;
@@ -143,30 +175,35 @@ function selectExcerpt(blocks: ReturnType<typeof readBlocks>, subject: string) {
     return true;
   });
   const excerpt = selected.sort((a, b) => a.index - b.index).map(item => item.text).join('\n');
-  return { excerpt, partial: selected.length < ranked.length };
+  const coverage = { included: selected.length, total: ranked.length,
+    omitted: [...new Set(ranked.filter(row => !selected.includes(row)).map(row => row.heading || '未分节段落'))] };
+  return { excerpt, partial: selected.length < ranked.length, coverage };
 }
 
 /** 预览和发送使用同一个白名单对象。关掉摘录时调用方传空 content。 */
-export function prepareSeoInput(draft: SeoDraft) {
+export function prepareSeoInput(draft: SeoDraft, options: { enhanced?: boolean } = {}) {
   const category = draft.kind === 'category';
   const payload: SeoInput = { subject: '', title: '', description: '', excerpt: '' };
   if (!category) payload.page_type = draft.pageType === 'news' ? 'news' : 'default';
   const fields = ['subject', 'title', 'description'] as const;
   const blocks = draft.content ? readBlocks(draft.content) : [];
-  if (fields.some(key => sensitive(draft[key])) || blocks.some(block => sensitive(block.text))) {
-    return { payload, partial: false, error: '发现可能的个人信息或密钥，请删除后重试，或关闭含敏感信息的摘录。' };
+  const blank = { payload, partial: false, coverage: { included: 0, total: 0, omitted: [] as string[] } };
+  if (fields.some(key => sensitive(draft[key])) || blocks.some(block => sensitive(block.text))
+    || sensitive(blocks.map(block => block.text).join('\n'))) {
+    return { ...blank, error: '发现可能的个人信息或密钥，请删除后重试，或关闭含敏感信息的摘录。' };
   }
   for (const key of fields) payload[key] = redact(draft[key]);
   if (lengthOf(payload.subject) > (category ? 128 : 255) || lengthOf(payload.title) > 128 || lengthOf(payload.description) > 512) {
-    return { payload, partial: false, error: '标题或描述超出建议接口的长度限制，请先精简原稿。' };
+    return { ...blank, error: '标题或描述超出建议接口的长度限制，请先精简原稿。' };
   }
-  const { excerpt, partial } = selectExcerpt(blocks, payload.subject || payload.title);
+  const { excerpt, partial, coverage } = selectExcerpt(blocks, fields.map(key => payload[key]).join(' '),
+    options.enhanced && !category ? enhancedLimit : 1200);
   payload.excerpt = excerpt;
   if (Object.values(payload).some(unmaskedContact)) {
-    return { payload, partial, error: '请移除剩余的联系方式后重试。' };
+    return { payload, partial, coverage, error: '请移除剩余的联系方式后重试。' };
   }
   const error = Object.values(payload).some(text => /<\/?[a-z][^>]*>/i.test(text))
     ? '请使用纯文本填写标题和描述。'
     : !(payload.subject || payload.title || payload.description || excerpt) ? '请先填写主题、文案或正文。' : '';
-  return { payload, partial, error };
+  return { payload, partial, coverage, error };
 }

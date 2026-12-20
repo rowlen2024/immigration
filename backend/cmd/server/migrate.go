@@ -66,6 +66,11 @@ func migrationFiles() ([]string, error) {
 		"000001_create_users.up.sql", "000033_add_media_variants.up.sql",
 		"000034_add_ai_permissions.up.sql", "000035_create_ai_model_settings.up.sql",
 		"000036_create_ai_daily_usage.up.sql", "000037_create_ai_skills.up.sql",
+		"000038_add_ai_body_permission.up.sql", "000039_create_ai_policies.up.sql",
+		"000040_add_ai_use_proxy.up.sql",
+		"000041_add_ai_writing_skills.up.sql", "000042_add_page_policy_refs.up.sql",
+		"000043_create_policy_sources.up.sql",
+		"000044_remove_legacy_ai_skills.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -100,8 +105,10 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 	}
 	for _, field := range []struct{ table, column string }{
 		{"media", "variants"}, {"project_categories", "guide_questions"},
-		{"ai_model_settings", "token_cipher"}, {"ai_daily_usage", "calls"},
+		{"ai_model_settings", "token_cipher"}, {"ai_model_settings", "use_proxy"}, {"ai_daily_usage", "calls"},
 		{"ai_skills", "active_version"}, {"ai_skill_versions", "rules"},
+		{"ai_policies", "id"}, {"ai_policy_versions", "version"}, {"ai_policy_events", "id"},
+		{"page_policy_refs", "saved_digest"}, {"ai_policy_sources", "id"}, {"ai_policy_source_checks", "id"},
 	} {
 		if !db.Migrator().HasColumn(field.table, field.column) {
 			return fmt.Errorf("缺失或无法读取 %s.%s", field.table, field.column)

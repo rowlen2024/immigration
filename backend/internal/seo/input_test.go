@@ -24,7 +24,7 @@ func TestInputJSONBoundaries(t *testing.T) {
 }
 
 func TestValidate(t *testing.T) {
-	valid := Input{PageType: "default", Subject: strings.Repeat("文", 255), Title: strings.Repeat("新", 128), Description: strings.Repeat("稿", 512), Excerpt: strings.Repeat("字", 1200)}
+	valid := Input{PageType: "default", Subject: strings.Repeat("文", 255), Title: strings.Repeat("新", 128), Description: strings.Repeat("稿", 512), Excerpt: strings.Repeat("字", 4000)}
 	if got, _ := Validate(valid, "seo-page"); got != "" {
 		t.Fatal(got)
 	}
@@ -39,6 +39,7 @@ func TestValidate(t *testing.T) {
 		{"seo-common", Input{}, false},
 		{"seo-category", Input{PageType: "default"}, false},
 		{"seo-category", Input{Subject: strings.Repeat("文", 129)}, false},
+		{"seo-category", Input{Excerpt: strings.Repeat("字", 1201)}, false},
 		{"seo-category", Input{Title: valid.Title + "超"}, false},
 		{"seo-category", Input{Description: valid.Description + "超"}, false},
 		{"seo-news", Input{PageType: "news", Excerpt: valid.Excerpt + "超"}, false},

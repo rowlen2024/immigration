@@ -2,6 +2,7 @@
   <div>
     <AdminPageHeader title="页面管理">
       <template #actions>
+        <el-button v-if="fromWorkbench" @click="navigateTo('/admin/seo-workbench')">返回 SEO 工作台</el-button>
         <el-button type="primary" @click="openCreate">新建页面</el-button>
       </template>
     </AdminPageHeader>
@@ -121,8 +122,36 @@
       @closed="activeNews = null"
     />
 
-    <el-drawer v-model="drawerVisible" :title="editingId ? '编辑页面' : '新建页面'" size="min(900px, 100%)" destroy-on-close>
+    <el-drawer v-model="drawerVisible" :title="editingId ? '编辑页面' : '新建页面'" size="min(900px, 100%)"
+      :before-close="closeEditor" destroy-on-close>
+      <SeoHandoffSuggestion
+        v-if="offer && drawerVisible"
+        ref="handoffPanel"
+        v-model:title="form.meta_title"
+        v-model:description="form.meta_description"
+        :offer="offer"
+        :saving="saving"
+        :source="[form.title, form.slug, form.page_type, form.status, form.content, !!bodyEditor?.isSourceMode()]"
+      />
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
+        <WritingAssistant
+          v-if="drawerVisible"
+          ref="assistant"
+          :key="editingId ?? 'new'"
+          v-model:subject="form.title"
+          v-model:content="form.content"
+          v-model:title="form.meta_title"
+          v-model:description="form.meta_description"
+          :page-id="editingId ? Number(editingId) : undefined"
+          :updated-at="editingUpdatedAt"
+          :offer="writingOffer"
+          :page-type="form.page_type"
+          :slug="form.slug"
+          :body-editor="bodyEditor?.editableBody"
+          :source-mode="bodyEditor?.isSourceMode()"
+          :published="form.status === 'published'"
+          :saving="saving"
+        />
         <el-form-item label="标题" prop="title">
           <el-input v-model="form.title" />
         </el-form-item>
@@ -157,19 +186,12 @@
             style="width: 100%"
           />
         </el-form-item>
-        <SeoAssistant
-          v-if="drawerVisible"
-          :key="editingId ?? 'new'"
+        <WritingSeoFields
           v-model:title="form.meta_title"
           v-model:description="form.meta_description"
-          kind="page"
-          :page-type="form.page_type"
-          :subject="form.title"
           :slug="form.slug"
-          :content="form.content"
-          :source-mode="bodyEditor?.isSourceMode()"
-          :published="form.status === 'published'"
           :saving="saving"
+          @optimize="assistant?.openSeo()"
         />
         <el-form-item label="是否置顶" prop="is_pinned">
           <el-switch v-model="form.is_pinned" active-text="是" inactive-text="否" />
@@ -205,7 +227,7 @@
       <template #footer>
         <AdminDrawerFooter
           :loading="saving"
-          @cancel="drawerVisible = false"
+          @cancel="closeEditor(() => { drawerVisible = false; })"
           @confirm="handleSave"
         />
       </template>
@@ -221,7 +243,11 @@ import { formatDateTime } from '~/utils/date';
 import { generateSlugFromText } from '~/utils/slug';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import NewsProjectsDrawer from '~/components/admin/NewsProjectsDrawer.vue';
-import SeoAssistant from '~/components/admin/SeoAssistant.vue';
+import WritingAssistant from '~/components/admin/WritingAssistant.vue';
+import WritingSeoFields from '~/components/admin/WritingSeoFields.vue';
+import { takeWritingHandoff } from '~/utils/seo-writing-handoff';
+import SeoHandoffSuggestion from '~/components/admin/SeoHandoffSuggestion.vue';
+import { useSeoEditorHandoff } from '~/composables/useSeoHandoff';
 import RichEditor from '~/components/RichEditor.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
 
@@ -266,10 +292,21 @@ const drawerVisible = ref(false);
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
 const bodyEditor = ref<InstanceType<typeof RichEditor>>();
+const assistant = ref<InstanceType<typeof WritingAssistant>>();
+const editingUpdatedAt = ref('');
 
 const searchQuery = ref('');
 const statusFilter = ref('');
 const pageTypeFilter = ref('');
+const handoffPanel = ref<InstanceType<typeof SeoHandoffSuggestion>>();
+const { fromWorkbench, offer, page: auditPage, takeRequest } = useSeoEditorHandoff<Page>('page', drawerVisible, editingId);
+const writingOffer = shallowRef(fromWorkbench.value ? takeWritingHandoff() : undefined);
+watch(drawerVisible, open => { if (!open) writingOffer.value = undefined; });
+if (auditPage) {
+  page.value = auditPage;
+  pageSize.value = 20;
+  statusFilter.value = 'published';
+}
 
 let searchTimer: ReturnType<typeof setTimeout>;
 const onSearch = () => {
@@ -323,7 +360,10 @@ const rules: FormRules = {
   slug: [{ required: true, message: '请输入标识', trigger: 'blur' }],
 };
 
+let listRequest = 0;
 const loadList = async () => {
+  const request = ++listRequest;
+  const locate = takeRequest();
   loading.value = true;
   try {
     const api = useApi();
@@ -331,30 +371,43 @@ const loadList = async () => {
     if (searchQuery.value) url += `&title=${encodeURIComponent(searchQuery.value)}`;
     if (statusFilter.value) url += `&status=${statusFilter.value}`;
     if (pageTypeFilter.value) url += `&page_type=${encodeURIComponent(pageTypeFilter.value)}`;
-    const data = await api<{ items: Page[]; total: number }>(url);
+    const data = await api<{ items: Page[]; total: number }>(url, locate ? { cache: 'no-store', retry: 0 } : {});
+    if (request !== listRequest) return;
     list.value = data.items ?? [];
     total.value = data.total ?? 0;
+    await locate?.(list.value, openEdit, () => request === listRequest && !searchQuery.value && !pageTypeFilter.value
+      && page.value === auditPage && statusFilter.value === 'published');
   } catch {
+    if (request !== listRequest) return;
     list.value = [];
     ElMessage.error('加载页面列表失败');
   } finally {
-    loading.value = false;
+    if (request === listRequest) loading.value = false;
   }
 };
 
 const openCreate = () => {
   editingId.value = null;
+  editingUpdatedAt.value = '';
+  writingOffer.value = undefined;
   Object.assign(form, defaultForm());
   drawerVisible.value = true;
 };
 
 const openEdit = (row: Page) => {
   editingId.value = row.id;
+  editingUpdatedAt.value = row.updated_at;
+  if (writingOffer.value?.pageId !== Number(row.id)) writingOffer.value = undefined;
   Object.assign(form, buildPagePayload(row));
   drawerVisible.value = true;
 };
 
+const canCloseEditor = async () => !saving.value && (!assistant.value || await assistant.value.confirmClose());
+const closeEditor = async (done: () => void) => { if (await canCloseEditor()) done(); };
+onBeforeRouteLeave(canCloseEditor);
+
 const handleSave = async () => {
+  if (saving.value) return;
   const valid = await formRef.value?.validate().catch(() => false);
   if (!valid || !await bodyEditor.value?.confirmSave()) return;
 
@@ -364,10 +417,12 @@ const handleSave = async () => {
     return;
   }
   form.tags = normalizedTags;
-  const payload = buildPagePayload(form, normalizedTags);
-
   saving.value = true;
   try {
+    if (handoffPanel.value && !await handoffPanel.value.confirmSave()) return;
+    if (assistant.value && !await assistant.value.confirmSave()) return;
+    const adoption = assistant.value?.proof();
+    const payload = { ...buildPagePayload(form, normalizedTags), ...(adoption ? { ai_adoption: adoption } : {}) };
     const api = useApi();
     if (editingId.value) {
       await api(`/admin/pages/${editingId.value}`, {
@@ -433,5 +488,10 @@ const generateSlug = () => {
 
 onMounted(() => {
   loadList();
+});
+
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer);
+  listRequest++;
 });
 </script>

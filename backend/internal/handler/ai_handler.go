@@ -15,7 +15,6 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service"
 )
 
@@ -55,7 +54,7 @@ var aiField = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 // encoding/json accepts case-insensitive matches and last-key-wins. Inspect
 // both the request and the nested rules, dependencies and sample objects.
 func aiKeys(body []byte, depth int) map[string]bool {
-	if depth > 1 {
+	if depth > 6 {
 		return nil
 	}
 	d := json.NewDecoder(bytes.NewReader(body))
@@ -71,7 +70,7 @@ func aiKeys(body []byte, depth int) map[string]bool {
 			d.Decode(&value) != nil || bytes.Equal(value, []byte("null")) {
 			return nil
 		}
-		if value[0] == '{' && aiKeys(value, depth+1) == nil {
+		if !aiValueOK(value, depth+1) {
 			return nil
 		}
 		keys[key] = true
@@ -80,6 +79,29 @@ func aiKeys(body []byte, depth int) map[string]bool {
 		return nil
 	}
 	return keys
+}
+
+// Arrays of proof sources and editor blocks need the same duplicate-key
+// and null checks as top-level request objects.
+func aiValueOK(raw json.RawMessage, depth int) bool {
+	if depth > 6 || len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
+		return false
+	}
+	switch raw[0] {
+	case '{':
+		return aiKeys(raw, depth) != nil
+	case '[':
+		var items []json.RawMessage
+		if json.Unmarshal(raw, &items) != nil {
+			return false
+		}
+		for _, it := range items {
+			if !aiValueOK(it, depth+1) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Reject ambiguous JSON (duplicate keys, null fields and trailing values) as
@@ -142,32 +164,8 @@ func (h *Handler) ChangeAISettings(c *gin.Context) {
 	aiReply(c, data, err)
 }
 
-func (h *Handler) PageSEOSuggestion(c *gin.Context) {
-	var req seo.Input
-	if !aiRead(c, &req, "page_type") {
-		return
-	}
-	scene := "seo-page"
-	if req.PageType == "news" {
-		scene = "seo-news"
-	}
-	extendAIWriteDeadline(c)
-	data, err := h.svc.AI.Suggest(c.Request.Context(), c.GetUint64("user_id"), scene, req)
-	aiReply(c, data, err)
-}
-
-func (h *Handler) CategorySEOSuggestion(c *gin.Context) {
-	var req seo.Input
-	if !aiRead(c, &req) {
-		return
-	}
-	extendAIWriteDeadline(c)
-	data, err := h.svc.AI.Suggest(c.Request.Context(), c.GetUint64("user_id"), "seo-category", req)
-	aiReply(c, data, err)
-}
-
-func (h *Handler) AISkills(c *gin.Context) {
-	data, err := h.svc.AI.ListSkills(c.Request.Context())
+func (h *Handler) AIWritingSkills(c *gin.Context) {
+	data, err := h.svc.AI.ListWritingSkills(c.Request.Context())
 	aiReply(c, data, err)
 }
 
@@ -188,13 +186,14 @@ func (h *Handler) AIDraft(c *gin.Context) {
 func aiReadVersioned(c *gin.Context, out any) bool {
 	return aiRead(c, out, "active_version", "draft_revision", "dependencies", "model_settings_version", "suite_version")
 }
-func (h *Handler) AITrial(c *gin.Context) {
-	var req dto.AISkillTrial
+
+func (h *Handler) AIWritingTrial(c *gin.Context) {
+	var req dto.AIWritingTrial
 	if !aiReadVersioned(c, &req) {
 		return
 	}
 	extendAIWriteDeadline(c)
-	data, err := h.svc.AI.Trial(c.Request.Context(), c.GetUint64("user_id"), c.Param("key"), req)
+	data, err := h.svc.AI.WritingTrial(c.Request.Context(), c.GetUint64("user_id"), c.Param("key"), req)
 	aiReply(c, data, err)
 }
 

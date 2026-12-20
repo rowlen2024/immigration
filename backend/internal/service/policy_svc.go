@@ -1,0 +1,332 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/dto"
+	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/policy"
+	"mygo-immigration/backend/internal/repository"
+)
+
+type PolicyService struct {
+	repo    *repository.PolicyRepo
+	mu      sync.Mutex
+	matches map[string]policyReceipt
+}
+
+func NewPolicyService(repo *repository.PolicyRepo) *PolicyService {
+	return &PolicyService{repo: repo, matches: map[string]policyReceipt{}}
+}
+
+func policyError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return &AIError{404, "政策或版本不存在"}
+	}
+	var dbErr *mysql.MySQLError
+	if errors.As(err, &dbErr) && dbErr.Number == 1062 {
+		return &AIError{409, "政策编号或版本已存在"}
+	}
+	return err
+}
+
+func policyItem(row model.Policy) dto.PolicyItem {
+	return dto.PolicyItem{ID: row.ID, Key: row.PolicyKey, Title: row.Title, Jurisdiction: row.Jurisdiction, Program: row.Program, Topic: row.Topic, SubjectType: row.SubjectType,
+		State: row.State, CurrentVersion: row.CurrentVersion, BaseVersion: row.BaseVersion, DraftRevision: row.DraftRevision, OwnerID: row.OwnerID, ReviewDueAt: row.ReviewDueAt, UpdatedAt: row.UpdatedAt}
+}
+
+func policyEvents(rows []model.PolicyEvent) []dto.PolicyEvent {
+	out := make([]dto.PolicyEvent, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, dto.PolicyEvent{Action: r.Action, ActorID: r.ActorID, Version: r.Version, DraftRevision: r.DraftRevision, Reason: r.Reason, EventAt: r.EventAt})
+	}
+	return out
+}
+
+func policyVersion(v repository.VersionState, today string) dto.PolicyHistory {
+	state := "active"
+	switch {
+	case v.Withdrawn:
+		state = "withdrawn"
+	case v.ReviewDueAt <= today:
+		state = "expired"
+	case v.ValidFrom > today:
+		state = "future"
+	case v.Replaced || v.ValidUntil != "" && v.ValidUntil <= today:
+		state = "historical"
+	}
+	return dto.PolicyHistory{Version: v.Version, Title: v.Snapshot.Title, State: state, EditorID: v.EditorID, ReviewerID: v.ReviewerID, PublishedAt: v.PublishedAt, Supersedes: v.Supersedes}
+}
+
+func (s *PolicyService) List(ctx context.Context, q dto.PolicyQuery) (dto.PolicyList[dto.PolicySummary], error) {
+	out := dto.PolicyList[dto.PolicySummary]{Items: []dto.PolicySummary{}}
+	if !slices.Contains([]string{"", "draft", "review", "published", "withdrawn", "empty"}, q.State) || !policyText(q.Keyword, 120) || !policyText(q.Jurisdiction, 40) || !policyText(q.Program, 80) || !policyText(q.Topic, 80) || q.ReviewBy != "" && !policyDate(q.ReviewBy) {
+		return out, aiBadRequest
+	}
+	rows, total, err := s.repo.ForRequest(ctx).List(q)
+	if err != nil {
+		return out, err
+	}
+	out.Total = total
+	for _, row := range rows {
+		out.Items = append(out.Items, dto.PolicySummary{PolicyItem: policyItem(row.Policy), Authority: row.Authority, ValidFrom: row.ValidFrom, ValidUntil: row.ValidUntil, CheckedAt: row.CheckedAt})
+	}
+	return out, nil
+}
+
+func (s *PolicyService) History(ctx context.Context, id uint64, page, size int) (dto.PolicyList[dto.PolicyHistory], error) {
+	out := dto.PolicyList[dto.PolicyHistory]{Items: []dto.PolicyHistory{}}
+	r := s.repo.ForRequest(ctx)
+	if _, err := r.Get(id, false); err != nil {
+		return out, policyError(err)
+	}
+	rows, total, err := r.History(id, page, size)
+	if err != nil {
+		return out, err
+	}
+	out.Total = total
+	today := policyDay(time.Now())
+	for _, v := range rows {
+		out.Items = append(out.Items, policyVersion(v, today))
+	}
+	return out, nil
+}
+
+func (s *PolicyService) Version(ctx context.Context, id, version uint64) (dto.PolicyHistory, error) {
+	r := s.repo.ForRequest(ctx)
+	v, err := r.Version(id, version)
+	if err != nil {
+		return dto.PolicyHistory{}, policyError(err)
+	}
+	events, err := r.Events(id, version)
+	out := policyVersion(v, policyDay(time.Now()))
+	out.Snapshot = &v.Snapshot
+	out.Events = policyEvents(events)
+	return out, err
+}
+
+func policyDetail(r *repository.PolicyRepo, row model.Policy) (dto.PolicyDetail, error) {
+	out := dto.PolicyDetail{PolicyItem: policyItem(row), Draft: row.Draft, Conflicts: []string{}}
+	if row.CurrentVersion != 0 {
+		v, err := r.Version(row.ID, row.CurrentVersion)
+		if err != nil {
+			return out, err
+		}
+		summary := policyVersion(v, policyDay(time.Now()))
+		summary.Snapshot = &v.Snapshot
+		out.Current = &summary
+	}
+	if d := row.Draft; d != nil && policyScopeOK(d.Scope, true) && d.ValidFrom != "" {
+		indexed := *d
+		indexed.Scope = policyScopeIndex(d.Scope)
+		keys, err := r.Conflicts(row.ID, indexed)
+		if err != nil {
+			return out, err
+		}
+		out.Conflicts = append(out.Conflicts, keys...)
+	}
+	events, err := r.Events(row.ID, 0)
+	out.Events = policyEvents(events)
+	return out, err
+}
+
+func (s *PolicyService) Detail(ctx context.Context, id uint64) (dto.PolicyDetail, error) {
+	var out dto.PolicyDetail
+	err := s.repo.ForRequest(ctx).Transaction(func(r *repository.PolicyRepo) error {
+		row, err := r.Get(id, false)
+		if err != nil {
+			return err
+		}
+		out, err = policyDetail(r, row)
+		return err
+	})
+	return out, policyError(err)
+}
+
+func indexPolicy(row *model.Policy, d *policy.Rule) {
+	row.Title = d.Title
+	row.Jurisdiction = d.Jurisdiction
+	row.Program = d.Program
+	row.Topic = d.Topic
+	row.SubjectType = d.SubjectType
+	row.ReviewDueAt = d.ReviewDueAt
+}
+
+func (s *PolicyService) Create(ctx context.Context, uid uint64, in dto.PolicyCreate) (dto.PolicyDetail, error) {
+	var out dto.PolicyDetail
+	if !policyKeyPattern.MatchString(in.Key) {
+		return out, policyInvalid("编号须以英文小写字母开头，共 2–64 位，可用数字、短横线或下划线")
+	}
+	if err := validatePolicy(in.Draft, false, policyDay(time.Now())); err != nil {
+		return out, err
+	}
+	row := model.Policy{PolicyKey: in.Key, Draft: in.Draft, DraftRevision: 1, State: "draft", OwnerID: uid}
+	indexPolicy(&row, in.Draft)
+	err := s.repo.ForRequest(ctx).Transaction(func(r *repository.PolicyRepo) error {
+		if err := r.Save(&row); err != nil {
+			return err
+		}
+		if err := r.Record(&model.PolicyEvent{PolicyID: row.ID, Action: "create", ActorID: uid, DraftRevision: 1, EventAt: time.Now()}); err != nil {
+			return err
+		}
+		var err error
+		out, err = policyDetail(r, row)
+		return err
+	})
+	return out, policyError(err)
+}
+
+// Every operation is guarded by both the current publication and the shared
+// draft revision. The latest version number never decreases on withdrawal.
+func (s *PolicyService) Edit(ctx context.Context, uid, id uint64, operation string, in dto.PolicyEdit) (dto.PolicyDetail, error) {
+	var out dto.PolicyDetail
+	in.Reason = strings.TrimSpace(in.Reason)
+	if !policyText(in.Reason, 400) {
+		return out, policyInvalid("操作说明包含敏感信息或超过 400 字")
+	}
+	if operation != "save" && operation != "discard" && operation != "submit" && in.Reason == "" {
+		return out, policyInvalid("请填写操作说明")
+	}
+	if (operation == "save") != (in.Draft != nil) || (operation == "withdraw" || operation == "rollback") != (in.TargetVersion > 0) {
+		return out, aiBadRequest
+	}
+	err := s.repo.ForRequest(ctx).Transaction(func(r *repository.PolicyRepo) error {
+		if operation == "publish" || operation == "withdraw" {
+			if err := r.LockRelease(); err != nil {
+				return err
+			}
+		}
+		row, err := r.Get(id, true)
+		if err != nil {
+			return err
+		}
+		if row.BaseVersion != in.BaseVersion || row.DraftRevision != in.DraftRevision {
+			return aiConflict
+		}
+		now := time.Now()
+		today := policyDay(now)
+		target := row.CurrentVersion
+		switch operation {
+		case "save":
+			// A draft may intentionally have cleared the published date.
+			// Fall back to the current snapshot only when no draft exists.
+			if in.Draft.InheritsEffectiveOn() {
+				if row.Draft != nil {
+					in.Draft.EffectiveOn = row.Draft.EffectiveOn
+				} else if row.CurrentVersion != 0 {
+					v, err := r.Version(id, row.CurrentVersion)
+					if err != nil {
+						return err
+					}
+					in.Draft.EffectiveOn = v.Snapshot.EffectiveOn
+				}
+			}
+			if err := validatePolicy(in.Draft, false, today); err != nil {
+				return err
+			}
+			row.Draft, row.State, row.OwnerID = in.Draft, "draft", uid
+			if row.CurrentVersion == 0 {
+				indexPolicy(&row, in.Draft)
+			}
+		case "discard":
+			if row.Draft == nil {
+				return aiConflict
+			}
+			row.Draft = nil
+			row.State = "empty"
+			if row.CurrentVersion != 0 {
+				v, err := r.Version(id, row.CurrentVersion)
+				if err != nil {
+					return err
+				}
+				row.State = "published"
+				if v.Withdrawn {
+					row.State = "withdrawn"
+				}
+				row.OwnerID = v.EditorID
+			}
+		case "submit":
+			if row.State != "draft" {
+				return aiConflict
+			}
+			if err := validatePolicy(row.Draft, true, today); err != nil {
+				return err
+			}
+			row.State = "review"
+		case "return":
+			if row.State != "review" {
+				return aiConflict
+			}
+			row.State = "draft"
+		case "publish":
+			if row.State != "review" || !in.Reviewed {
+				return policyInvalid("请提交审核并确认已核实来源与适用条件")
+			}
+			if err := validatePolicy(row.Draft, true, today); err != nil {
+				return err
+			}
+			d := *row.Draft
+			indexed := d
+			indexed.Scope = policyScopeIndex(d.Scope)
+			conflicts, err := r.Conflicts(id, indexed)
+			if err != nil {
+				return err
+			}
+			if len(conflicts) > 0 {
+				return policyInvalid("存在相同适用范围与区间的有效政策，请先核对冲突")
+			}
+			target++
+			v := model.PolicyVersion{PolicyID: id, Version: target, Jurisdiction: indexed.Jurisdiction, Program: indexed.Program, Topic: indexed.Topic, SubjectType: indexed.SubjectType, EventType: d.EventType,
+				ValidFrom: d.ValidFrom, ValidUntil: d.ValidUntil, ReviewDueAt: d.ReviewDueAt, Snapshot: d, EditorID: row.OwnerID, ReviewerID: uid, PublishedAt: now, Supersedes: row.CurrentVersion}
+			if err := r.Publish(&v); err != nil {
+				return err
+			}
+			indexPolicy(&row, &d)
+			row.CurrentVersion, row.BaseVersion, row.Draft, row.State = target, target, nil, "published"
+		case "withdraw", "rollback":
+			target = in.TargetVersion
+			v, err := r.Version(id, target)
+			if err != nil {
+				return err
+			}
+			if operation == "withdraw" {
+				if v.Withdrawn {
+					return aiConflict
+				}
+				if target == row.CurrentVersion && row.Draft == nil {
+					row.State = "withdrawn"
+				}
+				if row.State == "review" {
+					row.State = "draft"
+				}
+			} else {
+				if row.Draft != nil {
+					return policyInvalid("已有团队草稿，请先处理后再恢复")
+				}
+				d := v.Snapshot
+				d.CheckedAt, d.ReviewDueAt = "", ""
+				row.Draft, row.OwnerID, row.State = &d, uid, "draft"
+			}
+		default:
+			return aiBadRequest
+		}
+		row.DraftRevision++
+		if err := r.Save(&row); err != nil {
+			return err
+		}
+		e := model.PolicyEvent{PolicyID: id, Version: target, DraftRevision: row.DraftRevision, Action: operation, Reason: in.Reason, ActorID: uid, EventAt: now}
+		if err := r.Record(&e); err != nil {
+			return err
+		}
+		out, err = policyDetail(r, row)
+		return err
+	})
+	return out, policyError(err)
+}

@@ -17,11 +17,6 @@ import (
 	"mygo-immigration/backend/internal/seo"
 )
 
-const commonSkill = "seo-common"
-
-var skillOrder = []string{commonSkill, "seo-page", "seo-news", "seo-category"}
-var skillNames = map[string]string{commonSkill: "共用编辑规范", "seo-page": "普通页面", "seo-news": "新闻资讯", "seo-category": "项目类目"}
-
 func validateAIRules(r seo.Rules) error {
 	text := strings.Join([]string{r.Steps, r.Requirements, r.PositiveExample, r.NegativeExample}, "\n")
 	if strings.TrimSpace(r.Steps) == "" || strings.TrimSpace(r.Requirements) == "" || utf8.RuneCountInString(text) > 4003 {
@@ -34,29 +29,26 @@ func validateAIRules(r seo.Rules) error {
 }
 
 func skillInfo(row model.AISkill) dto.AISkillInfo {
-	name := skillNames[row.SkillKey]
-	scope := name
-	if row.SkillKey == commonSkill {
-		scope = "普通页面、新闻资讯、项目类目"
-	}
+	name, scope := writingTemplates[row.SkillKey].name, writingSkillScopes[row.SkillKey]
 	return dto.AISkillInfo{Key: row.SkillKey, Name: name, Scope: scope, ActiveVersion: row.ActiveVersion,
 		DraftRevision: row.DraftRevision, HasDraft: row.Draft != nil, UpdatedAt: row.UpdatedAt, UpdatedBy: row.UpdatedBy}
 }
 
-func (s *AIService) ListSkills(ctx context.Context) ([]dto.AISkillInfo, error) {
-	rows, err := s.repo.ForRequest(ctx).Skills(false)
+func (s *AIService) ListWritingSkills(ctx context.Context) ([]dto.AISkillInfo, error) {
+	order := writingSkillOrder
+	rows, err := s.repo.ForRequest(ctx).Skills(false, order)
 	if err != nil {
 		return nil, err
 	}
 	var result []dto.AISkillInfo
-	for _, key := range skillOrder {
+	for _, key := range order {
 		for _, row := range rows {
 			if key == row.SkillKey {
 				result = append(result, skillInfo(row))
 			}
 		}
 	}
-	if len(result) != len(skillOrder) {
+	if len(result) != len(order) {
 		return nil, aiDisabled
 	}
 	return result, nil
@@ -71,15 +63,20 @@ type skillState struct {
 
 func (st *skillState) matches(v dto.AIVersions) bool {
 	return st.row.ActiveVersion == v.ActiveVersion && st.row.DraftRevision == v.DraftRevision &&
-		st.settings.Version == v.ModelSettingsVersion && v.SuiteVersion == aiSuiteVersion && maps.Equal(st.deps, v.Dependencies)
+		st.settings.Version == v.ModelSettingsVersion && v.SuiteVersion == writingSuiteVersion && maps.Equal(st.deps, v.Dependencies)
 }
 
 func (st *skillState) validTests() map[string]model.AITest {
 	out := map[string]model.AITest{}
-	for id, t := range st.row.Tests {
+	// 只接受本技能的发布必测白名单，额外样本即使有同版本摘要也不得随发布入库。
+	for _, sample := range aiSamples(st.row.SkillKey) {
+		t, ok := st.row.Tests[sample.ID]
+		if !ok || t.TestID == "" {
+			continue
+		}
 		if st.matches(dto.AIVersions{ActiveVersion: t.ActiveVersion, DraftRevision: t.DraftRevision, ModelSettingsVersion: t.ModelSettingsVersion,
 			SuiteVersion: t.SuiteVersion, Dependencies: t.Dependencies}) {
-			out[id] = t
+			out[sample.ID] = t
 		}
 	}
 	return out
@@ -94,18 +91,24 @@ func testSummaries(tests map[string]model.AITest) map[string]dto.AITestSummary {
 }
 
 func (st *skillState) detail() dto.AISkillDetail {
-	return dto.AISkillDetail{AISkillInfo: skillInfo(st.row), BaseVersion: st.row.BaseVersion,
-		Dependencies: st.deps, ModelSettingsVersion: st.settings.Version, SuiteVersion: aiSuiteVersion,
+	view := dto.AISkillDetail{AISkillInfo: skillInfo(st.row), BaseVersion: st.row.BaseVersion,
+		Dependencies: st.deps, ModelSettingsVersion: st.settings.Version, SuiteVersion: writingSuiteVersion,
 		CanTest: st.settings.Enabled && len(st.settings.TokenCipher) > 0, Active: st.active.Rules, Draft: st.row.Draft,
-		Samples: aiSamples(st.row.SkillKey), Tests: testSummaries(st.validTests())}
+		Samples: aiSamples(st.row.SkillKey),
+		Tests:   testSummaries(st.validTests())}
+	if seed, ok := writingTemplates[st.row.SkillKey]; ok {
+		view.Initial = &seed.rules
+	}
+	return view
 }
 
-// All skill writes lock settings first, then the four fixed skill rows in key
+// All skill writes lock settings first, then the six writing skills in key
 // order. No network request runs inside this transaction. A trial checks the
 // same snapshot again when recording its result.
 func (s *AIService) withSkill(ctx context.Context, key string, write bool, fn func(*repository.AIRepo, *skillState) error) (dto.AISkillDetail, error) {
 	var view dto.AISkillDetail
-	if skillNames[key] == "" {
+	common, order := writingCommonSkill, writingSkillOrder
+	if !isWritingSkill(key) {
 		return view, aiNotFound
 	}
 	err := s.repo.ForRequest(ctx).Tx(func(r *repository.AIRepo) error {
@@ -113,7 +116,7 @@ func (s *AIService) withSkill(ctx context.Context, key string, write bool, fn fu
 		if err != nil {
 			return err
 		}
-		rows, err := r.Skills(write)
+		rows, err := r.Skills(write, order)
 		if err != nil {
 			return err
 		}
@@ -121,13 +124,13 @@ func (s *AIService) withSkill(ctx context.Context, key string, write bool, fn fu
 		for _, row := range rows {
 			if row.SkillKey == key {
 				st.row = row
-			} else if (key == commonSkill || row.SkillKey == commonSkill) && skillNames[row.SkillKey] != "" {
+			} else if (key == common || row.SkillKey == common) && slices.Contains(order, row.SkillKey) {
 				st.deps[row.SkillKey] = row.ActiveVersion
 			}
 		}
 		expectedDeps := 1
-		if key == commonSkill {
-			expectedDeps = len(skillOrder) - 1
+		if key == common {
+			expectedDeps = len(order) - 1
 		}
 		if st.row.ActiveVersion == 0 || len(st.deps) != expectedDeps {
 			return aiDisabled
@@ -207,7 +210,7 @@ func (st *skillState) releaseTests(ids []string) (map[string]model.AITest, error
 	tests := st.validTests()
 	required := aiSamples(st.row.SkillKey)
 	missing := &AIError{422, "请先通过所有受影响场景的内置样例"}
-	if len(ids) != len(required) {
+	if len(required) == 0 || len(ids) != len(required) {
 		return nil, missing
 	}
 	for _, sample := range required {
@@ -247,7 +250,7 @@ func (s *AIService) releaseSkill(ctx context.Context, uid uint64, key string, in
 		row := &st.row
 		next := model.AISkillVersion{SkillKey: key, Version: row.ActiveVersion + 1, Note: note,
 			PublishedBy: uid, PublishedAt: time.Now(), Dependencies: st.deps, ModelSettingsVersion: st.settings.Version,
-			SuiteVersion: aiSuiteVersion, RollbackFrom: previous}
+			SuiteVersion: writingSuiteVersion, RollbackFrom: previous}
 		if previous != 0 {
 			if previous >= row.ActiveVersion {
 				return aiBadRequest
@@ -307,7 +310,7 @@ func aiHistory(v model.AISkillVersion, detail bool) dto.AIHistory {
 }
 
 func (s *AIService) History(ctx context.Context, key string, page, perPage int) ([]dto.AIHistory, int64, error) {
-	if skillNames[key] == "" {
+	if !isWritingSkill(key) {
 		return nil, 0, aiNotFound
 	}
 	rows, count, err := s.repo.ForRequest(ctx).Versions(key, page, perPage)
@@ -322,7 +325,7 @@ func (s *AIService) History(ctx context.Context, key string, page, perPage int) 
 }
 
 func (s *AIService) HistoryItem(ctx context.Context, key string, version uint64) (dto.AIHistory, error) {
-	if skillNames[key] == "" {
+	if !isWritingSkill(key) {
 		return dto.AIHistory{}, aiNotFound
 	}
 	v, err := s.repo.ForRequest(ctx).Version(key, version)

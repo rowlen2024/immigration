@@ -105,6 +105,15 @@ func (h *Handler) CreatePage(c *gin.Context) {
 		return
 	}
 
+	if req.AIAdoption != nil {
+		created, err := h.svc.SaveWritingPage(c.Request.Context(), c.GetUint64("user_id"), 0, dto.UpdatePageRequest(req))
+		if err != nil {
+			aiReply(c, nil, err)
+			return
+		}
+		c.JSON(http.StatusCreated, dto.Success(created))
+		return
+	}
 	created, err := h.svc.Page.Create(&req)
 	if err != nil {
 		logging.Logger.Warn("business error in CreatePage", "error", err)
@@ -128,6 +137,11 @@ func (h *Handler) UpdatePage(c *gin.Context) {
 		return
 	}
 
+	if req.AIAdoption != nil {
+		updated, err := h.svc.SaveWritingPage(c.Request.Context(), c.GetUint64("user_id"), id, req)
+		aiReply(c, updated, err)
+		return
+	}
 	updated, err := h.svc.Page.Update(id, req)
 	if err != nil {
 		logging.Logger.Warn("business error in UpdatePage", "error", err)

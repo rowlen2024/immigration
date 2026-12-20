@@ -64,13 +64,13 @@
 
 <script setup lang="ts">
 import AiRuleDiff from '~/components/admin/AiRuleDiff.vue';
-import { describeVersions, ruleFields, type PublishedSkill, type SkillDetail, type SkillVersion } from '~/utils/ai-skills';
+import { describeVersions, ruleFields, writingSkillsPath, type PublishedSkill, type SkillDetail, type SkillVersion } from '~/utils/ai-skills';
 import { formatDateTime } from '~/utils/date';
 
 const props = defineProps<{ detail: SkillDetail; canPublish: boolean; locked: boolean }>();
 const emit = defineEmits<{ rollback: [target: PublishedSkill]; error: [error: unknown, message: string] }>();
 const api = useApi();
-const path = '/admin/ai-skills/' + props.detail.key + '/versions';
+const path = writingSkillsPath + '/' + props.detail.key + '/versions';
 const page = ref(1);
 const total = ref(0);
 const history = ref<SkillVersion[]>([]);

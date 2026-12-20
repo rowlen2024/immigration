@@ -2,6 +2,7 @@
   <div>
     <AdminPageHeader title="项目类目">
       <template #actions>
+        <el-button v-if="fromWorkbench" @click="navigateTo('/admin/seo-workbench')">返回 SEO 工作台</el-button>
         <el-button v-if="canWrite" type="primary" @click="openCreate">新建类目</el-button>
       </template>
     </AdminPageHeader>
@@ -104,6 +105,15 @@
       :before-close="closeEditor"
       destroy-on-close
     >
+      <SeoHandoffSuggestion
+        v-if="offer && editorVisible"
+        ref="handoffPanel"
+        v-model:title="form.seo_title"
+        v-model:description="form.seo_description"
+        :offer="offer"
+        :saving="saving"
+        :source="[form.name, form.slug, form.status, form.intro]"
+      />
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
         <el-form-item label="类目名称" prop="name">
           <el-input v-model="form.name" maxlength="128" />
@@ -121,12 +131,21 @@
         <el-form-item label="类目简介">
           <el-input v-model="form.intro" type="textarea" :rows="4" />
         </el-form-item>
-        <SeoAssistant
+        <WritingSeoFields
+          v-model:title="form.seo_title"
+          v-model:description="form.seo_description"
+          category
+          :slug="form.slug"
+          :saving="saving"
+        />
+        <WritingAssistant
           v-if="editorVisible"
+          ref="assistant"
+          :category-id="editingId"
           :key="editingId ?? 'new'"
           v-model:title="form.seo_title"
           v-model:description="form.seo_description"
-          kind="category"
+          category
           :subject="form.name"
           :slug="form.slug"
           :content="form.intro"
@@ -221,7 +240,10 @@ import { Refresh, Search } from '@element-plus/icons-vue';
 import type { FormInstance, FormRules } from 'element-plus';
 import { getIconSvg } from '~/composables/lucideIcons';
 import { useNotify } from '~/composables/useNotify';
-import SeoAssistant from '~/components/admin/SeoAssistant.vue';
+import WritingAssistant from '~/components/admin/WritingAssistant.vue';
+import WritingSeoFields from '~/components/admin/WritingSeoFields.vue';
+import SeoHandoffSuggestion from '~/components/admin/SeoHandoffSuggestion.vue';
+import { useSeoEditorHandoff } from '~/composables/useSeoHandoff';
 import type { AdminProjectCategoryOption, ProjectCategoryStatus } from '~/types/admin-project-category';
 import { formatDateTime } from '~/utils/date';
 import { generateSlugFromText } from '~/utils/slug';
@@ -262,14 +284,18 @@ let listRequest = 0;
 
 const loadList = async () => {
   const request = ++listRequest;
+  const locate = takeRequest();
   loading.value = true;
   try {
     const result = await useApi()<{ items: Category[]; total: number }>('/admin/project-categories', {
       query: { page: page.value, per_page: pageSize, ...filters },
+      ...(locate ? { cache: 'no-store' as const, retry: 0 } : {}),
     });
     if (request !== listRequest) return;
     categories.value = result.items;
     total.value = result.total;
+    await locate?.(categories.value, openEdit, () => request === listRequest && !searchName.value
+      && page.value === auditPage && filters.status === 'published');
   } catch (err) {
     if (request === listRequest) notify.error(err, '加载类目失败');
   } finally {
@@ -300,6 +326,13 @@ const form = reactive(defaultForm());
 const formRef = ref<FormInstance>();
 const editorVisible = ref(false);
 const editingId = ref<number | null>(null);
+const handoffPanel = ref<InstanceType<typeof SeoHandoffSuggestion>>();
+const { fromWorkbench, offer, page: auditPage, takeRequest } = useSeoEditorHandoff<Category>('category', editorVisible, editingId);
+if (auditPage) {
+  page.value = auditPage;
+  filters.status = statusFilter.value = 'published';
+}
+const assistant = ref<InstanceType<typeof WritingAssistant>>();
 const slugLocked = ref(false);
 const saving = ref(false);
 const rules: FormRules = {
@@ -342,9 +375,9 @@ const removeGuideQuestion = (index: number) => {
   form.guide_questions.splice(index, 1);
 };
 
-const closeEditor = (done: () => void) => {
-  if (!saving.value) done();
-};
+const canCloseEditor = async () => !saving.value && (!assistant.value || await assistant.value.confirmClose());
+const closeEditor = async (done: () => void) => { if (await canCloseEditor()) done(); };
+onBeforeRouteLeave(canCloseEditor);
 
 const cancelEditor = () => closeEditor(() => { editorVisible.value = false; });
 
@@ -354,6 +387,8 @@ const saveCategory = async () => {
   saving.value = true;
   try {
     if (!await formRef.value?.validate().catch(() => false)) return;
+    if (handoffPanel.value && !await handoffPanel.value.confirmSave()) return;
+    if (assistant.value && !await assistant.value.confirmSave()) return;
     const api = useApi();
     const body = { ...form };
     if (id === null) await api('/admin/project-categories', { method: 'POST', body });

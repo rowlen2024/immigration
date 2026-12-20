@@ -8,6 +8,16 @@ export const ruleFields = [
 ] as const;
 
 export type SkillRules = Record<typeof ruleFields[number]['key'], string>;
+
+export const writingSkillsPath = '/admin/ai-writing/skills';
+const stages: Record<string, string> = {
+  plan: '策划', create: '创作', optimize: '优化', review: '事实审核', recheck: '复审', revise: '修订', seo: 'SEO',
+};
+const scenes: Record<string, string> = { 'seo-page': '普通页面', 'seo-news': '新闻资讯', 'seo-category': '项目类目' };
+export function trialScope(item: { stage: string; scene: string }) {
+  return [stages[item.stage] || item.stage, scenes[item.scene] || item.scene].join(' · ');
+}
+
 export interface SkillRow {
   key: string;
   name: string;
@@ -24,6 +34,7 @@ interface Versions {
   suite_version: number;
 }
 export interface SkillSample {
+  stage: string;
   id: string;
   name: string;
   scene: string;
@@ -39,6 +50,7 @@ export type SkillTests = Record<string, {
 export interface SkillDetail extends SkillRow, Versions {
   base_version: number;
   can_test: boolean;
+  initial: SkillRules;
   active: SkillRules;
   draft: SkillRules | null;
   samples: SkillSample[];
@@ -56,6 +68,9 @@ export interface SkillVersion extends Versions {
 }
 export type PublishedSkill = SkillVersion & { rules: SkillRules };
 export interface SkillTrial extends Versions {
+  stage: string;
+  preview?: string;
+  sample_kind: 'required' | 'custom';
   active_version: number;
   draft_revision: number;
   target: 'active' | 'draft';
@@ -74,7 +89,8 @@ export function skillVersions(detail: SkillDetail) {
 }
 
 const names: Record<string, string> = {
-  'seo-common': '共用规范', 'seo-page': '普通页面', 'seo-news': '新闻资讯', 'seo-category': '项目类目',
+  'writing-common': '通用写作规范', 'writing-create': '文章创作', 'writing-optimize': '全文优化',
+  'writing-review': '事实审核', 'writing-revise': '自动修订', 'writing-seo': 'SEO 优化',
 };
 export function describeVersions(value: Versions) {
   const entries = Object.entries(value.dependencies || {}).sort(([a], [b]) => a.localeCompare(b));

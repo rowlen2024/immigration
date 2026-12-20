@@ -14,6 +14,7 @@ type AISettings struct {
 	Provider       string
 	Protocol       string
 	BaseURL        string
+	UseProxy       bool
 	Model          string
 	TokenCipher    []byte `json:"-"`
 	TimeoutSeconds int

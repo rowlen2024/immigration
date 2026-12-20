@@ -1,0 +1,352 @@
+[
+  {
+    "policy_key": "pt-ari-fund",
+    "draft": {
+      "title": "葡萄牙 ARI 非房地产基金投资条件",
+      "jurisdiction": "葡萄牙",
+      "program": "黄金签证",
+      "topic": "基金",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "投资者选择葡萄牙 ARI 基金份额路径时",
+      "exceptions": "这一门槛限该投资路径，不能按任意房地产基金或仅按认购金额判定资格",
+      "conclusion": "投资者选择葡萄牙 ARI 基金份额路径时，须转入不少于50万欧元，取得依葡萄牙法律设立的非房地产集体投资工具份额，投资时到期年限不少于五年，且至少60%的投资额投向总部设在葡萄牙的商业公司。这一门槛限该投资路径，不能按任意房地产基金或仅按认购金额判定资格。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核查50万欧元基金的法律形式、到期年限及底层投资比例。",
+      "counterexample": "任何认购50万欧元的基金均合资格，或获批即为欧盟公民。",
+      "sources": [
+        {
+          "authority": "葡萄牙融合、移民与庇护局（AIMA）",
+          "title": "Autorização de Residência para Investimento – Art. 90.º-A",
+          "url": "https://aima.gov.pt/pt/viver/autorizacao-de-residencia-para-investimento-art-90-o-a",
+          "section": "投资方式 · subalínea vii",
+          "quote": "organismos de investimento coletivo não imobiliários",
+          "language": "葡萄牙语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "uk-innovator-endorsement",
+    "draft": {
+      "title": "英国创新创始人签证须获背书并满足商业要求",
+      "jurisdiction": "英国",
+      "program": "创新创始人",
+      "topic": "背书",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人以新业务申请英国创新创始人签证时",
+      "exceptions": "仅注册公司或接手已经营的企业，不能证明满足这条新业务要求",
+      "conclusion": "申请人以新业务申请英国创新创始人签证时，须由获认可的背书机构评估，项目须有创新性、可行性及可扩展性，申请人须举证增长和创造岗位等计划。仅注册公司或接手已经营的企业，不能证明满足这条新业务要求。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "申请人向获认可机构提交市场差异和扩展计划。",
+      "counterexample": "购买现成企业或有一笔启动资金即可代替背书。",
+      "sources": [
+        {
+          "authority": "英国内政部",
+          "title": "Innovator Founder visa · Overview",
+          "url": "https://www.gov.uk/innovator-founder-visa",
+          "section": "Eligibility · business idea",
+          "quote": "viable, with potential for growth",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "uk-innovator-settlement",
+    "draft": {
+      "title": "英国创新创始人三年定居的限制",
+      "jurisdiction": "英国",
+      "program": "创新创始人",
+      "topic": "永居",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人循英国 Innovator Founder 或 Innovator 签证路径申请定居时",
+      "exceptions": "其他签证的时间不能计入这三年，仍须核实连续居住、离境和生活知识测试等要求",
+      "conclusion": "申请人循英国 Innovator Founder 或 Innovator 签证路径申请定居时，通常须持这两种签证之一或两者合计在英居住满三年，并取得证明企业达到增长要求的新背书。其他签证的时间不能计入这三年，仍须核实连续居住、离境和生活知识测试等要求。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对三年符合类别的居住期及定居用新背书。",
+      "counterexample": "首签期限为三年，因此满三年自动转永久居留。",
+      "sources": [
+        {
+          "authority": "英国内政部",
+          "title": "Indefinite leave to remain if you have an Innovator Founder or Innovator visa",
+          "url": "https://www.gov.uk/indefinite-leave-to-remain-innovator-founder-visa",
+          "section": "Eligibility · knowledge of life and time outside the UK",
+          "quote": "you cannot include time spent in the UK using any other visa",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-pic-business-work-pass",
+    "draft": {
+      "title": "外国人注册公司与赴新加坡经营的许可",
+      "jurisdiction": "新加坡",
+      "program": "自雇PIC",
+      "topic": "创业",
+      "subject_type": "外国人",
+      "event_type": "当前",
+      "conditions": "外国人拟搬到新加坡经营自己注册的公司时",
+      "exceptions": "公司注册或投资安排本身不能替代工作准证，不应把 PIC 作为自动获批的准证类别",
+      "conclusion": "外国人拟搬到新加坡经营自己注册的公司时，须持有适用的工作准证，并满足所选企业形式的本地居住人员要求。公司注册或投资安排本身不能替代工作准证，不应把 PIC 作为自动获批的准证类别。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "完成公司注册后，另查拟任职务可申请的工作准证。",
+      "counterexample": "投资达到预设金额即可本人赴新加坡工作或定居。",
+      "sources": [
+        {
+          "authority": "新加坡会计与企业管制局（ACRA）",
+          "title": "Step 1: Understanding requirements & eligibility",
+          "url": "https://www.acra.gov.sg/register/business/requirements-eligibility/",
+          "section": "Foreigners · moving to Singapore to run the business",
+          "quote": "If foreigners want to move to Singapore to run their business, they need a work pass.",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-application",
+    "draft": {
+      "title": "新加坡 EP 由谁提出申请",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "申请",
+      "subject_type": "雇主",
+      "event_type": "当前",
+      "conditions": "在新加坡办理就业准证 EP 时",
+      "exceptions": "海外公司没有新加坡注册办事处时，须经本地担保人办理",
+      "conclusion": "在新加坡办理就业准证 EP 时，通常由雇主或其指定的职业介绍机构代表候选人申请。海外公司没有新加坡注册办事处时，须经本地担保人办理。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "创业者核查聘用实体及代表其递交申请的人。",
+      "counterexample": "有公司股份即可免去雇主申请手续。",
+      "sources": [
+        {
+          "authority": "新加坡人力部",
+          "title": "Key facts on Employment Pass",
+          "url": "https://www.mom.gov.sg/passes-and-permits/employment-pass/key-facts",
+          "section": "Who can apply",
+          "quote": "An employer or appointed employment agent needs to",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-compass",
+    "draft": {
+      "title": "新加坡 EP 薪资与 COMPASS 的先后关系",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "薪资",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人以新加坡 EP 就业准证路径申请时",
+      "exceptions": "获豁免 COMPASS 不代表免除薪资要求，公司注册资本也不能代替薪资条件",
+      "conclusion": "申请人以新加坡 EP 就业准证路径申请时，须先达到对应年龄和行业的固定月薪要求，通常还须通过 COMPASS 互补专才评估框架。获豁免 COMPASS 不代表免除薪资要求，公司注册资本也不能代替薪资条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "先查行业和年龄档薪资，再核对是否适用 COMPASS 豁免。",
+      "counterexample": "仅凭公司注册资本或积分即可跳过准证薪资要求。",
+      "sources": [
+        {
+          "authority": "新加坡人力部",
+          "title": "Eligibility for Employment Pass",
+          "url": "https://www.mom.gov.sg/passes-and-permits/employment-pass/eligibility",
+          "section": "Eligibility · two-stage framework",
+          "quote": "in addition to meeting the EP qualifying salary",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-salary-2027",
+    "draft": {
+      "title": "新加坡 EP 新申请与续期的调薪分界",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "月薪",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人按新加坡人力部公布的 EP 月薪档次核对时",
+      "exceptions": "上述为各行业最低档，实际要求随年龄上调，须分别核对递交日或原准证到期日",
+      "conclusion": "申请人按新加坡人力部公布的 EP 月薪档次核对时，一般行业和金融服务业当前最低月薪分别为5,600及6,200新元，2027年1月1日起的新申请和原准证于2028年1月1日或以后到期的续期，分别调至6,000及6,600新元。上述为各行业最低档，实际要求随年龄上调，须分别核对递交日或原准证到期日。",
+      "valid_from": "2026-12-20",
+      "valid_until": "2027-01-01",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2026-12-29",
+      "example": "原准证在2027年到期的续期申请，不能直接套用2027年新申请的起薪表。",
+      "counterexample": "不问年龄和行业，统一以6,000新元判断所有续期。",
+      "sources": [
+        {
+          "authority": "新加坡人力部",
+          "title": "Eligibility for Employment Pass",
+          "url": "https://www.mom.gov.sg/passes-and-permits/employment-pass/eligibility",
+          "section": "Stage 1 · sector and age tables",
+          "quote": "renewal of passes expiring from 1 Jan 2028",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-pr",
+    "draft": {
+      "title": "持 EP 申请新加坡永久居民的边界",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "永居",
+      "subject_type": "持有人",
+      "event_type": "当前",
+      "conditions": "新加坡 EP 持有人希望取得永久居民身份时",
+      "exceptions": "符合申请类别不代表获得批准，不能承诺自雇年限届满即转永居",
+      "conclusion": "新加坡 EP 持有人希望取得永久居民身份时，可以按就业准证持有人类别另向移民与关卡局申请永久居留。符合申请类别不代表获得批准，不能承诺自雇年限届满即转永居。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "持有效EP后核查永居申请类别及证明材料。",
+      "counterexample": "公司经营两年后自动换取永久居民身份。",
+      "sources": [
+        {
+          "authority": "新加坡移民与关卡局",
+          "title": "Permanent Residence Application",
+          "url": "https://www.ica.gov.sg/information-and-e-services/citizenship-and-permanent-residence/permanent-residence/permanent-residence-application",
+          "section": "Eligibility · no sponsor required",
+          "quote": "Holder of an Employment Pass or S Pass",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-family-office-incentive",
+    "draft": {
+      "title": "新加坡家族办公室基金税务奖励与永久居留的区别",
+      "jurisdiction": "新加坡",
+      "program": "家族办公室",
+      "topic": "资产管理",
+      "subject_type": "基金",
+      "event_type": "当前",
+      "conditions": "由家族办公室管理的基金申请新加坡第13O或13OA条税务优惠时",
+      "exceptions": "该数额不代表永久居留投资门槛，仍有人员、开支等其他要求，永久居留须另按适用路径审核",
+      "conclusion": "由家族办公室管理的基金申请新加坡第13O或13OA条税务优惠时，资产管理条件涉及2,000万新元的指定投资，须在优惠期内持续符合相应标准。该数额不代表永久居留投资门槛，仍有人员、开支等其他要求，永久居留须另按适用路径审核。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "分别核对基金税收优惠条件和投资者永久居留资格。",
+      "counterexample": "管理2,000万新元资产即可全家获新加坡永居。",
+      "sources": [
+        {
+          "authority": "新加坡金融管理局（MAS）",
+          "title": "Fund Tax Schemes for Family Offices",
+          "url": "https://www.mas.gov.sg/schemes-and-initiatives/fund-tax-incentive-scheme-for-family-offices",
+          "section": "S13O / 13OA · Assets Under Management",
+          "quote": "S$20 million in Designated Investments (DI)",
+          "language": "英文",
+          "issued_on": ""
+        },
+        {
+          "authority": "新加坡移民与关卡局",
+          "title": "Permanent Residence Application",
+          "url": "https://www.ica.gov.sg/information-and-e-services/citizenship-and-permanent-residence/permanent-residence/permanent-residence-application",
+          "section": "Eligibility · foreign investor",
+          "quote": "Foreign investor in Singapore",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-utah-remote-ceremony",
+    "draft": {
+      "title": "犹他县远程结婚的主持地点及跨境承认",
+      "jurisdiction": "美国",
+      "program": "远程结婚",
+      "topic": "认可",
+      "subject_type": "当事人",
+      "event_type": "当前",
+      "conditions": "当事人使用美国犹他县结婚许可远程举行婚礼时",
+      "exceptions": "犹他州依法登记的远程婚姻可能不获当事人居住国承认，境外使用须另核当地规则",
+      "conclusion": "当事人使用美国犹他县结婚许可远程举行婚礼时，主持人须在婚礼举行时身处犹他州，按其实际所在地确定仪式地点。犹他州依法登记的远程婚姻可能不获当事人居住国承认，境外使用须另核当地规则。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "双方人在境外时，先确认主持地点，再向拟使用证书的国家或机构核实承认条件。",
+      "counterexample": "承诺全美及所有海牙公约成员国一律认可。",
+      "sources": [
+        {
+          "authority": "美国犹他县书记官办公室",
+          "title": "Officiant Responsibilities",
+          "url": "https://clerk.utahcounty.gov/marriage-license/officiant-responsibilities",
+          "section": "Ceremony location and remote appearance warning",
+          "quote": "may be invalid in the country where the parties to the marriage reside",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-remote-spouse-ina",
+    "draft": {
+      "title": "美国移民法如何看待双方未共同在场的婚礼",
+      "jurisdiction": "美国",
+      "program": "远程结婚",
+      "topic": "配偶",
+      "subject_type": "当事人",
+      "event_type": "当前",
+      "conditions": "当事人拟按美国移民法主张配偶身份，而婚礼双方未在彼此面前亲身出席时",
+      "exceptions": "法律对婚后已完婚的情形设有例外，仍须核查具体证据和其他移民条件",
+      "conclusion": "当事人拟按美国移民法主张配偶身份，而婚礼双方未在彼此面前亲身出席时，不能仅凭该次婚礼证明符合移民法中的配偶定义。法律对婚后已完婚的情形设有例外，仍须核查具体证据和其他移民条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "二人在不同国家远程举行婚礼，须另核婚后实际完婚情况。",
+      "counterexample": "所有线上婚礼都满足移民配偶定义，或仅因主持人线上参加就认定夫妻二人未共同在场。",
+      "sources": [
+        {
+          "authority": "美国众议院法律修订顾问办公室",
+          "title": "8 USC §1101 · Definitions",
+          "url": "https://uscode.house.gov/us/usc/t8/s1101/",
+          "section": "8 USC §1101(a)(35) · spouse",
+          "quote": "unless the marriage shall have been consummated",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  }
+]

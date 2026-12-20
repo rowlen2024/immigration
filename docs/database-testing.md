@@ -47,7 +47,15 @@ go test -count=1 ./...
 
 ## 文案助手测试
 
+V3 使用隔离库验证 `000041` 至 `000044`。重复执行退役迁移时，四个旧键的所有版本和团队草稿应当清空，新六项和其他自定义键应保留。`000044` 的 down 不恢复任何旧内容。测试还覆盖[任务和采用事务](../backend/internal/service/ai_editor_test.go)、[发布、引用、撤回与影响查询](../backend/internal/service/writing_evidence_test.go)和受控来源监测。另有 [30 篇合成短稿](../backend/internal/service/writing_acceptance_test.go)与 [120 项政策结论校验](../backend/internal/service/writing_coverage_test.go)，在 `backend/` 执行 `go test ./internal/service -run TestWriting -count=1` 可运行离线部分。
+
+`000040` 的升级和重试测试检查旧配置默认直连、密文和版本保留、已选代理不被重置及回滚。服务测试覆盖 Sub2API 公网、内网和 OpenAI，验证切换代理后重测、密钥复用及预设失效时不外发、不占额度。[网关测试](../backend/internal/aigateway/targets_test.go)使用本地模拟代理校验 CONNECT 目标、认证和错误处理，并检查内网地址、渠道与请求参数限制。
+
 运行上面的 `8.0`、`8.4` 或 `upgrade` 演练会同时执行 [AI 迁移与回滚](../backend/internal/database/ai_migration_test.go)和[模型设置与技能生命周期](../backend/internal/service/ai_integration_test.go)。网关由内存模拟，密钥写入测试临时目录。测试不读取业务模型配置、不会调用真实模型。另有 [20 份响应回放](../backend/internal/seo/acceptance_test.go)检查事实与组合规则，可独立运行 `go test ./internal/seo`。
+
+隔离库用例还覆盖[正文与 SEO 共享额度、项目材料可见性](../backend/internal/service/ai_editor_test.go)、[政策版本、匹配、撤回与并发发布](../backend/internal/service/policy_test.go)，以及 `000038`、`000039` 重试和回滚。[技能集成测试](../backend/internal/service/ai_integration_test.go)使用模拟模型，验证未知样例在调用前被拒绝，自定义试跑不会改写发布凭证。
+
+在 `backend/` 执行 `go test ./internal/service -run '^TestWritingSkill' -count=1` 可离线核对[必测组合、试跑输入和发布凭证](../backend/internal/service/ai_writing_skills_test.go)，无需模型或数据库。在后台点「试跑」会调用已配置模型并消耗额度。
 
 ## 迁移断言
 

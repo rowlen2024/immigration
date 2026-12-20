@@ -10,7 +10,42 @@ function decodeJwt(token: string): Record<string, unknown> | null {
   }
 }
 
+// 工作台草稿只在当前登录会话内有效。凭据不放入 Nuxt 状态、路由或草稿中。
+let seoSessionToken: string | null | undefined;
+
+export const useAdminSeoSession = () => {
+  const session = useState('admin-seo-session', () => 0);
+  const handoff = useState<unknown>('seo-handoff', () => null);
+  const queue = useState<unknown>('seo-workbench-queue', () => null);
+  const current = () => import.meta.client ? localStorage.getItem('token') : null;
+  const clear = () => {
+    if (!import.meta.client) return;
+    seoSessionToken = current();
+    handoff.value = queue.value = null;
+    session.value++;
+  };
+  const sync = () => {
+    if (seoSessionToken !== current()) clear();
+  };
+  if (import.meta.client) {
+    sync();
+    if (getCurrentInstance()) {
+      window.addEventListener('storage', sync);
+      onScopeDispose(() => window.removeEventListener('storage', sync));
+    }
+  }
+  return {
+    session: readonly(session),
+    clear,
+    valid(id: number) {
+      sync();
+      return !!seoSessionToken && session.value === id;
+    },
+  };
+};
+
 export const useAuth = () => {
+  const seoSession = useAdminSeoSession();
   const token = ref<string | null>(null);
   const user = ref<Record<string, unknown> | null>(null);
 
@@ -39,6 +74,7 @@ export const useAuth = () => {
 
     if (import.meta.client) {
       localStorage.setItem('token', response.access_token);
+      seoSession.clear();
     }
   };
 
@@ -52,6 +88,7 @@ export const useAuth = () => {
     if (import.meta.client) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
+      seoSession.clear();
     }
 
     const router = useRouter();
@@ -71,6 +108,7 @@ export const useAuth = () => {
 
       if (import.meta.client) {
         localStorage.setItem('token', response.access_token);
+        seoSession.clear();
       }
     } catch {
       logout();

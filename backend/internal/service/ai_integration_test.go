@@ -18,9 +18,11 @@ import (
 )
 
 type fakeAI struct {
-	calls []aigateway.Request
-	after func()
-	err   error
+	aigateway.Client
+	calls      []aigateway.Request
+	after      func()
+	err        error
+	trialReply string
 }
 
 func (g *fakeAI) Complete(_ context.Context, in aigateway.Request) (aigateway.Response, error) {
@@ -39,7 +41,24 @@ func (g *fakeAI) Complete(_ context.Context, in aigateway.Request) (aigateway.Re
 	case strings.Contains(in.User, "海岛项目"):
 		reply = `{"status":"suggested","reason":"列明比较维度。","focus":"如何比较海岛项目？","basis":[{"source":"excerpt","segment":"E1","quote":"可按办理流程和材料要求进行比较"}],"warnings":[],"suggestion":{"title":"海岛项目办理流程与材料要求对比","description":"各项目的申请条件不同，可从办理流程和材料要求入手比较。"}}`
 	}
+	if g.trialReply != "" {
+		reply = g.trialReply
+		g.trialReply = ""
+	}
 	return aigateway.Response{Content: reply}, g.err
+}
+
+func generateSkillSEO(ctx context.Context, s *AIService, uid uint64, f dto.AISample) (seo.Result, error) {
+	rules, err := s.activeWritingSkills(ctx)
+	if err != nil {
+		return seo.Result{}, err
+	}
+	settings, err := s.repo.ForRequest(ctx).Settings(false)
+	if err != nil {
+		return seo.Result{}, err
+	}
+	return s.generate(ctx, aiRun{user: uid, kind: "suggest", scene: f.Scene, input: f.Input, settings: settings,
+		common: rules[writingCommonSkill], skill: rules["writing-seo"]})
 }
 
 func aiRequireCode(t *testing.T, err error, code int) {
@@ -55,12 +74,80 @@ func aiVersionSet(d dto.AISkillDetail) dto.AIVersions {
 }
 
 func TestAISettingsAndSkillsMySQL(t *testing.T) {
-	for _, baseURL := range []string{"https://gateway.example/v1", "http://gateway.example:8080/v1"} {
-		t.Run(baseURL, func(t *testing.T) { testAISettingsAndSkills(t, baseURL) })
+	for _, tc := range []struct {
+		provider, baseURL string
+		useProxy          bool
+	}{
+		{"sub2api", "https://gateway.example/v1", false},
+		{"sub2api", "http://gateway.example:8080/v1", false},
+		{"sub2api", "http://10.0.0.1:18080/v1", false},
+		{"openai", aigateway.OpenAIBase, true},
+	} {
+		t.Run(tc.baseURL, func(t *testing.T) { testAISettingsAndSkills(t, tc.provider, tc.baseURL, tc.useProxy) })
 	}
 }
 
-func testAISettingsAndSkills(t *testing.T, baseURL string) {
+func TestAIProxyChangeMySQL(t *testing.T) {
+	tx := openServiceTestDB(t).Begin()
+	defer tx.Rollback()
+	defer repository.SetDefaultDB(nil)
+	s := NewAIService(repository.New(tx).AI)
+	s.vault.Directory = t.TempDir()
+	g := &fakeAI{Client: aigateway.NewClient("http://proxy.example:7890", "")}
+	s.gateway = g
+	ctx := t.Context()
+	const uid = 72942
+	on, off := true, false
+	initial, err := s.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change := dto.AISettingsChange{
+		Action: "apply", Enabled: &on, MaxConcurrent: 1, PerMinute: 1, PerDay: 1,
+		AIConnection: dto.AIConnection{Version: &initial.Version, Provider: "openai", Protocol: "chat_completions",
+			BaseURL: aigateway.OpenAIBase, UseProxy: &off, Model: "test", TimeoutSeconds: 30, TokenAction: "replace", Token: "fixture-key"},
+	}
+	test := func() {
+		t.Helper()
+		ticket, err := s.TestSettings(ctx, uid, change.AIConnection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change.TestTicket = ticket.TestTicket
+	}
+	test()
+	direct, err := s.ChangeSettings(ctx, uid, change)
+	if err != nil || direct.UseProxy || !direct.Enabled {
+		t.Fatalf("direct: %v", err)
+	}
+	change.Version, change.TokenAction, change.Token = &direct.Version, "keep", ""
+	test()
+	change.UseProxy = &on
+	_, err = s.ChangeSettings(ctx, uid, change)
+	aiRequireCode(t, err, 422) // A successful direct test does not authorize the proxy.
+	test()
+	proxied, err := s.ChangeSettings(ctx, uid, change)
+	if err != nil || !proxied.UseProxy || !proxied.HasToken {
+		t.Fatalf("proxy: %v", err)
+	}
+	client := g.Client
+	g.Client = aigateway.Client{}
+	sample := aiSamples("writing-seo")[0]
+	g.trialReply = sampleWritingReply(t, sample)
+	_, err = generateSkillSEO(ctx, s, uid, sample)
+	aiRequireCode(t, err, 503)
+	if len(g.calls) != 3 {
+		t.Fatal("missing proxy sent a request")
+	}
+	g.Client = client
+	g.trialReply = sampleWritingReply(t, sample)
+	_, err = generateSkillSEO(ctx, s, uid, sample)
+	if err != nil || len(g.calls) != 4 || !g.calls[3].UseProxy || g.calls[3].Token != "fixture-key" {
+		t.Fatalf("proxy restoration should reuse the key and remaining quota: %v", err)
+	}
+}
+
+func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bool) {
 	tx := openServiceTestDB(t).Begin()
 	defer tx.Rollback()
 	repo := repository.New(tx)
@@ -68,7 +155,7 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 	ctx := t.Context()
 	s := NewAIService(repo.AI)
 	s.vault.Directory = t.TempDir()
-	g := &fakeAI{}
+	g := &fakeAI{Client: aigateway.NewClient("http://proxy.example:7890", "http://10.0.0.1:18080/v1")}
 	s.gateway = g
 	const uid = uint64(72890)
 	for _, role := range []string{"admin", "editor", "viewer"} {
@@ -86,7 +173,7 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 				count++
 			}
 		}
-		if role == "admin" && count != 4 || role != "admin" && count != 0 {
+		if role == "admin" && count != 7 || role != "admin" && count != 0 {
 			t.Fatalf("%s: %d AI permissions", role, count)
 		}
 	}
@@ -114,13 +201,18 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 	if err != nil || init.Version != 0 || init.HasToken || init.Enabled || init.PerDay != 30 || init.TimeoutSeconds != 10 {
 		t.Fatalf("defaults %+v %v", init, err)
 	}
-	sample := aiFixtures[0]
-	_, err = s.Suggest(ctx, uid, sample.Scene, sample.Input)
+	sample := aiSamples("writing-seo")[0]
+	g.trialReply = sampleWritingReply(t, sample)
+	_, err = generateSkillSEO(ctx, s, uid, sample)
 	aiRequireCode(t, err, 503)
+	g.trialReply = ""
 	if len(g.calls) != 0 {
 		t.Fatal("disabled called model")
 	}
-	c := dto.AIConnection{Version: &init.Version, Provider: "sub2api", Protocol: "chat_completions", BaseURL: baseURL + "/", Model: "example-a", TokenAction: "replace", Token: "fake-only-token", TimeoutSeconds: 30}
+	c := dto.AIConnection{Version: &init.Version, Provider: provider, Protocol: "chat_completions", BaseURL: baseURL + "/", Model: "example-a", TokenAction: "replace", Token: "fake-only-token", TimeoutSeconds: 120}
+	if provider == "openai" {
+		c.UseProxy = &useProxy
+	}
 	ticket, err := s.TestSettings(ctx, uid, c)
 	if err != nil || len(g.calls) != 1 || !strings.Contains(g.calls[0].User, "图书馆") {
 		t.Fatalf("connection test: %v", err)
@@ -141,7 +233,8 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 	if err != nil || saved.Version != 1 || !saved.HasToken || !saved.Enabled || saved.BaseURL != baseURL {
 		t.Fatalf("save %+v %v", saved, err)
 	}
-	if stored, err := s.Settings(ctx); err != nil || stored.BaseURL != baseURL || stored.TimeoutSeconds != 30 {
+	if stored, err := s.Settings(ctx); err != nil || stored.BaseURL != baseURL || stored.TimeoutSeconds != 120 ||
+		stored.Provider != provider || stored.UseProxy != useProxy || !stored.ProxyAvailable {
 		t.Fatalf("read back base URL %q timeout %d: %v", stored.BaseURL, stored.TimeoutSeconds, err)
 	}
 	data, _ := json.Marshal(saved)
@@ -155,15 +248,34 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 	other.Token, other.TokenAction, other.BaseURL = "", "keep", "https://another.example/v1"
 	_, err = s.TestSettings(ctx, uid, other)
 	aiRequireCode(t, err, 422)
-	_, err = s.Suggest(ctx, uid, "seo-page", seo.Input{PageType: "default", Title: "请联系 13800138000"})
+	custom := dto.AIWritingTrial{Stage: "seo", Scene: "seo-page", Target: "active", Sample: &seo.Input{PageType: "default", Title: "请联系 13800138000"}}
+	_, err = s.WritingTrial(ctx, uid, "writing-seo", custom)
 	aiRequireCode(t, err, 422)
-	empty, err := s.Suggest(ctx, uid, "seo-page", seo.Input{PageType: "default"})
-	if err != nil || empty.Status != "needs_input" || len(g.calls) != 1 {
+	custom.Sample.Title = ""
+	_, err = s.WritingTrial(ctx, uid, "writing-seo", custom)
+	aiRequireCode(t, err, 422)
+	if len(g.calls) != 1 {
 		t.Fatal("empty or sensitive input was sent")
 	}
-	list, err := s.ListSkills(ctx)
-	if err != nil || len(list) != 4 {
+	list, err := s.ListWritingSkills(ctx)
+	if err != nil || len(list) != 6 {
 		t.Fatalf("list: %v %v", list, err)
+	}
+	snapshot, err := s.activeWritingSkills(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, seed := range writingSkillSeeds() {
+		v := snapshot[seed.key]
+		if list[i].Key != seed.key || list[i].Name != seed.name || v.Version != seed.version || v.Rules != seed.rules {
+			t.Fatalf("migration seed differs for %s", seed.key)
+		}
+	}
+	for _, key := range []string{"seo-common", "seo-page", "seo-news", "seo-category"} {
+		_, err = s.Skill(ctx, key)
+		aiRequireCode(t, err, 404)
+		_, _, err = s.History(ctx, key, 1, 20)
+		aiRequireCode(t, err, 404)
 	}
 	draft := func(key string) dto.AISkillDetail {
 		t.Helper()
@@ -184,7 +296,8 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 	}
 	checkLive := func(want bool) {
 		t.Helper()
-		out, err := s.Suggest(ctx, uid, sample.Scene, sample.Input)
+		g.trialReply = sampleWritingReply(t, sample)
+		out, err := generateSkillSEO(ctx, s, uid, sample)
 		if err != nil || out.Status != "suggested" || out.RequestID == "" {
 			t.Fatalf("suggestion %+v %v", out, err)
 		}
@@ -193,63 +306,93 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 			t.Fatal("invalid rule or connection snapshot")
 		}
 	}
-	trial := func(d dto.AISkillDetail, f dto.AISample) dto.AISkillTrial {
-		return dto.AISkillTrial{AIVersions: aiVersionSet(d), Scene: f.Scene, SampleID: f.ID, Target: "draft"}
+	trial := func(d dto.AISkillDetail, f dto.AISample) dto.AIWritingTrial {
+		return dto.AIWritingTrial{Stage: f.Stage, AIVersions: aiVersionSet(d), Scene: f.Scene, SampleID: f.ID, Target: "draft"}
 	}
-	common := draft(commonSkill)
-	page := draft(sample.Scene)
+	common := draft(writingCommonSkill)
+	page := draft("writing-seo")
 	checkLive(false)
 	var commonIDs []string
 	for i, f := range common.Samples {
-		tr, err := s.Trial(ctx, uid, commonSkill, trial(common, f))
-		if err != nil || !tr.Passed {
+		g.trialReply = sampleWritingReply(t, f)
+		tr, err := s.WritingTrial(ctx, uid, writingCommonSkill, trial(common, f))
+		if err != nil || !tr.Passed || tr.Stage != f.Stage || (f.Stage != "seo" && tr.Preview == "") {
 			t.Fatalf("test %s: %+v %v", f.ID, tr, err)
 		}
 		commonIDs = append(commonIDs, tr.TestID)
 		if i == 0 {
-			_, err = s.Publish(ctx, uid, commonSkill, dto.AISkillPublish{AIVersions: aiVersionSet(common), TestIDs: commonIDs, Note: "不完整", Reviewed: true})
+			_, err = s.Publish(ctx, uid, writingCommonSkill, dto.AISkillPublish{AIVersions: aiVersionSet(common), TestIDs: commonIDs, Note: "不完整", Reviewed: true})
 			aiRequireCode(t, err, 422)
 		}
 	}
-	pageTrial, err := s.Trial(ctx, uid, sample.Scene, trial(page, sample))
-	if err != nil || !pageTrial.Passed {
+	g.trialReply = sampleWritingReply(t, sample)
+	pageTrial, err := s.WritingTrial(ctx, uid, "writing-seo", trial(page, sample))
+	if err != nil || !pageTrial.Passed || pageTrial.SampleKind != "required" {
 		t.Fatalf("trial %+v %v", pageTrial, err)
 	}
-	published, err := s.Publish(ctx, uid, commonSkill, dto.AISkillPublish{AIVersions: aiVersionSet(common), TestIDs: commonIDs, Note: "三类均已验证", Reviewed: true})
+	if len(page.Samples) != 3 || len(common.Samples) != 5 {
+		t.Fatal("unexpected number of required samples")
+	}
+	before := len(g.calls)
+	unknown := trial(page, sample)
+	unknown.SampleID = "retired-sample"
+	_, err = s.WritingTrial(ctx, uid, "writing-seo", unknown)
+	aiRequireCode(t, err, 400)
+	custom = trial(page, sample)
+	custom.SampleID, custom.Sample = "", &sample.Input
+	previousSuite := custom
+	previousSuite.SuiteVersion--
+	_, err = s.WritingTrial(ctx, uid, "writing-seo", previousSuite)
+	aiRequireCode(t, err, 409)
+	if len(g.calls) != before {
+		t.Fatal("unknown sample or old suite called model")
+	}
+	g.trialReply = sampleWritingReply(t, sample)
+	preview, err := s.WritingTrial(ctx, uid, "writing-seo", custom)
+	if err != nil || preview.SampleKind != "custom" || preview.Passed || preview.Result.Status != "suggested" || len(g.calls) != before+1 {
+		t.Fatalf("custom trial: %v, %+v", err, preview)
+	}
+	if len(preview.Tests) != 1 || preview.Tests[sample.ID].TestID != pageTrial.TestID {
+		t.Fatal("custom trial changed release receipts")
+	}
+	_, err = s.Publish(ctx, uid, "writing-seo", dto.AISkillPublish{AIVersions: aiVersionSet(page), TestIDs: []string{preview.TestID, "other", "more"}, Note: "自定义试跑不能发布", Reviewed: true})
+	aiRequireCode(t, err, 409)
+	published, err := s.Publish(ctx, uid, writingCommonSkill, dto.AISkillPublish{AIVersions: aiVersionSet(common), TestIDs: commonIDs, Note: "各阶段均已验证", Reviewed: true})
 	if err != nil || published.ActiveVersion != 2 || published.HasDraft {
 		t.Fatalf("publish: %+v %v", published, err)
 	}
 	checkLive(true)
-	_, err = s.Publish(ctx, uid, sample.Scene, dto.AISkillPublish{AIVersions: aiVersionSet(page), TestIDs: []string{pageTrial.TestID}, Note: "旧依赖", Reviewed: true})
+	_, err = s.Publish(ctx, uid, "writing-seo", dto.AISkillPublish{AIVersions: aiVersionSet(page), TestIDs: []string{pageTrial.TestID}, Note: "旧依赖", Reviewed: true})
 	aiRequireCode(t, err, 409)
-	page, err = s.Skill(ctx, sample.Scene)
+	page, err = s.Skill(ctx, "writing-seo")
 	if err != nil || len(page.Tests) != 0 {
 		t.Fatal("stale test still valid")
 	}
-	g.after = func() { draft(sample.Scene) }
-	_, err = s.Trial(ctx, uid, sample.Scene, trial(page, sample))
+	g.after = func() { draft("writing-seo") }
+	g.trialReply = sampleWritingReply(t, sample)
+	_, err = s.WritingTrial(ctx, uid, "writing-seo", trial(page, sample))
 	aiRequireCode(t, err, 409)
-	common = draft(commonSkill)
+	common = draft(writingCommonSkill)
 	stop := dto.AISettingsChange{Action: "disable", AIConnection: dto.AIConnection{Version: &saved.Version}}
 	disabled, err := s.ChangeSettings(ctx, uid, stop)
 	if err != nil || disabled.Enabled || !disabled.HasToken {
 		t.Fatalf("disable: %v", err)
 	}
-	common, err = s.Skill(ctx, commonSkill)
+	common, err = s.Skill(ctx, writingCommonSkill)
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls := len(g.calls)
-	back, err := s.Rollback(ctx, uid, commonSkill, dto.AISkillRollback{AIVersions: aiVersionSet(common), Note: "恢复初始规则", Reviewed: true, TargetVersion: 1})
+	back, err := s.Rollback(ctx, uid, writingCommonSkill, dto.AISkillRollback{AIVersions: aiVersionSet(common), Note: "恢复初始规则", Reviewed: true, TargetVersion: 1})
 	if err != nil || back.ActiveVersion != 3 || back.BaseVersion != 2 || back.Draft == nil || len(g.calls) != calls || strings.Contains(back.Active.Steps, "待发布标记") {
 		t.Fatalf("rollback: %+v %v", back, err)
 	}
-	history, total, err := s.History(ctx, commonSkill, 1, 2)
+	history, total, err := s.History(ctx, writingCommonSkill, 1, 2)
 	if err != nil || total != 3 || len(history) != 2 || history[0].RollbackFrom != 1 || history[0].Rules != nil {
 		t.Fatalf("history %+v %v", history, err)
 	}
-	v, err := s.HistoryItem(ctx, commonSkill, 2)
-	if err != nil || v.Rules == nil || len(v.Tests) != 3 {
+	v, err := s.HistoryItem(ctx, writingCommonSkill, 2)
+	if err != nil || v.Rules == nil || len(v.Tests) != 5 {
 		t.Fatalf("version: %+v %v", v, err)
 	}
 	if err := os.Remove(filepath.Join(s.vault.Directory, "master.key")); err != nil {
@@ -268,11 +411,11 @@ func testAISettingsAndSkills(t *testing.T, baseURL string) {
 		t.Fatalf("daily=%d, calls=%d err=%v", n, calls, err)
 	}
 	for i, call := range g.calls {
-		if call.Timeout != 30*time.Second {
-			t.Errorf("gateway call %d: timeout %s, want 30s", i, call.Timeout)
+		if call.Timeout != 120*time.Second {
+			t.Errorf("gateway call %d: timeout %s, want 120s", i, call.Timeout)
 		}
-		if call.BaseURL != baseURL {
-			t.Errorf("gateway call %d: got %q, want %q", i, call.BaseURL, baseURL)
+		if call.BaseURL != baseURL || call.Provider != provider || call.UseProxy != useProxy {
+			t.Errorf("gateway call %d: provider, URL or network differs from tested configuration", i)
 		}
 	}
 }

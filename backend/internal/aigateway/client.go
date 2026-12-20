@@ -1,4 +1,4 @@
-// Package aigateway implements the server-side Sub2API Chat Completions adapter.
+// Package aigateway implements the server-side Chat Completions adapter.
 // It has no access to content, users or the settings database.
 package aigateway
 
@@ -27,15 +27,17 @@ var (
 )
 
 type Request struct {
+	Provider              string
+	UseProxy              bool
 	BaseURL, Model, Token string
 	System, User          string
+	BodyReview            bool
 	Timeout               time.Duration
 }
 type Response struct {
 	Content string
 	Tokens  *int
 }
-type Client struct{}
 
 var restricted = []netip.Prefix{
 	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
@@ -64,7 +66,11 @@ func public(ip netip.Addr) bool {
 }
 
 var basePath = regexp.MustCompile(`^(/[a-zA-Z0-9._~-]+)*$`)
-var hostname = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)+$`)
+
+const hostLabel = `[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`
+
+var hostname = regexp.MustCompile(`^` + hostLabel + `(\.` + hostLabel + `)+$`)
+var serviceName = regexp.MustCompile(`^` + hostLabel + `$`)
 
 func gatewayPort(raw string) (uint16, error) {
 	port, err := strconv.ParseUint(raw, 10, 16)
@@ -75,6 +81,10 @@ func gatewayPort(raw string) (uint16, error) {
 }
 
 func NormalizeBase(raw string) (string, error) {
+	return normalizeBase(raw, false)
+}
+
+func normalizeBase(raw string, internal bool) (string, error) {
 	raw = strings.TrimSpace(raw)
 	u, err := url.Parse(raw)
 	if err != nil || len(raw) > 512 || (u.Scheme != "http" && u.Scheme != "https") ||
@@ -83,11 +93,15 @@ func NormalizeBase(raw string) (string, error) {
 	}
 	host := strings.ToLower(u.Hostname())
 	if ip, err := netip.ParseAddr(host); err == nil {
-		if !public(ip) || ip.Is6() != strings.HasPrefix(u.Host, "[") {
+		valid := public(ip)
+		if internal {
+			valid = ip.IsPrivate() && !ip.Is4In6()
+		}
+		if !valid || ip.Is6() != strings.HasPrefix(u.Host, "[") {
 			return "", ErrTarget
 		}
 		host = ip.String()
-	} else if strings.HasPrefix(u.Host, "[") || !hostname.MatchString(host) || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+	} else if internal || strings.HasPrefix(u.Host, "[") || !hostname.MatchString(host) || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
 		return "", ErrTarget
 	}
 	// The normalized URL also binds the encrypted credential and test ticket.
@@ -108,7 +122,7 @@ func NormalizeBase(raw string) (string, error) {
 		host = "[" + host + "]"
 	}
 	path := strings.TrimRight(u.Path, "/")
-	if !basePath.MatchString(path) || strings.HasSuffix(path, "/chat/completions") {
+	if (internal && path != "/v1") || !basePath.MatchString(path) || strings.HasSuffix(path, "/chat/completions") {
 		return "", ErrTarget
 	}
 	for _, part := range strings.Split(path, "/") {
@@ -160,18 +174,29 @@ func publicDial(ctx context.Context, network, address string) (net.Conn, error) 
 	return nil, ErrResponse
 }
 
-func (Client) Complete(ctx context.Context, in Request) (Response, error) {
-	return complete(ctx, in, &http.Transport{DialContext: publicDial, DisableKeepAlives: true, MaxResponseHeaderBytes: 32 << 10})
+func (c Client) Complete(ctx context.Context, in Request) (Response, error) {
+	return c.complete(ctx, in, nil)
 }
 
-func complete(ctx context.Context, in Request, transport http.RoundTripper) (Response, error) {
+func (c Client) complete(ctx context.Context, in Request, transport http.RoundTripper) (Response, error) {
 	var empty Response
-	base, err := NormalizeBase(in.BaseURL)
+	base, err := c.NormalizeTarget(in.Provider, in.BaseURL, in.UseProxy)
 	if err != nil {
 		return empty, err
 	}
+	if transport == nil {
+		transport = c.transport(base, in.UseProxy)
+	}
+	maxTokens := 1800
+	if in.BodyReview {
+		maxTokens = 6000
+	}
+	limitField := "max_tokens"
+	if in.Provider == "openai" {
+		limitField = "max_completion_tokens"
+	}
 	body, err := json.Marshal(map[string]any{
-		"model": in.Model, "stream": false, "max_tokens": 1800,
+		"model": in.Model, "stream": false, limitField: maxTokens,
 		"messages": []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.User}},
 	})
 	if err != nil {

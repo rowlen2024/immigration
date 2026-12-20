@@ -2,6 +2,7 @@
   <div>
     <AdminPageHeader title="项目管理">
       <template #actions>
+        <el-button v-if="fromWorkbench" @click="navigateTo('/admin/seo-workbench')">返回 SEO 工作台</el-button>
         <el-button v-if="canWriteProjects" type="primary" @click="openCreate">新建项目</el-button>
       </template>
     </AdminPageHeader>
@@ -732,6 +733,7 @@
 import { Search, Refresh } from '@element-plus/icons-vue';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { useNotify } from '~/composables/useNotify';
+import { useSeoEditorHandoff } from '~/composables/useSeoHandoff';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import IconPicker from '~/components/admin/IconPicker.vue';
 import RichEditor from '~/components/RichEditor.vue';
@@ -841,6 +843,12 @@ const activeTab = ref<ProjectTab>('basic');
 
 const searchQuery = ref('');
 const statusFilter = ref('');
+const { fromWorkbench, page: auditPage, takeRequest } = useSeoEditorHandoff<Project>('project', drawerVisible, editingId);
+if (auditPage) {
+  page.value = auditPage;
+  pageSize.value = 20;
+  statusFilter.value = '1';
+}
 
 let searchTimer: ReturnType<typeof setTimeout>;
 const onSearch = () => {
@@ -999,16 +1007,19 @@ let listRequest = 0;
 const loadList = async () => {
   if (!canReadProjects.value) return;
   const request = ++listRequest;
+  const locate = takeRequest();
   loading.value = true;
   try {
     const api = useApi();
     let url = `/admin/projects?page=${page.value}&per_page=${pageSize.value}`;
     if (searchQuery.value) url += `&name=${encodeURIComponent(searchQuery.value)}`;
     if (statusFilter.value) url += `&status=${statusFilter.value}`;
-    const data = await api<{ items: Project[]; total: number }>(url);
+    const data = await api<{ items: Project[]; total: number }>(url, locate ? { cache: 'no-store', retry: 0 } : {});
     if (request !== listRequest) return;
     list.value = data.items ?? [];
     total.value = data.total ?? 0;
+    await locate?.(list.value, openEdit, () => request === listRequest && !searchQuery.value
+      && page.value === auditPage && statusFilter.value === '1');
   } catch {
     if (request !== listRequest) return;
     list.value = [];

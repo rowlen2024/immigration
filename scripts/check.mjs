@@ -50,6 +50,8 @@ run('backend', 'go', 'build', './...')
 run('backend', 'go', 'test', '-count=1', './...')
 if (args.includes('--install')) run('frontend', 'npm', 'ci')
 run('frontend', 'npm', 'run', 'typecheck')
+run('.', process.execPath, '--test', 'scripts/test-policy-seeds.mjs', 'scripts/test-seo-audit.mjs', 'scripts/test-seo-search-data.mjs',
+  'scripts/test-seo-writing-document.mjs', 'scripts/test-seo-writing-opportunities.mjs')
 const browser = args.includes('--browser')
 if (args.includes('--build') || browser) {
   run('frontend', 'npm', 'run', 'build')
@@ -61,4 +63,5 @@ if (browser) {
   run('.', process.execPath, 'scripts/test-rich-editor.mjs')
   run('.', process.execPath, 'scripts/test-ai-editor.mjs')
   run('.', process.execPath, 'scripts/test-ai-admin.mjs')
+  run('.', process.execPath, 'scripts/test-seo-workbench.mjs')
 }

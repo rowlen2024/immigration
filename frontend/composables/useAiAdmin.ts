@@ -1,5 +1,5 @@
 /** AI 管理页沿用后台布局加载的有效权限。授权失败时刷新菜单，避免重复发起付费请求。 */
-export const useAiAdmin = (permission: 'ai:manage' | 'ai:skills', dirty: Ref<boolean>) => {
+export const useAiAdmin = (permission: 'ai:manage' | 'ai:skills' | 'ai:policy', dirty: Ref<boolean>) => {
   const { hasPermission, loaded, loadPermissions } = usePermissions();
   const allowed = computed(() => hasPermission(permission));
   const notify = useNotify();

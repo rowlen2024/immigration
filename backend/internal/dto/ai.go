@@ -11,6 +11,7 @@ type AIConnection struct {
 	Provider       string  `json:"provider"`
 	Protocol       string  `json:"protocol"`
 	BaseURL        string  `json:"base_url"`
+	UseProxy       *bool   `json:"use_proxy,omitempty"`
 	Model          string  `json:"model"`
 	TimeoutSeconds int     `json:"timeout_seconds"`
 	TokenAction    string  `json:"token_action"`
@@ -33,6 +34,7 @@ type AISettings struct {
 	Provider       string     `json:"provider"`
 	Protocol       string     `json:"protocol"`
 	BaseURL        string     `json:"base_url"`
+	UseProxy       bool       `json:"use_proxy"`
 	Model          string     `json:"model"`
 	HasToken       bool       `json:"has_token"`
 	TimeoutSeconds int        `json:"timeout_seconds"`
@@ -41,6 +43,9 @@ type AISettings struct {
 	PerDay         int        `json:"per_day"`
 	UpdatedBy      uint64     `json:"updated_by"`
 	UpdatedAt      *time.Time `json:"updated_at"`
+
+	ProxyAvailable         bool   `json:"proxy_available"`
+	Sub2APIInternalBaseURL string `json:"sub2api_internal_base_url"`
 }
 
 type AIConnectionTest struct {
@@ -63,8 +68,9 @@ type AIVersions struct {
 	ModelSettingsVersion uint64            `json:"model_settings_version"`
 	SuiteVersion         int               `json:"suite_version"`
 }
-type AISkillTrial struct {
+type AIWritingTrial struct {
 	AIVersions
+	Stage    string     `json:"stage"`
 	Target   string     `json:"target"`
 	Scene    string     `json:"scene"`
 	SampleID string     `json:"sample_id"`
@@ -93,6 +99,7 @@ type AISkillInfo struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 type AISample struct {
+	Stage string    `json:"stage,omitempty"`
 	ID    string    `json:"id"`
 	Name  string    `json:"name"`
 	Scene string    `json:"scene"`
@@ -107,6 +114,7 @@ type AITestSummary struct {
 }
 type AISkillDetail struct {
 	AISkillInfo
+	Initial              *seo.Rules               `json:"initial,omitempty"`
 	BaseVersion          uint64                   `json:"base_version"`
 	Dependencies         map[string]uint64        `json:"dependencies"`
 	ModelSettingsVersion uint64                   `json:"model_settings_version"`
@@ -119,14 +127,17 @@ type AISkillDetail struct {
 }
 type AITrialResult struct {
 	AIVersions
-	Target    string                   `json:"target"`
-	Scene     string                   `json:"scene"`
-	TestID    string                   `json:"test_id"`
-	Passed    bool                     `json:"passed"`
-	Message   string                   `json:"message"`
-	Result    seo.Result               `json:"result"`
-	LatencyMS int64                    `json:"latency_ms"`
-	Tests     map[string]AITestSummary `json:"tests"`
+	Stage      string                   `json:"stage,omitempty"`
+	Preview    string                   `json:"preview,omitempty"`
+	SampleKind string                   `json:"sample_kind"`
+	Target     string                   `json:"target"`
+	Scene      string                   `json:"scene"`
+	TestID     string                   `json:"test_id"`
+	Passed     bool                     `json:"passed"`
+	Message    string                   `json:"message"`
+	Result     seo.Result               `json:"result"`
+	LatencyMS  int64                    `json:"latency_ms"`
+	Tests      map[string]AITestSummary `json:"tests"`
 }
 type AIHistory struct {
 	Key                  string                   `json:"key"`

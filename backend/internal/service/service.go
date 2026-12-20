@@ -4,6 +4,7 @@ import (
 	"strconv"
 	"time"
 
+	"mygo-immigration/backend/internal/aigateway"
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
@@ -14,6 +15,7 @@ import (
 type Service struct {
 	repo            *repository.Repository
 	AI              *AIService
+	Policies        *PolicyService
 	Project         *ProjectService
 	ProjectCategory *ProjectCategoryService
 	Auth            *AuthService
@@ -41,6 +43,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 	svc := &Service{
 		repo:            repo,
 		AI:              NewAIService(repo.AI),
+		Policies:        NewPolicyService(repo.Policies),
 		Project:         NewProjectService(repo.Project, repo.Nav),
 		ProjectCategory: &ProjectCategoryService{repo: repo.ProjectCategory, versionRepo: repo.PublicVersion},
 		Auth:            NewAuthService(repo.User, cfg),
@@ -71,6 +74,8 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		Testimonial:   &TestimonialService{repo: repo.Testimonial},
 		PublicVersion: NewPublicVersionService(),
 	}
+
+	svc.AI.gateway = aigateway.NewClient(cfg.OpenAIProxyURL, cfg.Sub2APIInternalBaseURL)
 
 	// 网站设置服务构造完成后，注入联系咨询的邮件通知依赖。
 	svc.Lead = NewLeadService(repo.Lead, NewLeadEmailNotifier(svc.HomeConfig, repo.Project, mailer.NewSMTPClient(cfg.SMTP)))

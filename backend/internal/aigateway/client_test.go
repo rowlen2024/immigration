@@ -85,8 +85,8 @@ func TestHTTPGateway(t *testing.T) {
 		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
 	}}
 	defer transport.CloseIdleConnections()
-	in := Request{BaseURL: "http://" + host + "/v1/", Model: "test", Token: "fixture", Timeout: 3 * time.Second}
-	out, err := complete(t.Context(), in, transport)
+	in := Request{Provider: "sub2api", BaseURL: "http://" + host + "/v1/", Model: "test", Token: "fixture", Timeout: 3 * time.Second}
+	out, err := (Client{}).complete(t.Context(), in, transport)
 	if err != nil || out.Content != "sample" {
 		t.Fatalf("HTTP gateway: %+v %v", out, err)
 	}
@@ -98,9 +98,9 @@ func (f stubTransport) RoundTrip(r *http.Request) (*http.Response, error) { retu
 
 func TestCompletionTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		in := Request{BaseURL: "https://gateway.example/v1", Timeout: 30 * time.Second}
+		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Timeout: 120 * time.Second}
 		start := time.Now()
-		_, err := complete(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
+		_, err := (Client{}).complete(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
 			<-req.Context().Done()
 			return nil, req.Context().Err()
 		}))
@@ -110,15 +110,34 @@ func TestCompletionTimeout(t *testing.T) {
 	})
 }
 
+func TestCompletionSlowResponse(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Timeout: 120 * time.Second}
+		out, err := (Client{}).complete(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
+			select {
+			case <-req.Context().Done():
+				return nil, req.Context().Err()
+			case <-time.After(119 * time.Second):
+				const body = `{"choices":[{"finish_reason":"stop","message":{"content":"sample"}}]}`
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+			}
+		}))
+		if err != nil || out.Content != "sample" {
+			t.Fatalf("slow response: %+v %v", out, err)
+		}
+	})
+}
+
 func TestCompletionContract(t *testing.T) {
 	for _, base := range []string{"https://gateway.example/v1", "https://gateway.example:8443/v1", "http://gateway.example:8080/v1"} {
-		t.Run(base, func(t *testing.T) { testCompletionContract(t, base) })
+		t.Run(base+"/seo", func(t *testing.T) { testCompletionContract(t, base, false, 1800) })
+		t.Run(base+"/body", func(t *testing.T) { testCompletionContract(t, base, true, 6000) })
 	}
 }
 
-func testCompletionContract(t *testing.T, base string) {
+func testCompletionContract(t *testing.T, base string, review bool, expectedMax int) {
 	const good = `{"choices":[{"finish_reason":"stop","message":{"content":"sample"}}],"usage":{"total_tokens":17}}`
-	in := Request{BaseURL: base, Model: "test", Token: "dummy-secret", System: "role", User: "fixture", Timeout: time.Second}
+	in := Request{Provider: "sub2api", BaseURL: base, Model: "test", Token: "dummy-secret", System: "role", User: "fixture", Timeout: time.Second, BodyReview: review}
 	for _, tc := range []struct {
 		code int
 		body string
@@ -129,17 +148,18 @@ func testCompletionContract(t *testing.T, base string) {
 		{302, "", ErrResponse}, {401, in.Token, ErrAuth}, {403, "", ErrAuth}, {429, "", ErrBusy}, {504, "", ErrTimeout}, {500, "", ErrResponse},
 	} {
 		calls := 0
-		out, err := complete(context.Background(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
+		out, err := (Client{}).complete(context.Background(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
 			calls++
 			if req.URL.String() != base+"/chat/completions" || req.Method != "POST" || req.Header.Get("Authorization") != "Bearer "+in.Token {
 				t.Fatal("request mismatch")
 			}
 			var body struct {
-				Model    string
-				Messages []map[string]string
-				Stream   bool
+				Model     string
+				Messages  []map[string]string
+				Stream    bool
+				MaxTokens int `json:"max_tokens"`
 			}
-			if json.NewDecoder(req.Body).Decode(&body) != nil || body.Model != in.Model || body.Stream || len(body.Messages) != 2 || body.Messages[1]["content"] != in.User {
+			if json.NewDecoder(req.Body).Decode(&body) != nil || body.Model != in.Model || body.Stream || body.MaxTokens != expectedMax || len(body.Messages) != 2 || body.Messages[1]["content"] != in.User {
 				t.Fatal("body mismatch")
 			}
 			return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(tc.body)), Header: http.Header{"Location": []string{"https://another.example/"}}}, nil

@@ -71,6 +71,11 @@ type Config struct {
 	CORSOrigin       string
 	Env              string
 	LogLevel         string
+
+	// 仅后端读取的可选网络配置，代理 URL 可能含认证信息。
+	OpenAIProxyURL         string
+	Sub2APIInternalBaseURL string
+
 	// SMTP 是联系咨询通知使用的服务端邮件配置。
 	SMTP SMTPConfig
 }
@@ -89,6 +94,10 @@ func Load() *Config {
 		CORSOrigin:       getEnv("CORS_ORIGIN", "http://localhost:3000"),
 		Env:              getEnv("ENV", "development"),
 		LogLevel:         getEnv("LOG_LEVEL", "info"),
+
+		OpenAIProxyURL:         getEnv("AI_OPENAI_PROXY_URL", ""),
+		Sub2APIInternalBaseURL: getEnv("AI_SUB2API_INTERNAL_BASE_URL", ""),
+
 		SMTP: SMTPConfig{
 			Host:     getEnv("SMTP_HOST", DefaultSMTPHost),
 			Port:     getEnv("SMTP_PORT", DefaultSMTPPort),

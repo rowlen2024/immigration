@@ -48,8 +48,25 @@ func TestAIBinding(t *testing.T) {
 		{`{"dependencies":{"seo-page":1,"seo-page":2}}`, &dto.AISkillPublish{}, false},
 		{`{"dependencies":{"seo-page":1},"test_ids":["one"]}`, &dto.AISkillPublish{}, true},
 		{`{"version":1,"token":null}`, &dto.AIConnection{}, false},
+		{`{"version":1,"provider":"openai","use_proxy":true}`, &dto.AIConnection{}, true},
+		{`{"version":1,"use_proxy":false,"action":"apply"}`, &dto.AISettingsChange{}, true},
+		{`{"version":1,"use_proxy":false,"action":"disable"}`, &dto.AISettingsChange{}, false},
+		{`{"version":1,"use_proxy":null}`, &dto.AIConnection{}, false},
+		{`{"version":1,"use_proxy":true,"use_proxy":false}`, &dto.AIConnection{}, false},
+		{`{"version":1,"proxy_url":"http://example.org"}`, &dto.AIConnection{}, false},
+		{`{"version":1,"sub2api_internal_base_url":"http://10.0.0.1/v1"}`, &dto.AIConnection{}, false},
 		{`{"subject":"主题","id":5}`, &seo.Input{}, false},
 		{`{"subject":"主题","page_type":"news"}`, &seo.Input{}, true},
+		{`{"category_id":1,"context_revision":"v1"}`, &dto.WritingInput{}, true},
+		{`{"policy_context":{"checks":[{"conclusion":"示例"}]}}`, &dto.WritingInput{}, false},
+		{`{"scene":"seo-page","blocks":[{"id":"B1","kind":"paragraph","text":"检查","read_only":false}],"subject":"示例"}`, &dto.WritingInput{}, true},
+		{`{"blocks":[{"id":"B1","id":"B2"}]}`, &dto.WritingInput{}, false},
+		{`{"blocks":[{"id":"B1","Text":"覆盖"}]}`, &dto.WritingInput{}, false},
+		{`{"blocks":[{"id":"B1","html":"x"}]}`, &dto.WritingInput{}, false},
+		{`{"blocks":[{"id":"B1","heading":null}]}`, &dto.WritingInput{}, false},
+		{`{"sample":{"category_id":1}}`, &struct {
+			Sample seo.Input `json:"sample"`
+		}{}, false},
 		{`{"rules":{"steps":"x","model":"override"}}`, &dto.AIDraftRequest{}, false},
 		{`{"subject":"hello"}{}`, &seo.Input{}, false},
 		{`{"subject":"` + strings.Repeat("x", 65536) + `"}`, &seo.Input{}, false},
@@ -59,6 +76,20 @@ func TestAIBinding(t *testing.T) {
 		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
 		if ok := aiRead(c, tc.out); ok != tc.ok || (!ok && w.Code != 400) {
 			t.Errorf("unexpected binding for %T", tc.out)
+		}
+	}
+}
+
+func TestWritingEditorOptionalPermissions(t *testing.T) {
+	h := &Handler{}
+	for _, extra := range []string{`"project_ids":[1]`, `"category_id":1,"context_revision":"demo"`, `"page_id":42,"base_revision":"demo"`} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Set("permissions", []string{"ai:seo", "projects:write", "pages:write"})
+		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(`{"client_request_id":"test","mode":"seo","subject":"测试","scene":"seo-page","budget":1,`+extra+"}"))
+		h.StartWriting(c)
+		if w.Code != http.StatusForbidden || !c.IsAborted() {
+			t.Errorf("expected denied before query, got %d", w.Code)
 		}
 	}
 }

@@ -18,20 +18,29 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		{"GET", "/ai-settings", []string{"ai:manage"}},
 		{"PUT", "/ai-settings", []string{"ai:manage"}},
 		{"POST", "/ai-settings/test", []string{"ai:manage"}},
-		{"GET", "/ai-skills", []string{"ai:skills"}},
-		{"GET", "/ai-skills/seo-news", []string{"ai:skills"}},
-		{"GET", "/ai-skills/seo-news/versions", []string{"ai:skills"}},
-		{"GET", "/ai-skills/seo-news/versions/1", []string{"ai:skills"}},
-		{"PUT", "/ai-skills/seo-news/draft", []string{"ai:skills"}},
-		{"POST", "/ai-skills/seo-news/test", []string{"ai:skills"}},
-		{"POST", "/ai-skills/seo-news/publish", []string{"ai:skills", "ai:publish"}},
-		{"POST", "/ai-skills/seo-news/rollback", []string{"ai:skills", "ai:publish"}},
-		{"POST", "/pages/seo-suggestions", []string{"pages:write", "ai:seo"}},
-		{"POST", "/project-categories/seo-suggestions", []string{"projects:write", "ai:seo"}},
+		{"GET", "/ai-writing/pages/3/revision", []string{"pages:read", "pages:write", "ai:seo"}},
+		{"POST", "/ai-writing/tasks", []string{"ai:seo"}},
+		{"GET", "/ai-writing/tasks/demo", []string{"ai:seo"}},
+		{"POST", "/ai-writing/tasks/demo/parts", []string{"ai:seo"}},
+		{"POST", "/ai-writing/tasks/demo/step", []string{"ai:seo"}},
+		{"POST", "/ai-writing/tasks/demo/cancel", []string{"ai:seo"}},
+		{"POST", "/ai-writing/tasks/demo/verify", []string{"ai:seo"}},
+
+		{"GET", "/ai-writing/skills", []string{"ai:skills"}},
+		{"GET", "/ai-writing/skills/writing-review", []string{"ai:skills"}},
+		{"GET", "/ai-writing/skills/writing-review/versions", []string{"ai:skills"}},
+		{"GET", "/ai-writing/skills/writing-review/versions/1", []string{"ai:skills"}},
+		{"PUT", "/ai-writing/skills/writing-review/draft", []string{"ai:skills"}},
+		{"POST", "/ai-writing/skills/writing-review/test", []string{"ai:skills"}},
+		{"POST", "/ai-writing/skills/writing-review/publish", []string{"ai:skills", "ai:publish"}},
+		{"POST", "/ai-writing/skills/writing-review/rollback", []string{"ai:skills", "ai:publish"}},
+
+		{"POST", "/pages/fact-matches", []string{"pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/project-categories/seo-context", []string{"projects:read", "projects:write", "ai:seo"}},
 	} {
 		for _, missing := range tc.required {
 			var codes []string
-			for _, code := range []string{"settings:write", "ai:manage", "ai:skills", "ai:publish", "ai:seo", "pages:write", "projects:write"} {
+			for _, code := range []string{"settings:write", "ai:manage", "ai:skills", "ai:publish", "ai:seo", "ai:body", "pages:read", "pages:write", "projects:write", "projects:read"} {
 				if code != missing {
 					codes = append(codes, code)
 				}
@@ -40,6 +49,7 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 			h := &handler.Handler{}
 			admin := r.Group("/admin", func(c *gin.Context) { c.Set("user_id", uint64(1)); c.Set("permissions", codes) })
 			registerAdminAIRoutes(admin, h)
+			registerWritingRoutes(admin, h)
 			registerAdminPageRoutes(admin, h)
 			registerAdminProjectRoutes(admin, h)
 			w := httptest.NewRecorder()
@@ -47,6 +57,29 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 			if w.Code != 403 {
 				t.Errorf("%s without %s: %d", tc.path, missing, w.Code)
 			}
+		}
+	}
+}
+
+func TestRetiredAIRoutes(t *testing.T) {
+	r := gin.New()
+	admin := r.Group("/admin")
+	h := &handler.Handler{}
+	registerAdminAIRoutes(admin, h)
+	registerAdminPageRoutes(admin, h)
+	registerAdminProjectRoutes(admin, h)
+	for _, tc := range []struct{ method, path string }{
+		{"GET", "/ai-skills"}, {"GET", "/ai-skills/seo-common"},
+		{"GET", "/ai-skills/seo-page/versions"}, {"GET", "/ai-skills/seo-page/versions/1"},
+		{"PUT", "/ai-skills/seo-news/draft"}, {"POST", "/ai-skills/seo-news/test"},
+		{"POST", "/ai-skills/seo-news/publish"}, {"POST", "/ai-skills/seo-news/rollback"},
+		{"POST", "/pages/seo-suggestions"}, {"POST", "/pages/body-suggestions"},
+		{"POST", "/project-categories/seo-suggestions"},
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(tc.method, "/admin"+tc.path, nil))
+		if w.Code != 404 {
+			t.Errorf("%s %s returned %d", tc.method, tc.path, w.Code)
 		}
 	}
 }

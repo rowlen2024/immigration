@@ -56,9 +56,17 @@ npm run dev
 
 ## 后台 SEO 文案助手
 
-迁移 `000034` 至 `000037` 随后端发布。初始停用，默认仅给管理员授权。通过「系统设置 → AI 模型设置」填写 Sub2API 连接、模型及限额，测试通过再启用。模型配置无需环境变量。后台入口和公网模型网关均支持 HTTP 和 HTTPS，网关可指定端口。HTTP 会明文传输凭据，详见[部署与恢复](DEPLOY.md#文案助手的部署与恢复)。
+[当前设计与计划](docs/plans/seo-copy-assistant.md)统一说明官网、工作台、文案生成和政策审核。当前建议用助手辅助起稿、对照原稿和定位疑点。保留编辑采用与手动保存，不启用无人值守发布。
 
-页面管理（含新闻）和项目类目支持生成建议、查看依据、分项采用和撤销。普通保存不调用模型。在「系统设置 → AI 技能管理」维护共用规范和三个场景技能。参见[编辑和运营流程](docs/seo.md#使用文案助手)与[权限边界](docs/api-contracts.md#后台文案助手)。
+[初始化政策与导入说明](docs/plans/policy-seeds/README.md)提供按官网项目整理的[逐条审阅清单](docs/plans/policy-seeds/catalog.md)。运行 `node scripts/import-policy-seeds.mjs` 可离线预览，部署不会自动导入或发布。
+
+「内容管理 → SEO 工作台」提供站内检查、待复查清单、授权 CSV 分析、选题和按页对比。批量任务最多选择 20 篇，预览发送材料和预算后逐篇生成，再回原编辑器采用。参见[操作说明](docs/seo.md#使用文案助手)。
+
+迁移 `000034` 至 `000044` 随后端发布。**升级前备份技能表，前后台同步升级**。`000044` 会删除旧四项技能及其草稿和历史，降级需从备份恢复，详见[技能版本与迁移说明](docs/api-contracts.md#技能版本与试跑)。新装初始停用，默认仅给管理员授权。在「系统设置 → AI 模型设置」选择 Sub2API 或 OpenAI（GPT），填写对应渠道的凭据、模型 ID 及限额，测试通过再启用。全站共用一套连接。公网直连无需额外配置，OpenAI 服务器代理和 Sub2API 内网基址可按需[在后端预设](DEPLOY.md#模型渠道与网络配置)。HTTP 会明文传输凭据，建议后台使用 HTTPS。
+
+页面管理支持「生成文章」「优化全文」「仅优化 SEO」。前两项自动分段、检索政策、起稿、独立审核，必要时自动修订并复审一次。正文通过后生成 SEO，缺关键证据时保留待核稿。项目类目可附带已发布项目。采用后仍需明确保存，不自动发布。
+
+「系统设置 → AI 技能管理」提供通用写作规范、文章创作、全文优化、事实审核、自动修订、SEO 优化，各从 v1 起。发布前须通过本技能的全部必测。可用临时材料对比生效版与草稿，自定义试跑不计入必测。「AI 政策知识库」支持从材料提取草稿，经授权后审核发布，跟踪已保存文章的实际引用。受控来源监测默认关闭。参见[后台契约](docs/api-contracts.md#后台文案助手)及[部署与回退](DEPLOY.md)。
 
 ## 构建与验证
 
@@ -75,7 +83,7 @@ npm run dev
 | 根目录 | `node scripts/test-nginx.mjs` | 用 Docker、OpenSSL 和模拟上游校验 Nginx 配置、安全头及上传缓存。CI 单独执行 |
 | 根目录 | `node scripts/test-project-compare.mjs` | 用已构建产物测试项目资讯分页、详情内嵌表、对比栏、两种对比地址、刷新与重试 |
 | 根目录 | `node scripts/test-rich-editor.mjs` | 用已构建产物测试正文标题、链接属性、源码编辑与保存 |
-| 根目录 | `node scripts/test-ai-editor.mjs`、`node scripts/test-ai-admin.mjs` | 使用生产构建与模拟接口检查 SEO 编辑、模型设置、技能试跑和发布回滚，已纳入 `--browser` |
+| 根目录 | `node scripts/test-ai-editor.mjs`、`node scripts/test-ai-admin.mjs` | 使用生产构建与模拟接口检查正文和 SEO、模型设置、技能试跑、政策匹配、发布及撤回。后者包含政策管理用例，均已纳入 `--browser` |
 | 根目录 | `node scripts/test-admin-projects.mjs` | 用本机 Chrome 和模拟接口验证登录页、后台表格与抽屉样式、权限、跨页选择及迟到响应。先构建前端 |
 | 根目录 | `node scripts/test-mysql.mjs 8.4` | Docker 临时库集成测试，也可指定 `8.0` 或 `upgrade` |
 | 根目录 | `node scripts/release-check.mjs --template` | 使用生产示例变量检查部署配置、镜像及外部卷声明，无需连接服务器 |
@@ -98,7 +106,7 @@ npm run dev
 | 维护官网与后台交互 | [页面](frontend/pages) · [公共逻辑](frontend/composables) · [官网组件](docs/public-ui.md) · [后台分页多选](docs/admin-paginated-select.md) |
 | 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
 | 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |
-| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [站点地图监测](docs/seo.md#站点地图监测) · [百度增量推送](docs/seo.md#百度增量推送) · [SEO 待办](docs/todo.md) |
-| 查阅项目方案 | [方案目录](docs/plans/) · [后台 SEO 文案助手与产品路线](docs/plans/seo-copy-assistant.md) · [AI 技能管理与验收](docs/plans/seo-copy-skills.md) · [V1.0 接口与权限影响](docs/plans/seo-copy-assistant-impact.md) |
+| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [站点地图监测](docs/seo.md#站点地图监测) · [百度增量推送](docs/seo.md#百度增量推送) · [优化方向](docs/plans/seo-copy-assistant.md#后续优化方向) |
+| 查阅项目方案 | [SEO 设计与计划](docs/plans/seo-copy-assistant.md) · [后续优化方向](docs/plans/seo-copy-assistant.md#后续优化方向) |
 | 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) |
 | 协作开发 | [项目工作规则](AGENTS.md) · [Claude Code 入口](CLAUDE.md) |

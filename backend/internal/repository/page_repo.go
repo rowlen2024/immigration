@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type PageRepo struct {
@@ -164,11 +165,29 @@ func (r *PageRepo) Create(page *model.Page) error {
 }
 
 func (r *PageRepo) Update(page *model.Page) error {
-	return r.db.Omit("created_at").Save(page).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var prior model.Page
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id,title,page_type,content,meta_title,meta_description").First(&prior, page.ID).Error; err != nil {
+			return err
+		}
+		if err := tx.Omit("created_at").Save(page).Error; err != nil {
+			return err
+		}
+		if prior.Title == page.Title && prior.PageType == page.PageType && prior.Content == page.Content &&
+			prior.MetaTitle == page.MetaTitle && prior.MetaDescription == page.MetaDescription {
+			return nil
+		}
+		return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).Update("stale", true).Error
+	})
 }
 
 func (r *PageRepo) Delete(id uint64) error {
-	return r.db.Unscoped().Delete(&model.Page{}, id).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Delete(&model.Page{}, id).Error; err != nil {
+			return err
+		}
+		return tx.Where("page_id=?", id).Delete(&model.PagePolicyRef{}).Error
+	})
 }
 
 func (r *PageRepo) Count() (int64, error) {

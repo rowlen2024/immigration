@@ -1,0 +1,364 @@
+import type { useApi } from '../composables/useApi';
+import { extractSummary } from './richtext';
+import { formatSeoDescription, formatSeoTitle, type SeoDisplayConfig } from './seo-display';
+import type { SeoDraft } from './seo-input';
+
+export interface AuditRow {
+  key: string;
+  kind: 'page' | 'news' | 'category' | 'project' | 'home';
+  id: number;
+  path: string;
+  subject: string;
+  title: string;
+  description: string;
+  titleSource: string;
+  descriptionSource: string;
+  indexable: boolean | null;
+  issues: string[];
+  similar: string[];
+  page: number;
+  revision: string;
+}
+
+type Api = ReturnType<typeof useApi>;
+type Kind = AuditRow['kind'];
+type Resource = Exclude<Kind, 'home' | 'news'>;
+type Site = SeoDisplayConfig & { seo_title?: string; canonical_base?: string };
+type PublicCounts = Map<number, { slug: string; project_count: number }> | null;
+
+const pageSize = 20;
+const lists = {
+  page: { url: '/admin/pages', status: 'published', permission: 'pages:read' },
+  category: { url: '/admin/project-categories', status: 'published', permission: 'projects:read' },
+  project: { url: '/admin/projects', status: '1', permission: 'projects:read' },
+};
+const fields = {
+  page: ['title', 'content', 'page_type', 'meta_title', 'meta_description'],
+  category: ['name', 'intro', 'seo_title', 'seo_description'],
+  project: ['name', 'tagline', 'investment_amount', 'processing_period', 'target_crowd', 'overview_text'],
+  home: ['site_name', 'organization_name', 'seo_title', 'seo_description', 'canonical_base'],
+} as const;
+type Source = {
+  id: number | string;
+  status: string | number;
+  slug: string;
+  updated_at: string;
+  deleted_at?: string | null;
+} & Partial<Record<(typeof fields)[Resource][number], string>>;
+interface Batch {
+  items: Source[];
+  total: number;
+  page?: number;
+  perPage?: number;
+}
+
+const changed = '列表或原文已变更，请重新检查。';
+
+// 仅用于发现两次读取之间的变化。包括同秒更新和原文变更，不把原文写入结果或跳转参数。
+export function auditRevision(kind: Kind, raw: object): string {
+  const source = raw as Record<string, unknown>;
+  const names = kind === 'home' ? fields.home : ['id', 'slug', 'status', 'updated_at', ...fields[kind === 'news' ? 'page' : kind]];
+  let hash = 2166136261;
+  for (const name of names) {
+    const text = String(source[name] ?? '');
+    hash = Math.imul(hash ^ text.length, 16777619);
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 16777619);
+  }
+  return kind + '-' + (hash >>> 0).toString(36);
+}
+
+function originOf(base?: string) {
+  const value = base?.trim() || '';
+  if (!/^https?:\/\/[^/?#@\\\s%]+\/?$/i.test(value)) return '';
+  try {
+    return new URL(value).origin;
+  } catch {
+    return '';
+  }
+}
+
+// 后台类目数量包含未发布项目。官网汇总只列出仍有关联公开项目的类目。
+async function publicCounts(api: Api, signal: AbortSignal): Promise<PublicCounts> {
+  signal.throwIfAborted();
+  try {
+    const items = await api<{ id: number; slug: string; project_count: number }[]>('/project-categories', {
+      signal, retry: 0, cache: 'no-store',
+    });
+    signal.throwIfAborted();
+    if (!Array.isArray(items)) return null;
+    const counts: NonNullable<PublicCounts> = new Map();
+    for (const item of items) {
+      if (!Number.isSafeInteger(item?.id) || item.id < 1 || counts.has(item.id) || !item.slug
+        || !Number.isSafeInteger(item.project_count) || item.project_count < 1) return null;
+      counts.set(item.id, { slug: item.slug, project_count: item.project_count });
+    }
+    return counts;
+  } catch (error) {
+    signal.throwIfAborted();
+    const status = (error as { status?: number })?.status;
+    if (status === 401 || status === 403) throw error;
+    return null;
+  }
+}
+
+function categoryIndexable(source: Source, counts: PublicCounts) {
+  if (!counts) return null;
+  const entry = counts.get(Number(source.id));
+  if (!entry) return false;
+  return entry.slug === source.slug ? entry.project_count > 0 : null;
+}
+
+async function readPage(api: Api, resource: Resource, page: number, signal: AbortSignal) {
+  signal.throwIfAborted();
+  if (!Number.isSafeInteger(page) || page < 1) throw new Error(changed);
+  const { url, status } = lists[resource];
+  const list = await api<Batch>(url, {
+    query: { status, page, per_page: pageSize }, signal, retry: 0, cache: 'no-store',
+  });
+  signal.throwIfAborted();
+  if (!Array.isArray(list?.items) || !Number.isSafeInteger(list.total) || list.total < 0
+    || (list.page !== undefined && list.page !== page) || (list.perPage !== undefined && list.perPage !== pageSize)
+    || list.items.length !== Math.min(pageSize, list.total - (page - 1) * pageSize)) throw new Error(changed);
+
+  const ids = new Set<number>();
+  for (const item of list.items) {
+    const id = Number(item?.id);
+    if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== String(item.id) || ids.has(id) || item.deleted_at
+      || item.status !== (resource === 'project' ? 1 : status)
+      || typeof item.slug !== 'string' || !item.slug || typeof item.updated_at !== 'string' || !item.updated_at
+      || fields[resource].some(name => typeof item[name] !== 'string')) throw new Error(changed);
+    ids.add(id);
+  }
+  return list;
+}
+
+function resourcePath(resource: Resource, slug: string) {
+  const prefix = resource === 'page' ? '/pages/' : resource === 'category' ? '/projects/category/' : '/projects/';
+  const segments = slug.split('/');
+  if ((resource !== 'page' && segments.length > 1) || segments.some(s => !s || s === '.' || s === '..' || /[\\?#]/.test(s))) {
+    throw new Error('内容路径无效，请检查 URL 标识。');
+  }
+  return prefix + segments.map(encodeURIComponent).join('/');
+}
+
+function draftOf(resource: 'page' | 'category', source: Source): SeoDraft {
+  if (resource === 'page') {
+    return {
+      kind: 'page', pageType: source.page_type, subject: source.title || '',
+      title: source.meta_title || '', description: source.meta_description || '', content: source.content || '',
+    };
+  }
+  return {
+    kind: 'category', subject: source.name || '',
+    title: source.seo_title || '', description: source.seo_description || '', content: source.intro || '',
+  };
+}
+
+// 对齐 projects/[slug].vue 的项目字段拼接，最终标题和描述仍走官网共用格式化函数。
+function projectMetadata(source: Source) {
+  const subject = source.name || source.slug;
+  const { investment_amount: amount, processing_period: period, target_crowd: crowd, tagline, overview_text: body } = source;
+  const parts = [subject.trim()];
+  if (amount) parts.push(amount.trim());
+  if (period) parts.push(period.trim());
+  if (parts.join('｜').length < 20 && tagline) parts.push(tagline.trim());
+
+  const segments: string[] = [];
+  const trimEnd = (text: string) => text.trim().replace(/[。．.，,、；;：:！!？?\s]+$/, '');
+  if (tagline) segments.push(trimEnd(tagline));
+  const summary = extractSummary(body || '', 120);
+  if (summary && summary !== tagline) segments.push(trimEnd(summary));
+  const facts: string[] = [];
+  if (amount) facts.push('投资金额 ' + amount);
+  if (period) facts.push('办理周期 ' + period);
+  if (crowd) facts.push('适合人群 ' + crowd);
+  if (facts.length) segments.push(facts.join('，'));
+  return {
+    subject, title: parts.join('｜'), description: segments.join('。') + '。',
+    titleSource: '项目字段组合', descriptionSource: '项目字段组合',
+  };
+}
+
+function metadata(resource: Resource, source: Source) {
+  if (resource === 'project') return projectMetadata(source);
+  const draft = draftOf(resource, source);
+  const category = resource === 'category';
+  return {
+    subject: draft.subject,
+    title: draft.title || draft.subject,
+    description: draft.description.trim() || (category ? draft.content.trim() : extractSummary(draft.content, 160)),
+    titleSource: draft.title ? 'SEO 标题' : category ? '类目名称' : '页面标题',
+    descriptionSource: draft.description.trim() ? 'SEO 描述' : category ? '类目简介' : '正文摘要',
+  };
+}
+
+function renderRow(site: Site, row: Omit<AuditRow, 'key' | 'issues' | 'similar'>): AuditRow {
+  const key = row.kind + ':' + row.id;
+  if (row.path === '/pages/about') {
+    return {
+      ...row, key, title: '', description: '', titleSource: '重定向至 /about', descriptionSource: '重定向至 /about',
+      indexable: false, issues: ['不收录'], similar: [],
+    };
+  }
+  const issues: string[] = [];
+  const title = formatSeoTitle(row.title, site);
+  const description = formatSeoDescription(row.description, site);
+  let { titleSource, descriptionSource } = row;
+  if (!title) titleSource = '未设置';
+  else if (!row.title.trim()) titleSource = '站点名';
+  if (!description) descriptionSource = '未设置';
+  else if (!row.description.trim()) descriptionSource = '全站默认描述';
+
+  if (row.indexable === false) issues.push('不收录');
+  else if (row.indexable === null) issues.push('待核实');
+  else {
+    if (!title) issues.push('标题缺失');
+    if (!description) issues.push('描述缺失');
+    if (titleSource === '站点名' || descriptionSource === '全站默认描述') issues.push('全站回退');
+    if (['页面标题', '类目名称'].includes(titleSource) || ['正文摘要', '类目简介'].includes(descriptionSource)) issues.push('内容回退');
+  }
+  return { ...row, key, title, description, titleSource, descriptionSource, issues, similar: [] };
+}
+
+// 匹配时忽略排版、标题两端的品牌。保留数字、小数点和地名，不进行同义改写。
+function normalize(text: string) {
+  return text.normalize('NFKC').toLowerCase().replace(/(?<=\d)\.(?=\d)/g, '\u0001')
+    .replace(/[\s\p{Cf}\p{P}\p{S}]/gu, '');
+}
+
+async function findConflicts(rows: AuditRow[], site: Site, signal: AbortSignal) {
+  const brands = [site.site_name, site.organization_name, site.site_name?.replace(/官网$/, '')]
+    .map(s => normalize(s || '')).filter(Boolean).sort((a, b) => b.length - a.length);
+  const labels = new Map<string, AuditRow[]>();
+  const descriptions = new Map<string, AuditRow[]>();
+  const grams = new Map<string, { row: AuditRow; size: number; title: string }[]>();
+  const links = new Map<AuditRow, Set<string>>();
+  function flag(row: AuditRow, other: AuditRow, issue: string) {
+    if (!row.issues.includes(issue)) row.issues.push(issue);
+    if (!links.has(row)) links.set(row, new Set());
+    links.get(row)!.add(other.key);
+  }
+  function duplicates(map: Map<string, AuditRow[]>, key: string, row: AuditRow, issue: string) {
+    if (!key) return;
+    const previous = map.get(key) || [];
+    for (const other of previous) {
+      flag(row, other, issue);
+      flag(other, row, issue);
+    }
+    previous.push(row);
+    map.set(key, previous);
+  }
+
+  for (const [i, row] of rows.entries()) {
+    if (i && i % 100 === 0) await new Promise(resolve => setTimeout(resolve, 0));
+    signal.throwIfAborted();
+    if (!row.indexable) continue;
+    const title = normalize(row.title);
+    const brand = brands.find(name => title.startsWith(name) || title.endsWith(name));
+    const label = !brand ? title : title.startsWith(brand) ? title.slice(brand.length) : title.slice(0, -brand.length);
+    duplicates(labels, label, row, '标题重复');
+    if (row.descriptionSource !== '全站默认描述') {
+      duplicates(descriptions, normalize(row.description), row, '描述重复');
+    }
+
+    // 至少八个字才比较相邻双字集合，Dice 相似度达到 0.8 时提示人工对照。
+    const chars = Array.from(label);
+    if (chars.length < 8) continue;
+    const pairs = new Set(chars.slice(1).map((char, index) => chars[index] + char));
+    const current = { row, title: label, size: pairs.size };
+    const matches = new Map<typeof current, number>();
+    for (const pair of pairs) {
+      const group = grams.get(pair) || [];
+      for (const other of group) {
+        if (other.title !== label) matches.set(other, (matches.get(other) || 0) + 1);
+      }
+      group.push(current);
+      grams.set(pair, group);
+    }
+    for (const [other, count] of matches) {
+      if (2 * count / (other.size + pairs.size) < 0.8) continue;
+      flag(row, other.row, '标题相似');
+      flag(other.row, row, '标题相似');
+    }
+  }
+  for (const [row, keys] of links) row.similar = [...keys];
+}
+
+export async function scanSeoAudit(
+  api: Api, can: (code: string) => boolean, signal: AbortSignal, progress: (n: number) => void,
+): Promise<{ rows: AuditRow[]; siteUrl: string }> {
+  signal.throwIfAborted();
+  const resources = (['page', 'category', 'project'] as const).filter(resource => can(lists[resource].permission));
+  const home = can('settings:read');
+  const rows: AuditRow[] = [];
+  if (!home && !resources.length) return { rows, siteUrl: '' };
+  const checkAccess = () => {
+    signal.throwIfAborted();
+    if ((home && !can('settings:read')) || resources.some(resource => !can(lists[resource].permission))) {
+      throw new Error('读取权限已变化，请重新检查。');
+    }
+  };
+  const site = await api<Site>('/site-config', { signal, retry: 0, cache: 'no-store' });
+  checkAccess();
+  if (typeof site?.site_name !== 'string' || fields.home.some(name => site[name] !== undefined && typeof site[name] !== 'string')) {
+    throw new Error('站点设置读取失败，请重新检查。');
+  }
+  if (home) {
+    rows.push(renderRow(site, {
+      kind: 'home', id: 0, path: '/', subject: site.site_name.trim() || '首页', page: 1,
+      title: site.seo_title?.trim() || '', description: site.seo_description?.trim() || '',
+      titleSource: '首页 SEO 标题', descriptionSource: '首页 SEO 描述',
+      indexable: true, revision: auditRevision('home', site),
+    }));
+    progress(rows.length);
+  }
+  for (const resource of resources) {
+    checkAccess();
+    const counts = resource === 'category' ? await publicCounts(api, signal) : null;
+    let total: number | undefined;
+    const seen = new Set<number>();
+    for (let page = 1; ; page++) {
+      checkAccess();
+      const list = await readPage(api, resource, page, signal);
+      checkAccess();
+      if (total !== undefined && list.total !== total) throw new Error(changed);
+      total = list.total;
+      for (const source of list.items) {
+        const id = Number(source.id);
+        if (seen.has(id)) throw new Error(changed);
+        seen.add(id);
+        const kind = resource === 'page' && source.page_type === 'news' ? 'news' : resource;
+        const path = resourcePath(resource, source.slug);
+        const indexable = resource === 'category' ? categoryIndexable(source, counts) : true;
+        rows.push(renderRow(site, {
+          kind, id, path, page, indexable, ...metadata(resource, source), revision: auditRevision(kind, source),
+        }));
+      }
+      progress(rows.length);
+      if (seen.size >= total) break;
+    }
+  }
+  await findConflicts(rows, site, signal);
+  checkAccess();
+  return { rows, siteUrl: originOf(site.canonical_base) };
+}
+
+// 仅在预览或逐条生成时重取原始编辑字段，不用官网回退后的文字填充 SEO 原稿。
+export async function loadAuditSource(api: Api, row: AuditRow, signal: AbortSignal): Promise<SeoDraft> {
+  signal.throwIfAborted();
+  if (!row.indexable || row.kind === 'project' || row.kind === 'home' || row.path === '/pages/about') {
+    throw new Error('此内容不适用批量建议。');
+  }
+  const resource = row.kind === 'category' ? 'category' : 'page';
+  const list = await readPage(api, resource, row.page, signal);
+  const source = list.items.find(item => Number(item.id) === row.id);
+  if (!source || (source.page_type === 'news') !== (row.kind === 'news')
+    || resourcePath(resource, source.slug) !== row.path || auditRevision(row.kind, source) !== row.revision) throw new Error(changed);
+  if (resource === 'category') {
+    const current = categoryIndexable(source, await publicCounts(api, signal));
+    if (current === null) throw new Error('无法核实类目是否还有已发布项目。');
+    if (!current) throw new Error(changed);
+  }
+  signal.throwIfAborted();
+  return draftOf(resource, source);
+}

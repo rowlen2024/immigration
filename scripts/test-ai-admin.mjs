@@ -2,6 +2,7 @@
 // 在 frontend/ 构建后，从仓库根目录运行 node scripts/test-ai-admin.mjs。
 // 仅使用本地 Nitro 和浏览器模拟。AI_ADMIN_DEV_PORT 可指定已启动的本地 Nuxt 开发服务。
 import assert from 'node:assert/strict'
+import { testPolicies } from './test-ai-policies.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
@@ -23,24 +24,41 @@ const server = devPort ? null : spawn(process.execPath, ['.output/server/index.m
 let browser
 const errors = []
 const updated = { updated_by: 7, updated_at: '2026-01-01T00:00:00Z' }
-const ai = ['ai:manage', 'ai:seo', 'ai:skills', 'ai:publish']
+const ai = ['ai:manage', 'ai:seo', 'ai:skills', 'ai:publish', 'ai:body', 'ai:policy', 'ai:policy-publish']
 const catalog = ai.map(code => ({ module: 'ai', name: '权限 ' + code, code }))
 const role = { id: 1, name: '运营', code: 'ops', status: 1 }
 const user = { id: 1, username: 'sample', display_name: '测试', role: 'ops', status: 1 }
 const active = { steps: '核对材料。', requirements: '避免重复。', positive_example: '', negative_example: '' }
-const samples = ['seo-page', 'seo-news', 'seo-category'].map(scene => ({
-  id: scene + '-demo', scene, name: '虚构样例 ' + scene, input: {
-    subject: '公开页面', title: '指南', description: '说明', excerpt: '核对材料。',
-    ...(scene === 'seo-category' ? {} : { page_type: scene === 'seo-news' ? 'news' : 'default' }),
-  },
-}))
+const skillNames = {
+  'writing-common': '通用写作规范', 'writing-create': '文章创作', 'writing-optimize': '全文优化',
+  'writing-review': '事实审核', 'writing-revise': '自动修订', 'writing-seo': 'SEO 优化',
+}
+const skillPath = 'ai-writing/skills'
+function sample(stage, scene) {
+  return {
+    id: stage + '-' + scene + '-demo', stage, scene, name: '虚构样例 ' + scene, input: {
+      subject: '公开页面', title: '指南', description: '说明', excerpt: '核对材料。',
+      ...(scene === 'seo-category' ? {} : { page_type: scene === 'seo-news' ? 'news' : 'default' }),
+    },
+  }
+}
+const seoSamples = ['seo-page', 'seo-news', 'seo-category'].map(scene => sample('seo', scene))
+const articles = stage => [sample(stage, 'seo-page'), sample(stage, 'seo-news')]
 function skill(key, name) {
+  const samples = {
+    'writing-common': [sample('create', 'seo-page'), sample('optimize', 'seo-news'), ...seoSamples],
+    'writing-create': [...articles('plan'), ...articles('create')],
+    'writing-optimize': [...articles('plan'), ...articles('optimize')],
+    'writing-review': [...articles('review'), ...articles('recheck')],
+    'writing-revise': articles('revise'),
+    'writing-seo': seoSamples,
+  }
   return {
     key, name, scope: '影响范围 ' + name, active_version: 2, draft_revision: 3, base_version: 2,
-    model_settings_version: 4, suite_version: 1, dependencies: key === 'seo-common'
-      ? { 'seo-news': 2, 'seo-page': 2, 'seo-category': 2 } : { 'seo-common': 2 },
-    has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
-    samples: samples.filter(item => key === 'seo-common' || item.scene === key),
+    model_settings_version: 4, suite_version: 1, dependencies: key === 'writing-common'
+      ? Object.fromEntries(Object.keys(skillNames).slice(1).map(k => [k, 2])) : { 'writing-common': 2 },
+    initial: { ...active, steps: '初版' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
+    samples: samples[key],
   }
 }
 
@@ -51,9 +69,9 @@ async function scenario(path, permissions, options = {}) {
   await page.addInitScript(() => localStorage.setItem('token', 'local-fixture'))
   if (options.insecure) await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }))
   const calls = []
-  const skills = [skill('seo-common', '共用编辑规范'), skill('seo-page', '普通页面'), skill('seo-news', '新闻资讯'), skill('seo-category', '项目类目')]
+  const skills = Object.entries(skillNames).map(([key, name]) => skill(key, name))
   const settings = {
-    ...updated, version: 1, provider: 'sub2api', protocol: 'chat_completions', enabled: !options.disabled, model: 'sample',
+    ...updated, version: 1, provider: 'sub2api', protocol: 'chat_completions', use_proxy: false, enabled: !options.disabled, model: 'sample',
     base_url: 'https://example.org/v1', has_token: true, timeout_seconds: 10, max_concurrent: 1, per_minute: 5, per_day: 30,
   }
   let trials = 0
@@ -71,6 +89,7 @@ async function scenario(path, permissions, options = {}) {
     const fail = status => route.fulfill({ status, json: { code: status, message: '操作失败' } })
     if (api === 'me/permissions') return respond({ permissions })
     calls.push({ api, method, body, query: Object.fromEntries(searchParams) })
+    if (options.policy && api.startsWith('ai-policies')) return options.policy({ api, method, body, respond, fail })
     if (api === 'permissions') return respond(catalog)
     if (api === 'roles') return respond([role])
     if (api === 'users') return respond([user], 1)
@@ -91,14 +110,15 @@ async function scenario(path, permissions, options = {}) {
         if (body.action === 'clear_token') settings.has_token = false
         if (settings.enabled) {
           settings.has_token = true
-          for (const key of ['base_url', 'model', 'timeout_seconds', 'max_concurrent', 'per_minute', 'per_day']) settings[key] = body[key]
+          settings.use_proxy = body.use_proxy ?? false
+          for (const key of ['provider', 'base_url', 'model', 'timeout_seconds', 'max_concurrent', 'per_minute', 'per_day']) settings[key] = body[key]
         }
       }
-      return respond(settings)
+      return respond({ ...settings, proxy_available: !!options.proxyAvailable, sub2api_internal_base_url: options.internalBase || '' })
     }
-    if (api === 'ai-skills') return respond(skills.map(({ key, name, scope, active_version, draft_revision, has_draft }) =>
+    if (api === skillPath) return respond(skills.map(({ key, name, scope, active_version, draft_revision, has_draft }) =>
       ({ key, name, scope, active_version, draft_revision, has_draft, ...updated })))
-    const [, key, action, id] = api.split('/')
+    const [key, action, id] = api.startsWith(skillPath + '/') ? api.slice(skillPath.length + 1).split('/') : []
     const item = skills.find(row => row.key === key)
     if (!item) {
       errors.push('意外请求 ' + api)
@@ -107,7 +127,7 @@ async function scenario(path, permissions, options = {}) {
     if (action === 'versions') {
       const rows = [2, 1].map(version => ({
         version, key, edited_by: 2, published_by: 3, published_at: updated.updated_at, note: '版本 ' + version,
-        dependencies: { 'seo-common': 1 }, model_settings_version: 3, suite_version: 1, rollback_from: 0, tests: {},
+        dependencies: { 'writing-common': 1 }, model_settings_version: 3, suite_version: 1, rollback_from: 0, tests: {},
       }))
       if (id) return respond({ ...rows.find(row => row.version === Number(id)), rules: { ...active, steps: id === '1' ? '旧版规则。' : active.steps } })
       return respond(rows, rows.length)
@@ -125,13 +145,20 @@ async function scenario(path, permissions, options = {}) {
       }
     }
     if (action === 'test') {
+      const { active_version, draft_revision, model_settings_version, suite_version, dependencies, target, scene, stage } = body
+      const required = Boolean(body.sample_id)
+      if (required === Boolean(body.sample) || !['active', 'draft'].includes(target)) return fail(400)
+      if (!item.samples.some(s => s.stage === stage && s.scene === scene && (!required || s.id === body.sample_id))) return fail(400)
       if (++trials === options.throttleAt) return fail(429)
-      const summary = { ...updated, test_id: 'trial-' + trials, passed: body.target === 'draft', message: '已核对事实' }
-      if (body.sample_id && summary.passed) item.tests[body.sample_id] = summary
-      const { active_version, draft_revision, model_settings_version, suite_version, dependencies, target, scene } = body
-      return respond({ ...summary, active_version, draft_revision, model_settings_version, suite_version, dependencies, target, scene,
+      const summary = { ...updated, test_id: 'trial-' + trials, passed: required && target === 'draft',
+        message: required ? '已核对事实' : '试跑完成，仅供核对，不计入发布检查' }
+      if (required && target === 'draft') item.tests[body.sample_id] = summary
+      return respond({ ...summary, active_version, draft_revision, model_settings_version, suite_version, dependencies, target, scene, stage,
+        preview: stage === 'seo' ? undefined : '本次阶段预览 ' + stage,
+        sample_kind: required ? 'required' : 'custom',
         tests: item.tests, latency_ms: 16, result: {
-        status: summary.passed && !body.sample ? 'suggested' : 'needs_review', reason: '理由', warnings: ['须人工核对'],
+        status: summary.passed ? 'suggested' : 'needs_review', reason: '理由', warnings: ['须人工核对'],
+        issues: required ? [] : [{ field: 'excerpt', quote: body.sample.excerpt, reason: '请核实材料来源' }],
         basis: [{ source: 'excerpt', quote: '核对材料。' }], focus: '核对要求',
         suggestion: { title: summary.passed ? '优化结果' : '不可展示', description: '依据公开材料' },
         apply: { both: { allowed: true, reason: '' } },
@@ -159,7 +186,7 @@ async function scenario(path, permissions, options = {}) {
 }
 
 async function access() {
-  for (const [path, title] of [['ai-settings', '无权管理 AI 模型设置'], ['ai-skills', '无权管理 AI 技能']]) {
+  for (const [path, title] of [['ai-settings', '无权管理 AI 模型设置'], ['ai-skills', '无权管理 AI 技能'], ['ai-policies', '无权管理 AI 政策知识库']]) {
     const { page, visible, calls } = await scenario(path, ['ai:seo', 'ai:publish', 'settings:write'])
     await visible(title)
     assert.deepEqual(calls, [])
@@ -247,7 +274,7 @@ async function httpSettings() {
 
 async function timeoutSettings() {
   const { page, visible, button, calls } = await scenario('ai-settings', ['ai:manage'], { disabled: true })
-  await visible('请求超时可设为 1–30 秒')
+  await visible('请求超时可设为 1–120 秒')
   const timeout = page.getByRole('spinbutton', { name: '请求超时（秒）' })
   const enter = async seconds => {
     await timeout.fill(String(seconds))
@@ -255,16 +282,18 @@ async function timeoutSettings() {
   }
   assert.equal(await timeout.inputValue(), '10')
   await enter(31)
-  assert.equal(await timeout.inputValue(), '30')
+  assert.equal(await timeout.inputValue(), '31')
+  await enter(121)
+  assert.equal(await timeout.inputValue(), '120')
   await button('测试连接').click()
   await visible('测试通过')
-  assert.equal(calls.at(-1).body.timeout_seconds, 30)
+  assert.equal(calls.at(-1).body.timeout_seconds, 120)
   await button('保存并启用').click()
   await visible('版本 2')
-  assert.equal(calls.at(-1).body.timeout_seconds, 30)
+  assert.equal(calls.at(-1).body.timeout_seconds, 120)
   await page.reload()
   await visible('版本 2')
-  assert.equal(await timeout.inputValue(), '30')
+  assert.equal(await timeout.inputValue(), '120')
 
   // 仅修改超时不改变已验证的连接，无需重新试连或提交测试凭证。
   await enter(0)
@@ -276,7 +305,7 @@ async function timeoutSettings() {
   assert(!Object.hasOwn(calls.at(-1).body, 'test_ticket'))
   assert.equal(calls.filter(row => row.api === 'ai-settings/test').length, 1)
   await page.close()
-  console.log('模型超时 1–30 秒边界、30 秒试连与保存回显、仅改超时免试连通过')
+  console.log('模型超时 1–120 秒边界、120 秒试连与保存回显、仅改超时免试连通过')
 }
 
 async function settings() {
@@ -335,6 +364,108 @@ async function settings() {
   console.log('模型设置凭据切换、测试凭证失效、额度、冲突、停用和清除通过')
 }
 
+async function modelRoutes() {
+  const openAI = 'https://api.openai.com/v1'
+  const flags = { proxyAvailable: true, internalBase: 'http://172.18.0.1:18080/v1' }
+  const { page, visible, button, calls } = await scenario('ai-settings', ['ai:manage'], flags)
+  const select = name => page.locator('.el-radio-group').getByText(name, { exact: true }).click()
+  const address = page.getByPlaceholder('https://gateway.example/v1')
+  const token = page.getByPlaceholder('请输入新 Token')
+  const key = page.getByPlaceholder('请输入新 API Key')
+  const test = button('测试连接')
+  const apply = button('保存并应用')
+  const live = page.locator('.live-config')
+
+  // 渠道改变时，即使地址相同，也不能沿用未保存的 Token。
+  await address.fill(openAI)
+  await token.fill('fixture-gateway')
+  await select('OpenAI（GPT）')
+  await visible('单独申请的 OpenAI API Key')
+  assert.equal(await page.locator('input[readonly]').inputValue(), openAI)
+  assert.equal(await key.inputValue(), '')
+  assert(await test.isDisabled())
+  await page.getByPlaceholder('请输入 OpenAI 模型 ID').fill('gpt-sample')
+  await key.fill('fixture-api-key')
+  await test.click()
+  await visible('测试通过')
+  const direct = {
+    version: 1, provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
+    model: 'gpt-sample', timeout_seconds: 10, token_action: 'replace', token: 'fixture-api-key',
+  }
+  assert.deepEqual(calls.at(-1).body, direct)
+  await select('服务器代理')
+  assert(await apply.isDisabled())
+  assert.equal(await key.inputValue(), direct.token)
+  await test.click()
+  await visible('测试通过')
+  assert.deepEqual(calls.at(-1).body, { ...direct, use_proxy: true })
+  await apply.click()
+  await visible('版本 2')
+  assert.equal(calls.at(-1).body.use_proxy, true)
+  assert.equal(calls.at(-1).body.test_ticket, 'ticket')
+  await live.getByText('OpenAI · gpt-sample').waitFor()
+  await live.getByText('服务器代理', { exact: true }).waitFor()
+  assert.equal(await key.count(), 0)
+
+  // 服务器撤销代理后禁止静默回退。手动切回直连要重测，无需重填已保存的 Key。
+  flags.proxyAvailable = false
+  await button('重新加载').click()
+  await visible('已选代理不可用')
+  await visible('AI_OPENAI_PROXY_URL')
+  const proxy = page.getByRole('radio', { name: '服务器代理' })
+  assert(await proxy.isChecked())
+  assert(await proxy.isDisabled())
+  assert(await test.isDisabled())
+  assert(await apply.isDisabled())
+  await select('直连')
+  assert(await apply.isDisabled())
+  assert.equal(await key.count(), 0)
+  await test.click()
+  await visible('测试通过')
+  assert.deepEqual(calls.at(-1).body, {
+    version: 2, provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
+    model: 'gpt-sample', timeout_seconds: 10, token_action: 'keep',
+  })
+  await apply.click()
+  await visible('版本 3')
+  assert.equal(calls.at(-1).body.use_proxy, false)
+  assert.equal(calls.at(-1).body.token_action, 'keep')
+  assert.equal(calls.at(-1).body.test_ticket, 'ticket')
+
+  await select('Sub2API')
+  await address.fill('https://example.org/v1')
+  await token.fill('fixture-public')
+  await button('使用内网基址').click()
+  assert.equal(await address.inputValue(), flags.internalBase)
+  assert.equal(await token.inputValue(), '')
+  await visible('模型网关使用 HTTP')
+  assert(await test.isDisabled())
+  await token.fill('fixture-internal')
+  await test.click()
+  await visible('测试通过')
+  assert.deepEqual(calls.at(-1).body, {
+    version: 3, provider: 'sub2api', protocol: 'chat_completions', base_url: flags.internalBase,
+    model: 'gpt-sample', timeout_seconds: 10, token_action: 'replace', token: 'fixture-internal',
+  })
+  await apply.click()
+  await visible('版本 4')
+  await live.getByText('内网直连').waitFor()
+  assert(!Object.hasOwn(calls.at(-1).body, 'use_proxy'))
+  assert.equal(calls.at(-1).body.base_url, flags.internalBase)
+  flags.internalBase = ''
+  await button('重新加载').click()
+  await visible('AI_SUB2API_INTERNAL_BASE_URL')
+  assert.equal(await button('使用内网基址').count(), 0)
+  await live.getByText('内网预设不可用').waitFor()
+  assert(await test.isDisabled())
+  assert(await apply.isDisabled())
+  await address.fill('https://example.org/v1')
+  await token.fill('fixture-public')
+  assert(await test.isEnabled())
+  await page.close()
+  console.log('OpenAI 固定基址、代理切换与失效保护、跨渠道凭据隔离、Sub2API 内网预设通过')
+}
+
 async function confirmRelease(page, action) {
   const dialog = page.getByRole('dialog', { name: action })
   await dialog.waitFor()
@@ -348,8 +479,14 @@ async function confirmRelease(page, action) {
 async function publishing() {
   const flags = { conflict: true }
   const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills', 'ai:publish'], flags)
-  await manage('新闻资讯')
+  await manage('SEO 优化')
   const steps = page.getByLabel('内容判断步骤')
+  await page.getByText('查看 v1 初版规则', { exact: true }).click()
+  await button('载入初版规则').click()
+  assert.match(await steps.inputValue(), /初版SEO 优化/)
+  assert.equal(calls.filter(row => row.method !== 'GET').length, 0)
+  await button('放弃本地修改').click()
+  assert.equal(await steps.inputValue(), active.steps)
   await steps.fill('本地修改。')
   await button('保存草稿').click()
   await visible('其他用户的草稿。')
@@ -360,28 +497,44 @@ async function publishing() {
   assert.deepEqual(calls.at(-1).body, { action: 'save', active_version: 2, draft_revision: 4, rules: { ...active, steps: '本地修改。' } })
   await tab('测试对比')
   assert(await button('发布草稿').isDisabled())
-  await button('对比生效版与草稿 · 2 次').click()
+  await button('对比生效版与草稿 · 6 次').click()
+  await visible('必测进度 · 3 / 3')
   await visible('标题 · 优化结果')
   assert.equal(await page.getByText('不可展示', { exact: false }).count(), 0)
-  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'seo-common': 2 }, model_settings_version: 4, suite_version: 1 }
+  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, model_settings_version: 4, suite_version: 1 }
   assert.deepEqual(calls.filter(row => row.api.endsWith('/test')).map(row => row.body),
-    ['active', 'draft'].map(target => ({ ...versions, target, scene: 'seo-news', sample_id: 'seo-news-demo' })))
+    seoSamples.flatMap(({ scene, id }) => ['active', 'draft'].map(target => ({ ...versions, target, stage: 'seo', scene, sample_id: id }))))
+  await page.getByRole('combobox', { name: '选择材料' }).press('Enter')
+  const custom = page.getByRole('option', { name: '临时材料' })
+  await custom.waitFor()
+  assert.equal(await page.getByRole('option').count(), seoSamples.length + 2)
+  await custom.click()
+  await page.getByRole('combobox', { name: '试跑阶段和场景' }).press('Enter')
+  await page.getByRole('option', { name: 'SEO · 新闻资讯', exact: true }).click()
+  const sample = { subject: '', title: '', description: '', excerpt: '核对材料。', page_type: 'news' }
+  await page.getByLabel('正文或类目介绍').fill(sample.excerpt)
+  await button('对比生效版与草稿 · 2 次').click()
+  await page.getByText('已完成 · 不参与必测', { exact: false }).nth(1).waitFor()
+  await visible('请核实材料来源')
+  await visible('必测进度 · 3 / 3')
+  assert.deepEqual(calls.filter(row => row.api.endsWith('/test')).slice(6).map(row => row.body),
+    ['active', 'draft'].map(target => ({ ...versions, target, stage: 'seo', scene: 'seo-news', sample })))
   await button('发布草稿').click()
   await confirmRelease(page, '确认发布')
   await visible('生效版 v3')
-  assert.deepEqual(calls.at(-1).body, { ...versions, note: '已核对差异与受影响范围', reviewed: true, test_ids: ['trial-2'] })
+  assert.deepEqual(calls.at(-1).body, { ...versions, note: '已核对差异与受影响范围', reviewed: true, test_ids: ['trial-2', 'trial-4', 'trial-6'] })
   await page.close()
-  console.log('技能并发冲突保留、旧版与草稿试跑对比、审核发布通过')
+  console.log('初版规则本地导入、并发冲突保留、双版本对比、临时试跑保留必测凭证与审核发布通过')
 }
 
 async function rollback() {
   const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills', 'ai:publish'], { offline: true })
-  await manage('新闻资讯')
+  await manage('SEO 优化')
   await page.getByLabel('内容判断步骤').fill('回滚前草稿。')
   await button('保存草稿').click()
   await visible('草稿修订 4')
   await tab('测试对比')
-  assert(await button('仅测草稿 · 1 次').isDisabled())
+  assert(await button('仅测草稿 · 3 次').isDisabled())
   await tab('版本历史')
   await button('回滚').click({ trial: true })
   assert.deepEqual(calls.at(-1).query, { page: '1', per_page: '20' })
@@ -406,23 +559,27 @@ async function rollback() {
 }
 
 async function common() {
-  const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills'], { throttleAt: 6 })
-  await manage('共用编辑规范')
+  const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills'], { throttleAt: 10 })
+  for (const name of Object.values(skillNames)) await visible(name)
+  await manage('通用写作规范')
   await page.getByLabel('写作要求').fill('核对事实。')
   await button('保存草稿').click()
   await visible('草稿修订 4')
   await tab('测试对比')
-  await button('对比生效版与草稿 · 6 次').click()
+  await button('对比生效版与草稿 · 10 次').click()
+  await visible('本次阶段预览 create')
   await visible('继续剩余 1 次')
   const trials = () => calls.filter(row => row.api.endsWith('/test'))
-  assert.equal(trials().length, 6)
-  await visible('必测进度 · 2 / 3')
+  assert.equal(trials().length, 10)
+  await visible('必测进度 · 4 / 5')
   await button('继续剩余 1 次').click()
-  await visible('必测进度 · 3 / 3')
-  assert.equal(trials().length, 7)
+  await visible('必测进度 · 5 / 5')
+  assert.equal(trials().length, 11)
   assert.equal(await button('发布草稿').count(), 0)
   await page.getByRole('combobox', { name: '选择材料' }).press('Enter')
   await page.getByRole('option', { name: '临时材料' }).click()
+  await page.getByRole('combobox', { name: '试跑阶段和场景' }).press('Enter')
+  await page.getByRole('option', { name: 'SEO · 普通页面', exact: true }).click()
   await page.getByLabel('正文或类目介绍').fill('仅用公开信息。请联系 13812345678。')
   await button('仅测草稿 · 1 次').click()
   await visible('已完成 · 不参与必测')
@@ -430,6 +587,7 @@ async function common() {
   assert.equal(await page.getByText('标题 · 优化结果').count(), 0)
   const temp = trials().at(-1).body
   assert.equal(temp.scene, 'seo-page')
+  assert.equal(temp.stage, 'seo')
   assert(!Object.hasOwn(temp, 'sample_id'))
   assert.equal(temp.sample.page_type, 'default')
   assert(!temp.sample.excerpt.includes('13812345678'))
@@ -449,9 +607,11 @@ try {
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await access()
+  await testPolicies(scenario)
   await httpSettings()
   await timeoutSettings()
   await settings()
+  await modelRoutes()
   await publishing()
   await rollback()
   await common()

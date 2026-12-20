@@ -13,7 +13,9 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/logging"
+	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/router"
+	"mygo-immigration/backend/internal/service"
 
 	"github.com/spf13/cobra"
 )
@@ -53,6 +55,9 @@ func runServer(cmd *cobra.Command, args []string) {
 	}
 
 	r := router.Setup(db, cfg)
+	monitor, stopMonitor := context.WithCancel(context.Background())
+	defer stopMonitor()
+	go service.RunPolicyMonitor(monitor, repository.New(db).Policies)
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.ServerPort),
@@ -72,6 +77,7 @@ func runServer(cmd *cobra.Command, args []string) {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
+	stopMonitor()
 
 	log.Println("Shutting down server...")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

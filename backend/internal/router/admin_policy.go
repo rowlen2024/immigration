@@ -1,0 +1,35 @@
+package router
+
+import (
+	"github.com/gin-gonic/gin"
+	"mygo-immigration/backend/internal/handler"
+	"mygo-immigration/backend/internal/middleware"
+)
+
+func registerAdminPolicyRoutes(admin *gin.RouterGroup, h *handler.Handler) {
+	admin.POST("/ai-policy-matches", middleware.RBAC("ai:seo"), middleware.RBACAny("pages:write", "projects:write"), h.RequireActiveAIUser, h.PolicyMatches)
+	policies := admin.Group("/ai-policies", middleware.RBAC("ai:policy"))
+	active := h.RequireActiveAIUser
+	publish := middleware.RBAC("ai:policy-publish")
+	policies.GET("", active, h.Policies)
+	policies.POST("", active, h.CreatePolicy)
+	policies.GET("/:id", active, h.Policy)
+	policies.PUT("/:id/draft", active, h.EditPolicy("draft"))
+	policies.POST("/:id/review", active, h.EditPolicy("review"))
+	policies.POST("/:id/publish", publish, active, h.EditPolicy("publish"))
+	policies.POST("/:id/withdraw", publish, active, h.EditPolicy("withdraw"))
+	policies.POST("/:id/rollback", publish, active, h.EditPolicy("rollback"))
+	policies.GET("/:id/versions", active, h.PolicyHistory)
+	policies.GET("/:id/versions/:version", active, h.PolicyVersion)
+	policies.GET("/:id/impact", middleware.RBAC("pages:read"), active, h.PolicyImpact)
+
+	writing := admin.Group("/ai-writing")
+	writing.GET("/reviews", middleware.RBAC("pages:read"), middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), active, h.PolicyReviews)
+	writing.POST("/policy-drafts/extract", middleware.RBAC("ai:policy"), active, h.ExtractPolicyDraft)
+	sources := writing.Group("/sources", middleware.RBAC("ai:policy"))
+	manage := middleware.RBAC("ai:manage")
+	sources.GET("", active, h.PolicySources)
+	sources.POST("", publish, manage, active, h.SavePolicySource)
+	sources.PUT("/:id", publish, manage, active, h.SavePolicySource)
+	sources.POST("/:id/check", publish, manage, active, h.CheckPolicySource)
+}

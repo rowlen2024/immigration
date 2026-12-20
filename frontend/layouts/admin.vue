@@ -217,6 +217,7 @@ const baseNavGroups: NavGroup[] = [
       { to: '/admin/homepage', label: '首页配置' },
       { to: '/admin/navigation', label: '导航管理' },
       { to: '/admin/pages', label: '页面管理' },
+      { to: '/admin/seo-workbench', label: 'SEO 工作台' },
       { to: '/admin/media', label: '媒体库' },
     ],
   },
@@ -240,6 +241,7 @@ const baseNavGroups: NavGroup[] = [
       { to: '/admin/settings', label: '网站设置' },
       { to: '/admin/ai-settings', label: 'AI 模型设置' },
       { to: '/admin/ai-skills', label: 'AI 技能管理' },
+      { to: '/admin/ai-policies', label: 'AI 政策知识库' },
     ],
   },
 ];
@@ -249,6 +251,7 @@ const routePermissions: Record<string, string[]> = {
   '/admin/homepage': ['homepage:read'],
   '/admin/navigation': ['navigation:read'],
   '/admin/pages': ['pages:read'],
+  '/admin/seo-workbench': ['pages:read', 'projects:read', 'settings:read'],
   '/admin/media': ['media:read'],
   '/admin/projects': ['projects:read'],
   '/admin/project-categories': ['projects:read'],
@@ -261,6 +264,7 @@ const routePermissions: Record<string, string[]> = {
   '/admin/settings': ['settings:read'],
   '/admin/ai-settings': ['ai:manage'],
   '/admin/ai-skills': ['ai:skills'],
+  '/admin/ai-policies': ['ai:policy'],
 };
 
 const { loadPermissions, hasAnyPermission } = usePermissions();

@@ -17,7 +17,8 @@
             <span :class="['status-pill', saved.enabled ? 'published' : 'draft']">
               {{ saved.enabled ? '已启用' : saved.has_token ? '已停用' : '未配置' }}
             </span>
-            <strong v-if="saved.model">Sub2API · {{ saved.model }}</strong>
+            <strong v-if="saved.model">{{ saved.provider === 'openai' ? 'OpenAI' : 'Sub2API' }} · {{ saved.model }}</strong>
+            <span v-if="saved.model" class="admin-row-meta">{{ savedRoute }}</span>
             <span class="admin-row-meta">版本 {{ saved.version }}</span>
           </div>
           <div v-if="saved.updated_at" class="admin-row-meta">最近更新 · 用户 #{{ saved.updated_by }} · {{ formatDateTime(saved.updated_at) }}</div>
@@ -34,21 +35,47 @@
         <section class="admin-card">
           <div class="line">
             <h3 class="admin-card-title">连接设置</h3>
+            <span class="admin-row-meta">Chat Completions</span>
             <span v-if="dirty" class="admin-row-meta">有未保存修改</span>
           </div>
           <div class="field-grid">
             <el-form-item label="服务渠道">
-              <el-input model-value="Sub2API" readonly />
+              <el-radio-group v-model="form.provider" aria-label="服务渠道">
+                <el-radio-button value="sub2api">Sub2API</el-radio-button>
+                <el-radio-button value="openai">OpenAI（GPT）</el-radio-button>
+              </el-radio-group>
+              <span v-if="openAI" class="help">请使用单独申请的 OpenAI API Key，API 用量独立计费。</span>
+              <span v-else class="help">请使用 Sub2API 签发的 Token，勿填 OpenAI API Key。</span>
             </el-form-item>
-            <el-form-item label="接口协议">
-              <el-input model-value="Chat Completions" readonly />
+            <el-form-item v-if="openAI" label="连接方式">
+              <el-radio-group v-model="form.use_proxy" aria-label="连接方式">
+                <el-radio-button :value="false">直连</el-radio-button>
+                <el-radio-button :value="true" :disabled="!!busy || !saved.proxy_available">服务器代理</el-radio-button>
+              </el-radio-group>
+              <span v-if="!saved.proxy_available" class="help" :class="{ warning: proxyMissing }">
+                {{ proxyMissing ? '已选代理不可用，不会自动直连。' : '' }}请在后端配置 AI_OPENAI_PROXY_URL，重建后端容器后重新加载。
+              </span>
+              <span v-else class="help">服务器代理仅用于 OpenAI，代理失败时不会自动直连。</span>
+            </el-form-item>
+            <el-form-item v-else label="连接方式">
+              <div class="line">
+                <span>{{ internal ? '内网直连' : '直连 Sub2API' }}</span>
+                <el-button
+                  v-if="saved.sub2api_internal_base_url && !internal" link type="primary"
+                  @click="form.base_url = saved.sub2api_internal_base_url"
+                >使用内网基址</el-button>
+              </div>
+              <span v-if="saved.sub2api_internal_base_url" class="help">服务器预设 · {{ saved.sub2api_internal_base_url }}</span>
+              <span v-else class="help">如需内网直连，请在后端配置 AI_SUB2API_INTERNAL_BASE_URL。</span>
+              <span v-if="internalMissing" class="help warning">此内网地址未获授权，请核对服务器预设或切换至公网基址。</span>
             </el-form-item>
             <el-form-item label="API 基址">
-              <el-input v-model="form.base_url" placeholder="https://gateway.example/v1" autocomplete="off" />
+              <el-input v-if="openAI" :model-value="openAIBase" readonly />
+              <el-input v-else v-model="form.base_url" placeholder="https://gateway.example/v1" autocomplete="off" />
               <span class="help">{{ endpoint ? '请求地址 · ' + endpoint : '填写公网 HTTP 或 HTTPS 地址，可指定 1–65535 端口及版本前缀' }}</span>
             </el-form-item>
             <el-form-item label="模型 ID">
-              <el-input v-model="form.model" placeholder="请输入网关授权的模型 ID" />
+              <el-input v-model="form.model" :placeholder="openAI ? '请输入 OpenAI 模型 ID' : '请输入网关授权的模型 ID'" />
               <span class="help">区分大小写，修改后须重新测试</span>
             </el-form-item>
           </div>
@@ -56,9 +83,9 @@
             v-if="gatewayHttp" type="warning" show-icon :closable="false"
             title="模型网关使用 HTTP。后台与网关之间传输的 Token 和文案内容可能被截获或篡改，建议使用 HTTPS 网关。"
           />
-          <el-form-item label="API Token">
+          <el-form-item :label="openAI ? 'OpenAI API Key' : 'API Token'">
             <div class="line">
-              <span>{{ saved.has_token ? '已配置，原值不可查看' : '未配置' }}</span>
+              <span>{{ newTarget ? '原连接已配置，原值不可查看' : saved.has_token ? '已配置，原值不可查看' : '未配置' }}</span>
               <el-button v-if="saved.has_token && !newTarget" link type="primary" @click="changeToken">
                 {{ replacing ? '取消更换' : '更换 Token' }}
               </el-button>
@@ -67,9 +94,9 @@
             <el-input
               v-if="replaceToken" v-model="token" type="password" autocomplete="new-password"
               data-1p-ignore data-lpignore="true" data-bwignore
-              aria-label="新 Token" placeholder="请输入新 Token" class="new-token"
+              :aria-label="openAI ? '新 API Key' : '新 Token'" :placeholder="openAI ? '请输入新 API Key' : '请输入新 Token'" class="new-token"
             />
-            <span v-if="newTarget" class="help warning">基址已变更，请重新输入新 Token 并测试连接。</span>
+            <span v-if="newTarget" class="help warning">渠道或基址已变更，请重新输入凭据并测试。保存后会替换原连接及凭据，切回时需重新输入。</span>
           </el-form-item>
           <div class="line">
             <el-button :loading="busy === 'test'" :disabled="!ready || conflict" @click="test">测试连接</el-button>
@@ -95,7 +122,7 @@
         </section>
         <div class="admin-drawer-footer">
           <span class="hint" aria-live="polite">{{ help }}</span>
-          <el-button :disabled="!dirty" @click="restore(saved)">放弃修改</el-button>
+          <el-button :disabled="!!busy || !dirty" @click="restore(saved)">放弃修改</el-button>
           <el-button type="primary" :loading="busy === 'apply'" :disabled="!canApply" @click="apply">
             {{ saved.enabled ? '保存并应用' : '保存并启用' }}
           </el-button>
@@ -121,6 +148,10 @@ type Limits = Record<typeof limits[number]['key'], number>;
 interface Settings extends Limits {
   version: number;
   enabled: boolean;
+  provider: 'sub2api' | 'openai';
+  use_proxy: boolean;
+  proxy_available: boolean;
+  sub2api_internal_base_url: string;
   base_url: string;
   model: string;
   has_token: boolean;
@@ -130,9 +161,13 @@ interface Settings extends Limits {
 interface Ticket { test_ticket: string; expires_at: string; latency_ms: number }
 
 const endpointPath = '/admin/ai-settings';
+const openAIBase = 'https://api.openai.com/v1';
 const adminHttp = import.meta.client && window.location.protocol === 'http:';
 const saved = ref<Settings>();
-const form = reactive({ base_url: '', model: '', timeout_seconds: 10, max_concurrent: 1, per_minute: 5, per_day: 30 });
+const form = reactive({
+  provider: 'sub2api' as Settings['provider'], use_proxy: false, base_url: '', model: '',
+  timeout_seconds: 10, max_concurrent: 1, per_minute: 5, per_day: 30,
+});
 const token = ref('');
 const replacing = ref(false);
 const ticket = ref<Ticket>();
@@ -143,7 +178,31 @@ let expiry: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
 
 const normalize = (value: string) => value.trim().replace(/\/+$/, '');
-const base = computed(() => normalize(form.base_url));
+// 仅提示私网 IP 与预设不匹配的情况。完整的目标和 DNS 校验由后端执行。
+function privateBase(value: string) {
+  try {
+    const host = new URL(value).hostname;
+    return /^(?:10\.\d+|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d+\.\d+$/.test(host)
+      || /^\[f[cd][\da-f]{2}:/.test(host);
+  } catch {
+    return false;
+  }
+}
+const savedRoute = computed(() => {
+  const value = saved.value;
+  if (value?.provider === 'openai') {
+    if (!value.use_proxy) return '直连';
+    return value.proxy_available ? '服务器代理' : '服务器代理不可用';
+  }
+  if (value?.sub2api_internal_base_url && value.base_url === value.sub2api_internal_base_url) return '内网直连';
+  return value && privateBase(value.base_url) ? '内网预设不可用' : '直连';
+});
+const openAI = computed(() => form.provider === 'openai');
+const base = computed(() => openAI.value ? openAIBase : normalize(form.base_url));
+const internal = computed(() => !openAI.value && !!base.value && base.value === saved.value?.sub2api_internal_base_url);
+const internalMissing = computed(() => !openAI.value && !internal.value && privateBase(base.value));
+const proxyMissing = computed(() => openAI.value && form.use_proxy && !saved.value?.proxy_available);
+const proxyChanged = computed(() => openAI.value && form.use_proxy !== !!saved.value?.use_proxy);
 const gatewayHttp = computed(() => /^http:\/\//i.test(base.value));
 const endpoint = computed(() => {
   try {
@@ -157,17 +216,23 @@ const endpoint = computed(() => {
     return '';
   }
 });
-const newTarget = computed(() => saved.value?.has_token && base.value !== normalize(saved.value.base_url));
+const targetChanged = computed(() => !!saved.value &&
+  (form.provider !== saved.value.provider || base.value !== normalize(saved.value.base_url)));
+const newTarget = computed(() => saved.value?.has_token && targetChanged.value);
 const replaceToken = computed(() => !saved.value?.has_token || newTarget.value || replacing.value);
 const dirty = computed(() => !!saved.value && (replacing.value || !!token.value
-  || form.model !== saved.value.model || form.base_url !== saved.value.base_url
+  || targetChanged.value || proxyChanged.value || form.model !== saved.value.model
+  || (!openAI.value && form.base_url !== saved.value.base_url)
   || limits.some(({ key }) => form[key] !== saved.value![key])));
 const { allowed, loaded, loadPermissions, api, confirm, confirmLeave, notify, handleError } = useAiAdmin('ai:manage', dirty);
-const needsTest = computed(() => !saved.value?.enabled || replaceToken.value || form.model.trim() !== saved.value.model);
+const needsTest = computed(() => !saved.value?.enabled || replaceToken.value || proxyChanged.value || form.model.trim() !== saved.value.model);
 const validTimeout = computed(() => Number.isInteger(form.timeout_seconds) && form.timeout_seconds >= 1 && form.timeout_seconds <= AI_MAX_TIMEOUT_SECONDS);
-const ready = computed(() => !!endpoint.value && !!form.model.trim() && (!replaceToken.value || !!token.value.trim()) && validTimeout.value);
+const ready = computed(() => !proxyMissing.value && !internalMissing.value && !!endpoint.value && !!form.model.trim()
+  && (!replaceToken.value || !!token.value.trim()) && validTimeout.value);
 const help = computed(() => {
   if (conflict.value) return '请重新加载后核对版本';
+  if (proxyMissing.value) return '请恢复服务器代理，或主动选择直连并重新测试';
+  if (internalMissing.value) return '请使用服务器预设的内网基址或公网地址';
   if (!validTimeout.value) return `请求超时须为 1–${AI_MAX_TIMEOUT_SECONDS} 秒的整数`;
   if (!ready.value) return '请填写完整的连接信息及有效的 HTTP 或 HTTPS 基址';
   if (!limits.every(({ key }) => Number.isSafeInteger(form[key]) && form[key] > 0)) return '各项限制须为正整数';
@@ -182,17 +247,19 @@ function resetTest() {
   ticket.value = undefined;
   testError.value = '';
 }
-watch([() => form.base_url, () => form.model, replacing, token], resetTest, { flush: 'sync' });
-// 变更地址后不得把之前输入但未保存的凭据自动发向新目标。
-watch(base, () => { token.value = ''; }, { flush: 'sync' });
+watch([() => form.provider, () => form.use_proxy, () => form.base_url, () => form.model, replacing, token], resetTest, { flush: 'sync' });
+// 变更渠道或地址后不得把之前输入但未保存的凭据自动发向新目标。
+watch([() => form.provider, base], () => { token.value = ''; }, { flush: 'sync' });
 function changeToken() {
   replacing.value = !replacing.value;
   token.value = '';
 }
 function restore(value: Settings) {
   saved.value = value;
+  form.provider = value.provider;
+  form.use_proxy = value.provider === 'openai' && !!value.use_proxy;
   form.model = value.model;
-  form.base_url = value.base_url;
+  form.base_url = value.provider === 'sub2api' ? value.base_url : '';
   for (const { key } of limits) form[key] = value[key];
   replacing.value = false;
   token.value = '';
@@ -200,7 +267,8 @@ function restore(value: Settings) {
 }
 function connection() {
   return {
-    version: saved.value!.version, provider: 'sub2api', protocol: 'chat_completions',
+    version: saved.value!.version, provider: form.provider, protocol: 'chat_completions',
+    ...(openAI.value ? { use_proxy: form.use_proxy } : {}),
     base_url: base.value, model: form.model.trim(), timeout_seconds: form.timeout_seconds,
     ...(replaceToken.value ? { token_action: 'replace', token: token.value.trim() } : { token_action: 'keep' }),
   };

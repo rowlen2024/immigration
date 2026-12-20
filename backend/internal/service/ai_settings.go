@@ -17,23 +17,31 @@ import (
 	"mygo-immigration/backend/internal/seo"
 )
 
-const AIMaxTimeoutSeconds = 30
+const AIMaxTimeoutSeconds = 120
 
 func validAITimeout(seconds int) bool {
 	return seconds >= 1 && seconds <= AIMaxTimeoutSeconds
 }
 
-func aiSettingsView(m model.AISettings) dto.AISettings {
+func (s *AIService) aiSettingsView(m model.AISettings) dto.AISettings {
 	return dto.AISettings{Version: m.Version, Enabled: m.Enabled, Provider: m.Provider, Protocol: m.Protocol,
+		UseProxy: m.UseProxy, ProxyAvailable: s.gateway.ProxyAvailable(), Sub2APIInternalBaseURL: s.gateway.InternalBaseURL(),
 		BaseURL: m.BaseURL, Model: m.Model, HasToken: len(m.TokenCipher) > 0, TimeoutSeconds: m.TimeoutSeconds,
 		MaxConcurrent: m.MaxConcurrent, PerMinute: m.PerMinute, PerDay: m.PerDay, UpdatedBy: m.UpdatedBy, UpdatedAt: m.UpdatedAt}
 }
 func (s *AIService) Settings(ctx context.Context) (dto.AISettings, error) {
 	m, err := s.repo.ForRequest(ctx).Settings(false)
-	return aiSettingsView(m), err
+	return s.aiSettingsView(m), err
 }
 
 func aiTarget(m model.AISettings) string { return m.Provider + "|" + m.Protocol + "|" + m.BaseURL }
+
+func aiGatewayRequest(m model.AISettings, token, system, user string, bodyReview bool) aigateway.Request {
+	return aigateway.Request{
+		Provider: m.Provider, BaseURL: m.BaseURL, UseProxy: m.UseProxy, Model: m.Model, Token: token,
+		System: system, User: user, BodyReview: bodyReview, Timeout: time.Duration(m.TimeoutSeconds) * time.Second,
+	}
+}
 
 var aiModelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,127}$`)
 var aiTokenValue = regexp.MustCompile(`^[!-~]+$`)
@@ -50,22 +58,31 @@ func checkVisibleSettings(m model.AISettings, token string) error {
 	return nil
 }
 
-func candidate(old model.AISettings, c dto.AIConnection) (model.AISettings, error) {
+func (s *AIService) candidate(old model.AISettings, c dto.AIConnection) (model.AISettings, error) {
 	if c.Version == nil {
 		return old, aiBadRequest
 	}
 	if old.Version != *c.Version {
 		return old, aiConflict
 	}
-	base, err := aigateway.NormalizeBase(c.BaseURL)
+	if (c.Provider != "sub2api" && c.Provider != "openai") || c.Protocol != "chat_completions" ||
+		!aiModelName.MatchString(c.Model) || !validAITimeout(c.TimeoutSeconds) {
+		return old, aiBadRequest
+	}
+	// Omitting the optional field must not silently disable a saved OpenAI proxy.
+	useProxy := c.Provider == old.Provider && old.UseProxy
+	if c.UseProxy != nil {
+		useProxy = *c.UseProxy
+	}
+	if useProxy && (c.Provider != "openai" || !s.gateway.ProxyAvailable()) {
+		return old, &AIError{422, "仅 OpenAI 可使用已配置的服务器代理，请检查渠道和代理配置"}
+	}
+	base, err := s.gateway.NormalizeTarget(c.Provider, c.BaseURL, useProxy)
 	if err != nil {
 		return old, safeGatewayError(err)
 	}
-	if c.Provider != "sub2api" || c.Protocol != "chat_completions" || !aiModelName.MatchString(c.Model) ||
-		!validAITimeout(c.TimeoutSeconds) {
-		return old, aiBadRequest
-	}
 	next := old
+	next.UseProxy = useProxy
 	next.Provider, next.Protocol, next.BaseURL, next.Model, next.TimeoutSeconds = c.Provider, c.Protocol, base, c.Model, c.TimeoutSeconds
 	switch c.TokenAction {
 	case "keep":
@@ -94,7 +111,7 @@ type aiTicket struct {
 // Keep only a short-lived fingerprint, never the candidate Token. Changing
 // limits or timeout does not affect the identity of a tested connection.
 func candidateHash(m model.AISettings, c dto.AIConnection) [32]byte {
-	b, _ := json.Marshal([]any{m.Version, aiTarget(m), m.Model, c.TokenAction, c.Token})
+	b, _ := json.Marshal([]any{m.Version, aiTarget(m), m.UseProxy, m.Model, c.TokenAction, c.Token})
 	return sha256.Sum256(b)
 }
 
@@ -130,7 +147,7 @@ func (s *AIService) TestSettings(ctx context.Context, uid uint64, c dto.AIConnec
 	if err != nil {
 		return empty, err
 	}
-	m, err := candidate(old, c)
+	m, err := s.candidate(old, c)
 	if err != nil {
 		return empty, err
 	}
@@ -152,7 +169,7 @@ func (s *AIService) TestSettings(ctx context.Context, uid uint64, c dto.AIConnec
 	in := seo.Input{PageType: "default", Subject: "海岛图书馆借阅指南", Title: "海岛图书馆借书方法", Description: "本页介绍图书借阅和归还步骤。", Excerpt: "海岛图书馆介绍图书借阅和归还步骤。"}
 	system, user := seo.Prompt(in, "seo-page", seo.Rules{Steps: "检查文案是否符合原稿。"}, seo.Rules{Requirements: "若原稿清晰，请保留。"})
 	start := time.Now()
-	out, err := s.gateway.Complete(ctx, aigateway.Request{BaseURL: m.BaseURL, Model: m.Model, Token: token, System: system, User: user, Timeout: time.Duration(m.TimeoutSeconds) * time.Second})
+	out, err := s.gateway.Complete(ctx, aiGatewayRequest(m, token, system, user, false))
 	if err == nil {
 		_, err = seo.Parse(in, out.Content)
 	}
@@ -166,7 +183,7 @@ func (s *AIService) TestSettings(ctx context.Context, uid uint64, c dto.AIConnec
 }
 
 func (s *AIService) applySettings(uid uint64, old model.AISettings, in dto.AISettingsChange) (model.AISettings, error) {
-	m, err := candidate(old, in.AIConnection)
+	m, err := s.candidate(old, in.AIConnection)
 	if err != nil {
 		return old, err
 	}
@@ -174,7 +191,7 @@ func (s *AIService) applySettings(uid uint64, old model.AISettings, in dto.AISet
 		in.PerDay > 2147483647 || in.PerMinute > in.PerDay {
 		return old, aiBadRequest
 	}
-	if in.TokenAction == "replace" || old.Model != m.Model || (!old.Enabled && *in.Enabled) {
+	if in.TokenAction == "replace" || old.Model != m.Model || old.UseProxy != m.UseProxy || (!old.Enabled && *in.Enabled) {
 		if !s.consumeTicket(uid, in.TestTicket, candidateHash(m, in.AIConnection)) {
 			return old, &AIError{422, "请先测试当前连接，测试凭证可能已经过期"}
 		}
@@ -238,7 +255,7 @@ func (s *AIService) ChangeSettings(ctx context.Context, uid uint64, in dto.AISet
 		if err := r.UpdateSettings(&next); err != nil {
 			return err
 		}
-		view = aiSettingsView(next)
+		view = s.aiSettingsView(next)
 		return nil
 	})
 	slog.Info("AI 设置操作", "user", uid, "version", *in.Version, "fields", fields, "success", err == nil)
@@ -249,7 +266,8 @@ func aiChangedFields(a, b model.AISettings) []string {
 	var fields []string
 	for name, changed := range map[string]bool{"enabled": a.Enabled != b.Enabled, "provider": a.Provider != b.Provider,
 		"protocol": a.Protocol != b.Protocol, "base_url": a.BaseURL != b.BaseURL, "model": a.Model != b.Model,
-		"token": string(a.TokenCipher) != string(b.TokenCipher), "timeout_seconds": a.TimeoutSeconds != b.TimeoutSeconds,
+		"use_proxy": a.UseProxy != b.UseProxy,
+		"token":     string(a.TokenCipher) != string(b.TokenCipher), "timeout_seconds": a.TimeoutSeconds != b.TimeoutSeconds,
 		"max_concurrent": a.MaxConcurrent != b.MaxConcurrent, "per_minute": a.PerMinute != b.PerMinute, "per_day": a.PerDay != b.PerDay} {
 		if changed {
 			fields = append(fields, name)

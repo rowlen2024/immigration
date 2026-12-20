@@ -1,0 +1,321 @@
+[
+  {
+    "policy_key": "jp-business-manager-scale",
+    "draft": {
+      "title": "经营管理新申请的事业规模和雇用要求",
+      "jurisdiction": "日本",
+      "program": "经营管理",
+      "topic": "资本金",
+      "subject_type": "申请人",
+      "event_type": "新申请递交",
+      "conditions": "自2025年10月16日起按修订标准新申请日本经营管理在留资格时",
+      "exceptions": "还须核对日语能力等其他要求，施行前已在留者续期及过渡个案另行审查",
+      "conclusion": "自2025年10月16日起按修订标准新申请日本经营管理在留资格时，申请人经营的企业须雇用至少一名合资格常勤职员，资本金等须达3,000万日元，法人按实缴资本或出资额等核对，个人经营按符合规定的事业投入总额核对。还须核对日语能力等其他要求，施行前已在留者续期及过渡个案另行审查。",
+      "valid_from": "2025-10-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "2026年成立公司首次申请，分别核实资金、雇用和其他资格。",
+      "counterexample": "沿用500万日元门槛招揽所有新申请，或称雇员与资本金仅须二选一。",
+      "sources": [
+        {
+          "authority": "日本出入国在留管理厅",
+          "title": "在留資格「経営・管理」に係る上陸基準省令等の改正について",
+          "url": "https://www.moj.go.jp/isa/applications/resources/10_00237.html",
+          "section": "改正内容第1项常勤职员、第2项资本金等及经办问答",
+          "quote": "３，０００万円以上の資本金等",
+          "language": "日语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "jp-business-manager-extension",
+    "draft": {
+      "title": "旧经营管理持有人的更新审查与新申请不同",
+      "jurisdiction": "日本",
+      "program": "经营管理",
+      "topic": "续签",
+      "subject_type": "持有人",
+      "event_type": "当前",
+      "conditions": "修订前已持日本经营管理在留资格的持有人申请续签时",
+      "exceptions": "即便三年后资本金等未达3,000万日元，若经营良好、依法纳税且预计下次更新前达标等，仍按个案综合判断，并非一律拒签",
+      "conclusion": "修订前已持日本经营管理在留资格的持有人申请续签时，改制后前三年内会考虑经营状况和达到新标准的可能性等，过渡期后仍须按修订标准准备。即便三年后资本金等未达3,000万日元，若经营良好、依法纳税且预计下次更新前达标等，仍按个案综合判断，并非一律拒签。",
+      "valid_from": "2025-10-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "既有持有人汇总经营、纳税与补足资金计划，按更新时间准备个案资料。",
+      "counterexample": "断言旧持有人永远免除新要求，或在某日未增资便自动丧失在留资格。",
+      "sources": [
+        {
+          "authority": "日本出入国在留管理厅",
+          "title": "在留資格「経営・管理」に係る上陸基準省令等の改正について",
+          "url": "https://www.moj.go.jp/isa/applications/resources/10_00237.html",
+          "section": "经办问答第3问 · 施行前三年与三年后更新审查",
+          "quote": "一律に不許可処分となるものではありません",
+          "language": "日语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hu-guest-investor-options",
+    "draft": {
+      "title": "访客投资者居留的两类合资格投资",
+      "jurisdiction": "匈牙利",
+      "program": "投资移民",
+      "topic": "投资",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "第三国投资者按匈牙利现行访客投资者居留项目申请时",
+      "exceptions": "基金须满足登记等要求，官方所列两项不包括直接购买国债，居留许可最长十年，不能称投资即获永久居留",
+      "conclusion": "第三国投资者按匈牙利现行访客投资者居留项目申请时，可核对至少25万欧元的合资格房地产基金份额，或向符合规定的高等教育机构作指定用途的至少100万欧元捐赠。基金须满足登记等要求，官方所列两项不包括直接购买国债，居留许可最长十年，不能称投资即获永久居留。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "先核查基金管理人、登记及投资构成，再评估居留许可申请。",
+      "counterexample": "把旧的30万欧元国债方案当作现行访客投资者居留。",
+      "sources": [
+        {
+          "authority": "匈牙利国家外国人事务总局（OIF）",
+          "title": "Residence permit for guest investor",
+          "url": "https://oif.gov.hu/en/residence-permit-for-guest-investor",
+          "section": "Eligible investments (a)–(b) and validity period",
+          "quote": "at least EUR 250 000",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hu-guest-investor-fund",
+    "draft": {
+      "title": "匈牙利访客投资者基金份额持有要求",
+      "jurisdiction": "匈牙利",
+      "program": "投资移民",
+      "topic": "基金",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "投资者选择匈牙利访客投资者房地产基金路径时",
+      "exceptions": "还须核查基金管理人的法定资质及登记，不能以自行购买住宅代替基金份额",
+      "conclusion": "投资者选择匈牙利访客投资者房地产基金路径时，须至少持有符合规定的份额五年，基金资产净值中至少40%应投资于匈牙利住宅房地产。还须核查基金管理人的法定资质及登记，不能以自行购买住宅代替基金份额。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "审阅份额证明、基金资产配置与管理人资格。",
+      "counterexample": "购买任意房地产基金即可在获批后随时赎回。",
+      "sources": [
+        {
+          "authority": "匈牙利国家外国人事务总局（OIF）",
+          "title": "Residence permit for guest investor",
+          "url": "https://oif.gov.hu/en/residence-permit-for-guest-investor",
+          "section": "Proof of investment · real estate fund shares",
+          "quote": "minimum 40% of investments in residential real estate in Hungary",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "tr-citizenship-property",
+    "draft": {
+      "title": "土耳其购房入籍的金额与登记限售条件",
+      "jurisdiction": "土耳其",
+      "program": "投资入籍",
+      "topic": "购房",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人选择土耳其购房申请特别取得国籍的路径时",
+      "exceptions": "购房只是投资资格条件之一，交易完成不等同于国籍获批",
+      "conclusion": "申请人选择土耳其购房申请特别取得国籍的路径时，合资格房产价值至少为40万美元或等值外币，须在产权登记中限制至少三年内转售，并由主管部门核实。购房只是投资资格条件之一，交易完成不等同于国籍获批。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "按购房路径核查房产、产权登记限售及主管部门证明。",
+      "counterexample": "仅签购房预订合同或付款达到40万美元就自动取得护照。",
+      "sources": [
+        {
+          "authority": "土耳其总统府投资与金融办公室",
+          "title": "Acquiring Property and Citizenship",
+          "url": "https://www.invest.gov.tr/en/investmentguide/pages/acquiring-property-and-citizenship.aspx",
+          "section": "Exceptional Acquisition of Citizenship · property criterion",
+          "quote": "title deed restriction on its resale for at least three years",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "tr-citizenship-deposit",
+    "draft": {
+      "title": "土耳其银行存款入籍路径的锁定要求",
+      "jurisdiction": "土耳其",
+      "program": "投资入籍",
+      "topic": "存款",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人以土耳其境内经营银行的存款作为投资入籍依据时",
+      "exceptions": "购房路径的金额和产权登记要求不能替代存款路径的条件",
+      "conclusion": "申请人以土耳其境内经营银行的存款作为投资入籍依据时，须存入至少50万美元或等值外币，至少三年不提取，并由银行监管部门核实。购房路径的金额和产权登记要求不能替代存款路径的条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对存款银行、金额、冻结期及银行监管部门确认。",
+      "counterexample": "将购房40万美元门槛直接用于银行存款。",
+      "sources": [
+        {
+          "authority": "土耳其总统府投资与金融办公室",
+          "title": "Acquiring Property and Citizenship",
+          "url": "https://www.invest.gov.tr/en/investmentguide/pages/acquiring-property-and-citizenship.aspx",
+          "section": "Exceptional Acquisition of Citizenship · bank deposit criterion",
+          "quote": "not withdrawn for at least three years",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "mt-mprp-residence",
+    "draft": {
+      "title": "马耳他 MPRP 租房和购房两种住房要求",
+      "jurisdiction": "马耳他",
+      "program": "永居",
+      "topic": "住房",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人按马耳他 MPRP 现行计划满足住房条件时",
+      "exceptions": "五年后仍须在马耳他维持住宅，住房金额不包括其他行政费、政府供款及捐赠等支出",
+      "conclusion": "申请人按马耳他 MPRP 现行计划满足住房条件时，可租用年租至少1.4万欧元的合资格住宅，或购入价值至少37.5万欧元的合资格住宅，合资格住房安排须至少维持五年。五年后仍须在马耳他维持住宅，住房金额不包括其他行政费、政府供款及捐赠等支出。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "按租房路径核算年度租金，另列政府供款和其他申请成本。",
+      "counterexample": "把租金或购房价格写成全家取得永居的全部费用。",
+      "sources": [
+        {
+          "authority": "马耳他居留局",
+          "title": "Malta Permanent Residence Programme (MPRP)",
+          "url": "https://residencymalta.gov.mt/legal-framework-mprp-2/",
+          "section": "MPRP · qualifying property, retention and other costs",
+          "quote": "a minimum annual rent of €14,000",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "mt-mprp-assets",
+    "draft": {
+      "title": "马耳他 MPRP 资产与金融资产的两组组合",
+      "jurisdiction": "马耳他",
+      "program": "永居",
+      "topic": "资产",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人核对马耳他 MPRP 资产条件时",
+      "exceptions": "仍须证明稳定且足以支持本人和受养人的持续财力，不能交叉套用两组门槛",
+      "conclusion": "申请人核对马耳他 MPRP 资产条件时，须有至少50万欧元资本资产且其中金融资产最少15万欧元，或至少65万欧元资本资产且其中金融资产最少7.5万欧元。仍须证明稳定且足以支持本人和受养人的持续财力，不能交叉套用两组门槛。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "分别按两档计算个人资产与金融资产能否同时符合。",
+      "counterexample": "资产共50万欧元、其中金融资产7.5万欧元便满足其中一组。",
+      "sources": [
+        {
+          "authority": "马耳他居留局",
+          "title": "Malta Permanent Residence Programme (MPRP)",
+          "url": "https://residencymalta.gov.mt/legal-framework-mprp-2/",
+          "section": "MPRP · financial resources",
+          "quote": "capital assets of not less than €500,000",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "ae-entrepreneur-golden-insurance",
+    "draft": {
+      "title": "阿联酋创业者黄金居留与家属保险要求",
+      "jurisdiction": "阿联酋",
+      "program": "创业移民",
+      "topic": "黄金",
+      "subject_type": "创业者",
+      "event_type": "当前",
+      "conditions": "创业者申请阿联酋黄金居留时",
+      "exceptions": "该要求针对创业者黄金居留类别，已有普通投资人居留或注册企业不代表自动获准转换",
+      "conclusion": "创业者申请阿联酋黄金居留时，本人及家庭成员在申请时须有全面且有效的健康保险，另须核查相应创业项目及批准要求。该要求针对创业者黄金居留类别，已有普通投资人居留或注册企业不代表自动获准转换。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "持普通投资人居留者计划另申创业者黄金居留，先核查创业项目、审批与保险。",
+      "counterexample": "两年普通居留到期即可无条件转为黄金居留。",
+      "sources": [
+        {
+          "authority": "阿联酋联邦身份、公民、海关和口岸安全局（ICP）",
+          "title": "Golden Residency Guide",
+          "url": "https://icp.gov.ae/en/services/uae-residency-system-guide/uae-golden-residency/",
+          "section": "Entrepreneurs · health insurance",
+          "quote": "comprehensive and valid health insurance coverage at the time of applying for Golden Residency",
+          "language": "英文",
+          "issued_on": "2026-12-16"
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "my-tin-residence",
+    "draft": {
+      "title": "马来西亚个人税号和税务居民身份须分别判断",
+      "jurisdiction": "马来西亚",
+      "program": "税号",
+      "topic": "税务居民",
+      "subject_type": "个人",
+      "event_type": "当前",
+      "conditions": "个人核对马来西亚税号与税务居民身份时",
+      "exceptions": "不足182天时仍须审查跨年关联等其他法定测试，不能凭持有税号或单一年份天数直接下结论",
+      "conclusion": "个人核对马来西亚税号与税务居民身份时，税号登记和所得税法第7条下的居民身份判断须分开，相关基准年累计在马来西亚达182天是其中一项居民测试。不足182天时仍须审查跨年关联等其他法定测试，不能凭持有税号或单一年份天数直接下结论。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "已取得TIN的人士，另按实际逗留记录及适用课税年度核对身份。",
+      "counterexample": "把取得TIN写成已取得马来西亚税务居民身份证明。",
+      "sources": [
+        {
+          "authority": "马来西亚内陆税收局",
+          "title": "Residence Status",
+          "url": "https://www.hasil.gov.my/en/individu/taraf-mastautin/",
+          "section": "Income Tax Act 1967 · section 7(1)(a)–(d)",
+          "quote": "one hundred and eighty-two days or more",
+          "language": "英文",
+          "issued_on": ""
+        },
+        {
+          "authority": "马来西亚内陆税收局",
+          "title": "Frequently Asked Questions (Individual)",
+          "url": "https://www.hasil.gov.my/en/individu/soalan-lazim-individu/",
+          "section": "Step 1 · Tax Identification Number registration, questions 1–2",
+          "quote": "TIN registration through the e-Daftar application",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  }
+]

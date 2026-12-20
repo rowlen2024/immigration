@@ -16,6 +16,8 @@ func registerAdminRoutes(api *gin.RouterGroup, h *handler.Handler, cfg *config.C
 		admin.GET("/dashboard/stats", middleware.RBAC("dashboard:read"), h.DashboardStats)
 
 		registerAdminAIRoutes(admin, h)
+		registerWritingRoutes(admin, h)
+		registerAdminPolicyRoutes(admin, h)
 		registerAdminProjectRoutes(admin, h)
 
 		admin.GET("/faqs", middleware.RBAC("faqs:read"), h.AdminListFAQs)
@@ -81,7 +83,7 @@ func registerAdminRoutes(api *gin.RouterGroup, h *handler.Handler, cfg *config.C
 
 func registerAdminPageRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	pages := admin.Group("/pages")
-	pages.POST("/seo-suggestions", middleware.RBAC("pages:write"), middleware.RBAC("ai:seo"), h.RequireActiveAIUser, h.PageSEOSuggestion)
+	pages.POST("/fact-matches", middleware.RBAC("pages:write"), middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), h.RequireActiveAIUser, h.FactMatches)
 	pages.GET("/preview", middleware.RBAC("pages:read"), h.PreviewPage)
 	pages.GET("/options", middleware.RBAC("pages:read"), h.AdminListPageOptions)
 	pages.GET("", middleware.RBAC("pages:read"), h.AdminListPages)
