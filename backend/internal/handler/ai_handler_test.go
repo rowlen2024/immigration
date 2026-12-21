@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -32,6 +33,20 @@ func TestAIWriteDeadline(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusGatewayTimeout {
 		t.Fatalf("expected a complete 504 response, got %d", res.StatusCode)
+	}
+}
+
+func TestPolicyKnowledgeMaintenanceFields(t *testing.T) {
+	body, err := json.Marshal(dto.PolicyKnowledgeItem{Paused: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var item map[string]any
+	if err := json.Unmarshal(body, &item); err != nil {
+		t.Fatal(err)
+	}
+	if _, exists := item["auto_until"]; exists || item["paused"] != true {
+		t.Fatalf("知识库维护字段不符合契约 %s", body)
 	}
 }
 
@@ -68,6 +83,8 @@ func TestAIBinding(t *testing.T) {
 			Sample seo.Input `json:"sample"`
 		}{}, false},
 		{`{"rules":{"steps":"x","model":"override"}}`, &dto.AIDraftRequest{}, false},
+		{`{"reviewed":true,"items":[{"policy_id":1,"version":1,"revision":1,"token":"token"}]}`, &dto.PolicyVerifyInput{}, true},
+		{`{"reviewed":true,"items":[{"policy_id":1,"version":1,"revision":1,"token":"token"}],"allow_auto":true}`, &dto.PolicyVerifyInput{}, false},
 		{`{"subject":"hello"}{}`, &seo.Input{}, false},
 		{`{"subject":"` + strings.Repeat("x", 65536) + `"}`, &seo.Input{}, false},
 	} {

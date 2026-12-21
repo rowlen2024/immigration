@@ -38,9 +38,8 @@ type PolicyVerifyKey struct {
 }
 
 type PolicyVerifyInput struct {
-	Items     []PolicyVerifyKey `json:"items"`
-	Reviewed  bool              `json:"reviewed"`
-	AllowAuto bool              `json:"allow_auto"`
+	Items    []PolicyVerifyKey `json:"items"`
+	Reviewed bool              `json:"reviewed"`
 }
 
 type PolicyEvidenceStatus struct {
@@ -70,7 +69,6 @@ type PolicyKnowledgeItem struct {
 	Title       string                 `json:"title"`
 	Conclusion  string                 `json:"conclusion"`
 	ReviewDueAt string                 `json:"review_due_at"`
-	AutoUntil   string                 `json:"auto_until"`
 	Automatic   bool                   `json:"automatic"`
 	Eligible    bool                   `json:"eligible"`
 	CanAutomate bool                   `json:"can_automate"`

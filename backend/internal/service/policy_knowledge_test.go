@@ -153,7 +153,7 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 	if err != nil || links.Total != 1 || links.Items[0].URL != link {
 		t.Fatal(links, err)
 	}
-	in := dto.PolicyVerifyInput{Items: []dto.PolicyVerifyKey{first.PolicyVerifyKey}, Reviewed: true, AllowAuto: true}
+	in := dto.PolicyVerifyInput{Items: []dto.PolicyVerifyKey{first.PolicyVerifyKey}, Reviewed: true}
 	if err = s.VerifyKnowledge(ctx, user.ID, in); err == nil {
 		t.Fatal("存在新公告仍可批量核验")
 	}
@@ -176,7 +176,7 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := read()
-	if current.Version != 1 || current.Automatic || current.AutoUntil != "" || current.ReviewDueAt != policyWindow(before, 30) {
+	if current.Version != 1 || current.Automatic || current.ReviewDueAt != policyWindow(before, 30) {
 		t.Fatalf("核验不应发布内容版本 %+v", current)
 	}
 	if err = s.VerifyKnowledge(ctx, user.ID, in); err == nil {
