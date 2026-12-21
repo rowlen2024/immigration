@@ -47,6 +47,7 @@ type PolicyDetail struct {
 }
 type PolicySummary struct {
 	PolicyItem
+	Blocked    bool   `json:"blocked,omitempty"`
 	Authority  string `json:"authority"`
 	ValidFrom  string `json:"valid_from"`
 	ValidUntil string `json:"valid_until"`

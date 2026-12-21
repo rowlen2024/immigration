@@ -40,7 +40,13 @@ func TestWritingEvidenceMySQL(t *testing.T) {
 	}
 	scopes := func(want int) []repository.WritingScope {
 		t.Helper()
-		rows, err := repo.WritingScopes(policyTerms(w.article()))
+		err := w.loadWritingHints(repo)
+		var rows []repository.WritingScope
+		for _, r := range w.scopes {
+			if r.PolicyID == row.ID {
+				rows = append(rows, r)
+			}
+		}
 		if err != nil || len(rows) != want {
 			t.Fatalf("scopes %+v: %v", rows, err)
 		}

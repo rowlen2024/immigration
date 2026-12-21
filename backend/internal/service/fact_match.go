@@ -59,6 +59,25 @@ func factDigest(v any) [32]byte {
 	return sha256.Sum256(data)
 }
 
+// 续核只改变展示用的核验日。签发与复验仍重新筛选可用版本，
+// 按正文位置、时点、证据编号、结论和来源全文绑定凭证。
+func policyEvidence(c policy.Check) policy.Check {
+	c.CheckedAt = ""
+	return c
+}
+
+func factProofDigest(out policy.FactMatch) [32]byte {
+	out.Facts = slices.Clone(out.Facts)
+	for i := range out.Facts {
+		f := &out.Facts[i]
+		f.Checks = slices.Clone(f.Checks)
+		for j, c := range f.Checks {
+			f.Checks[j] = policyEvidence(c)
+		}
+	}
+	return factDigest(out)
+}
+
 func factExcerpt(in seo.BodyInput) string {
 	parts := make([]string, len(in.Blocks))
 	for i, b := range in.Blocks {
@@ -114,7 +133,7 @@ func (s *PolicyService) MatchFacts(ctx context.Context, uid uint64, in FactReque
 	if err != nil {
 		return empty, err
 	}
-	proof.result = factDigest(out)
+	proof.result = factProofDigest(out)
 	t := policyReceipt{user: uid, digest: digest, facts: &proof, expires: now.Add(5 * time.Minute)}
 	key, err := s.remember(t, now)
 	if err != nil {
@@ -209,7 +228,7 @@ func (s *PolicyService) recheckFacts(ctx context.Context, t policyReceipt, key, 
 	if err != nil {
 		return policy.FactMatch{}, err
 	}
-	if t.facts.result != factDigest(out) || !t.expires.After(time.Now()) {
+	if t.facts.result != factProofDigest(out) || !t.expires.After(time.Now()) {
 		return policy.FactMatch{}, policyChanged
 	}
 	out.ExpiresAt, out.FactRevision = &t.expires, key

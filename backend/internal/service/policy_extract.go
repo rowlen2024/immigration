@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -96,26 +97,61 @@ func parsePolicyProposal(raw, material, sourceURL string, scope policy.Scope, to
 	return out, nil
 }
 
-func usablePolicySource(row model.PolicySource, revision uint64) bool {
+// 从整份快照复算页码。不能沿用旧稿页码，也不能信任模型生成的定位。
+func locateProposalQuote(body string, src *policy.Source) bool {
+	if !strings.HasPrefix(body, "【第 1 页】\n") {
+		return true
+	}
+	if status, _ := evidenceExcerpt(body, src.Quote); status != "ok" {
+		return false
+	}
+	for i, page := range strings.Split(body, "\n【第 ") {
+		_, text, ok := strings.Cut(page, "】\n")
+		if !ok || !strings.Contains(text, src.Quote) {
+			continue
+		}
+		located := *src
+		located.URL = src.URL + "#page=" + strconv.Itoa(i+1)
+		if status, _ := policyEvidenceExcerpt(body, located); status != "ok" || !officialSource(located.URL) {
+			return false
+		}
+		src.URL = located.URL
+		return true
+	}
+	return false
+}
+
+func (cfg policySettings) usablePolicySource(row model.PolicySource, revision uint64) bool {
 	return row.Revision == revision && row.CheckedAt != nil && row.AttemptedAt != nil && !row.CheckedAt.Before(*row.AttemptedAt) &&
-		row.Status != "failed" && trustedPolicyURL(row.URL) && row.Material != ""
+		row.Status != "failed" && cfg.trustedURL(row.URL) && row.Material != ""
 }
 
 func (s *Service) ExtractPolicyDraft(ctx context.Context, uid uint64, in dto.PolicyExtract) (dto.PolicyProposal, error) {
 	var empty, out dto.PolicyProposal
-	if uid == 0 || in.Budget != 1 || !policyScopeOK(in.Scope, true) || (in.SourceID == 0) != (in.SourceRevision == 0) || (in.SourceID == 0) == (in.Material == "") {
+	if uid == 0 || in.Budget != 1 || !policyScopeOK(in.Scope, true) || (in.SourceID == 0) != (in.SourceRevision == 0) || (in.SourceID == 0) == (in.Material == "") || !policyText(in.Anchor, 280) || in.SourceID == 0 && in.Anchor != "" {
 		return empty, aiBadRequest
 	}
 	var sourceURL string
 	load := func() error {
-		row, err := s.Policies.repo.ForRequest(ctx).Source(in.SourceID)
+		r := s.Policies.repo.ForRequest(ctx)
+		cfg, err := loadPolicySettings(r, false)
+		if err != nil {
+			return err
+		}
+		row, err := r.Source(in.SourceID)
 		if err != nil {
 			return policyError(err)
 		}
-		if !usablePolicySource(row, in.SourceRevision) {
+		if !cfg.usablePolicySource(row, in.SourceRevision) || !sourceRecent(row, time.Now()) {
 			return aiConflict
 		}
-		in.Material, sourceURL = row.Material, row.URL
+		if len(out.Draft.Sources) > 0 && !locateProposalQuote(row.Material, &out.Draft.Sources[0]) {
+			return policyInvalid("建议引文无法唯一定位到 PDF 原页，请核对章节及页码。")
+		}
+		in.Material, sourceURL = policyModelExcerpt(row.Material, in.Anchor, in.Scope), row.URL
+		if in.Material == "" {
+			return policyInvalid("未定位到可安全提取的完整段落，请核对原文定位词或粘贴脱敏材料。")
+		}
 		return nil
 	}
 	if in.SourceID != 0 {

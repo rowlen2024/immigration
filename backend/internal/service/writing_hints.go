@@ -1,6 +1,7 @@
 package service
 
 import (
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -13,44 +14,76 @@ import (
 // 仅供策划排序。目录标题可以提示模型区分同一计划的不同事项，
 // 结论文本仅在本地参与检索，不写入模型依据或页面引用。
 type writingHint struct {
-	title, conclusion string
+	title, normalized, conclusion, conditions, exceptions string
+	from, until, today                                    string
 }
 
+func (h writingHint) available(day string) bool {
+	if day == "" {
+		day = h.today
+	}
+	return day >= h.from && (h.until == "" || day < h.until)
+}
+
+// 每次策划、成稿补查重新读取。按编号和范围聚合后，只对同范围及改过范围的
+// 前后继版本做完整校验，避免无关历史快照影响本问题。
 func (w *writingWork) loadWritingHints(repo *repository.PolicyRepo) error {
-	if len(w.scopes) == 0 || writingTimeHint.MatchString(w.in.Subject+"\n"+w.in.Brief) {
-		return nil
-	}
-	var ids []uint64
-	for _, row := range w.scopes {
-		if row.EventType == "当前" && !slices.Contains(ids, row.PolicyID) {
-			ids = append(ids, row.PolicyID)
-		}
-	}
-	if len(ids) == 0 {
-		return nil
-	}
-	versions, err := repo.ImpactVersions(ids)
+	versions, err := repo.WritingCatalogue()
 	if err != nil {
 		return err
 	}
-	w.searchHints = writingCurrentHints(w.scopes, versions, policyDay(time.Now()))
+	w.indexWritingVersions(versions, policyDay(time.Now()))
 	return nil
 }
 
-func writingCurrentHints(rows []repository.WritingScope, versions []repository.VersionState, today string) map[repository.WritingScope]writingHint {
-	hints := make(map[repository.WritingScope]writingHint)
-	set := writingPolicySet{versions: versions, complete: true}
-	for _, row := range rows {
-		if row.EventType != "当前" {
-			continue
-		}
-		// 这里只验证目录项本身，计划名来自索引。正式核对仍需使用完整原文重新查库。
-		v, _ := writingPolicyMatch(set, policy.MatchRequest{Scope: row.Scope, Text: row.Program}, today)
-		if v != nil && v.PolicyID == row.PolicyID {
-			hints[row] = writingHint{v.Snapshot.Title, v.Snapshot.Conclusion}
+func (w *writingWork) indexWritingVersions(versions []repository.VersionState, today string) {
+	w.scopes = nil
+	w.searchHints = make(map[repository.WritingScope]writingHint)
+	byID := map[uint64][]repository.VersionState{}
+	ids := map[policy.Scope][]uint64{}
+	for _, v := range versions {
+		byID[v.PolicyID] = append(byID[v.PolicyID], v)
+		s := policyScopeIndex(v.Snapshot.Scope)
+		if !slices.Contains(ids[s], v.PolicyID) {
+			ids[s] = append(ids[s], v.PolicyID)
 		}
 	}
-	return hints
+	dates := writingEventDay.FindAllString(w.article(), -1)
+	for _, v := range versions {
+		if v.Withdrawn || !writingPolicyIndexed(v.PolicyVersion, today) {
+			continue
+		}
+		s := policyScopeIndex(v.Snapshot.Scope)
+		set := writingPolicySet{complete: true}
+		for _, key := range ids[s] {
+			set.versions = append(set.versions, byID[key]...)
+		}
+		// 替代终点也受后来撤回的版本约束。只在原文确实涉及相应历史
+		// 日期时向模型展示被替代版本，不能借其他章节的日期选证。
+		until := v.ValidUntil
+		for _, next := range byID[v.PolicyID] {
+			if next.Version > v.Version && (until == "" || next.ValidFrom < until) {
+				until = next.ValidFrom
+			}
+		}
+		r := v.Snapshot
+		h := writingHint{title: r.Title, normalized: writingNormalize(r.Title), conclusion: r.Conclusion, conditions: r.Conditions, exceptions: r.Exceptions, from: v.ValidFrom, until: until, today: today}
+		if v.Replaced && !slices.ContainsFunc(dates, h.available) {
+			continue
+		}
+		// 探测日期仅验证目录记录，不能替代原文办理日。
+		day := today
+		if !h.available(day) {
+			day = v.ValidFrom
+		}
+		got, _ := writingPolicyMatch(set, policy.MatchRequest{Scope: s, Text: s.Program, EventDate: day, Historical: day < today}, today)
+		if got == nil || got.PolicyID != v.PolicyID || got.Version != v.Version {
+			continue
+		}
+		row := repository.WritingScope{PolicyID: v.PolicyID, Version: v.Version, Scope: s}
+		w.scopes = append(w.scopes, row)
+		w.searchHints[row] = h
+	}
 }
 
 var (
@@ -84,20 +117,56 @@ func writingSearchTerms(focus string) []string {
 	return terms
 }
 
-func (h writingHint) score(terms []string) int {
-	if h.title == "" {
-		return 0
-	}
-	// 标题比长结论更聚焦。来自长结论的单个片段只能作为较弱的线索。
-	title, conclusion := strings.ToUpper(h.title), strings.ToUpper(h.conclusion)
-	points := 0
-	for _, term := range terms {
-		switch {
-		case writingTerm(title, term):
-			points += 3
-		case writingTerm(conclusion, term):
-			points++
+// 中文双字与独立代码构成倒排表。按 BM25 计算词频、文档长度及词的
+// 区分度，标题和事项加权。词法、语义相关度都不进入适用性判断。
+type writingPosting struct {
+	index, count int
+}
+
+type writingIndex struct {
+	postings map[string][]writingPosting
+	lengths  []int
+	average  float64
+}
+
+func newWritingIndex(rows []repository.WritingScope, hints map[repository.WritingScope]writingHint) writingIndex {
+	index := writingIndex{postings: map[string][]writingPosting{}, lengths: make([]int, len(rows))}
+	for i, row := range rows {
+		h, ok := hints[row]
+		if !ok {
+			continue
+		}
+		tf := map[string]int{}
+		for _, field := range []struct {
+			text   string
+			weight int
+		}{
+			{h.title, 4}, {row.Topic, 4}, {row.EventType, 2}, {row.Program, 2}, {row.SubjectType, 1}, {row.Jurisdiction, 1},
+			{h.conditions, 2}, {h.exceptions, 2}, {h.conclusion, 1},
+		} {
+			for _, term := range writingSearchTerms(writingNormalize(field.text)) {
+				tf[term] += field.weight
+			}
+		}
+		for term, n := range tf {
+			index.postings[term] = append(index.postings[term], writingPosting{i, n})
+			index.lengths[i] += n
+			index.average += float64(n)
 		}
 	}
-	return points
+	index.average /= float64(max(1, len(rows)))
+	return index
+}
+
+func (x writingIndex) search(terms []string) map[int]float64 {
+	scores := map[int]float64{}
+	for _, term := range terms {
+		list := x.postings[term]
+		idf := math.Log(1 + (float64(len(x.lengths)-len(list))+.5)/(float64(len(list))+.5))
+		for _, p := range list {
+			tf := float64(p.count)
+			scores[p.index] += idf * tf * 2.2 / (tf + 1.2*(.25+.75*float64(x.lengths[p.index])/x.average))
+		}
+	}
+	return scores
 }

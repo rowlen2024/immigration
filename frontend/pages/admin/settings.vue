@@ -2,18 +2,21 @@
   <div>
     <AdminPageHeader
       title="网站设置"
-      description="统一管理站点基础信息、SEO、联系方式和第三方代码"
+      :description="canManagePolicy ? '统一管理站点基础信息、SEO、联系方式、第三方代码和 AI 政策监测' : '统一管理站点基础信息、SEO、联系方式和第三方代码'"
     />
 
-    <div class="settings-body admin-panel-shell">
+    <AdminEmptyState v-if="!loaded" title="正在核对权限" action-label="重新检查" @action="loadPermissions" />
+    <AdminEmptyState v-else-if="!canRead" title="无权查看网站设置" />
+    <div v-else class="settings-body admin-panel-shell">
       <AdminLoadingOverlay :show="loading" />
+      <AdminEmptyState v-if="loadFailed" title="网站信息读取失败" action-label="重新加载网站信息" @action="load" />
 
-      <el-card v-for="group in groups" :key="group.key" class="admin-settings-card">
+      <el-card v-for="group in siteBaseline ? groups : []" :key="group.key" class="admin-settings-card site-info">
         <template #header>
           <h3 class="admin-card-title">{{ group.label }}</h3>
         </template>
 
-        <el-form label-width="160px" label-position="right">
+        <el-form label-width="160px" label-position="right" :disabled="!canWrite || saving">
           <el-form-item
             v-for="field in group.fields"
             :key="field.key"
@@ -72,8 +75,10 @@
         </el-form>
       </el-card>
 
-      <div class="admin-save-bar">
-        <el-button type="primary" size="large" :loading="saving" @click="save">
+      <AiPolicySettings v-if="canManagePolicy" ref="policySettings" :saving="saving" />
+      <div v-if="canWrite || canManagePolicy" class="admin-save-bar">
+        <p v-if="partial" role="alert" class="partial">AI 政策监测已保存，网站信息保存失败。请核对网站信息后重试。</p>
+        <el-button type="primary" size="large" :disabled="!canSave" :loading="saving" @click="save">
           保存设置
         </el-button>
       </div>
@@ -83,6 +88,7 @@
 
 <script setup lang="ts">
 import { Delete } from '@element-plus/icons-vue';
+import AiPolicySettings from '~/components/admin/AiPolicySettings.vue';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import { getIconSvg } from '~/composables/lucideIcons';
 import { useNotify } from '~/composables/useNotify';
@@ -91,6 +97,11 @@ import type { PublicSiteConfig } from '~/composables/useSiteConfig';
 definePageMeta({ layout: 'admin', middleware: ['auth'] });
 
 const notify = useNotify();
+const api = useApi();
+const { loaded, loadPermissions, hasPermission } = usePermissions();
+const canRead = computed(() => loaded.value && hasPermission('settings:read'));
+const canWrite = computed(() => canRead.value && hasPermission('settings:write'));
+const canManagePolicy = computed(() => canRead.value && ['ai:policy','ai:policy-publish','ai:manage'].every(hasPermission));
 
 interface SiteConfig extends PublicSiteConfig {
   [key: string]: any;
@@ -162,8 +173,15 @@ const tips: Record<string, string> = {
 };
 
 const form = ref<SiteConfig>(defaultForm());
-const loading = ref(true);
+const loading = ref(false);
+const loadFailed = ref(false);
 const saving = ref(false);
+const partial = ref(false);
+const siteBaseline = ref('');
+const siteDirty = computed(() => canWrite.value && !!siteBaseline.value && JSON.stringify(form.value) !== siteBaseline.value);
+const policySettings = ref<InstanceType<typeof AiPolicySettings>>();
+const canSave = computed(() => !saving.value && !loading.value && !policySettings.value?.blocked
+  && (siteDirty.value || (canManagePolicy.value && !!policySettings.value?.dirty)));
 
 interface FieldDef {
   key: string;
@@ -252,29 +270,44 @@ const groups: GroupDef[] = [
 ];
 
 const load = async () => {
+  if (!canRead.value || loading.value) return;
   loading.value = true;
+  loadFailed.value = false;
   try {
-    const api = useApi();
     const data = await api<SiteConfig>('/admin/site-config');
-    if (data) {
-      form.value = { ...defaultForm(), ...data };
-    }
+    if (!canRead.value) return;
+    if (!data) throw new Error('网站信息为空');
+    form.value = { ...defaultForm(), ...data };
+    siteBaseline.value = JSON.stringify(form.value);
+  } catch {
+    loadFailed.value = true;
   } finally {
     loading.value = false;
   }
 };
 
 const save = async () => {
+  if (!canSave.value) return;
+  const snapshot = siteDirty.value ? JSON.stringify(form.value) : '';
+  const policy = policySettings.value;
   saving.value = true;
+  partial.value = false;
+  let policySaved = false;
   try {
-    const api = useApi();
-    await api('/admin/site-config', {
-      method: 'PUT',
-      body: JSON.parse(JSON.stringify(form.value)),
-    });
+    // 两组设置独立授权与持久化。先提交带修订号的监测配置，冲突时保留两组输入。
+    if (canManagePolicy.value && policy?.dirty) {
+      policySaved = await policy.save();
+      if (!policySaved) return;
+    }
+    if (snapshot) {
+      if (!canWrite.value) throw new Error('无权修改网站信息');
+      await api('/admin/site-config', { method: 'PUT', body: JSON.parse(snapshot), retry: 0 });
+      siteBaseline.value = snapshot;
+    }
     notify.success('设置已保存');
   } catch (e) {
-    notify.error(e, '保存失败');
+    partial.value = policySaved;
+    if (!policySaved) notify.error(e, '保存失败');
   } finally {
     saving.value = false;
   }
@@ -286,12 +319,33 @@ const addSameAs = () => {
 };
 const removeSameAs = (idx: number) => form.value.same_as.splice(idx, 1);
 
-onMounted(load);
+watch(canRead, allowed => {
+  if (allowed) void load();
+  else {
+    siteBaseline.value = '';
+    form.value = defaultForm();
+  }
+}, { immediate: true });
 </script>
 
 <style scoped>
 .settings-body {
   position: relative;
+}
+
+.partial {
+  color: var(--color-warning);
+  margin-bottom: 12px;
+}
+
+@media (max-width: 767px) {
+  .site-info :deep(.el-form-item) {
+    display: block;
+  }
+  .site-info :deep(.el-form-item__label) {
+    width: auto !important;
+    justify-content: flex-start;
+  }
 }
 
 .monospace-input :deep(textarea) {

@@ -77,11 +77,11 @@ func TestPolicySourceAndValidity(t *testing.T) {
 			t.Errorf("accepted invalid rule")
 		}
 	}
-	row := model.PolicyVersion{Snapshot: r, ReviewDueAt: r.ReviewDueAt}
+	row := writingVersion(1, r).PolicyVersion
 	if result := policyChecks([]model.PolicyVersion{row, row}, policy.MatchRequest{}, now); result.Status != "conflict" || len(result.Checks) != 0 {
 		t.Fatal(result)
 	}
-	row.Snapshot.EventType = "首次签发"
+	row.EventType, row.Snapshot.EventType = "首次签发", "首次签发"
 	if result := policyChecks([]model.PolicyVersion{row}, policy.MatchRequest{}, now); result.Status != "needs_input" {
 		t.Fatal(result)
 	}

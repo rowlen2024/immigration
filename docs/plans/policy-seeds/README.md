@@ -1,46 +1,87 @@
-# 官网政策知识库初始化资料
+# 政策知识库清单与一次性重建
 
-[首批目录](catalog.md) · [香港补充资料](v14-hk.json) · [政策依据与审核](../seo-copy-assistant.md#政策依据与审核) · [后台接口约束](../../api-contracts.md#后台文案助手)
-
-本目录提供 120 条政策草稿模板，含首批 109 条和香港补充资料 11 条。导入后须逐项核实来源、适用范围和复核日。未经确认的事项保留草稿，不能以模板数量推断可用政策数量。
-
-官网内容只用于确定选题和发现风险。各项目都有对应资料，深度不同，例如阿联酋创业者黄金居留目前只覆盖保险要求。没有据此核准全部项目文案、申请资格、费用或审理时长。安装、迁移、启动和离线预览均不会向业务库写入这些资料。
-
-## 先审哪些内容
-
-| 官网位置 | 需要核对的表述 | 审阅时分开判断 |
-| --- | --- | --- |
-| [日本经营管理签证](catalog.md#group-12) | 仍以 500 万日元起步、上调待定作介绍 | [日本出入国在留管理厅](https://www.moj.go.jp/isa/applications/resources/10_00237.html)已公布 2025 年 10 月 16 日实施的修订。按新标准申请须同时核对资本金等 3,000 万日元、至少一名合资格常勤职员及其他要求。原有持有人更新另看过渡安排。 |
-| [匈牙利投资移民](catalog.md#group-8) | 以 30 万欧元国债宣传快速永居 | [匈牙利外国人事务主管机关](https://oif.gov.hu/en/residence-permit-for-guest-investor)列出的现行选择为合资格基金份额或指定捐赠。区分旧项目、现行居留许可与永久居留。 |
-| [新加坡家族办公室](catalog.md#group-7)和[自雇 PIC](catalog.md#group-6) | 用基金规模、设立企业推导身份 | 分别核对[金管局的基金税务优惠](https://www.mas.gov.sg/schemes-and-initiatives/fund-tax-incentive-scheme-for-family-offices)、[就业准证](catalog.md#group-13)和[移民与关卡局的永久居留申请](https://www.ica.gov.sg/information-and-e-services/citizenship-and-permanent-residence/permanent-residence-application)。 |
-| [希腊购房](catalog.md#group-9) | 25 万欧元起的适用范围 | 区分地区、用途转换和受保护建筑修复，核查转换或修复时点，保留附加条件。 |
-| [美国远程结婚](catalog.md#group-30) | 将签发地效力延伸为各地一律认可 | 分别核对[犹他县主持规则](https://clerk.utahcounty.gov/marriage-license/officiant-responsibilities)、使用地法律和[美国移民法上的配偶定义](https://uscode.house.gov/us/usc/t8/s1101/)。 |
-| [香港进修](catalog.md#group-26)、[受养人与教育](catalog.md#group-36) | 混用受养资格、就业、就学和资助学额条件 | 核对保证人身份、受养人关系和入学学年。[入境处的逗留条件](https://www.immd.gov.hk/eng/services/visas/residence_as_dependant.html)与[联招的资格及证明文件](https://www.jupas.edu.hk/en/eligibility/eligibility-requirements/cati-5-requirements-and-supporting-documents/)分别判断。 |
-| [美国 EB-5](catalog.md#group-1)和[香港新资本投资者入境计划](catalog.md#group-2) | 将一个日期或表格套用于所有人 | 明确申请路径和事件。美国区分递件表、最终裁定表及儿童年龄计算，香港核对净资产审查申请提交日期。历史新闻保留当时适用的口径。 |
+[逐条审阅目录](catalog.md) · [唯一清单](current.json) · [采集、检索与复核方案](../policy-knowledge.md) · [后台契约](../../api-contracts.md#后台文案助手)
 
 ## 数据及复核
 
-每份 JSON 为后台创建请求数组。每个 `policy_key` 对应一个可单独审核的事项。`draft` 内含地区、项目、事项、身份、事件、有效区间、结论、适用条件、例外、正反例及可定位的官方证据。审阅清单用于阅读，脚本只读本目录下的 JSON。调整资料时同步更新清单。
+截至 2026 年 12 月 20 日，清单含 22 个地区的 113 条政策，165 处短引指向 103 个含定位的地址。去掉 PDF 页码后为 94 个资源。每个 `policy_key` 对应一个可单独审核、检索、修订和撤回的事项。`draft` 是后台审核用的规则结构，包含对象、触发事件、适用条件、例外、正反例和可定位的官方依据。
 
-| 数据文件 | 条数 | 选题 |
-| --- | ---: | --- |
-| [hk-talent.json](hk-talent.json) | 28 | 香港专才、高才通、优才 |
-| [hk-family-investment.json](hk-family-investment.json) | 18 | 香港进修、受养人、教育、新资本投资者入境计划及公司开户 |
-| [us.json](us.json) | 18 | EB-5 投资、排期、儿童年龄保护、EB-1A、EB-1C、NIW、L-1、O-1 |
-| [categories.json](categories.json) | 19 | 巴拿马、希腊、多米尼克、圣基茨和尼维斯、圣卢西亚、西班牙、泰国 |
-| [islands.json](islands.json) | 5 | 格林纳达、安提瓜和巴布达、瓦努阿图、圣多美和普林西比 |
-| [international.json](international.json) | 11 | 葡萄牙、英国、新加坡及美国远程结婚 |
-| [investment-residency.json](investment-residency.json) | 10 | 日本、匈牙利、土耳其、马耳他、阿联酋、马来西亚 |
-| [v14-hk.json](v14-hk.json) | 11 | 受养人、通常居住、父母投靠赴港定居、专才转职、人才续签和两所高校的课程资料 |
+- 适用区间含起日、不含止日。资料仅能证明当日现行要求时，保守地从核验日开始使用。`effective_on` 仅填写明确的官方生效日，未注明的发布日期留空。历史公告按事件日期使用。
+- 截至 **2026 年 12 月 29 日**，须重新核对美国 EB-5 本金与调整机制、12 月的签证公告、新加坡 EP 薪资调整分界这四条。港大建筑学硕士资料的复核日为 2027 年 1 月 4 日。其余 108 条为 2027 年 1 月 19 日。到复核日即停用，不能仅推迟日期。若官方提前修订，应立即复核受影响版本。
+- 本批核对了三项人才计划的一般延期窗口和提前递交指引，更新了日本经营管理续签、美国 EB-5 两种递件路径的门槛和适用时间。选择[专才指南](https://www.immd.gov.hk/pdforms/ID%28C%29991.pdf#page=6)、[优才申请须知](https://www.immd.gov.hk/pdforms/id%28c%29982.pdf#page=13)、[高才通指南](https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=6)的具体条款，避免把同一网页中多个重复段落当成唯一依据。
+- 已核对[圣基茨和尼维斯总理办公室公告](https://www.sknis.gov.kn/2026/11/26/saint-kitts-and-nevis-secures-2030-wind-down-of-its-citizenship-by-investment-programme/)与[政府新闻处公布的过渡安排](https://sknis.gov.kn/2026/11/26/prime-minister-drews-diplomatic-engagement-secures-over-three-years-for-responsible-cbi-transition/)。未核清的捐款分档、家属面试范围、圣卢西亚费用、阿联酋保险例外和美国领事程序锁龄等未作为可用结论。
 
-1. 打开原文定位到对应条款、表格或问答，复核短引和译义。部分美国移民局、美国国务院手册、日本和葡萄牙页面本次通过官方站点的检索索引核对，发布前应打开原文复查。无法看到条文、存在来源冲突或缺少适用条件时保留草稿。
-2. 来源未注明发布日期时留空。`effective_on` 仅记录官方明示的生效日，适用起日不得早于该日。只有当前规则、无法确认起始日期时，以核验日作为保守的适用起点，不据此推断法律生效日。有效区间含起日、不含止日。早期排期和过渡规则仅供对应事件日期使用。
-3. **2026 年 12 月 29 日前**先复核 `us-eb5-capital-2022`、`us-eb5-capital-indexation`、`us-eb5-bulletin-2026-12`、`sg-ep-salary-2027`。第二条记录法定调整机制，预留复核时间，不预估 2027 年金额。每月排期使用对应月份的新资料。
-4. **2027 年 1 月 4 日前**复核港大两年制建筑学硕士招生说明。其余 115 条在 **2027 年 1 月 19 日前**复核。到复核日即停止匹配，遇到官方提前修订须及时撤回或更新。核验后重新保存、审核及发布，不能只把复核日后移。新旧规则需同时回溯时按事件划分互不重叠的区间。
+## 自动采集实测
+
+2026 年 12 月 20 日至 21 日本机使用清单实际采集。每个资源须完整提取正文，且全部短引在指定位置唯一命中，才计入下表。每条政策的所有来源均达到该条件才算完整。累计结果包含本轮 24 小时内的有效快照，不代表单次联网成功率。
+
+| 核验阶段 | 可建立基线的资源 | 依据完整的政策 |
+| --- | --- | --- |
+| 首轮严格检查 | 78/94 | 91/113 |
+| 重试后新增 4 个资源 | 82/94 | 95/113 |
+| 合并本轮 24 小时内另 6 个已成功采集的资源 | 88/94 | 104/113 |
+
+累计有 153/165 处短引可唯一定位，包括[瓦努阿图第 67 号命令所附政府公报](https://parliament.gov.vu/bills-laws/archive/3400/file#page=4)第 4 页。下表 6 个资源仍需人工核对，采集环境复核成功前保持未检查状态。原文基线只算一次成功检查，连续监测与到期复核另行判断。
+
+| 资料 | 本次自动采集情况 | 人工核对位置 |
+| --- | --- | --- |
+| 美国国务院签证公告 3 份 | 返还 HTTP 403 | [10 月](https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-october-2026.html)、[11 月](https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-november-2026.html)、[12 月](https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html)表 A 的中国大陆出生栏及日期说明 |
+| 巴拿马第 17 号行政令 | 已取得扫描版 PDF，仅能提取页眉，正文短引未命中 | [官方公报第 30613 号](https://www.gacetaoficial.gob.pa/storage/gacetas/2026/09/30613/105241.pdf#page=5)第 5、12、13、15 页，由官方文件索引逐页核对 |
+| 泰国精英签证 | 整份 PDF 有解码缺失，拒绝用作基线 | [也拉府移民办公室手册](https://www.yalaimmigration.go.th/detail/doc_download/a_040324_142105.pdf#page=64)第 64 页的 SE 和 PE 两行 |
+| 新加坡家族办公室 | 采集器取得维护页 | [金管局说明](https://www.mas.gov.sg/schemes-and-initiatives/fund-tax-incentive-scheme-for-family-offices)的 13O、13OA 指定投资要求 |
+
+## 预览和采集
+
+在仓库根目录离线查看。脚本不连接数据库或后台，不接受写入参数。`--key` 支持重复使用，仅筛选预览。来源清单供运维审阅，不自动启用。
+
+```powershell
+node scripts/import-policy-seeds.mjs
+node scripts/import-policy-seeds.mjs --key hk-ttps-extension
+node scripts/import-policy-seeds.mjs --sources
+node --test scripts/test-policy-seeds.mjs
+```
+
+逐条核准后将允许访问的完整资源地址配置在 `AI_POLICY_SOURCE_URLS`，按空白分隔。需要采集时从 `backend/` 运行。临时文件必须是尚不存在的路径，存放在仓库之外，限制访问并在核对完毕后清理。不要把正文快照放入版本库。
+
+```powershell
+$snapshots = Join-Path $env:TEMP ("policy-" + [guid]::NewGuid() + ".jsonl")
+go run ./cmd/policy-probe -retry -snapshots $snapshots
+go run ./cmd/policy-rebuild -snapshots $snapshots
+```
+
+采集未全部成功时会返回非零状态。逐项复核失败和缺引情况，完整的成功记录可单独审阅。重建命令默认离线，仅核对清单、可选快照及确认摘要。可省略 `-snapshots`，此时所有来源均从未检查状态开始。提供快照时，要求来自清单资源、HTTP 200、24 小时内取得完整正文、内容摘要一致且覆盖该来源的所有短引。PDF 须匹配实际物理页。重复短引保留待确认状态。含模糊引文、无快照、抓取失败或缺引的来源均不作为已确认基线。
+
+## 低频监测
+
+离线采集和重建预览读取命令环境中的授权地址。实际执行重建时，清单中每个资源的授权状态须与后台一致，否则回滚并要求重新预览。自动检查须在「网站设置 → AI 政策监测」开启定时监测，且来源已启用、地址仍在授权范围。重建默认每 7 天检查一次，可按来源调整为 24 至 720 小时。首次自动检查按资源地址错峰，未检查的资源分散在首日，已有快照的资源分散在采集后第 24 至 168 小时。服务重启沿用数据库计划。自动任务全局每 5 分钟最多领取一个资源。403、404 等待下个周期，其他失败按 24、48、96 小时逐级延长，最长不超过该来源的检查周期。
+
+重建不会改变监测和模型开关。已核基线原文未变且引文定位完整时，系统可直接记录核验。新材料与变化进入提取和独立核对，遇到冲突或连续失败才提示处理。[自动维护](../policy-knowledge.md)和每日自动模型请求上限在网站设置中调整。首次修改并保存监测配置前，沿用 `AI_POLICY_AUTO_REVIEW` 和 `AI_POLICY_MODEL_DAILY_LIMIT`。
+
+## 显式执行一次替换
+
+**本操作会永久删除目标库原有政策、版本、草稿、事件、监测来源、检查、链接、待补问题与复核记录。** 启动服务和执行迁移均不触发重建。仅在计划切换时执行，先停止政策编辑、采用及监测写入。日常维护在后台逐项审核发布。
+
+1. 在 `backend/` 明确配置并核对 `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`，注意项目会读取本目录或上级的 `.env`。先运行 `go run ./cmd/server migrate --check` 核实迁移。演练必须使用[独立测试库](../../database-testing.md)。
+2. 逐项审核清单、来源出处与原文快照。在相同配置下先离线预览，审核人须为真实在用账号，角色有效且同时具备 `ai:policy`、`ai:policy-publish` 和 `ai:manage`。命令中的审核人同时记为编辑、发布人与来源负责人。
+3. 将下例占位值替换为实际目标库名、审核人编号和预览给出的完整摘要。选择不带快照时，预览和执行都省略对应参数。清单、快照或监测授权变化后须重新审核摘要。
+
+```powershell
+go run ./cmd/policy-rebuild -apply -database "<目标库名>" -reviewer "<审核人ID>" -confirm "<确认摘要>" -snapshots $snapshots
+```
+
+重建在一个串行化事务中完成。失败时整体回滚。每条新记录使用新的自增 ID 并登记版本 1 和重建事件，政策内的 URL 按资源关联来源。未核准地址保持停用。曾使用旧政策的文章仅留下待复核标记，文章本身不变。重建完成后再次执行会被拒绝。切换后检查后台的政策列表、版本、来源覆盖、待复核文章，并核对监测配置和调度状态。
+
+## 清单维护与测试
+
+维护清单时核对每条短引、适用区间、证据和复核日期。更新 `current.json` 后，按 UTF-8 无 BOM、LF 换行计算 SHA-256，并更新[校验代码](../../../backend/internal/service/policy_seeds.go)中的 `policySeedSHA256`。目录可用 `node scripts/import-policy-seeds.mjs --catalog` 生成。仓库只维护一份有效清单。
+
+[结构和审核流程测试](../../../backend/internal/service/policy_seeds_test.go)及[独立库重建测试](../../../backend/internal/service/policy_rebuild_mysql_test.go)覆盖编号、日期、权限、冲突、回滚、旧凭证失效、待复核和再执行保护。
+
+另可在仓库根目录把 `POLICY_TEST_SNAPSHOTS` 设为已审核 JSONL 的绝对路径，再运行 `node scripts/test-mysql.mjs 8.4`。[整库验收](../../../backend/internal/service/policy_library_acceptance_test.go)在独立测试库事务中回放清单与快照，核对后台和写作标题检索、来源基线、首次检查时间分布及复核汇总，最后回滚。未设置该变量时跳过此项。
 
 ## 新增官方主机核验
 
-首批在[服务端来源校验](../../../backend/internal/service/policy_validation.go)中新增下列 10 个完整主机名。只接受 HTTPS，不连带放行子域名。浸大和港大只允许[补充资料](v14-hk.json)中的两个精确页面。表内其他链接用于确认机构身份，未因此增加信任范围。认可来源仍须逐条核对政策原文、权限范围和日期。
+[服务端来源校验](../../../backend/internal/service/policy_validation.go)只认可下列十个完整主机名，不扩大到下级域名。浸大、港大仅允许已核准的具体页面。展示来源和允许服务端联网是两项独立校验，机构身份核对链接不会自动加入抓取范围。
 
 | 主机 | 机构与核验依据 |
 | --- | --- |
@@ -54,38 +95,3 @@
 | `cip.gov.ag` | [安提瓜和巴布达政府财政部目录](https://ab.gov.ag/detail_template.php?page=government_info%2Fmin_finance)的投资入籍部门链接转到[该部门站点](https://cip.gov.ag/)。 |
 | `parliament.gov.vu` | [瓦努阿图教育部资料第 54 页](https://moet.gov.vu/docs/conference-papers/Key%20Findings%20of%202013%20Annual%20Statistical%20Digest_2014.pdf#page=54)列明议会网站，另见[各国议会联盟](https://data.ipu.org/parliament/vu/VU-LC01/)。 |
 | `cip.gov.st` | [圣多美和普林西比国家信息机构 INIC](https://inic.gov.st/)明确管理政府域及其子域，[项目主管机关介绍](https://cip.gov.st/about)列明 CIU 的政府职权。依据两者认定。未找到另一份单独列出该完整主机名的政府目录，发布前重点复核。 |
-
-## 预览与导入
-
-在项目根目录执行。默认仅读文件，未指定 `--apply` 不访问后台。
-
-```powershell
-node scripts/import-policy-seeds.mjs
-node scripts/import-policy-seeds.mjs --key hk-asmtp-job --key hk-ttps-extension
-node --test scripts/test-policy-seeds.mjs
-```
-
-如只预览香港补充资料，按模板编号筛选。
-
-```powershell
-$batch = Get-Content -LiteralPath docs/plans/policy-seeds/v14-hk.json -Encoding UTF8 -Raw | ConvertFrom-Json
-$arguments = foreach ($row in $batch) { '--key'; $row.policy_key }
-node scripts/import-policy-seeds.mjs @arguments
-```
-
-写入前确认目标后台已部署相应校验。使用具备 `ai:policy` 权限的后台用户，在当前进程安全提供短期登录凭据 `POLICY_ADMIN_TOKEN`，不要使用 Sub2API 的 Token 或将凭据写进仓库、命令和日志。下例域名仅作占位，地址只含协议、主机和可选端口。HTTP 会明文传输凭据和资料。
-
-```powershell
-node scripts/import-policy-seeds.mjs --origin https://admin.example.com --key hk-asmtp-job --apply
-```
-
-- 去掉 `--key` 会选中全部条目。任一选中条目已到复核日或核验日在未来时，整批拒绝写入。可单独选择已核验的编号。
-- [导入脚本](../../../scripts/import-policy-seeds.mjs)逐条查重，仅创建新草稿。已有相同编号的任意状态均跳过，包括已撤回的条目。既有资料需在后台按版本更新。
-- 遇错停止，先前成功创建的草稿仍保留。检查失败编号和后台状态，确认后可重跑。导入不自动送审、发布、改写官网或调用模型。
-- 后台按「系统设置 → AI 政策知识库」逐条审阅，核对后送审。发布人还须具备 `ai:policy-publish` 权限。编辑时选对事项和事件日期，证据不足时保留原文并交由人工判断。
-
-## 回归检查
-
-[服务层测试](../../../backend/internal/service/policy_seeds_test.go)先校验草稿结构、编号、证据、日期和同一适用范围的冲突，再在[独立测试库](../../database-testing.md)内演练创建、重复提交、送审、发布和匹配，最后回滚。禁止用业务库运行集成测试。
-
-匹配测试使用指定的事项和事件日期。通过测试只能说明检索和匹配符合预期，不能保证文章中的事实已经全部核实。

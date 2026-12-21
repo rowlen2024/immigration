@@ -117,6 +117,9 @@ func (t *writingTask) view() dto.WritingTask {
 	}
 	out.Checks, out.Changes, out.Coverage, out.SEO = w.checks, w.changes, w.coverage, w.seo
 	out.Issues = append(slices.Clone(w.gaps), w.issues...)
+	if w.coverage == nil {
+		out.Issues = append(out.Issues, w.questionDiagnostics(false)...)
+	}
 	out.Evidence = w.evidence()
 	return out
 }
@@ -319,6 +322,10 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 			err = aiConflict
 		}
 		return empty, err
+	}
+	// 仅在最终复核仍缺证、且账号和任务状态重新通过校验后记一次。
+	if callErr == nil && f.state == "needs_review" && step.part == w.in.PartCount && (step.stage == "review" || step.stage == "recheck") {
+		w.queuePolicyResearch(s.repo.Policies.ForRequest(ctx))
 	}
 	t.flow, t.work = f, w
 	t.touch()

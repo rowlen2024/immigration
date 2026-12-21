@@ -24,6 +24,7 @@
         <strong>{{ item.title }}</strong>
         <small>{{ names[item.status] }} · {{ item.event_date || item.updated_at?.slice(0,10) }}</small>
         <p>{{ item.reason }}</p>
+        <p v-if="item.suggestion" class="suggestion">{{ item.suggestion }}</p>
       </div>
     </article>
     <el-pagination v-if="total > 20" :current-page="page" :page-size="20" :total="total" layout="prev, pager, next" @current-change="load" />
@@ -37,7 +38,7 @@ const props = defineProps<{ rows: AuditRow[]; scanned: boolean; busy: boolean; f
 const emit = defineEmits<{ scan: []; prepare: [rows: AuditRow[]] }>();
 const api = useApi();
 const names = { review: '依据待核', revise: '需要修订', untracked: '尚未建立引用' };
-interface Review { page_id: number; title: string; reason: string; status: keyof typeof names; event_date?: string; updated_at: string }
+interface Review { page_id: number; title: string; reason: string; suggestion?: string; status: keyof typeof names; event_date?: string; updated_at: string }
 const status = ref('');
 const page = ref(1);
 const total = ref(0);
@@ -89,6 +90,7 @@ onBeforeUnmount(() => request?.abort());
 article { padding: 16px 0; border-top: 1px solid #e3e8ef; }
 p, small { color: #586c80; line-height: 1.65; font-size: 14px; overflow-wrap: anywhere; }
 article p { margin: 4px 0 0; }
+.suggestion { border-left: 3px solid var(--color-border-light); padding-left: 12px; white-space: pre-line; }
 small { display: block; font-size: 13px; }
 strong { overflow-wrap: anywhere; }
 </style>

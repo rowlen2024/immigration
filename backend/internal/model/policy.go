@@ -42,6 +42,11 @@ type PolicyVersion struct {
 	ReviewerID   uint64
 	PublishedAt  time.Time
 	Supersedes   uint64
+
+	// 只在读取时计算，不写回发布快照。
+	Blocked        bool `gorm:"->"`
+	SystemVerified bool `gorm:"->"`
+	Replaced       bool `gorm:"->"`
 }
 
 func (PolicyVersion) TableName() string { return "ai_policy_versions" }

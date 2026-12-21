@@ -17,7 +17,8 @@ func TestWritingHintUsesCurrentVerifiedCatalogueOnly(t *testing.T) {
 	w := exampleReviewWork()
 	w.in.Subject = "甲区春山计划学员可以携带乐器吗"
 	w.scopes = []repository.WritingScope{row}
-	w.searchHints = writingCurrentHints(w.scopes, []repository.VersionState{v}, day)
+	w.indexWritingVersions([]repository.VersionState{v}, day)
+	row.Version = 1
 	shown, automatic := w.selectWritingScopes(w.scopes, false)
 	if len(shown) != 1 || len(automatic) != 0 || w.searchHints[row].title != r.Title {
 		t.Fatalf("标题只能用于候选排序，目录 %+v，自动 %+v", shown, automatic)
@@ -36,7 +37,7 @@ func TestWritingHintUsesCurrentVerifiedCatalogueOnly(t *testing.T) {
 	conflict.PolicyID, conflict.Snapshot.Conclusion = 8, "禁止携带乐器。"
 	stale.Topic = "其他"
 	for _, vs := range [][]repository.VersionState{nil, {withdrawn}, {replaced}, {overdue}, {stale}, {v, conflict}} {
-		w.searchHints = writingCurrentHints(w.scopes, vs, day)
+		w.indexWritingVersions(vs, day)
 		if len(w.searchHints) != 0 || len(w.rankScopes(w.scopes)) > 0 {
 			t.Errorf("无效版本进入了标题检索 %+v", w.searchHints)
 		}

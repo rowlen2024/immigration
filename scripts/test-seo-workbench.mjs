@@ -49,7 +49,7 @@ async function open(permissions = perms, width = 1370) {
     test.requests.push(api)
     const ok = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
     if (req.method() === 'GET') {
-      if (api === 'admin/ai-writing/reviews') return ok({ items: [{ page_id: 1, title: pages[0].title, status: 'revise', reason: '依据已变化' }], total: 1 })
+      if (api === 'admin/ai-writing/reviews') return ok({ items: [{ page_id: 1, title: pages[0].title, status: 'revise', reason: '依据已变化', suggestion: '按新公告更新文章中的材料清单' }], total: 1 })
       if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: 'base', updated_at: pages[0].updated_at })
       if (api === 'admin/me/permissions') return ok({ permissions: test.permissions })
       if (api === 'site-config') return ok({ site_name: '演示站点', seo_description: '站点描述', canonical_base: 'https://example.org' })
@@ -149,6 +149,7 @@ async function writingBatch() {
   const {p, tab, button} = t
   await tab('待复查文章')
   await p.getByText('依据已变化').waitFor()
+  await p.getByText('按新公告更新文章中的材料清单').waitFor()
   await p.locator('.reviews article .el-checkbox').first().click()
   await button('预览全文优化（1）').click()
   await button('确认生成 1 条').waitFor()

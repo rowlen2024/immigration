@@ -55,12 +55,14 @@ func policyVersion(v repository.VersionState, today string) dto.PolicyHistory {
 	switch {
 	case v.Withdrawn:
 		state = "withdrawn"
+	case !policyApproved(v.PolicyVersion):
+		state = "expired"
+	case policyArchived(v.PolicyVersion, today):
+		state = "historical"
 	case v.ReviewDueAt <= today:
 		state = "expired"
 	case v.ValidFrom > today:
 		state = "future"
-	case v.Replaced || v.ValidUntil != "" && v.ValidUntil <= today:
-		state = "historical"
 	}
 	return dto.PolicyHistory{Version: v.Version, Title: v.Snapshot.Title, State: state, EditorID: v.EditorID, ReviewerID: v.ReviewerID, PublishedAt: v.PublishedAt, Supersedes: v.Supersedes}
 }
@@ -76,7 +78,7 @@ func (s *PolicyService) List(ctx context.Context, q dto.PolicyQuery) (dto.Policy
 	}
 	out.Total = total
 	for _, row := range rows {
-		out.Items = append(out.Items, dto.PolicySummary{PolicyItem: policyItem(row.Policy), Authority: row.Authority, ValidFrom: row.ValidFrom, ValidUntil: row.ValidUntil, CheckedAt: row.CheckedAt})
+		out.Items = append(out.Items, dto.PolicySummary{PolicyItem: policyItem(row.Policy), Blocked: row.Blocked, Authority: row.Authority, ValidFrom: row.ValidFrom, ValidUntil: row.ValidUntil, CheckedAt: row.CheckedAt})
 	}
 	return out, nil
 }

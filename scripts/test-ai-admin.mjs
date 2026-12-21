@@ -86,10 +86,13 @@ async function scenario(path, permissions, options = {}) {
     const respond = (data, total) => route.fulfill({ json: {
       code: 200, data, ...(total ? { pagination: { page: 1, per_page: 20, total } } : {}),
     } })
-    const fail = status => route.fulfill({ status, json: { code: status, message: '操作失败' } })
+    const fail = (status, message = '操作失败') => route.fulfill({ status, json: { code: status, message } })
     if (api === 'me/permissions') return respond({ permissions })
     calls.push({ api, method, body, query: Object.fromEntries(searchParams) })
     if (options.policy && api.startsWith('ai-policies')) return options.policy({ api, method, body, respond, fail })
+    if (options.site && (api === 'site-config' || api === 'ai-writing/knowledge/settings')) {
+      return options.site({ api, method, body, respond, fail })
+    }
     if (api === 'permissions') return respond(catalog)
     if (api === 'roles') return respond([role])
     if (api === 'users') return respond([user], 1)

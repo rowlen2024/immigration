@@ -1,9 +1,10 @@
 <template>
   <div>
-    <AdminPageHeader title="AI 政策知识库" description="按适用对象与时间维护政策依据。发布只影响后续核验，不修改线上文章。">
+    <AdminPageHeader title="AI 政策知识库" description="按官方原文维护写作依据。政策更新后可查看受影响的文章，线上内容不会自动修改。">
       <template #actions>
+        <el-button v-if="allowed" type="primary" :disabled="busy" @click="knowledgeOpen = true">知识库监控</el-button>
         <el-button v-if="allowed" :disabled="busy" @click="sourcesOpen = true">监测来源</el-button>
-        <el-button v-if="allowed" type="primary" :disabled="busy" @click="create">新增政策</el-button>
+        <el-button v-if="allowed" :disabled="busy" @click="create">新增政策</el-button>
       </template>
     </AdminPageHeader>
     <AdminEmptyState v-if="!loaded" title="正在核对权限" action-label="重新检查" @action="loadPermissions" />
@@ -40,6 +41,7 @@
           <el-table-column label="工作状态" min-width="132">
             <template #default="{row}">
               <span :class="['status-pill', row.state === 'published' ? 'published' : row.state === 'review' ? 'warning' : 'draft']">{{ policyStates[row.state] }}</span>
+              <div v-if="row.blocked" class="warn">暂停引用</div>
               <div class="admin-row-meta">{{ row.current_version ? '最近发布 v'+row.current_version : '尚未发布' }}</div>
             </template>
           </el-table-column>
@@ -57,7 +59,7 @@
           </el-table-column>
           <el-table-column label="最近编辑" min-width="154">
             <template #default="{row}">
-              用户 #{{ row.owner_id }}
+              {{ policyActor(row.owner_id) }}
               <div class="admin-row-meta">{{ formatDateTime(row.updated_at) }}</div>
             </template>
           </el-table-column>
@@ -72,11 +74,14 @@
         <el-pagination :current-page="page" :page-size="20" :total="total" layout="total, prev, pager, next" @update:current-page="list" />
       </div>
       <AiPolicySources v-if="sourcesOpen" @close="sourcesOpen = false" @select="startFromSource" />
+      <AiPolicyKnowledge v-if="knowledgeOpen" @close="knowledgeOpen=false; list()"
+        @policy="id=>{knowledgeOpen=false; load(id)}" @sources="knowledgeOpen=false; sourcesOpen=true"
+        @extract="source=>{knowledgeOpen=false; startFromSource(source)}" @proposal="openProposal" />
       <el-drawer v-model="open" size="min(900px, 100%)" :title="detail?.title || '新增政策'" :before-close="close" destroy-on-close>
         <div class="row" v-if="detail">
           <span class="status-pill draft">{{ policyStates[detail.state] }}</span>
           <span v-if="detail.current">最近发布 v{{ detail.current.version }} · {{ validityStates[detail.current.state] }}</span>
-          <small>修订 {{ detail.draft_revision }} · 编辑人 #{{ detail.owner_id }}</small>
+          <small>修订 {{ detail.draft_revision }} · 编辑人 {{ policyActor(detail.owner_id) }}</small>
         </div>
         <p v-if="dirty" class="hint">有未保存修改，保存前不会影响团队草稿。</p>
         <p v-if="conflict" class="warn" role="alert">
@@ -90,7 +95,7 @@
               <el-button :disabled="busy || conflict" type="primary" plain @click="extractOpen = true">从材料提取草稿</el-button>
               <span class="hint">选择已检查的来源或粘贴脱敏原文，预览后再填入表单。</span>
             </div>
-            <AiPolicyExtract v-if="extractOpen" :current="rule" :source="initialSource" @close="endExtract" @apply="applyProposal" />
+            <AiPolicyExtract v-if="extractOpen" :current="rule" :source="initialSource" :source-index="sourceIndex" @close="endExtract" @apply="applyProposal" />
             <AiPolicyFields v-model="rule" v-model:code="code" :locked="!!detail" :disabled="busy || conflict" />
           </el-tab-pane>
           <el-tab-pane v-if="detail" label="核对与发布" name="review">
@@ -118,7 +123,7 @@
               <el-table-column label="版本" min-width="132">
                 <template #default="{row}">v{{ row.version }} · {{ validityStates[row.state] }}</template>
               </el-table-column>
-              <el-table-column label="发布人" width="88"><template #default="{row}">#{{ row.reviewer_id }}</template></el-table-column>
+              <el-table-column label="发布人" width="88"><template #default="{row}">{{ policyActor(row.reviewer_id) }}</template></el-table-column>
               <el-table-column label="发布时间" min-width="158"><template #default="{row}">{{ formatDateTime(row.published_at) }}</template></el-table-column>
               <el-table-column label="操作" width="90" fixed="right">
                 <template #default="{row}"><el-button type="primary" link :disabled="busy" @click="version(row.version)">看详情</el-button></template>
@@ -137,8 +142,8 @@
           </el-tab-pane>
           <el-tab-pane v-if="detail" label="操作记录" name="events">
             <p class="hint">最近 30 次操作</p>
-            <div v-for="event of detail.events" :key="event.draft_revision" class="event">
-              <strong>{{ policyActions[event.action] }} · #{{ event.actor_id }}</strong>
+            <div v-for="(event,index) of detail.events" :key="index" class="event">
+              <strong>{{ policyActions[event.action] || event.action }} · {{ policyActor(event.actor_id) }}</strong>
               <small>{{ formatDateTime(event.event_at) }} · 修订 {{ event.draft_revision }} {{ event.version ? '· v' + event.version : '' }}</small>
               <div>{{ event.reason }}</div>
             </div>
@@ -174,11 +179,12 @@
 import AiPolicyFields from '~/components/admin/AiPolicyFields.vue';
 import AiPolicySnapshot from '~/components/admin/AiPolicySnapshot.vue';
 import AiPolicySources from '~/components/admin/AiPolicySources.vue';
+import AiPolicyKnowledge from '~/components/admin/AiPolicyKnowledge.vue';
 import AiPolicyExtract from '~/components/admin/AiPolicyExtract.vue';
 import AiPolicyImpact from '~/components/admin/AiPolicyImpact.vue';
 import { formatDateTime } from '~/utils/date';
 import {
-  policyActions, policyStates, validityStates, newPolicyRule, policyDateAfter,
+  policyActions, policyActor, policyStates, validityStates, newPolicyRule, policyDateAfter,
   type PolicyDetail, type PolicySummary, type PolicyHistory, type PolicyRule, type PolicySourceRecord,
 } from '~/utils/ai-policies';
 
@@ -194,8 +200,10 @@ const more = ref(false);
 const busy = ref(false);
 const open = ref(false);
 const sourcesOpen = ref(false);
+const knowledgeOpen = ref(false);
 const extractOpen = ref(false);
-const initialSource = ref<PolicySourceRecord>();
+const initialSource = ref<Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>>();
+const sourceIndex = ref<number>();
 const tab = ref('edit');
 const detail = ref<PolicyDetail>();
 const code = ref('');
@@ -259,14 +267,27 @@ function show(data?:PolicyDetail) {
 function create() {
   if (!busy.value && allowed.value) show();
 }
-function startFromSource(source:PolicySourceRecord) {
+function startFromSource(source:Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>) {
   if (busy.value || !allowed.value) return;
   sourcesOpen.value=false;
   show();
   initialSource.value=source;
   extractOpen.value=true;
 }
+async function openProposal(id:number,version:number,revision:number,index:number,source:Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>){
+  knowledgeOpen.value=false;
+  await load(id);
+  if(!open.value || detail.value?.id!==id || tab.value!=='edit')return;
+  if(detail.value.current_version!==version || detail.value.draft_revision!==revision || rule.value.sources[index]?.url!==source.url){
+    notify.error(null,'政策版本或来源已变化，请刷新知识库监控并核对原文。');
+    return;
+  }
+  sourceIndex.value=index;
+  initialSource.value=source;
+  extractOpen.value=true;
+}
 function endExtract() {
+  sourceIndex.value=undefined;
   initialSource.value=undefined;
   extractOpen.value=false;
 }
@@ -302,6 +323,7 @@ watch(allowed,value => {
     serial++;
     busy.value=false;
     sourcesOpen.value=false;
+    knowledgeOpen.value=false;
     endExtract();
     rows.value=[];
     detail.value=undefined;

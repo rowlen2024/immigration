@@ -9,6 +9,19 @@ export interface PolicySource {
 }
 
 export interface PolicySourceRecord {
+  directory?: boolean;
+  intake?: boolean;
+  intake_state?: string;
+  intake_reason?: string;
+  attempts?: number;
+  next_attempt_at?: string | null;
+  confirmed?: boolean;
+  pending?: boolean;
+  success_count?: number;
+  failure_count?: number;
+  last_error?: string;
+  confirmed_at?: string;
+  parent_id?: number;
   id: number;
   title: string;
   url: string;
@@ -31,6 +44,7 @@ export interface PolicyPageReview {
   page_type: string;
   status: 'review' | 'revise' | 'historical' | 'unchanged' | 'untracked';
   reason: string;
+  suggestion?: string;
   event_date?: string;
   version?: number;
   updated_at: string;
@@ -102,6 +116,7 @@ export interface PolicyDetail extends PolicyItem {
 }
 
 export interface PolicySummary extends PolicyItem {
+  blocked?: boolean;
   authority: string;
   valid_from: string;
   valid_until: string;
@@ -111,13 +126,23 @@ export interface PolicySummary extends PolicyItem {
 export const policyStates: Record<string, string> = {
   draft: '编辑中', review: '待审核', published: '已发布', withdrawn: '已撤回', empty: '无草稿',
 };
+export const maintenanceStates: Record<string, string> = {
+  normal: '正常维护', updated: '近期更新', attention: '待处理异常', retrying: '重试中',
+  future: '待生效', historical: '历史', paused: '已暂停', waiting: '等待处理',
+  published: '已发布', linked: '已有相关政策', irrelevant: '无需入库',
+};
 export const validityStates: Record<string, string> = {
   active: '适用中', expired: '待复核', future: '待生效', historical: '历史版本', withdrawn: '已撤回',
 };
 export const policyActions: Record<string, string> = {
+  rebuild: '审核并重建', verify: '复核依据', auto_verify: '自动核验', auto_update: '自动更新',
+  auto_create: '自动建档', auto_pause: '暂停自动维护', auto_resume: '恢复自动维护', auto_block: '暂停引用',
   create: '创建', save: '保存草稿', discard: '丢弃草稿', submit: '提交审核', return: '退回',
   publish: '发布', withdraw: '撤回版本', rollback: '恢复为草稿',
 };
+export function policyActor(id: number) {
+  return id === 0 ? '系统' : '#' + id;
+}
 export const scopeLabels = [
   ['jurisdiction', '地区', '例如香港', 40],
   ['program', '计划', '例如进修', 80],

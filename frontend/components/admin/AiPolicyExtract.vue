@@ -21,7 +21,8 @@
       <div v-if="chosen" class="selected">
         <strong>{{ chosen.title }} · 修订 {{ chosen.revision }}</strong>
         <p class="hint">{{ chosen.url }}</p>
-        <p>将发送来源最近一次成功检查的正文，最多 12,000 字，不发送链接。</p>
+        <p>从最近一次成功的快照提取连续安全段落，最多 12,000 字。长文建议粘贴一段原文定位，避免选错章节。</p>
+        <el-input v-model="anchor" maxlength="280" aria-label="原文定位词" placeholder="可选，输入原文中的完整短语或小节标题" />
       </div>
       <el-input v-else v-model="material" type="textarea" :rows="7" maxlength="12000" show-word-limit
         aria-label="脱敏原文" placeholder="粘贴公开原文，保留条文小节与日期" />
@@ -43,11 +44,12 @@ import AiPolicySnapshot from '~/components/admin/AiPolicySnapshot.vue';
 import AiPolicySources from '~/components/admin/AiPolicySources.vue';
 import { scopeLabels,type PolicySourceRecord,type PolicyRule } from '~/utils/ai-policies';
 
-const props=defineProps<{current:PolicyRule;source?:PolicySourceRecord}>();
+const props=defineProps<{current:PolicyRule;source?:Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>;sourceIndex?:number}>();
 const emit=defineEmits<{close:[];apply:[draft:PolicyRule]}>();
 const {jurisdiction,program,topic,subject_type,event_type}=props.current;
 const scope=ref({jurisdiction,program,topic,subject_type,event_type});
 const material=ref('');
+const anchor=ref('');
 const chosen=ref(props.source);
 const picker=ref(false);
 const busy=ref(false);
@@ -57,7 +59,7 @@ const notify=useNotify();
 const {loadPermissions,hasPermission}=usePermissions();
 const valid=computed(()=>scopeLabels.every(([key])=>scope.value[key].trim()) && (chosen.value || material.value.trim()));
 function close(){ if(!busy.value)emit('close'); }
-function choose(row:PolicySourceRecord){ chosen.value=row;picker.value=false; }
+function choose(row:PolicySourceRecord){ chosen.value=row;anchor.value='';picker.value=false; }
 async function extract() {
   if(busy.value||!valid.value||!hasPermission('ai:policy'))return;
   busy.value=true;
@@ -67,7 +69,7 @@ async function extract() {
       method:'POST',retry:0,timeout:135000,
       body:{
         scope:Object.fromEntries(Object.entries(scope.value).map(([k,v])=>[k,v.trim()])),budget:1,
-        ...(selected?{source_id:selected.id,source_revision:selected.revision}:{material:material.value.trim()}),
+        ...(selected?{source_id:selected.id,source_revision:selected.revision,...(anchor.value.trim()?{anchor:anchor.value.trim()}:{})}:{material:material.value.trim()}),
       },
     });
     if(hasPermission('ai:policy'))proposal.value=data;
@@ -81,8 +83,16 @@ async function apply(){
   if(busy.value||!proposal.value)return;
   busy.value=true;
   try{
-    const ok=await notify.confirm('替换当前表单中的政策内容和来源，保留政策编号。保存前不会改变团队草稿。继续？').then(()=>true,()=>false);
-    if(ok && hasPermission('ai:policy'))emit('apply',{...proposal.value.draft,effective_on:proposal.value.draft.effective_on??''});
+    const draft=proposal.value.draft;
+    const sources=[...draft.sources];
+    for(const [index,previous] of props.current.sources.entries()){
+      if(index===props.sourceIndex && chosen.value?.id===props.source?.id && previous.url===props.source?.url)continue;
+      if(!Object.values(previous).some(Boolean))continue;
+      if(!sources.some(s=>s.url===previous.url && s.section===previous.section && s.quote===previous.quote))sources.push(previous);
+    }
+    if(sources.length>3){notify.error(null,'合并后超过三项来源，请先在草稿中整理证据。');return;}
+    const ok=await notify.confirm('填入建议稿并保留已有的其他证据，请逐一核对适用范围。保存前不会改变团队草稿。继续？').then(()=>true,()=>false);
+    if(ok && hasPermission('ai:policy'))emit('apply',{...draft,sources,effective_on:draft.effective_on??''});
   } finally{busy.value=false;}
 }
 </script>

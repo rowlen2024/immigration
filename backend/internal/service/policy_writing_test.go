@@ -142,8 +142,8 @@ func TestWritingPolicyImpact(t *testing.T) {
 	test := func(want string, rows ...repository.VersionState) {
 		t.Helper()
 		set := writingPolicySet{versions: rows, complete: true}
-		status, why := writingPolicyImpact(ref, digest, "香港进修受养人就业条件", today, set)
-		if status != want || why == "" {
+		status, why, suggestion := writingPolicyImpact(ref, digest, "香港进修受养人就业条件", today, set)
+		if status != want || why == "" || (status == writingRevise) != (suggestion != "") {
 			t.Fatalf("want %s, got %s (%s)", want, status, why)
 		}
 	}

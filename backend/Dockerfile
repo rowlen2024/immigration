@@ -8,7 +8,7 @@ COPY . .
 RUN CGO_ENABLED=0 go build -tags nodynamic -ldflags="-s -w" -o server ./cmd/server
 
 FROM crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/alpine:3.21
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata poppler-utils && pdftotext -v
 WORKDIR /app
 COPY --from=builder /build/server .
 COPY database/migrations ./database/migrations

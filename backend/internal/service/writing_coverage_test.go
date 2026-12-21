@@ -61,21 +61,26 @@ func TestWritingCoverageFullText(t *testing.T) {
 }
 
 func TestWritingCoverageSeedCounterexamples(t *testing.T) {
-	keys := []string{"jp-business-manager-scale", "sg-ep-compass", "gr-property-standard", "ae-entrepreneur-golden-insurance"}
-	var count int
 	for _, row := range readPolicySeeds(t) {
-		if !slices.Contains(keys, row.Key) {
-			continue
-		}
-		count++
 		in := coverageSample(row.Draft.Counterexample)
 		in.Subject = row.Draft.Title
-		if out := checkWritingCoverage(in, contextReviews(in), nil); out.status != "missing_evidence" || !slices.Contains(out.unverified, "B1.S1") {
-			t.Errorf("漏放 %s %q: %+v", row.Key, row.Draft.Counterexample, out)
+		// 反例即使由模型标为支持、并附上同一资料的真实短引，仍须逐字匹配完整结论。
+		proof := policy.Check{ID: "K1V1", Version: 1, Conditions: row.Draft.Conditions, Exceptions: row.Draft.Exceptions, Conclusion: row.Draft.Conclusion, Sources: row.Draft.Sources}
+		if coverageSupported(coverageUnit{ref: "B1.S1", text: row.Draft.Counterexample}, row.Draft.Counterexample, []string{proof.ID}, []policy.Check{proof}) {
+			t.Errorf("反例冒用同一政策 %s", row.Key)
 		}
 	}
-	if count != len(keys) {
-		t.Fatalf("反例只验证了 %d 条", count)
+	// 模型误把具体断言归为普通经验的路径独立回放，不依赖某个批次的固定政策键。
+	for _, text := range []string{
+		"用两套普通住宅凑足门槛，或写成全希腊25万欧元即可购房申请。",
+		"仅凭公司注册资本或积分即可跳过准证薪资要求。",
+		"沿用500万日元门槛招揽所有新申请，或称雇员与资本金仅须二选一。",
+		"创业者获批后配偶无需购买保险。",
+	} {
+		in := coverageSample(text)
+		if out := checkWritingCoverage(in, contextReviews(in), nil); out.status != "missing_evidence" || !slices.Contains(out.unverified, "B1.S1") {
+			t.Errorf("漏放 %s: %+v", text, out)
+		}
 	}
 }
 

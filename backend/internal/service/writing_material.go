@@ -195,40 +195,47 @@ func (w *writingWork) article() string {
 // 起稿或修订产生的新事项需再查一次库。仅补充材料中明确出现、对象与
 // 事项均能消歧的当前范围。不能用模型自行发明的计划或历史日期扩大引用。
 func (w *writingWork) supplementProofs(repo *repository.PolicyRepo) error {
-	claims := policyTerms(w.title + "\n" + writingText(w.candidate))
-	scopes, err := repo.WritingScopes(claims)
-	if err != nil {
+	if err := w.loadWritingHints(repo); err != nil {
 		return err
 	}
-	scopes = slices.Clone(scopes)
-	for _, old := range w.scopes {
-		if !slices.Contains(scopes, old) {
-			scopes = append(scopes, old)
+	defer func() { w.searchHints = nil }()
+	original := w.searchWritingScopes(w.scopes, false)
+	for _, proof := range w.proofs {
+		if !slices.ContainsFunc(original.allowed[proof.ref], func(row repository.WritingScope) bool {
+			return row.PolicyID == proof.ref.Key && row.Version == proof.check.Version && row.Scope == policyScopeIndex(proof.scope)
+		}) {
+			return aiConflict
 		}
 	}
-	w.scopes = scopes
-	// 即使已有八份证据，也要保留新稿中的其他计划、地区和身份用于定位消歧。
-	if len(w.proofs) >= 8 {
-		return nil
-	}
-	_, eligible := w.selectWritingScopes(scopes, true)
-	var refs []writingReference
-	for _, scope := range eligible {
-		if len(refs)+len(w.proofs) >= 8 {
-			break
-		}
-		ref := writingReference{Key: scope.PolicyID}
-		if slices.Contains(refs, ref) || slices.ContainsFunc(w.proofs, func(p writingProof) bool { return p.ref.Key == ref.Key }) {
-			continue
-		}
-		refs = append(refs, ref)
-	}
-	additional, _, err := resolveWritingProofs(repo, refs, eligible, w.article())
+	w.questions = original.questions
+	w.overLimit = original.overLimit
+	draft := w.searchWritingScopes(w.scopes, true)
+	refs, eligible := original.addAutomatic(append(original.automatic, draft.automatic...), nil, nil, w.proofs)
+	additional, gaps, err := resolveWritingProofs(repo, refs, eligible, w.article())
 	if err != nil {
 		return err
 	}
 	w.proofs = append(slices.Clone(w.proofs), additional...)
+	w.gaps = slices.Clone(w.gaps)
+	for _, gap := range gaps {
+		w.gaps = appendDistinct(w.gaps, gap)
+	}
 	return nil
+}
+
+func (s writingSearch) addAutomatic(rows []repository.WritingScope, refs []writingReference, eligible []repository.WritingScope, proofs []writingProof) ([]writingReference, []repository.WritingScope) {
+	for _, row := range rows {
+		if len(proofs)+len(refs) >= 8 {
+			break
+		}
+		ref := writingReference{Key: row.PolicyID}
+		if !slices.Contains(s.allowed[ref], row) || slices.ContainsFunc(proofs, func(p writingProof) bool { return p.ref == ref }) || slices.Contains(refs, ref) {
+			continue
+		}
+		refs = append(refs, ref)
+		eligible = append(eligible, row)
+	}
+	return refs, eligible
 }
 
 func resolveWritingProofs(repo *repository.PolicyRepo, refs []writingReference, scopes []repository.WritingScope, text string) ([]writingProof, []string, error) {
@@ -258,8 +265,11 @@ func resolveWritingProofs(repo *repository.PolicyRepo, refs []writingReference, 
 			}
 			match := policy.MatchRequest{Scope: scope.Scope, Text: text, Historical: r.Historical, EventDate: r.EventDate}
 			v, result := writingPolicyMatch(writingPolicySet{versions, true}, match, today)
-			if v == nil || v.PolicyID != r.Key {
+			if v == nil || v.PolicyID != r.Key || scope.Version != 0 && v.Version != scope.Version {
 				reason = result.Reason
+				if v != nil {
+					reason = "所选政策键或版本与候选不一致，请重新检索。"
+				}
 				continue
 			}
 			if selected != nil {
@@ -281,7 +291,7 @@ func (w *writingWork) revalidate(repo *repository.PolicyRepo) error {
 		if err != nil {
 			return err
 		}
-		if len(cur) != 1 || factDigest(cur[0].check) != factDigest(p.check) {
+		if len(cur) != 1 || factDigest(policyEvidence(cur[0].check)) != factDigest(policyEvidence(p.check)) {
 			return aiConflict
 		}
 	}

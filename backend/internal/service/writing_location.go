@@ -21,29 +21,50 @@ type writingBinding struct {
 
 var writingEventDay = regexp.MustCompile(`[0-9]{4}-[0-9]{2}-[0-9]{2}`)
 
+// 同一事项可能分别以获批、提交等事件为准。明确的局部事件优先于总标题。
+func writingEventMatches(scope policy.Scope, alternatives []policy.Scope, title, local, claim string) bool {
+	here := writingTerm(local, scope.EventType) || writingTerm(claim, scope.EventType)
+	if scope.EventType != "" && scope.EventType != "当前" && !here && !writingTerm(title, scope.EventType) {
+		return false
+	}
+	for _, other := range alternatives {
+		if other.Program != scope.Program || other.Jurisdiction != scope.Jurisdiction || other.Topic != scope.Topic || other.SubjectType != scope.SubjectType ||
+			other.EventType == "" || other.EventType == "当前" || strings.Contains(scope.EventType, other.EventType) {
+			continue
+		}
+		if writingTerm(local, other.EventType) || !here && writingTerm(title, other.EventType) {
+			return false
+		}
+	}
+	return true
+}
+
 // 区分用作导航的多计划总标题和真正限定当前原句的最近标题。
 // 当章节或表头另指一项计划、地区、对象时，不可用全文命中消除歧义。
 func locationMatches(scope policy.Scope, otherScopes []policy.Scope, eventDate, title, local, claim string) bool {
 	if eventDate == "" && (writingTimeHint.MatchString(title) || writingTimeHint.MatchString(local)) {
 		return false
 	}
-	claimTerms := policyTerms(claim)
-	for _, dimension := range []func(policy.Scope) string{
+	claimTerms := writingTerms(claim)
+	if !writingEventMatches(scope, otherScopes, title, local, claimTerms) {
+		return false
+	}
+	for i, dimension := range []func(policy.Scope) string{
 		func(s policy.Scope) string { return s.Program },
 		func(s policy.Scope) string { return s.Jurisdiction },
 		func(s policy.Scope) string { return s.SubjectType },
 	} {
 		want := dimension(scope)
-		hasLocal := policy.ContainsTerm(local, want) || policy.ContainsTerm(claimTerms, want)
-		if !hasLocal && !policy.ContainsTerm(title, want) {
+		hasLocal := writingTerm(local, want) || writingTerm(claimTerms, want)
+		if !hasLocal && !writingTerm(title, want) {
 			return false
 		}
 		for _, alternative := range otherScopes {
 			other := dimension(alternative)
-			if other == "" || strings.Contains(want, other) {
+			if other == "" || strings.Contains(want, other) || i == 0 && other == scope.SubjectType || i == 2 && (other == scope.Topic || strings.Contains(scope.Program, other)) {
 				continue
 			}
-			if policy.ContainsTerm(local, other) || !hasLocal && policy.ContainsTerm(title, other) {
+			if writingTerm(local, other) || !hasLocal && writingTerm(title, other) {
 				return false
 			}
 		}
@@ -102,7 +123,7 @@ func (w *writingWork) bindingsByPosition(part int) map[string][]writingBinding {
 			}
 		}
 	}
-	title := policyTerms(w.title)
+	title := writingTerms(w.title)
 	for _, unit := range coverageUnits(w.body(part)) {
 		key, _, _ := strings.Cut(unit.ref, ".S")
 		loc := locations[key]
@@ -112,7 +133,7 @@ func (w *writingWork) bindingsByPosition(part int) map[string][]writingBinding {
 				continue
 			}
 			context := strings.TrimSpace(loc.heading + "\n" + loc.table)
-			if !locationMatches(policyScopeIndex(proof.scope), scopes, proof.ref.EventDate, title, policyTerms(context), claim) {
+			if !locationMatches(policyScopeIndex(proof.scope), scopes, proof.ref.EventDate, title, writingTerms(context), claim) {
 				continue
 			}
 			parts := []string{w.title}

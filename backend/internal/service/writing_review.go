@@ -10,8 +10,10 @@ import (
 )
 
 var (
-	answerTime        = regexp.MustCompile(`多久|多长时间|何时|什么时候|起算|截止|期限|有效期|生效日|等待时间|办理时间|审批时间|处理时间`)
+	answerTime        = regexp.MustCompile(`多久|多长时间|几(?:个?月|年|天|个?工作日)|何时|什么时候|起算|截止|期限|有效期|生效日|等待时间|办理时间|审批时间|处理时间`)
 	answerAmount      = regexp.MustCompile(`多少钱|费用|收费|金额|投资额|薪资|年薪|最低收入|资产要求|资金要求|资产门槛`)
+	answerOrder       = regexp.MustCompile(`哪个先|何者先|先看哪|先审哪|先后顺序|先后关系|先做哪`)
+	knownPremise      = regexp.MustCompile(`已(?:经)?(?:有|取得|具备|满足|符合)[^，。！？,!?]{0,16}(?:资格|条件)[，,]`)
 	answerEligibility = regexp.MustCompile(`资格|门槛|条件|能否|是否可以|可否|只要|只凭|仅凭|足够|符合|满足`)
 )
 
@@ -22,6 +24,7 @@ type writingNeed struct {
 }
 
 var writingNeeds = []writingNeed{
+	{answerOrder, regexp.MustCompile(`须先|应先|先行|首先|之后|后方|同时|并行|无先后|先.{1,20}再`), "请说明条件的先后顺序、是否同时满足及适用例外。"},
 	{answerTime, regexp.MustCompile(`起算|截止|当日|即日|即时|不设时限|无固定(?:期限|时限|时间)|[0-9零〇一二三四五六七八九十两半]+个?(?:工作日|小时|分钟|星期|周|天|月|日)|(?:^|[^0-9])[0-9零〇一二三四五六七八九十两半]{1,3}年`),
 		"请说明时长或日期、从何时起算，以及会改变结果的条件。"},
 	{answerAmount, regexp.MustCompile(`[¥￥$€£%]|不(?:另行|另)?收费|免收|全免|免费|无固定(?:金额|数额|费用)|据实|[0-9零〇一二三四五六七八九十百千万亿两]+(?:[港美欧加澳新日]?元|英镑|人民币|港币|万|亿)`),
@@ -38,8 +41,14 @@ func writingAnswerRequirements(subject string, answers ...string) []string {
 	if !writingPolicyQuestion.MatchString(text) && !answerPolicy.MatchString(text) {
 		return needs
 	}
+	// 已知前提和提问目标分开。例如“已取得资格，还能住几年”问的是期限。
+	text = knownPremise.ReplaceAllString(text, ",")
+	order := answerOrder.MatchString(text)
 	specific := false
 	for _, need := range writingNeeds {
+		if order && (need.question == answerAmount || need.question == answerEligibility) && !strings.Contains(text, "多少") && !strings.Contains(text, "能否") && !strings.Contains(text, "是否") {
+			continue
+		}
 		if need.question.MatchString(text) {
 			specific = true
 			if !slices.ContainsFunc(answers, need.answer.MatchString) {

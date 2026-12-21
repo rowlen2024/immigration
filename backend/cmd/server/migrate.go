@@ -71,6 +71,8 @@ func migrationFiles() ([]string, error) {
 		"000041_add_ai_writing_skills.up.sql", "000042_add_page_policy_refs.up.sql",
 		"000043_create_policy_sources.up.sql",
 		"000044_remove_legacy_ai_skills.up.sql",
+		"000045_policy_knowledge.up.sql",
+		"000046_policy_automation.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -109,6 +111,9 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		{"ai_skills", "active_version"}, {"ai_skill_versions", "rules"},
 		{"ai_policies", "id"}, {"ai_policy_versions", "version"}, {"ai_policy_events", "id"},
 		{"page_policy_refs", "saved_digest"}, {"ai_policy_sources", "id"}, {"ai_policy_source_checks", "id"},
+		{"ai_policy_monitor_schedule", "next_at"}, {"ai_policy_sources", "confirmed_digest"}, {"ai_policy_source_links", "source_id"},
+		{"ai_policy_verifications", "version"}, {"ai_policy_research", "fingerprint"},
+		{"ai_policies", "maintenance_paused"}, {"ai_policy_sources", "intake"}, {"ai_policy_maintenance", "system_verified"}, {"ai_policy_intakes", "source_id"},
 	} {
 		if !db.Migrator().HasColumn(field.table, field.column) {
 			return fmt.Errorf("缺失或无法读取 %s.%s", field.table, field.column)

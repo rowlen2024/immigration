@@ -32,4 +32,16 @@ func registerAdminPolicyRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	sources.POST("", publish, manage, active, h.SavePolicySource)
 	sources.PUT("/:id", publish, manage, active, h.SavePolicySource)
 	sources.POST("/:id/check", publish, manage, active, h.CheckPolicySource)
+	sources.POST("/:id/confirm", publish, manage, active, h.ConfirmPolicySource)
+
+	knowledge := writing.Group("/knowledge", middleware.RBAC("ai:policy"))
+	knowledge.GET("", active, h.PolicyKnowledge)
+	knowledge.GET("/settings", publish, manage, active, h.PolicySettings)
+	knowledge.PUT("/settings", publish, manage, active, h.SavePolicySettings)
+	knowledge.POST("/verify", publish, active, h.VerifyPolicyKnowledge)
+	knowledge.POST("/:id/maintenance", publish, manage, active, h.MaintainPolicy)
+	knowledge.GET("/links", active, h.PolicySourceLinks)
+	knowledge.POST("/links/:id", publish, manage, active, h.DecidePolicyLink)
+	knowledge.GET("/research", active, h.PolicyResearch)
+	knowledge.POST("/research/:id/resolve", publish, active, h.ResolvePolicyResearch)
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"cmp"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -21,14 +22,66 @@ const (
 )
 
 type writingPassage struct {
-	raw, terms string
-	weight     int
+	text, ref, raw, terms string
+	weight                int
 	// 同一位置提到的计划、身份和地区。只用库中已有的名称消歧。
 	names [3][]string
 }
 
 func writingScopeNames(s policy.Scope) [3]string {
 	return [3]string{s.Program, s.SubjectType, s.Jurisdiction}
+}
+
+// 统一全半角和代码连接符。只规范英数字代码内部的连字符，年份与日期保持原样。
+var writingCode = regexp.MustCompile(`[A-Z]+[ \t]*[-‐‑‒–—−][ \t]*[0-9]+[A-Z]*`)
+
+func writingNormalize(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if r >= '！' && r <= '～' {
+			return r - '！' + '!'
+		}
+		return r
+	}, text)
+	return writingCode.ReplaceAllStringFunc(strings.ToUpper(policy.SearchText(text)), func(s string) string {
+		return strings.Map(func(c rune) rune {
+			if c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
+				return c
+			}
+			return -1
+		}, s)
+	})
+}
+
+// 只追加规范词，不把全称中嵌入的地名或身份误当作原文限定。
+// 例如某计划全称可含申请人的来源地，它并非办理地。
+var writingAliases = func() *strings.Replacer {
+	var pairs []string
+	for _, group := range policyAliases {
+		for _, name := range group[1:] {
+			if strings.HasSuffix(name, "计划") || strings.HasSuffix(name, "特别行政区") {
+				pairs = append(pairs, writingNormalize(name), writingNormalize(group[0]))
+			}
+		}
+	}
+	return strings.NewReplacer(pairs...)
+}()
+
+func writingTerms(text string) string {
+	raw := writingAliases.Replace(writingNormalize(text))
+	var terms []string
+	for _, line := range strings.Split(raw, "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(policyTerms(line), "\n")
+		terms = append(terms, line)
+		for _, word := range parts[1:] {
+			if !slices.ContainsFunc(policyAliases, func(group []string) bool { return slices.Contains(group[1:], word) }) {
+				terms = append(terms, writingNormalize(word))
+			}
+		}
+	}
+	return strings.Join(terms, "\n")
 }
 
 func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock, scopes []policy.Scope) []writingPassage {
@@ -41,8 +94,14 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 		}
 	}
 	var out []writingPassage
-	add := func(text string, weight int) {
-		p := writingPassage{raw: strings.ToUpper(policy.SearchText(text)), terms: strings.ToUpper(policyTerms(text)), weight: weight}
+	seen := map[string]int{}
+	add := func(ref, context, text string, weight int) {
+		raw := strings.TrimSpace(context + "\n" + text)
+		if seen[raw] >= weight {
+			return
+		}
+		seen[raw] = weight
+		p := writingPassage{text: raw, ref: ref, raw: writingNormalize(raw), terms: writingTerms(raw), weight: weight}
 		for i, group := range names {
 			for _, name := range group {
 				if writingTerm(p.terms, name) {
@@ -52,27 +111,30 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 		}
 		out = append(out, p)
 	}
-	add(title, 32)
-	for _, line := range strings.Split(brief, "\n") {
-		if line != "" {
-			add(line, writingBriefWeight)
+	// 标题单留一份供章节继承。表头与最近标题可跨批，正文中的身份和日期只在本句有效。
+	add("选题", "", title, 32)
+	split := func(ref, context, text string, weight int) {
+		for i, sentence := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\n。!?！？；;", r) }) {
+			if strings.TrimSpace(sentence) != "" {
+				add(fmt.Sprintf("%s.%d", ref, i+1), context, sentence, weight)
+			}
 		}
 	}
-	for _, line := range strings.Split(materials, "\n") {
-		if line != "" {
-			add(line, 4)
-		}
+	if strings.ContainsAny(strings.TrimRight(title, "？?"), "；;。！？!?、") {
+		split("选题", "", strings.ReplaceAll(title, "、", "；"), 31)
 	}
+	split("简报", "", brief, writingBriefWeight)
+	split("资料", "", materials, 4)
 	heading := ""
 	headers := map[string]string{}
 	for _, batch := range blocks {
 		for _, b := range batch {
 			if b.Kind == "heading" {
 				heading = b.Text
-				add(b.Text, 12)
+				add(b.ID, "", b.Text, 12)
 				continue
 			}
-			add(heading+"\n"+headers[b.TableHeader]+"\n"+b.Text, 8)
+			split(b.ID, heading+"\n"+headers[b.TableHeader], b.Text, 8)
 			if b.Kind == "table_row" && b.TableHeader == b.ID {
 				headers[b.ID] = b.Text
 			}
@@ -83,7 +145,10 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 
 // 段落已统一大小写。先排除不含关键词的段落，命中后仍要核对独立代码边界。
 func writingTerm(terms, name string) bool {
-	return strings.Contains(terms, strings.ToUpper(name)) && policy.ContainsTerm(terms, name)
+	if strings.ContainsAny(name, "-‐‑‒–—−abcdefghijklmnopqrstuvwxyz") {
+		name = writingNormalize(name)
+	}
+	return strings.Contains(terms, name) && policy.ContainsTerm(terms, name)
 }
 
 // 不拆分字母、数字代码或批次。
@@ -95,6 +160,15 @@ func writingHanTopic(r []rune) bool {
 // 此类命中仅供模型选择，不能自动补证。
 func writingTopicParts(terms, topic string) bool {
 	r := []rune(topic)
+	// 三字动宾短语可在动词和宾语间插入修饰语。仅用于推荐，
+	// 不能把包含相同宾语的不同事项自动升级为证据。
+	if len(r) == 3 && writingHanTopic(r) {
+		for _, word := range []string{"新", "旧", "个", "一份", "一张", "新的", "原有的"} {
+			if strings.Contains(terms, string(r[0])+word+string(r[1:])) {
+				return true
+			}
+		}
+	}
 	if len(r) < 4 || !writingHanTopic(r) {
 		return false
 	}
@@ -110,7 +184,7 @@ func (p writingPassage) score(s policy.Scope, title writingPassage) (int, bool) 
 	terms := p.terms
 	// 名称内自带的事项词不能单独当作写作意图。
 	if policy.ContainsTerm(s.Program, s.Topic) || policy.ContainsTerm(s.Jurisdiction, s.Topic) {
-		terms = strings.ReplaceAll(p.raw, strings.ToUpper(s.Program), "")
+		terms = strings.ReplaceAll(p.raw, writingNormalize(s.Program), "")
 		terms = strings.ReplaceAll(terms, strings.ToUpper(s.Jurisdiction), "")
 	}
 	exact := writingTerm(terms, s.Topic)
@@ -229,22 +303,22 @@ func (w *writingWork) writingCatalogueHints(passages []writingPassage, rows []re
 		for _, group := range policyAliases {
 			if group[0] == name {
 				for _, alias := range group[1:] {
-					focus = strings.ReplaceAll(focus, strings.ToUpper(alias), " ")
+					focus = strings.ReplaceAll(focus, writingNormalize(alias), " ")
 				}
 			}
 		}
-		focus = strings.ReplaceAll(focus, strings.ToUpper(name), " ")
+		focus = strings.ReplaceAll(focus, writingNormalize(name), " ")
 	}
 	focus = strings.Trim(focus, " \n的：:，。？?")
 	overview := len(passages) == 1 && slices.Contains([]string{"", "概览", "介绍", "简介", "指南", "申请指南", "政策解读"}, focus)
 	scores := make([]int, len(scopes))
 	var ranked []int
-	terms := writingSearchTerms(focus)
+
 	// 短标题仅表明要问哪类规定时，同一计划的有效目录可辅助模型消歧。
 	// 未知版本、普通经验题及歧义范围不走此路径。绝不按这些线索自动选证。
 	needs := writingAnswerRequirements(text.String())
 	privateCosts := writingLivingCost.MatchString(focus) && !writingOfficialFee.MatchString(focus)
-	var possible []int
+
 	for i, s := range scopes {
 		if s.EventType != "当前" || s.Program != names[0] || names[1] != "" && names[1] != s.SubjectType || names[2] != "" && names[2] != s.Jurisdiction {
 			continue
@@ -256,9 +330,8 @@ func (w *writingWork) writingCatalogueHints(passages []writingPassage, rows []re
 		if privateCosts && (s.Topic == "费用" || s.Topic == "收费" || writingOfficialFee.MatchString(s.Topic) || s.Topic == "申请费") {
 			continue
 		}
-		score := max(writingRelatedTopic(s.Topic, focus, overview), hint.score(terms))
+		score := writingRelatedTopic(s.Topic, focus, overview)
 		if ok && len(needs) > 0 {
-			possible = append(possible, i)
 			if answerTime.MatchString(focus) && answerTime.MatchString(hint.title+s.Topic) ||
 				answerAmount.MatchString(focus) && answerAmount.MatchString(hint.title+s.Topic) ||
 				answerEligibility.MatchString(focus) && answerEligibility.MatchString(hint.title+s.Topic) {
@@ -273,88 +346,14 @@ func (w *writingWork) writingCatalogueHints(passages []writingPassage, rows []re
 			ranked = append(ranked, i)
 		}
 	}
-	if len(ranked) == 0 && len(possible) <= writingHintLimit {
-		return possible
-	}
+
 	slices.SortStableFunc(ranked, func(a, b int) int { return cmp.Compare(scores[b], scores[a]) })
 	return ranked
 }
 
 func (w *writingWork) selectWritingScopes(scopes []repository.WritingScope, draft bool) (catalogue, automatic []repository.WritingScope) {
-	if len(scopes) == 0 {
-		return nil, nil
-	}
-	original := policyTerms(w.article())
-	dated := writingEventDay.MatchString(original)
-	ambiguousTime := dated || writingTimeHint.MatchString(original)
-	var alternatives []policy.Scope
-	for _, row := range scopes {
-		alternatives = append(alternatives, policyScopeIndex(row.Scope))
-	}
-	title, brief, materials, blocks := w.in.Subject, w.in.Brief, w.in.References, w.original
-	if draft {
-		title, brief, materials, blocks = w.title, "", "", w.candidate
-		ambiguousTime = ambiguousTime || writingTimeHint.MatchString(title+"\n"+writingText(blocks))
-	}
-	passages := writingPassages(title, brief, materials, blocks, alternatives)
-	type hit struct {
-		row   repository.WritingScope
-		score int
-		auto  bool
-	}
-	var hits []hit
-	programs := make(map[string]bool)
-	reader := policyTerms(w.in.Reader)
-	for i, row := range scopes {
-		s := alternatives[i]
-		if _, seen := programs[s.Program]; !seen {
-			programs[s.Program] = policy.ContainsTerm(original, s.Program)
-		}
-		if !programs[s.Program] || s.EventType != "当前" && !dated {
-			continue
-		}
-		h := hit{row: row}
-		for _, p := range passages {
-			score, complete := p.score(s, passages[0])
-			h.score = max(h.score, score)
-			if complete && !h.auto && !ambiguousTime && s.EventType == "当前" {
-				h.auto = locationMatches(s, alternatives, "", passages[0].terms, p.terms, "")
-			}
-		}
-		if h.score > 0 && (!draft || h.auto) {
-			// 读者信息只用于同分排序，不能替代原文中的适用对象。
-			if policy.ContainsTerm(reader, s.SubjectType) {
-				h.score++
-			}
-			hits = append(hits, h)
-		}
-	}
-	slices.SortStableFunc(hits, func(a, b hit) int { return cmp.Compare(b.score, a.score) })
-	for _, h := range hits {
-		if !draft && len(catalogue) >= writingCatalogueLimit {
-			break
-		}
-		catalogue = append(catalogue, h.row)
-		if h.auto {
-			automatic = append(automatic, h.row)
-		}
-	}
-	// 弱匹配只补目录空位，不能挤掉逐段命中、扩展同编号的适用范围，
-	// 也不参与起稿后的自动补证。模型明确选择后仍须完整核对政策版本。
-	if !draft && !dated && len(catalogue) < writingCatalogueLimit && !writingTimeHint.MatchString(w.in.Subject+"\n"+w.in.Brief) {
-		limit := min(writingCatalogueLimit, len(catalogue)+writingHintLimit)
-		for _, i := range w.writingCatalogueHints(passages, scopes, alternatives, reader) {
-			row := scopes[i]
-			if !programs[alternatives[i].Program] || slices.ContainsFunc(catalogue, func(r repository.WritingScope) bool { return r.PolicyID == row.PolicyID }) {
-				continue
-			}
-			catalogue = append(catalogue, row)
-			if len(catalogue) == limit {
-				break
-			}
-		}
-	}
-	return catalogue, automatic
+	search := w.searchWritingScopes(scopes, draft)
+	return search.catalogue, search.automatic
 }
 
 func (w *writingWork) rankScopes(scopes []repository.WritingScope) []repository.WritingScope {
@@ -363,27 +362,45 @@ func (w *writingWork) rankScopes(scopes []repository.WritingScope) []repository.
 }
 
 func (w *writingWork) resolvePlanProofs(repo *repository.PolicyRepo) ([]writingProof, []string, error) {
-	catalogue, automatic := w.selectWritingScopes(w.scopes, false)
-	refs := slices.Clone(w.plan.References)
-	if writingTimeHint.MatchString(w.in.Subject+"\n"+w.in.Brief) && slices.ContainsFunc(refs, func(r writingReference) bool { return r.EventDate == "" }) {
-		for _, r := range refs {
-			if !slices.ContainsFunc(catalogue, func(s repository.WritingScope) bool { return s.PolicyID == r.Key }) {
-				return nil, nil, aiConflict
+	lookup := w.lookup
+	if lookup == nil {
+		search := w.searchWritingScopes(w.scopes, false)
+		lookup = &search
+	}
+	w.questions = lookup.questions
+	var refs []writingReference
+	var eligible []repository.WritingScope
+	var gaps []string
+	for _, ref := range w.plan.References {
+		if !slices.ContainsFunc(lookup.catalogue, func(r repository.WritingScope) bool { return r.PolicyID == ref.Key }) ||
+			ref.EventDate != "" && !strings.Contains(w.article(), ref.EventDate) || ref.Historical && ref.EventDate == "" {
+			return nil, nil, aiConflict
+		}
+		var accepted bool
+		for _, row := range lookup.allowed[ref] {
+			if slices.Contains(lookup.catalogue, row) {
+				if !slices.Contains(eligible, row) {
+					eligible = append(eligible, row)
+				}
+				accepted = true
 			}
 		}
-		return nil, []string{"选题涉及特定时点，请明确办理日期，不能直接引用现行版本。"}, nil
-	}
-	// 同一编号的不同版本可以改换范围。自动补证不能借旧范围命中未明确的新范围。
-	eligible := slices.DeleteFunc(catalogue, func(row repository.WritingScope) bool {
-		return !slices.Contains(automatic, row) && !slices.ContainsFunc(refs, func(r writingReference) bool { return r.Key == row.PolicyID })
-	})
-	for _, row := range automatic {
-		if len(refs) >= 8 {
-			break
+		if !accepted {
+			gaps = appendDistinct(gaps, fmt.Sprintf("所选政策 %d 的适用范围或时点不符，请核对地区、计划、对象、事件和日期。", ref.Key))
+			continue
 		}
-		if !slices.ContainsFunc(refs, func(r writingReference) bool { return r.Key == row.PolicyID }) {
-			refs = append(refs, writingReference{Key: row.PolicyID})
-		}
+		refs = append(refs, ref)
 	}
-	return resolveWritingProofs(repo, refs, eligible, w.article())
+	// 提纲可帮助定位原题漏选的事项，不得以生成的地区、对象或日期扩大适用范围。
+	automatic := slices.Clone(lookup.automatic)
+	if len(w.plan.Outline) > 0 {
+		plan := *w
+		plan.title = w.in.Subject
+		plan.candidate = [][]dto.WritingBlock{{{Text: strings.Join(append([]string{w.plan.Question}, w.plan.Outline...), "\n")}}}
+		hits := plan.searchWritingScopes(w.scopes, true)
+		automatic = append(automatic, hits.automatic...)
+	}
+	refs, eligible = lookup.addAutomatic(automatic, refs, eligible, nil)
+	proofs, missing, err := resolveWritingProofs(repo, refs, eligible, w.article())
+	return proofs, append(gaps, missing...), err
 }

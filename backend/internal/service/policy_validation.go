@@ -49,7 +49,7 @@ func officialSource(raw string) bool {
 	if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() != u.Host || !policyHostPattern.MatchString(u.Hostname()) || u.RawQuery != "" || u.ForceQuery {
 		return false
 	}
-	if !policyText(u.Fragment, 300) || strings.ContainsAny(u.Path+u.Fragment, "\\ \r\n\t") {
+	if !policyText(u.Fragment, 300) || strings.ContainsAny(u.Path+u.Fragment, "\\\r\n\t") || strings.ContainsAny(raw+u.Fragment, " ") {
 		return false
 	}
 	// Government bulletin numbers include a long date-prefixed identifier,
@@ -96,6 +96,11 @@ func policyScopeOK(s policy.Scope, required bool) bool {
 func policyInvalid(message string) error { return &AIError{422, message} }
 
 func validatePolicy(d *policy.Rule, ready bool, today string) error {
+	return validatePolicyAt(d, ready, today, today)
+}
+
+// 只有已封存的历史区间才按事件日核对当时的证据期限，核验日始终不能晚于今天。
+func validatePolicyAt(d *policy.Rule, ready bool, today, reviewDay string) error {
 	if d == nil || !policyScopeOK(d.Scope, ready) || !policyText(d.Title, 120) || strings.TrimSpace(d.Title) == "" {
 		return policyInvalid("请填写完整的政策标题、适用范围和触发事件")
 	}
@@ -116,7 +121,7 @@ func validatePolicy(d *policy.Rule, ready bool, today string) error {
 		(d.ReviewDueAt != "" && d.ReviewDueAt <= d.CheckedAt) {
 		return policyInvalid("请检查适用区间、核验日期和复核期限")
 	}
-	if ready && (d.ValidFrom == "" || d.CheckedAt == "" || d.ReviewDueAt <= today) {
+	if ready && (d.ValidFrom == "" || d.CheckedAt == "" || d.ReviewDueAt <= reviewDay) {
 		return policyInvalid("请提供适用起日、核验日及尚未到期的复核期限")
 	}
 	if len(d.Sources) > 3 || (ready && len(d.Sources) == 0) {

@@ -1,15 +1,10 @@
 package service
 
 import (
-	"bytes"
-	"encoding/json"
-	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
@@ -23,48 +18,11 @@ func readPolicySeeds(t *testing.T) []dto.PolicyCreate {
 	if _, err := os.Stat(filepath.Join("..", "..", "..", "docs")); os.IsNotExist(err) {
 		t.Skip("backend-only checkout")
 	}
-	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
-	if err != nil || len(files) == 0 {
-		t.Fatalf("policy seeds: %v", err)
+	rows, err := readPolicyManifest(filepath.Join(dir, "current.json"), "")
+	if err != nil {
+		t.Fatal(err)
 	}
-	var all []dto.PolicyCreate
-	seen := map[string]bool{}
-	for _, file := range files {
-		data, err := os.ReadFile(file)
-		if err != nil {
-			t.Fatal(err)
-		}
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
-		var rows []dto.PolicyCreate
-		if err := dec.Decode(&rows); err != nil || len(rows) == 0 || dec.Decode(new(any)) != io.EOF {
-			t.Fatalf("%s: %v", file, err)
-		}
-		for _, row := range rows {
-			r := row.Draft
-			if r == nil || seen[row.Key] || !policyKeyPattern.MatchString(row.Key) {
-				t.Fatalf("missing, duplicate or invalid key: %s", row.Key)
-			}
-			seen[row.Key] = true
-			if err := validatePolicy(r, true, r.CheckedAt); err != nil {
-				t.Errorf("%s: %v", row.Key, err)
-			}
-			if utf8.RuneCountInString(r.Conclusion) > 300 || !strings.Contains(r.Conclusion, r.Conditions) || r.Exceptions != "无" && !strings.Contains(r.Conclusion, r.Exceptions) {
-				t.Errorf("%s: unsafe abbreviated conclusion", row.Key)
-			}
-			for _, prev := range all {
-				other := prev.Draft
-				if policyScopeIndex(other.Scope) == policyScopeIndex(r.Scope) && (other.ValidUntil == "" || other.ValidUntil > r.ValidFrom) && (r.ValidUntil == "" || r.ValidUntil > other.ValidFrom) {
-					t.Errorf("overlapping rules: %s, %s", prev.Key, row.Key)
-				}
-			}
-			all = append(all, row)
-		}
-	}
-	if t.Failed() {
-		t.FailNow()
-	}
-	return all
+	return rows
 }
 
 func TestPolicySeedData(t *testing.T) {

@@ -19,6 +19,8 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 		}
 	}
 	reset := func() {
+		run("DROP TABLE IF EXISTS ai_policy_intakes, ai_policy_maintenance, ai_policy_research, ai_policy_verifications, ai_policy_monitor_schedule, ai_policy_source_links")
+		run("DROP TABLE IF EXISTS ai_policy_source_checks, ai_policy_sources")
 		run("DROP TABLE IF EXISTS ai_policy_events, ai_policy_versions, ai_policies")
 		run("DROP TABLE IF EXISTS ai_skill_versions, ai_skills, ai_daily_usage, ai_model_settings")
 		run("DROP TABLE IF EXISTS user_permission_overrides, role_permissions, permissions, roles, users, migrations")
@@ -103,6 +105,33 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 		count("SELECT COUNT(*) FROM ai_skills WHERE skill_key LIKE 'writing-%'", 6)
 		count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key LIKE 'writing-%'", 6)
 	}
+	// 先模拟只有旧版政策和来源的库，再模拟自动维护 DDL 已完成但登记丢失。
+	for _, name := range []string{"000043_create_policy_sources", "000045_policy_knowledge"} {
+		names = append(names, name)
+		addMigration(name)
+	}
+	if err := RunMigrations(db, dir); err != nil {
+		t.Fatal(err)
+	}
+	run("INSERT INTO ai_policy_sources(title,url,owner_id,material,next_check_at) VALUES('合成材料','https://www.gov.hk/test',1,'旧正文',NOW())")
+	const automation = "000046_policy_automation"
+	addMigration(automation)
+	names = append(names, automation)
+	if err := RunMigrations(db, dir); err != nil {
+		t.Fatal(err)
+	}
+	count("SELECT COUNT(*) FROM ai_policies WHERE NOT maintenance_paused AND policy_key='sample'", 1)
+	count("SELECT COUNT(*) FROM ai_policy_sources WHERE NOT intake AND material='旧正文'", 1)
+	run("UPDATE ai_policies SET maintenance_paused=TRUE WHERE policy_key='sample'")
+	run("UPDATE ai_policy_sources SET intake=TRUE WHERE title='合成材料'")
+	run("INSERT INTO ai_policy_intakes(source_id,status,attempts) SELECT id,'retrying',2 FROM ai_policy_sources WHERE title='合成材料'")
+	run("DELETE FROM migrations WHERE name='" + automation + ".up.sql'")
+	if err := RunMigrations(db, dir); err != nil {
+		t.Fatal(err)
+	}
+	count("SELECT COUNT(*) FROM ai_policies WHERE maintenance_paused AND policy_key='sample'", 1)
+	count("SELECT COUNT(*) FROM ai_policy_sources WHERE intake AND material='旧正文'", 1)
+	count("SELECT COUNT(*) FROM ai_policy_intakes WHERE status='retrying' AND attempts=2", 1)
 	count("SELECT COUNT(*) FROM ai_policies WHERE policy_key='sample' AND draft_revision=11", 1)
 	count("SELECT COUNT(*) FROM permissions WHERE module='ai'", 7)
 	count("SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE p.module='ai' AND r.code='admin'", 7)
@@ -124,14 +153,19 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 	count("SELECT COUNT(*) FROM role_permissions rp JOIN roles r ON r.id=rp.role_id JOIN permissions p ON p.id=rp.permission_id WHERE p.module='ai' AND r.code='editor'", 2)
 	run("DELETE FROM user_permission_overrides WHERE user_id IN (SELECT id FROM users WHERE username='ai-fixture')")
 	run("DELETE FROM role_permissions WHERE role_id IN (SELECT id FROM roles WHERE code='editor') AND permission_id IN (SELECT id FROM permissions WHERE module='ai')")
+	// 来源、核验和自动维护三组表已经按依赖顺序拆除，旧版 000045 的
+	// down 依赖来源表仍存在。其余权限迁移仍重复回退，验证解除授权后可清理。
 	for i := len(names) - 1; i >= 2; i-- {
+		if names[i] == "000045_policy_knowledge" || names[i] == "000043_create_policy_sources" {
+			continue
+		}
 		for _, sql := range splitStatements(string(read(names[i] + ".down.sql"))) {
 			run(sql)
 		}
 	}
 	count("SELECT COUNT(*) FROM permissions WHERE module='ai'", 0)
 	count("SELECT COUNT(*) FROM permissions WHERE code='pages:write'", 1)
-	for _, table := range []string{"ai_skills", "ai_skill_versions", "ai_daily_usage", "ai_model_settings", "ai_policies", "ai_policy_versions", "ai_policy_events"} {
+	for _, table := range []string{"ai_skills", "ai_skill_versions", "ai_daily_usage", "ai_model_settings", "ai_policies", "ai_policy_versions", "ai_policy_events", "ai_policy_sources", "ai_policy_intakes", "ai_policy_maintenance"} {
 		if db.Migrator().HasTable(table) {
 			t.Errorf("%s still exists", table)
 		}

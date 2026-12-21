@@ -1,0 +1,3974 @@
+[
+  {
+    "policy_key": "pa-qi-property",
+    "draft": {
+      "title": "巴拿马合格投资者按首售或二手房核算最低净值",
+      "jurisdiction": "巴拿马",
+      "program": "合格投资者",
+      "topic": "房产",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人按巴拿马第17号行政令直接购房申请合格投资者永居时",
+      "exceptions": "新规生效前的申请、既有投资或有约束力的合同须另核过渡条款",
+      "conclusion": "申请人按巴拿马第17号行政令直接购房申请合格投资者永居时，向开发商等法定出让方首次购买全新且未入住的房产，最低可计净值为30万巴波亚，二手市场房产为50万巴波亚。净值按实付款与有据可证的合理市值取低，再扣房产上的担保负担余额。新规生效前的申请、既有投资或有约束力的合同须另核过渡条款。",
+      "valid_from": "2026-09-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "巴拿马公共安全部",
+          "title": "Decreto Ejecutivo No. 17 de 8 de septiembre de 2026",
+          "url": "https://www.gacetaoficial.gob.pa/storage/gacetas/2026/09/30613/105241.pdf#page=5",
+          "section": "第4条 a、b 项和第5条 a、b 项，第5页",
+          "quote": "el menor entre el precio efectivamente pagado",
+          "language": "西班牙语",
+          "issued_on": "2026-09-16"
+        },
+        {
+          "authority": "巴拿马工商部",
+          "title": "Atracción de inversión e impulso al empleo: Panamá amplía el alcance del programa Inversionista Calificado",
+          "url": "https://mici.gob.pa/2026/09/21/atraccion-de-inversion-e-impulso-al-empleo-panama-amplia-el-alcance-del-programa-inversionista-calificado/",
+          "section": "首售最低投资额与二手房标准两段",
+          "quote": "propiedades de segunda venta, en B/.500 mil",
+          "language": "西班牙语",
+          "issued_on": "2026-09-21"
+        }
+      ],
+      "example": "新规下二手房实付60万、市值55万、抵押余额10万巴波亚，可计45万，低于二手房门槛。",
+      "counterexample": "把30万巴波亚写成所有房产的统一门槛，或只按挂牌价核算。"
+    }
+  },
+  {
+    "policy_key": "pa-qi-transition",
+    "draft": {
+      "title": "巴拿马合格投资者旧申请及存量投资的过渡安排",
+      "jurisdiction": "巴拿马",
+      "program": "合格投资者",
+      "topic": "过渡",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人核对巴拿马合格投资者2026年9月16日新旧规则时",
+      "exceptions": "生效前已完成的投资或已订立的有约束力合同，须在新规生效起六个月内提交相应申请才可选择沿用旧制",
+      "conclusion": "申请人核对巴拿马合格投资者2026年9月16日新旧规则时，生效前已向工商部或移民局递交的申请沿用递交时的实体要求和金额，更有利的程序规则可立即适用。生效前已完成的投资或已订立的有约束力合同，须在新规生效起六个月内提交相应申请才可选择沿用旧制。",
+      "valid_from": "2026-09-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "巴拿马公共安全部",
+          "title": "Decreto Ejecutivo No. 17 de 8 de septiembre de 2026",
+          "url": "https://www.gacetaoficial.gob.pa/storage/gacetas/2026/09/30613/105241.pdf#page=15",
+          "section": "第19条过渡安排、第21条施行条款，第15页",
+          "quote": "contratos vinculantes perfeccionados",
+          "language": "西班牙语",
+          "issued_on": "2026-09-16"
+        }
+      ],
+      "example": "已有约束力的购房合同在新规生效前成立，随后在六个月窗口内申请，应核对合同及递交凭证。",
+      "counterexample": "只有购房意向或生效前一次看房记录，就按旧制确定门槛。"
+    }
+  },
+  {
+    "policy_key": "pa-qi-maintenance",
+    "draft": {
+      "title": "合格投资者永居获批后的投资维持与年度证明",
+      "jurisdiction": "巴拿马",
+      "program": "合格投资者",
+      "topic": "投资",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "巴拿马合格投资者按第17号行政令维持永居时",
+      "exceptions": "期内出售、替换或终止投资须在事发后30个日历日内正式通知工商部，并在该部给予的最长90个日历日内举证等值再投资",
+      "conclusion": "巴拿马合格投资者按第17号行政令维持永居时，投资须维持至少五年，前五年每年须由法律代理人在移民批准决定周年日前30个日历日内向工商部提交维持证明。期内出售、替换或终止投资须在事发后30个日历日内正式通知工商部，并在该部给予的最长90个日历日内举证等值再投资。",
+      "valid_from": "2026-09-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "巴拿马公共安全部",
+          "title": "Decreto Ejecutivo No. 17 de 8 de septiembre de 2026",
+          "url": "https://www.gacetaoficial.gob.pa/storage/gacetas/2026/09/30613/105241.pdf#page=12",
+          "section": "第12条第1至5项，第12至13页",
+          "quote": "Plazo para reinversión",
+          "language": "西班牙语",
+          "issued_on": "2026-09-16"
+        },
+        {
+          "authority": "巴拿马工商部",
+          "title": "Programa de Inversionista Calificado",
+          "url": "https://mici.gob.pa/inversionista-calificado/",
+          "section": "Obligación del Inversionista，第1项",
+          "quote": "Mantener la inversión durante cinco años y presentar anualmente la documentación",
+          "language": "西班牙语",
+          "issued_on": ""
+        }
+      ],
+      "example": "出售投资房产前先核对通知及再投资程序，保存工商部要求的书面证明。",
+      "counterexample": "把直接获得永居写成获批即可撤资，或将90天写成通知期限。"
+    }
+  },
+  {
+    "policy_key": "pa-qi-naturalisation",
+    "draft": {
+      "title": "合格投资者永久居留与申请归化的区别",
+      "jurisdiction": "巴拿马",
+      "program": "合格投资者",
+      "topic": "入籍",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "巴拿马合格投资者类别的永久居民及其随行家属按第17号行政令申请归化时",
+      "exceptions": "持有房产或投资满五年不能替代实际连续居住要求",
+      "conclusion": "巴拿马合格投资者类别的永久居民及其随行家属按第17号行政令申请归化时，须在巴拿马连续居住满五年，另行提出申请并满足宪法和法律规定的其他条件。持有房产或投资满五年不能替代实际连续居住要求。",
+      "valid_from": "2026-09-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "巴拿马公共安全部",
+          "title": "Decreto Ejecutivo No. 17 de 8 de septiembre de 2026",
+          "url": "https://www.gacetaoficial.gob.pa/storage/gacetas/2026/09/30613/105241.pdf#page=13",
+          "section": "第14条，第13页",
+          "quote": "cinco (5) años consecutivos de residencia",
+          "language": "西班牙语",
+          "issued_on": "2026-09-16"
+        }
+      ],
+      "example": "评估归化资格时应分别核查居住记录和投资维持证明。",
+      "counterexample": "认为买房满五年即自动取得巴拿马国籍。"
+    }
+  },
+  {
+    "policy_key": "gr-property-standard",
+    "draft": {
+      "title": "希腊购房移民普通购房的地区、套数与面积要求",
+      "jurisdiction": "希腊",
+      "program": "购房移民",
+      "topic": "房产",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "第三国投资者按希腊购房移民普通购房新规申请时",
+      "exceptions": "用途转住宅、受保护建筑及旧案过渡规则另核",
+      "conclusion": "第三国投资者按希腊购房移民普通购房新规申请时，阿提卡大区、塞萨洛尼基地区单元、米科诺斯及锡拉地区单元和最近人口普查超过3100人的岛屿，单处房产取得价值至少80万欧元，其余地区至少40万欧元。已建房产或已获建筑许可的房产，主要空间至少120平方米。用途转住宅、受保护建筑及旧案过渡规则另核。",
+      "valid_from": "2024-09-01",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "希腊移民与庇护部",
+          "title": "Εγκύκλιος 9 – εφαρμογή άρθρου 100 ν. 5038/2023",
+          "url": "https://migration.gov.gr/wp-content/uploads/2024/10/9%CE%95%CE%B3%CE%BA%CF%8D%CE%BA%CE%BB%CE%B9%CE%BF%CF%82-Golden-24.9.2024-FINAL.pdf#page=2",
+          "section": "I.A 普通投资金额及面积、I.Γ 后辅助空间说明、II 过渡规定，第1至5页",
+          "quote": "επένδυσης αφορά σε ένα μόνο ακίνητο",
+          "language": "希腊语",
+          "issued_on": "2024-09-25"
+        },
+        {
+          "authority": "希腊政府住房政策门户",
+          "title": "Αύξηση του ορίου ελάχιστης επένδυσης σε ακίνητα για απόκτηση golden visa",
+          "url": "https://stegasi.gov.gr/programs/afxisi-oriou-elachistis-ependysis-se-akinita-gia-apoktisi-golden-visa/",
+          "section": "Πληροφορίες Προγράμματος，地区投资额",
+          "quote": "στις υπόλοιπες περιοχές αύξηση από 250.000€ σε 400.000€",
+          "language": "希腊语",
+          "issued_on": ""
+        }
+      ],
+      "example": "在雅典购买普通现房，应按80万欧元级别和主要空间面积核对，车位不能补足120平方米。",
+      "counterexample": "用两套普通住宅凑足门槛，或写成全希腊25万欧元即可购房申请。"
+    }
+  },
+  {
+    "policy_key": "gr-property-conversion",
+    "draft": {
+      "title": "希腊购房移民25万欧元路径之一，主要空间改为住宅",
+      "jurisdiction": "希腊",
+      "program": "购房移民",
+      "topic": "用途",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "第三国申请人以用途改为住宅的房产申请希腊购房移民时",
+      "exceptions": "旧许可须核实法例公布后的更新或修订，涉及工业建筑还须证明此前至少五年没有工业设施在该处运行",
+      "conclusion": "第三国申请人以用途改为住宅的房产申请希腊购房移民时，须完整拥有并占有单处房产，取得价值至少25万欧元，主要空间须在第5100/2024号法律第64条生效后且递交居留申请前完成住宅用途变更，本路径不设120平方米下限。旧许可须核实法例公布后的更新或修订，涉及工业建筑还须证明此前至少五年没有工业设施在该处运行。",
+      "valid_from": "2024-04-05",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "希腊国家行政程序登记系统",
+          "title": "Permanent golden visa (change of use) – Initial issuance",
+          "url": "https://en.mitos.gov.gr/index.php/%CE%94%CE%94%3APermanent_golden_visa_%28change_of_use%29_%E2%80%93_Initial_issuance",
+          "section": "Requirements 4–6，产权、用途变更时间与工业建筑证明",
+          "quote": "the limit of 120 m2 does not apply",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "希腊移民与庇护部",
+          "title": "Εγκύκλιος 9 – εφαρμογή άρθρου 100 ν. 5038/2023",
+          "url": "https://migration.gov.gr/wp-content/uploads/2024/10/9%CE%95%CE%B3%CE%BA%CF%8D%CE%BA%CE%BB%CE%B9%CE%BF%CF%82-Golden-24.9.2024-FINAL.pdf#page=2",
+          "section": "I.B 第100条第2款 γ 项，用途变更适用时间，第2页",
+          "quote": "η ανωτέρω αλλαγή χρήσης",
+          "language": "希腊语",
+          "issued_on": "2024-09-25"
+        }
+      ],
+      "example": "非住宅房产完成合法用途变更后，核对工程文件与投资金额，再递交居留申请。",
+      "counterexample": "普通住宅达到25万欧元即按改用途路径递交，或申请后再办理用途变更。"
+    }
+  },
+  {
+    "policy_key": "gr-property-listed",
+    "draft": {
+      "title": "希腊购房移民受保护建筑的门槛与首次续期",
+      "jurisdiction": "希腊",
+      "program": "购房移民",
+      "topic": "修复",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "第三国投资者按希腊购房移民受保护建筑修复或重建路径申请时",
+      "exceptions": "普通旧房翻新不适用，须证明建筑整体或立面获列级保护",
+      "conclusion": "第三国投资者按希腊购房移民受保护建筑修复或重建路径申请时，须完整拥有并占有一处符合列级保护条件的房产，取得价值至少25万欧元，首次续期还须完成全面修复或重建。普通旧房翻新不适用，须证明建筑整体或立面获列级保护。",
+      "valid_from": "2024-04-05",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "希腊国家行政程序登记系统",
+          "title": "Golden visa programme (investment in a listed real property) – Initial issuance",
+          "url": "https://en.mitos.gov.gr/index.php/%CE%94%CE%94%3AGolden_visa_programme_%28investment_in_a_listed_real_property%29_%E2%80%93_Initial_issuance",
+          "section": "Requirements 4–5，所购房产及列级认定证明",
+          "quote": "a minimum value at the time of acquisition of EUR 250 000",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "希腊移民与庇护部",
+          "title": "Εγκύκλιος 9 – εφαρμογή άρθρου 100 ν. 5038/2023",
+          "url": "https://migration.gov.gr/wp-content/uploads/2024/10/9%CE%95%CE%B3%CE%BA%CF%8D%CE%BA%CE%BB%CE%B9%CE%BF%CF%82-Golden-24.9.2024-FINAL.pdf#page=3",
+          "section": "I.Γ 受保护建筑的首次续期条件，第2至3页",
+          "quote": "την πρώτη ανανέωση της άδειας διαμονής",
+          "language": "希腊语",
+          "issued_on": "2024-09-25"
+        }
+      ],
+      "example": "取得官方列级证明后，核对修复工程能否在首次续期前完成。",
+      "counterexample": "把普通老公寓翻新或仅签署修复意向书当成满足列级建筑续期条件。"
+    }
+  },
+  {
+    "policy_key": "gr-property-rights",
+    "draft": {
+      "title": "希腊改用途及受保护建筑投资居留本身不授予就业权",
+      "jurisdiction": "希腊",
+      "program": "购房移民",
+      "topic": "就业",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "第三国投资者经希腊购房移民的住宅用途变更或受保护建筑路径取得投资者居留许可后",
+      "exceptions": "其他身份或许可下的工作资格须另行核实",
+      "conclusion": "第三国投资者经希腊购房移民的住宅用途变更或受保护建筑路径取得投资者居留许可后，该许可本身不赋予就业权。其他身份或许可下的工作资格须另行核实。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "希腊国家行政程序登记系统",
+          "title": "Permanent golden visa (change of use) – Initial issuance",
+          "url": "https://en.mitos.gov.gr/index.php/%CE%94%CE%94%3APermanent_golden_visa_%28change_of_use%29_%E2%80%93_Initial_issuance",
+          "section": "Notes，投资者居留与就业权",
+          "quote": "Investor residence permits do not establish a right of access to any form of employment.",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "希腊国家行政程序登记系统",
+          "title": "Golden visa programme (investment in a listed real property) – Initial issuance",
+          "url": "https://en.mitos.gov.gr/index.php/%CE%94%CE%94%3AGolden_visa_programme_%28investment_in_a_listed_real_property%29_%E2%80%93_Initial_issuance",
+          "section": "Notes，就业权及转售后果",
+          "quote": "do not establish a right of access to any form of employment.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "买入改建住宅取得投资居留后如拟受雇，应另核就业依据。",
+      "counterexample": "把该类投资者居留写成自带当地就业权。"
+    }
+  },
+  {
+    "policy_key": "gr-property-short-lease",
+    "draft": {
+      "title": "希腊投资者居留房产的短租及经营场所限制",
+      "jurisdiction": "希腊",
+      "program": "购房移民",
+      "topic": "短租",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "第三国投资者按希腊购房移民新规取得完整产权及占有权，用于首次申请或续办投资者居留时",
+      "exceptions": "改为住宅用途的投资房产还不得用作企业总部或分支机构，长期租赁须另核",
+      "conclusion": "第三国投资者按希腊购房移民新规取得完整产权及占有权，用于首次申请或续办投资者居留时，不得将该房产用于共享经济下的短期出租或短期转租。改为住宅用途的投资房产还不得用作企业总部或分支机构，长期租赁须另核。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "希腊政府住房政策门户",
+          "title": "Απαγόρευση βραχυχρόνιας εκμίσθωσης των ακινήτων που αποκτήθηκαν μέσω του προγράμματος golden visa",
+          "url": "https://stegasi.gov.gr/programs/apagorefsi-vrachychronias-ekmisthosis-ton-akiniton-pou-apoktithikan-meso-tou-programmatos-golden-visa/",
+          "section": "Πληροφορίες Προγράμματος，短租与公司场所限制",
+          "quote": "απαγορεύεται να εκμισθώνονται βραχυχρόνια στο πλαίσιο της οικονομίας του διαμοιρασμού",
+          "language": "希腊语",
+          "issued_on": ""
+        },
+        {
+          "authority": "希腊移民与庇护部",
+          "title": "Εγκύκλιος 9 – εφαρμογή άρθρου 100 ν. 5038/2023",
+          "url": "https://migration.gov.gr/wp-content/uploads/2024/10/9%CE%95%CE%B3%CE%BA%CF%8D%CE%BA%CE%BB%CE%B9%CE%BF%CF%82-Golden-24.9.2024-FINAL.pdf#page=4",
+          "section": "I.Δ，第100条第7Α款及短租说明，第3至4页",
+          "quote": "βραχυχρόνια εκμίσθωση και υπεκμίσθωσή τους",
+          "language": "希腊语",
+          "issued_on": "2024-09-25"
+        }
+      ],
+      "example": "评估符合改用途条件的房产时，应排除把它作为企业总部的安排。",
+      "counterexample": "把民宿短租收益当作所有投资居留房产均可取得的收入。"
+    }
+  },
+  {
+    "policy_key": "dm-edf-cost",
+    "draft": {
+      "title": "多米尼克 EDF 捐款金额与附加费用",
+      "jurisdiction": "多米尼克",
+      "program": "捐款入籍",
+      "topic": "费用",
+      "subject_type": "主申请人",
+      "event_type": "当前",
+      "conditions": "主申请人选择多米尼克经济多元化基金（EDF）捐款入籍时",
+      "exceptions": "超出该人数的家属须按年龄另计捐款，部分申请还可能产生加强尽调费用",
+      "conclusion": "主申请人选择多米尼克经济多元化基金（EDF）捐款入籍时，单人最低捐款20万美元，主申请人与一至三名符合资格的家属合计最低捐款25万美元。另有处理费、尽调费和入籍证书费等。超出该人数的家属须按年龄另计捐款，部分申请还可能产生加强尽调费用。",
+      "valid_from": "2026-12-20",
+      "valid_until": "2029-02-01",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "多米尼克投资入籍局",
+          "title": "Dominica Economic Diversification Fund",
+          "url": "https://www.cbiu.gov.dm/investment-options/economic-diversification-fund/",
+          "section": "Dominica EDF Investment Fees 与 Additional Fees",
+          "quote": "The following fees must be paid in addition to the minimum EDF contribution:",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "两名合资格家属随主申请人递交时，按家庭档计算最低捐款，另列尽调等费用。",
+      "counterexample": "把20万美元写成一家四口办妥证书的总费用。"
+    }
+  },
+  {
+    "policy_key": "dm-cbi-intake",
+    "draft": {
+      "title": "多米尼克投资入籍停收新申请与结束处理的日期",
+      "jurisdiction": "多米尼克",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人核对多米尼克捐款入籍计划的官方过渡安排时",
+      "exceptions": "截止前已提交的申请可继续处理至2029年12月31日，不能把处理期限当作新申请截止日",
+      "conclusion": "申请人核对多米尼克捐款入籍计划的官方过渡安排时，政府公布自2029年2月1日起停收新申请，计划于2030年1月1日结束。截止前已提交的申请可继续处理至2029年12月31日，不能把处理期限当作新申请截止日。",
+      "valid_from": "2026-11-29",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "多米尼克投资入籍局",
+          "title": "Dominica Sets 2030 Transition Plan for Its Citizenship Programme",
+          "url": "https://www.cbiu.gov.dm/dominica-sets-2030-transition-plan-for-its-citizenship-programme",
+          "section": "Key dates and what they mean for applicants",
+          "quote": "The government will stop accepting new applications on 1 February 2029.",
+          "language": "英语",
+          "issued_on": "2026-12-04"
+        },
+        {
+          "authority": "多米尼克总理办公室",
+          "title": "Address by Prime Minister Roosevelt Skerrit – Citizenship by Investment Transition",
+          "url": "https://pressroomopm.gov.dm/address-by-prime-minister-roosevelt-skerrit-citizenship-by-investment-transition/",
+          "section": "Under the agreed arrangements 段落",
+          "quote": "Applications submitted before that date will continue to be processed until December 31, 2029",
+          "language": "英语",
+          "issued_on": "2026-11-29"
+        }
+      ],
+      "example": "核查是否赶上新申请窗口时，区分递交申请与完成审查的日期。",
+      "counterexample": "把2030年1月1日写成递交新申请的最后一天。"
+    }
+  },
+  {
+    "policy_key": "lc-nef-review",
+    "draft": {
+      "title": "圣卢西亚国家经济基金路径的申请审查",
+      "jurisdiction": "圣卢西亚",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人经圣卢西亚国家经济基金捐款入籍时",
+      "exceptions": "达到投资要求不代表获批，委员会可批准、拒绝或基于事由推迟决定",
+      "conclusion": "申请人经圣卢西亚国家经济基金捐款入籍时，投资入籍部门收到所需资料后须编制报告并提交委员会审议。达到投资要求不代表获批，委员会可批准、拒绝或基于事由推迟决定。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "圣卢西亚政府",
+          "title": "Citizenship by Investment Act, Cap. 1.20 及附属法规",
+          "url": "https://pmd.govt.lc/wp-content/uploads/2025/10/Citizenship-by-Investment-Act-Cap.1.20.pdf#page=11",
+          "section": "主法第35条及第36条第1款",
+          "quote": "the Unit shall prepare a full report of its findings and recommendations for the Board.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "如委员会要求进一步核查，应等待正式决定。",
+      "counterexample": "把支付捐款等同于取得国籍或护照。"
+    }
+  },
+  {
+    "policy_key": "es-nlv-work",
+    "draft": {
+      "title": "西班牙非盈利居留的工作限制",
+      "jurisdiction": "西班牙",
+      "program": "非盈利居留",
+      "topic": "工作",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人及随行家属持西班牙初次非盈利居留许可在西班牙居住时",
+      "exceptions": "拟工作者须另核相应许可，适用欧盟公民制度的人员另核其居留依据",
+      "conclusion": "申请人及随行家属持西班牙初次非盈利居留许可在西班牙居住时，该许可本身不授权从事劳动或专业活动。拟工作者须另核相应许可，适用欧盟公民制度的人员另核其居留依据。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "西班牙包容、社会保障与移民部",
+          "title": "Sheet 6 - Initial Authorization of Non-Profit Temporary Residence",
+          "url": "https://www.inclusion.gob.es/en/web/migraciones/w/autorizacion-inicial-de-residencia-temporal-no-lucrativa",
+          "section": "Type of authorisation、Requirements",
+          "quote": "without performing work or professional activities.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "拟在当地受雇的申请人应另查可工作的居留类别。",
+      "counterexample": "把非盈利居留写成抵达后即可在当地工作。"
+    }
+  },
+  {
+    "policy_key": "es-nlv-iprem",
+    "draft": {
+      "title": "西班牙初次非盈利居留的生活费证明",
+      "jurisdiction": "西班牙",
+      "program": "非盈利居留",
+      "topic": "资金",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人办理西班牙初次非盈利居留时",
+      "exceptions": "资金达标不能替代医疗保险等其他申请条件",
+      "conclusion": "申请人办理西班牙初次非盈利居留时，须证明无需工作即可维持拟居留期间的生活，按月计算，本人为西班牙公共收入多重效应指标（IPREM）的400%，每名随行受养家属另加100%。资金达标不能替代医疗保险等其他申请条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "西班牙包容、社会保障与移民部",
+          "title": "Sheet 6 - Initial Authorization of Non-Profit Temporary Residence",
+          "url": "https://www.inclusion.gob.es/en/web/migraciones/w/autorizacion-inicial-de-residencia-temporal-no-lucrativa",
+          "section": "Requirements，个人和随行家属的月度经济标准及健康保险",
+          "quote": "For its sustenance, monthly, 400% of the IPREM.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "主申请人与两名随行受养家属按月合计为IPREM的600%，还须覆盖申请的居留期间。",
+      "counterexample": "只准备一笔相当于当月IPREM四倍的款项，便认定全家全年生活费已符合要求。"
+    }
+  },
+  {
+    "policy_key": "th-privilege-entry-stay",
+    "draft": {
+      "title": "泰国精英签证 PE 每次入境的停留期限",
+      "jurisdiction": "泰国",
+      "program": "精英签证",
+      "topic": "停留",
+      "subject_type": "持卡人",
+      "event_type": "当前",
+      "conditions": "泰国尊荣卡持卡人凭精英签证入境，且签证代码为PE（Privilege Entry）时",
+      "exceptions": "会员有效期不能当作单次停留期限，SE（Special Entry）签证不适用本条",
+      "conclusion": "泰国尊荣卡持卡人凭精英签证入境，且签证代码为PE（Privilege Entry）时，每次获准停留最长一年，实际离境期限以移民官签注为准。会员有效期不能当作单次停留期限，SE（Special Entry）签证不适用本条。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "泰国移民局也拉府移民办公室",
+          "title": "入境查验手册 · THAILAND ELITE",
+          "url": "https://www.yalaimmigration.go.th/detail/doc_download/a_040324_142105.pdf#page=64",
+          "section": "PDF 第64页（印刷页62），THAILAND ELITE 的 SE 与 PE 两行及许可上限栏",
+          "quote": "PE 1 ป 45 Privilege entry visa",
+          "language": "泰语及英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "持卡人应先看签证标记，再查入境章上的停留日期。",
+      "counterexample": "把多年会员资格写成一次入境可连续停留同样年数。"
+    }
+  },
+  {
+    "policy_key": "hk-study-dependant-employment",
+    "draft": {
+      "title": "来港就读者的受养人受雇前须获许可",
+      "jurisdiction": "香港",
+      "program": "进修",
+      "topic": "就业",
+      "subject_type": "受养人",
+      "event_type": "当前",
+      "conditions": "保证人以就读身份获准来港时",
+      "exceptions": "不可套用获准来港就业或循人才计划来港者的受养人就业安排",
+      "conclusion": "保证人以就读身份获准来港时，其受养人在香港受雇前须先取得入境处处长许可。不可套用获准来港就业或循人才计划来港者的受养人就业安排。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "持学生身份的保证人，其受养人配偶接获聘书，应先核对受雇许可。",
+      "counterexample": "把学生的受养人配偶写成抵港即可直接工作，或写成绝对禁止受雇。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "Dependants",
+          "url": "https://www.immd.gov.hk/eng/services/visas/residence_as_dependant.html",
+          "section": "Conditions of Stay · dependants of students",
+          "quote": "unless they have obtained prior permission from the Director of Immigration",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-study-dependant-school",
+    "draft": {
+      "title": "受养人在港就读和就业的许可要求不同",
+      "jurisdiction": "香港",
+      "program": "进修",
+      "topic": "就读",
+      "subject_type": "受养人",
+      "event_type": "当前",
+      "conditions": "已获准以受养人身份在港逗留的人士在港就读时",
+      "exceptions": "这项就读安排不代表可以受雇，也不决定院校录取和学费类别",
+      "conclusion": "已获准以受养人身份在港逗留的人士在港就读时，无须预先取得入境处处长批准。这项就读安排不代表可以受雇，也不决定院校录取和学费类别。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "进修学生的配偶以受养人身份在港报读课程，区分入境许可和校方录取。",
+      "counterexample": "持受养人签证能读书，所以一定可工作并获本地资助学额。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "受养人",
+          "url": "https://www.immd.gov.hk/hks/services/visas/residence_as_dependant.html",
+          "section": "申请后 · 逗留条件末段",
+          "quote": "无须事先取得",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-study-dependant-scope",
+    "draft": {
+      "title": "进修学生能够申请哪些家属随行",
+      "jurisdiction": "香港",
+      "program": "进修",
+      "topic": "随行",
+      "subject_type": "配偶",
+      "event_type": "当前",
+      "conditions": "保证人获准在香港颁授学位的院校全日制修读本地学士学位或研究生课程时",
+      "exceptions": "父母不属这类随行对象，另须核实适用地区、关系、生活保障及住所等条件",
+      "conclusion": "保证人获准在香港颁授学位的院校全日制修读本地学士学位或研究生课程时，配偶、符合入境处规定且获缔结地法律和官方承认的伴侣，以及未满18岁、未婚且受养的子女，可按受养人安排申请来港。父母不属这类随行对象，另须核实适用地区、关系、生活保障及住所等条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "获准修读合资格本地硕士课程的学生为配偶及未成年未婚受养子女准备关系证明。",
+      "counterexample": "任何短期进修、非本地课程或在读人士均可自动带全家来港。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "Dependants",
+          "url": "https://www.immd.gov.hk/eng/services/visas/residence_as_dependant.html",
+          "section": "Eligibility Criteria · students and eligible family members",
+          "quote": "in a full-time undergraduate or post-graduate local programme",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-dependant-parents",
+    "draft": {
+      "title": "父母申请受养人的年龄与保证人身份",
+      "jurisdiction": "香港",
+      "program": "受养人",
+      "topic": "父母",
+      "subject_type": "父母",
+      "event_type": "当前",
+      "conditions": "保证人为香港永久性居民或不受逗留期限约束的香港居民时",
+      "exceptions": "内地的中国居民有另行适用限制，不能仅据年龄与保证人身份断定可办",
+      "conclusion": "保证人为香港永久性居民或不受逗留期限约束的香港居民时，年满60岁的父母可在适用范围内申请以受养人身份来港，仍须满足关系、生活保障及居所等要求。内地的中国居民有另行适用限制，不能仅据年龄与保证人身份断定可办。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "父亲刚满60岁，保证人享有香港入境权，仍需先核查父亲是否属于该入境安排适用人士。",
+      "counterexample": "必须是永居才有资格担保，或内地父母年满60岁即可凭该项随行。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "受养人",
+          "url": "https://www.immd.gov.hk/hks/services/visas/residence_as_dependant.html",
+          "section": "申请前 · 引言第1项及申请资格第二组",
+          "quote": "保证人如属香港永久性居民或不受逗留期限约束的香港居民",
+          "language": "简体中文",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "Dependants",
+          "url": "https://www.immd.gov.hk/eng/services/visas/residence_as_dependant.html",
+          "section": "Eligibility Criteria · parents",
+          "quote": "his/her parents aged 60 or above",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-talent-family-scope",
+    "draft": {
+      "title": "以人才身份来港时随行家属的范围",
+      "jurisdiction": "香港",
+      "program": "人才计划",
+      "topic": "随行",
+      "subject_type": "父母",
+      "event_type": "当前",
+      "conditions": "以专才、高才通或优才获准来港并以该身份担保受养人时",
+      "exceptions": "如保证人另具永久居民或不受逗留期限约束的居民身份，须改按相应组别及地区限制核对",
+      "conclusion": "以专才、高才通或优才获准来港并以该身份担保受养人时，符合规定的配偶或受承认的伴侣，以及未满18岁、未婚且受养的子女可提出申请，父母不在该组之内。如保证人另具永久居民或不受逗留期限约束的居民身份，须改按相应组别及地区限制核对。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "获高才通批准后拟携父母一同来港，应另行核对父母的入境途径。",
+      "counterexample": "把父母年满60岁当作所有人才计划的附属申请资格。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "受养人",
+          "url": "https://www.immd.gov.hk/hks/services/visas/residence_as_dependant.html",
+          "section": "申请前 · 申请资格第一、二组及注3",
+          "quote": "其18岁以下未婚及受养的子女。",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-talent-dependant-employment",
+    "draft": {
+      "title": "人才计划受养人就业与就读人士家属的区别",
+      "jurisdiction": "香港",
+      "program": "人才计划",
+      "topic": "就业",
+      "subject_type": "受养人",
+      "event_type": "当前",
+      "conditions": "保证人按输入内地人才计划、优秀人才入境计划或高端人才通行证计划获准来港时",
+      "exceptions": "来港就读者的受养人须另行核对事先许可要求",
+      "conclusion": "保证人按输入内地人才计划、优秀人才入境计划或高端人才通行证计划获准来港时，其受养人可在香港就业，入境处对该等受养人没有就此施加就业限制。来港就读者的受养人须另行核对事先许可要求。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "持高才通人士的受养人配偶咨询可否在港就业。",
+      "counterexample": "将学生受养人的受雇许可限制套到所有高才通配偶身上。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "Dependants",
+          "url": "https://www.immd.gov.hk/eng/services/visas/residence_as_dependant.html",
+          "section": "Conditions of Stay · listed sponsors, items 3–4",
+          "quote": "not prohibited from taking up employment",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-dependant-subsidy-cohorts",
+    "draft": {
+      "title": "受养子女申请资助学额的首签年龄和过渡学年",
+      "jurisdiction": "香港",
+      "program": "受养人",
+      "topic": "资助学额",
+      "subject_type": "子女",
+      "event_type": "当前",
+      "conditions": "以受养人签证或进入许可申请香港政府资助副学位、学士或研究院修课课程资助学额时",
+      "exceptions": "第一年学额的具体考察期由联招处或有关院校按开课日期指明",
+      "conclusion": "以受养人签证或进入许可申请香港政府资助副学位、学士或研究院修课课程资助学额时，子女首次获入境处签发该文件时须未满18岁，2027/28学年过渡期居港要求为一年，2028/29学年起为紧接课程开课首天前两年居港。第一年学额的具体考察期由联招处或有关院校按开课日期指明。",
+      "valid_from": "2025-07-31",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "首次获签时17岁，申请2027/28学年第一年学额，按相应收生安排核对一年居港证明。",
+      "counterexample": "用申请大学时的年龄代替首签年龄，或把两年要求提前至2027/28学年。",
+      "sources": [
+        {
+          "authority": "香港特别行政区政府",
+          "title": "政府修訂政府資助專上課程學額和資助申請資格",
+          "url": "https://www.info.gov.hk/gia/general/202507/31/P2025073100288p.htm",
+          "section": "第I类别第3项及过渡安排",
+          "quote": "首次獲入境處簽發有關文件時未滿18歲",
+          "language": "繁体中文",
+          "issued_on": "2025-07-31"
+        },
+        {
+          "authority": "香港特别行政区政府",
+          "title": "Government revises eligibility criteria for government-subsidised post-secondary student places and subsidies",
+          "url": "https://www.info.gov.hk/gia/general/202507/31/P2025073100290p.htm",
+          "section": "Transitional arrangement",
+          "quote": "starting from the 2028/29 academic year",
+          "language": "英文",
+          "issued_on": "2025-07-31"
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-dependant-fees-category-ii",
+    "draft": {
+      "title": "不符合第I类资格仍可申请课程，学费另计",
+      "jurisdiction": "香港",
+      "program": "受养人",
+      "topic": "学费",
+      "subject_type": "子女",
+      "event_type": "当前",
+      "conditions": "自2027/28学年起，受养子女未符合香港第I类资助资格且无其他符合资格的身份时",
+      "exceptions": "收费水平与非本地学生看齐，具体金额须查院校和课程，不能推定统一差额",
+      "conclusion": "自2027/28学年起，受养子女未符合香港第I类资助资格且无其他符合资格的身份时，仍可申请政府资助副学位、学士及研究院修课课程，按第II类缴付不获资助的学费。收费水平与非本地学生看齐，具体金额须查院校和课程，不能推定统一差额。",
+      "valid_from": "2025-07-31",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "子女首签时未满18岁但未满足相应居港要求，先核对有无其他第I类身份。",
+      "counterexample": "把不获资助写成禁止报读，或宣称所有院校每年固定多付十几万。",
+      "sources": [
+        {
+          "authority": "香港特别行政区政府",
+          "title": "Government revises eligibility criteria for government-subsidised post-secondary student places and subsidies",
+          "url": "https://www.info.gov.hk/gia/general/202507/31/P2025073100290p.htm",
+          "section": "Category II · fees and institutional fee levels",
+          "quote": "but have to pay non-subsidised fees",
+          "language": "英文",
+          "issued_on": "2025-07-31"
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-jupas-cati5-period",
+    "draft": {
+      "title": "大学联招 CATI-5 居港证明的考察期",
+      "jurisdiction": "香港",
+      "program": "受养人",
+      "topic": "居港",
+      "subject_type": "子女",
+      "event_type": "当前",
+      "conditions": "受养子女按大学联招办法以 CATI-5 身份申请第一年学额时",
+      "exceptions": "非联招申请应向有关院校核实指定时段",
+      "conclusion": "受养子女按大学联招办法以 CATI-5 身份申请第一年学额时，2027年联招考察期为2026年6月1日至2027年5月31日，2028年起考察截至课程开课当年5月31日的两年，可按情况提交就读证明、出入境记录或两者组合。非联招申请应向有关院校核实指定时段。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "2027年联招申请人把在港就读和出入境记录按指定期间逐段核对。",
+      "counterexample": "以签证的总有效期或获批日到报到日之间的日历天数替代居港证明。",
+      "sources": [
+        {
+          "authority": "大学联合招生处（JUPAS）",
+          "title": "CATI-5 Requirements and Supporting Documents",
+          "url": "https://www.jupas.edu.hk/en/eligibility/eligibility-requirements/cati-5-requirements-and-supporting-documents/",
+          "section": "Supporting Documents of Residency Requirements · period table",
+          "quote": "1 June 2026 to 31 May 2027",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-jupas-cati5-travel",
+    "draft": {
+      "title": "以出入境记录证明居港时如何计算离港日数",
+      "jurisdiction": "香港",
+      "program": "受养人",
+      "topic": "离港",
+      "subject_type": "子女",
+      "event_type": "当前",
+      "conditions": "受养子女参加香港大学联招并依赖出入境记录证明 CATI-5 居港要求时",
+      "exceptions": "这项日数口径限该证明途径，不能据此判定永久居民资格",
+      "conclusion": "受养子女参加香港大学联招并依赖出入境记录证明 CATI-5 居港要求时，每个适用年度离港不得超过90天，同日出入境按一天计算，跨日按离港日开始计、回港日不计。这项日数口径限该证明途径，不能据此判定永久居民资格。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "周五离港周日返港，按本口径计周五、周六两天。",
+      "counterexample": "当日往返不算离港，或将两个年度的离港额度合并计算。",
+      "sources": [
+        {
+          "authority": "大学联合招生处（JUPAS）",
+          "title": "CATI-5 Requirements and Supporting Documents",
+          "url": "https://www.jupas.edu.hk/en/eligibility/eligibility-requirements/cati-5-requirements-and-supporting-documents/",
+          "section": "Statement of Travel Records · examples 1–2",
+          "quote": "absence from Hong Kong must not exceed 90 days",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-cies-account-cutover",
+    "draft": {
+      "title": "新CIES金融资产须经指定账户交易的适用分界",
+      "jurisdiction": "香港",
+      "program": "新CIES",
+      "topic": "指定账户",
+      "subject_type": "申请人",
+      "event_type": "净资产审查申请提交",
+      "conditions": "申请人于2026年11月1日或之后提交新CIES净资产审查申请时",
+      "exceptions": "分界看净资产审查申请提交日，不能凭此推定此前递交的资产必获接纳",
+      "conclusion": "申请人于2026年11月1日或之后提交新CIES净资产审查申请时，计入已承诺投资的金融资产须通过指定账户交易，在非指定账户购入后再转入指定账户不获接纳。分界看净资产审查申请提交日，不能凭此推定此前递交的资产必获接纳。",
+      "valid_from": "2026-11-01",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "2026年11月1日递交，较早用普通账户买入后转入指定账户，不可仅凭转仓计入。",
+      "counterexample": "用开户日、买入日、转仓日或原则上批准日判断是否适用新要求。",
+      "sources": [
+        {
+          "authority": "香港投资推广署新资本投资者入境计划办公室",
+          "title": "新资本投资者入境计划",
+          "url": "https://www.newcies.gov.hk/zh-cn/",
+          "section": "首页重要通知 · 净资产审查申请",
+          "quote": "由非指定账户转移至指定账户的金融资产将不再获接纳",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-cies-mainland",
+    "draft": {
+      "title": "新CIES中国籍申请人外国永久居民身份要求",
+      "jurisdiction": "香港",
+      "program": "新CIES",
+      "topic": "申请资格",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "内地中国籍申请人按已取得外国永久性居民身份的类别申请新CIES时",
+      "exceptions": "澳门特别行政区居民和台湾华籍居民另有分类，持外国临时居留许可不等同取得外国永久居留身份",
+      "conclusion": "内地中国籍申请人按已取得外国永久性居民身份的类别申请新CIES时，须先核实外国永久居民身份，并在提出净资产审查申请时年满18岁。澳门特别行政区居民和台湾华籍居民另有分类，持外国临时居留许可不等同取得外国永久居留身份。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "持外国永居的中国籍申请人仍须核对净资产、投资等其他条件。",
+      "counterexample": "持有外国学生签证或普通工作许可就一定满足此项身份要求。",
+      "sources": [
+        {
+          "authority": "香港投资推广署新资本投资者入境计划办公室",
+          "title": "新资本投资者入境计划 · 资格准则",
+          "url": "https://www.newcies.gov.hk/zh-cn/eligibility-criteria/",
+          "section": "资格准则 (a) 年龄及 (b) 身份",
+          "quote": "已取得外国永久性居民身份",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-cies-net-assets",
+    "draft": {
+      "title": "新CIES净资产审查的连续持有期和可计份额",
+      "jurisdiction": "香港",
+      "program": "新CIES",
+      "topic": "净资产",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "按新CIES现行净资产规定申请时",
+      "exceptions": "家庭共有资产只计申请人绝对实益拥有的份额，不按家庭总额或某一天的余额计算",
+      "conclusion": "按新CIES现行净资产规定申请时，申请人在提出净资产审查申请前的整段六个月须一直绝对实益拥有净值不少于3,000万港元或等值外币的净资产或净资本。家庭共有资产只计申请人绝对实益拥有的份额，不按家庭总额或某一天的余额计算。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "与家人共有资产时，按本人可证明的份额核查整个期间。",
+      "counterexample": "把持有足额净资产等同已经完成实际投资。",
+      "sources": [
+        {
+          "authority": "香港投资推广署新资本投资者入境计划办公室",
+          "title": "新资本投资者入境计划 · 资格准则",
+          "url": "https://www.newcies.gov.hk/zh-cn/eligibility-criteria/",
+          "section": "资格准则 (c) 净资产",
+          "quote": "前六个月的整段期间内",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-cies-investment-allocation",
+    "draft": {
+      "title": "新CIES获许资产和投资组合的金额分配",
+      "jurisdiction": "香港",
+      "program": "新CIES",
+      "topic": "投资组合",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "按新CIES现行投资规定配置资产时",
+      "exceptions": "房地产有独立计入上限，计划推出前购入的资产不计入最低门槛",
+      "conclusion": "按新CIES现行投资规定配置资产时，申请人须投资净值至少3,000万港元或等值外币，其中至少2,700万港元投向获许金融资产或合资格房地产，另向指定投资组合投入300万港元。房地产有独立计入上限，计划推出前购入的资产不计入最低门槛。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "分别核对指定组合出资和其余获许资产的投资证明。",
+      "counterexample": "把3,000万港元全部用于自行配置且忽略指定组合。",
+      "sources": [
+        {
+          "authority": "香港投资推广署新资本投资者入境计划办公室",
+          "title": "新资本投资者入境计划 · 向投资推广署申请 · 投资规定",
+          "url": "https://www.newcies.gov.hk/zh-cn/application-procedures/application-to-investhk/investment-requirement/",
+          "section": "投资规定首段及第3项",
+          "quote": "资本投资者入境计划投资组合投入300万港元",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-cies-property-20250917",
+    "draft": {
+      "title": "新CIES住宅成交价门槛与可计入上限",
+      "jurisdiction": "香港",
+      "program": "新CIES",
+      "topic": "住宅",
+      "subject_type": "投资者",
+      "event_type": "房地产购入完成",
+      "conditions": "投资者于2025年9月17日或以后完成购买符合新CIES规定的香港住宅房地产时",
+      "exceptions": "此前完成购入的物业另按相应期间规则核查，不能用签约日替代完成日",
+      "conclusion": "投资者于2025年9月17日或以后完成购买符合新CIES规定的香港住宅房地产时，该单一物业成交价须达3,000万港元，住宅投资最多计入1,000万港元，房地产合计最多计入1,500万港元。此前完成购入的物业另按相应期间规则核查，不能用签约日替代完成日。",
+      "valid_from": "2025-09-17",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "当期完成购入3,200万港元的合资格住宅，不代表可以把3,200万港元全部计入。",
+      "counterexample": "把住宅成交价下限写成可计入金额，或认为买入一套住宅即满足全部投资要求。",
+      "sources": [
+        {
+          "authority": "香港投资推广署新资本投资者入境计划办公室",
+          "title": "新资本投资者入境计划 · 向投资推广署申请 · 投资规定",
+          "url": "https://www.newcies.gov.hk/zh-cn/application-procedures/application-to-investhk/investment-requirement/",
+          "section": "第2项房地产及注5至8",
+          "quote": "住宅房地产的投资上限为1,000万港元",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-cies-in-principle",
+    "draft": {
+      "title": "新CIES原则上批准与正式批准的分别",
+      "jurisdiction": "香港",
+      "program": "新CIES",
+      "topic": "原则上批准",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "新CIES申请人获入境处原则上批准后",
+      "exceptions": "原则上批准不等同正式批准，仍须通过投资规定审查并由入境处继续审批",
+      "conclusion": "新CIES申请人获入境处原则上批准后，可凭相应签证或进入许可按访客身份来港逗留不多于180天办理已承诺投资。原则上批准不等同正式批准，仍须通过投资规定审查并由入境处继续审批。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "获原则上批准后核查投资期限、审查证明书和后续入境申请手续。",
+      "counterexample": "把180天访客逗留期直接写成正式居留期限。",
+      "sources": [
+        {
+          "authority": "香港投资推广署新资本投资者入境计划办公室",
+          "title": "新资本投资者入境计划 · 常见问题",
+          "url": "https://www.newcies.gov.hk/zh-cn/resources/faqs/",
+          "section": "申请程序 · 原则上批准及正式批准",
+          "quote": "以访客身份来港逗留不多于180天",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-cies-extension-review",
+    "draft": {
+      "title": "新CIES续签前的投资管理规定审查",
+      "jurisdiction": "香港",
+      "program": "新CIES",
+      "topic": "续签",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "新CIES投资者办理首次延长逗留期限时",
+      "exceptions": "即使未拿到审查证明书，投资者及其受养人仍须在逗留期届满前申请延期",
+      "conclusion": "新CIES投资者办理首次延长逗留期限时，在逗留期届满前三个月内先向计划办公室申请核实投资管理规定，再向入境处提出延期申请。即使未拿到审查证明书，投资者及其受养人仍须在逗留期届满前申请延期。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "投资者的审查仍在办理中，须同时留意本人及受养人的逗留期限。",
+      "counterexample": "可以等待审查结束后再申请延期，即使届时逗留期已过。",
+      "sources": [
+        {
+          "authority": "香港投资推广署新资本投资者入境计划办公室",
+          "title": "新资本投资者入境计划 · 常见问题",
+          "url": "https://www.newcies.gov.hk/zh-cn/resources/faqs/",
+          "section": "申请程序 · 延长逗留期限",
+          "quote": "在其逗留期限届满前",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-corporate-account-dd",
+    "draft": {
+      "title": "香港公司开户资料与银行个案审查",
+      "jurisdiction": "香港",
+      "program": "公司账户",
+      "topic": "开户",
+      "subject_type": "公司",
+      "event_type": "当前",
+      "conditions": "公司向香港银行申请开立账户时",
+      "exceptions": "金管局列举的是参考资料，银行可按具体情况和风险评估要求补充，不能承诺交齐即开户",
+      "conclusion": "公司向香港银行申请开立账户时，银行可核对公司注册文件、实际拥有人、控制结构、开户用途以及经办人身份和授权。金管局列举的是参考资料，银行可按具体情况和风险评估要求补充，不能承诺交齐即开户。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "跨境电商公司按银行要求说明预期交易和控制结构。",
+      "counterexample": "仅凭注册证书即可开通所有企业银行账户。",
+      "sources": [
+        {
+          "authority": "香港金融管理局",
+          "title": "Information Required",
+          "url": "https://www.hkma.gov.hk/eng/smart-consumers/account-opening/information-required/",
+          "section": "Corporate Customers · beneficial owners and additional documentation",
+          "quote": "Information of the beneficial owner(s), for example",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-bank",
+    "draft": {
+      "title": "赴港后开立个人银行账户的资料要求",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "银行开户",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "香港专才申请人获批后办理个人银行开户时",
+      "exceptions": "各银行按自身政策和风险评估决定所需材料，特定情况下会另行核实住址或要求补件",
+      "conclusion": "香港专才申请人获批后办理个人银行开户时，可按意向银行要求准备身份证件或旅行证件以及住址资料。各银行按自身政策和风险评估决定所需材料，特定情况下会另行核实住址或要求补件。",
+      "example": "开户前向所选银行确认适用于该账户的材料。",
+      "counterexample": "把某家银行接受的清单写成所有银行的统一要求，或承诺签证获批必能开户。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港金融管理局",
+          "title": "所需资料",
+          "url": "https://www.hkma.gov.hk/gb_chi/smart-consumers/account-opening/information-required/",
+          "section": "开户及维持户口，所需资料，个人客户",
+          "quote": "本地银行并没有一式一样的开户所需资料清单",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-change-job",
+    "draft": {
+      "title": "专才换雇主的事前审批与通知例外",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "换工作",
+      "subject_type": "雇主",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "按香港专才计划获准来港、受雇佣条件限制的专业人士换雇主时",
+      "exceptions": "已获批只受逗留期限限制的顶尖专业人士，在获准逗留期间换工作只须网上通知入境处",
+      "conclusion": "按香港专才计划获准来港、受雇佣条件限制的专业人士换雇主时，须继续符合计划资格，递交转换工作申请并在转任新工作前获入境处处长批准。该要求针对转换工作，不能据此断言必须等到批准后才可向原雇主辞职。已获批只受逗留期限限制的顶尖专业人士，在获准逗留期间换工作只须网上通知入境处。",
+      "example": "先核对最新逗留条件，再确定应申请批准还是网上通知。",
+      "counterexample": "只凭年收入较高就按通知办理，或把新雇主重新办一份首次申请说成唯一程序。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "输入内地人才计划",
+          "url": "https://www.immd.gov.hk/hks/services/visas/ASMTP.html",
+          "section": "逗留条件",
+          "quote": "才可转换工作",
+          "language": "中文简体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "输入内地人才计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/admission-scheme-mainland-talents-professionals.html",
+          "section": "问29至30，转换工作申请与文件",
+          "quote": "只须透过入境事务处网上服务系统通知入境事务处",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-documents",
+    "draft": {
+      "title": "专才续签时有无转换工作的文件区别",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "证明信",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "按香港专才计划来港的内地居民申请续签时",
+      "exceptions": "涉及转换工作时按《专业人士来港就业入境指南》第七部分B项准备相应证明，申请顶尖人才类别还要提供指定的入息证明",
+      "conclusion": "按香港专才计划来港的内地居民申请续签时，除旅行证件、香港身份证等资料外，未转换工作的须提交现雇主证明信，说明职位、月薪、其他福利及聘期。涉及转换工作时按《专业人士来港就业入境指南》第七部分B项准备相应证明，申请顶尖人才类别还要提供指定的入息证明。",
+      "example": "同一雇主续约，由公司在证明信中注明最新的薪酬和聘期。",
+      "counterexample": "换雇主时仅拿原公司的在职信申请延期。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "輸入內地人才計劃",
+          "url": "https://www.immd.gov.hk/hkt/services/visas/ASMTP.html",
+          "section": "延長逗留期限，根據輸入內地人才計劃來港的內地居民，文件第1至5項",
+          "quote": "現時僱主發出的證明信",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-entry",
+    "draft": {
+      "title": "专才获批后首次赴港所需证件",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "电子签证",
+      "subject_type": "内地居民",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "内地居民获香港专才计划批准并以该身份赴港时",
+      "exceptions": "电子签证可存放在个人移动设备中或用一张A4白纸打印，两种形式不必同时出示",
+      "conclusion": "内地居民获香港专才计划批准并以该身份赴港时，须持《往来港澳通行证》及相应赴港签注，办理入境手续时一并出示电子签证并扫描其加密二维码。电子签证可存放在个人移动设备中或用一张A4白纸打印，两种形式不必同时出示。",
+      "example": "核对通行证与签注后，备好能在手机上打开的电子签证。",
+      "counterexample": "仅凭电子签证代替往来港澳通行证和签注。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "输入内地人才计划",
+          "url": "https://www.immd.gov.hk/hks/services/visas/ASMTP.html",
+          "section": "所需旅行证件",
+          "quote": "有关的赴港签注",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-extension",
+    "draft": {
+      "title": "专才一般雇佣条件下的首次逗留与续签",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "续签",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "按香港专才计划以雇佣身份获准来港的专业人士",
+      "exceptions": "顶尖人才类别的延期安排另行审批",
+      "conclusion": "按香港专才计划以雇佣身份获准来港的专业人士，首次逗留一般为36个月或雇佣合约有效期，两者取较短者。续签须继续符合申请资格，获批后一般依次按3年、2年安排，每次仍以合约有效期与相应年限中较短者为准。顶尖人才类别的延期安排另行审批。",
+      "example": "雇佣合约只余18个月，不能按通常年限推算必获整三年。",
+      "counterexample": "专才一经获批就自动获得连续七年的逗留许可。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "專業人士來港就業入境指南 ID(C) 991",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%29991.pdf#page=6",
+          "section": "第25段，输入内地人才计划，首次逗留及雇佣合约",
+          "quote": "25. 根據輸入內地人才計劃獲准來港就業的專業人士，一般首次入境可獲准在港以僱 傭身份逗留36個月",
+          "language": "中文繁体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "專業人士來港就業入境指南 ID(C) 991",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%29991.pdf#page=6",
+          "section": "第25段，续签模式及合约期限",
+          "quote": "而其延長逗留 期限通常會以3-2年的模式或根據其僱傭合約的有效期限",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-extension-window",
+    "draft": {
+      "title": "专才一般续签的递交窗口",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "逗留期限届满",
+      "subject_type": "申请人",
+      "event_type": "续签递交",
+      "valid_from": "2026-03-01",
+      "valid_until": "",
+      "conditions": "自2026年03月01日起，香港专才申请人按一般安排办理续签时",
+      "exceptions": "此处指常规申请窗口，不能据此推算批准日期或自动延长逗留期限",
+      "conclusion": "自2026年03月01日起，香港专才申请人按一般安排办理续签时，可在现有逗留期限届满前三个月内递交延长逗留期限申请。此处指常规申请窗口，不能据此推算批准日期或自动延长逗留期限。按2026年12月20日核实的入境处现行指引，申请人应在该窗口内尽早申请，在所有情况下均应至少于逗留期限届满前六星期递交。上述起日仅指三个月的申请窗口，不能据此推定六星期指引的起始日，也不能断言不足六星期一律拒收。",
+      "example": "按实际获准逗留期限倒推递交窗口，提前核对文件。",
+      "counterexample": "把届满前三个月误写为签证届满后三个月仍可留港补交。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "入境事務處二○二五年工作回顧（附圖）",
+          "url": "https://www.info.gov.hk/gia/general/202602/13/P2026021300669p.htm",
+          "section": "第（四）项，优化各项人才入境计划下延长逗留期限申请的安排",
+          "quote": "提前在逗留期限屆滿前三個月內遞交",
+          "language": "中文繁体",
+          "issued_on": "2026-02-13"
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "專業人士來港就業入境指南 ID(C) 991",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%29991.pdf#page=6",
+          "section": "第27段，延长逗留期限的申请时间",
+          "quote": "27. 延長逗留期限的申請應盡早在逗留期限屆滿前三個月內提出， 並在所有情況下， 應最少於逗留期限屆滿前六星期遞交",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-hkid",
+    "draft": {
+      "title": "专才家庭新抵港人士的身份证首次登记",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "身份证",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "通过香港专才计划新抵港的申请人或随行家属，如已年满11岁并获准在港逗留超过180天",
+      "exceptions": "获豁免或依法无须登记的人士除外",
+      "conclusion": "通过香港专才计划新抵港的申请人或随行家属，如已年满11岁并获准在港逗留超过180天，须在抵港后的30天内登记领取香港身份证，按获准逗留期限判断。获豁免或依法无须登记的人士除外。",
+      "example": "年满11岁的新抵港家庭成员获准逗留两年，应自抵港后起算登记期限。",
+      "counterexample": "等实际在香港住满180天后才开始计算30天，或把获准正好180天当作超过180天。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "登记或补领香港身份证",
+          "url": "https://www.immd.gov.hk/hks/services/hkid/reg_replace.html",
+          "section": "须申请身份证人士、何时申请，新抵港人士",
+          "quote": "年满11岁或以上并获准在香港逗留超过180天的新抵港人士须在抵港后的30天内登记领取身份证",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-job",
+    "draft": {
+      "title": "专才申请的聘用与岗位条件",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "聘用",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "内地居民按香港专才计划的专业人士途径申请时",
+      "exceptions": "特殊情况下可考虑有证明的技术资历、专业能力或经验与成就，另设的技术专才类别应按其专门规则核对",
+      "conclusion": "内地居民按香港专才计划的专业人士途径申请时，须获确定聘用，职位须有真实空缺、与学历或工作经验相关且不易在本地找到人选，薪酬福利应与当地同类专业职位大致相当。学历通常要求相关学士学位。特殊情况下可考虑有证明的技术资历、专业能力或经验与成就，另设的技术专才类别应按其专门规则核对。",
+      "example": "有香港公司确定聘用，还需说明岗位与资历的关联及本地招聘难度。",
+      "counterexample": "只有求职意向，便按已受聘写成符合专才申请条件。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "输入内地人才计划",
+          "url": "https://www.immd.gov.hk/hks/services/visas/ASMTP.html",
+          "section": "申请资格第2至5项及技术专才类别说明",
+          "quote": "须已确实获得聘用",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-mpf",
+    "draft": {
+      "title": "专才赴港受雇时的强积金豁免",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "强积金",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2024-06-13",
+      "valid_until": "",
+      "conditions": "香港专才申请人因受雇持工作签证并按《入境条例》第11条获准在港工作时",
+      "exceptions": "获准工作超过13个月不能单凭期限享有首13个月豁免，受养人也不能仅凭可就业而套用此项豁免",
+      "conclusion": "香港专才申请人因受雇持工作签证并按《入境条例》第11条获准在港工作时，如获准留港不超过13个月，或属于香港以外设立的合资格退休、公积金、退休金或离职金计划成员，可按《强制性公积金计划条例》第4(3)条获豁免。获准工作超过13个月不能单凭期限享有首13个月豁免，受养人也不能仅凭可就业而套用此项豁免。",
+      "example": "核对签证获准期限和境外退休计划成员资格，不能只看劳动合同。",
+      "counterexample": "工作签证许可36个月，因实际只工作半年便认定自动豁免。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港强制性公积金计划管理局",
+          "title": "指引 IV.15 有關《強制性公積金計劃條例》第4(3)條下獲豁免人士的指引（第4版）",
+          "url": "https://www.mpfa.org.hk/-/media/files/information-centre/legislation-and-regulations/guidelines/current-version/part-iv/iv-15/cht/iv_15-c.pdf#page=2",
+          "section": "第4至9及17段，生效日、受雇目的、逗留期限及香港以外计划",
+          "quote": "僱傭合約上所訂的在港工作年期或在港實際工作日數與豁免無關",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-top-tier",
+    "draft": {
+      "title": "专才按顶尖人才类别申请延期的条件",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "顶尖人才",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "专才申请人仍符合本计划资格、按该计划获准以专业人士身份在港就业不少于两年，且上一评税年度的薪俸税应评税入息至少为200万港元时",
+      "exceptions": "仅达到收入门槛不会自动解除雇佣条件",
+      "conclusion": "专才申请人仍符合本计划资格、按该计划获准以专业人士身份在港就业不少于两年，且上一评税年度的薪俸税应评税入息至少为200万港元时，可提供收入证明申请按顶尖人才类别审批续签。获批后一般可延期五年，只受逗留期限限制。仅达到收入门槛不会自动解除雇佣条件。",
+      "example": "同时核对获准就业期限、税务局评税文件及最新逗留条件。",
+      "counterexample": "用公司的营业额、预期年薪或高才通入境收入要求代替薪俸税应评税入息。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "專業人士來港就業入境指南 ID(C) 991",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%29991.pdf#page=7",
+          "section": "第28段，顶尖人才延期年限",
+          "quote": "他們一般會獲 准延期逗留五年而不受其他逗留條件限制",
+          "language": "中文繁体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "專業人士來港就業入境指南 ID(C) 991",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%29991.pdf#page=7",
+          "section": "第29段及注3，年限、应评税入息和证明",
+          "quote": "申請人已根據輸入內地人才計劃獲准以專業人士身份在港就業不少於 兩年",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-achievement",
+    "draft": {
+      "title": "优才成就计分制的首个逗留期及延期",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "成就计分制",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "香港优才申请人按成就计分制获准来港时",
+      "exceptions": "不按综合计分制的36个月首次逗留安排推算",
+      "conclusion": "香港优才申请人按成就计分制获准来港时，首次入境一般可逗留八年，如需延期须证明能自行负担本人和受养人（如有）在港的生活及住宿开支。不按综合计分制的36个月首次逗留安排推算。",
+      "example": "先核对实际获批评核途径，再选择延期证明材料。",
+      "counterexample": "将八年首次逗留期套用于所有优才申请人。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "優秀人才入境計劃",
+          "url": "https://www.immd.gov.hk/hkt/services/visas/quality_migrant_admission_scheme.html",
+          "section": "延長逗留期限，按成就計分制獲准來港的人士",
+          "quote": "首次入境可獲准在港逗留八年而不受其他逗留條件限制。如需延期逗留，申請人須證明能獨力負擔其本人及受養人",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-admission",
+    "draft": {
+      "title": "优才申请是否要求先获本地雇主聘用",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "雇主",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "申请香港优才计划时",
+      "exceptions": "满足基本资格和递交门槛仍须经过甄选",
+      "conclusion": "申请香港优才计划时，一般无须先取得本地雇主聘用。申请人须年满18岁，符合财政、品格和基本学历要求，并按综合计分制或成就计分制接受评核。满足基本资格和递交门槛仍须经过甄选。",
+      "example": "尚未获香港公司聘用，仍可先评估优才资格及适用评核途径。",
+      "counterexample": "用已经取得本地聘书作为全部优才申请的前置条件。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "优秀人才入境计划",
+          "url": "https://www.immd.gov.hk/hks/services/visas/quality_migrant_admission_scheme.html",
+          "section": "计划宗旨及甄选程序第一至第三阶段",
+          "quote": "先获得本地雇主聘任",
+          "language": "中文简体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "优秀人才入境计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/QMAS.html",
+          "section": "问1至2，基本资格及评核机制",
+          "quote": "不需依赖公共援助",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-criteria",
+    "draft": {
+      "title": "优才综合计分制的递交门槛",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "评核准则",
+      "subject_type": "申请人",
+      "event_type": "申请提交",
+      "valid_from": "2024-11-01",
+      "valid_until": "",
+      "conditions": "申请人符合香港优才计划基本资格并选择综合计分制时",
+      "exceptions": "达标仍须甄选，成就计分制另有评核准则",
+      "conclusion": "申请人符合香港优才计划基本资格并选择综合计分制时，须在年龄、学历、语文能力、工作经验、全年收入及业务所有权六个范畴的12项准则中符合至少6项，方可提交申请。达标仍须甄选，成就计分制另有评核准则。",
+      "example": "逐项核对申请人的证明文件，达标后才提交申请。",
+      "counterexample": "沿用旧式累积分数计算，或把满足6项写成保证获批。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "优秀人才入境计划评核制度",
+          "url": "https://www.immd.gov.hk/hks/services/visas/assessment-routes.html",
+          "section": "综合计分制及最新适用的申请资格门槛",
+          "quote": "符合12个评核准则的其中6个",
+          "language": "中文简体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港特别行政区政府",
+          "title": "優化高端人才通行證計劃及優秀人才入境計劃",
+          "url": "https://www.info.gov.hk/gia/general/202411/01/P2024110100285.htm",
+          "section": "第（三）项，优化综合计分制评审准则及安排",
+          "quote": "符合最少6項準則",
+          "language": "中文繁体",
+          "issued_on": "2024-11-01"
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-extension",
+    "draft": {
+      "title": "优才综合计分制首个逗留期及首次续签",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "续签",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "按香港优才综合计分制获准来港的申请人",
+      "exceptions": "进一步延期的贡献要求需另行核对，成就计分制另有安排",
+      "conclusion": "按香港优才综合计分制获准来港的申请人，首次入境一般获准逗留36个月。首个36个月届满申请续签时，须举证已采取在港定居的实际步骤并在香港居住，例如已取得支薪职位或建立业务。进一步延期的贡献要求需另行核对，成就计分制另有安排。",
+      "example": "以在港居住及实际受聘的证据说明首个逗留期内的定居进展。",
+      "counterexample": "把进一步延期时对香港贡献的举例直接列为首次延期的唯一合格条件。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "优秀人才入境计划",
+          "url": "https://www.immd.gov.hk/hks/services/visas/quality_migrant_admission_scheme.html",
+          "section": "延长逗留期限，按综合计分制获准来港人士首段",
+          "quote": "逗留36个月而不受其他逗留条件限制。如要在 36 个月的逗留期限届满时获准延期逗留，申请人须提供令入境处信纳的证明文件，显示他们已采取来港定居的步骤并在香港居住",
+          "language": "中文简体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "优秀人才入境计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/QMAS.html",
+          "section": "问20及27，首个逗留期和延期证明",
+          "quote": "在本港居住",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-extension-window",
+    "draft": {
+      "title": "优才一般续签的递交窗口",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "逗留期限届满",
+      "subject_type": "申请人",
+      "event_type": "续签递交",
+      "valid_from": "2026-03-01",
+      "valid_until": "",
+      "conditions": "自2026年03月01日起，香港优才申请人按一般安排办理续签时",
+      "exceptions": "此处指常规申请窗口，不能据此推算批准日期或自动延长逗留期限",
+      "conclusion": "自2026年03月01日起，香港优才申请人按一般安排办理续签时，可在现有逗留期限届满前三个月内递交延长逗留期限申请。此处指常规申请窗口，不能据此推算批准日期或自动延长逗留期限。按2026年12月20日核实的入境处现行指引，申请人应在该窗口内尽早申请，在所有情况下均应至少于逗留期限届满前六星期递交。上述起日仅指三个月的申请窗口，不能据此推定六星期指引的起始日，也不能断言不足六星期一律拒收。",
+      "example": "按实际获准逗留期限倒推递交窗口，提前核对文件。",
+      "counterexample": "把届满前三个月误写为签证届满后三个月仍可留港补交。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "入境事務處二○二五年工作回顧（附圖）",
+          "url": "https://www.info.gov.hk/gia/general/202602/13/P2026021300669p.htm",
+          "section": "第（四）项，优化各项人才入境计划下延长逗留期限申请的安排",
+          "quote": "由二○二六年三月一日起",
+          "language": "中文繁体",
+          "issued_on": "2026-02-13"
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "優秀人才入境計劃申請須知 ID(C) 982",
+          "url": "https://www.immd.gov.hk/pdforms/id%28c%29982.pdf#page=13",
+          "section": "第74段，延长逗留期限的申请时间",
+          "quote": "應 最少於逗留期限屆滿前六星期遞交",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-further",
+    "draft": {
+      "title": "优才综合计分制进一步续签的定居和贡献要求",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "进一步延期",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "按香港优才综合计分制获准来港的申请人进一步延期时",
+      "exceptions": "可举证从事学位程度、专家水平或高级支薪职位且有稳定收入，或在港建立或参与具合理规模的业务，以上仅为示例",
+      "conclusion": "按香港优才综合计分制获准来港的申请人进一步延期时，须提供足以令入境处信纳的证明，显示已在香港定居并对香港有所贡献。可举证从事学位程度、专家水平或高级支薪职位且有稳定收入，或在港建立或参与具合理规模的业务，以上仅为示例。",
+      "example": "已经取得首次延期，再用在港定居和参与本地业务的资料说明贡献。",
+      "counterexample": "仅以在港有住址推论已满足进一步延期要求。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "優秀人才入境計劃申請須知 ID(C) 982",
+          "url": "https://www.immd.gov.hk/pdforms/id%28c%29982.pdf#page=14",
+          "section": "第75段，进一步延长逗留的定居和贡献证明",
+          "quote": "已於香港定居；以及 (b) 對香港有所貢獻",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-top-tier",
+    "draft": {
+      "title": "优才综合计分制按顶尖人才申请延期",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "顶尖人才",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "申请人按香港优才综合计分制获准来港不少于两年，且上一评税年度薪俸税应评税入息至少为200万港元时",
+      "exceptions": "即使逗留期限尚未届满，符合条件者也可提出申请",
+      "conclusion": "申请人按香港优才综合计分制获准来港不少于两年，且上一评税年度薪俸税应评税入息至少为200万港元时，可提供有关入息证明，申请按顶尖人才类别审批延期，获批后一般自批准日起延期五年。即使逗留期限尚未届满，符合条件者也可提出申请。",
+      "example": "先核对获准来港的时间和上一评税年度税务资料。",
+      "counterexample": "把高才通顶尖人才通常获批的六年延期套用于优才。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "優秀人才入境計劃",
+          "url": "https://www.immd.gov.hk/hkt/services/visas/quality_migrant_admission_scheme.html",
+          "section": "延長逗留期限，綜合計分制下獲准來港不少於兩年的申請人",
+          "quote": "上一評稅年度的薪俸稅應評稅入息達港幣200萬元或以上，一般會獲准在港延期逗留五年",
+          "language": "中文繁体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "优秀人才入境计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/QMAS.html",
+          "section": "问28及注6，逗留期限未届满时提出申请",
+          "quote": "从申请获批当日起",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-a-income",
+    "draft": {
+      "title": "高才通A类申请的收入期间和收入来源",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "全年收入",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "申请人按香港高才通A类申请时",
+      "exceptions": "个人投资收益不计入该门槛",
+      "conclusion": "申请人按香港高才通A类申请时，紧接申请前一年的全年合资格收入须达到250万港元或等值外币。计入的是应课税的就业或业务收入，计算所持公司利润时一般须在递交前整个评税年度持续持股。个人投资收益不计入该门槛。",
+      "example": "将薪金与个人证券投资收益分开，仅就符合规定的收入提交证明。",
+      "counterexample": "把个人投资收益凑入250万港元，或把这一入境门槛当作普通续签标准。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行证计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/TTPS.html",
+          "section": "问1第1项及问6至7，A类收入范围和证明",
+          "quote": "应课税的就业或业务收入",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-a-start",
+    "draft": {
+      "title": "高才通A类首个签证改为三年的分界日",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "首个签证",
+      "subject_type": "A类",
+      "event_type": "获批",
+      "valid_from": "2024-10-16",
+      "valid_until": "",
+      "conditions": "适用初次逗留安排的香港高才通A类申请人于2024年10月16日或之后获批时",
+      "exceptions": "此前已获批的A类人才适用另行公布的过渡申请安排",
+      "conclusion": "适用初次逗留安排的香港高才通A类申请人于2024年10月16日或之后获批时，首个签证的一般年期由两年延长至三年，分界按获批日判断。此前已获批的A类人才适用另行公布的过渡申请安排。",
+      "example": "10月15日提交申请、10月16日才获批，按获批日核对。",
+      "counterexample": "把新闻公报发布日期2024年11月1日当作A类三年首签的分界日。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港特别行政区政府",
+          "title": "優化高端人才通行證計劃及優秀人才入境計劃",
+          "url": "https://www.info.gov.hk/gia/general/202411/01/P2024110100285.htm",
+          "section": "第（二）项，A类首个签证年期及过渡安排",
+          "quote": "首個簽證期限年期已由兩年延長至三年",
+          "language": "中文繁体",
+          "issued_on": "2024-11-01"
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-b-degree",
+    "draft": {
+      "title": "高才通B类的学士学位与工作经验",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "B类",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "香港高才通B类申请人须持合资格大学颁授的合资格学士学位",
+      "exceptions": "仅有合资格大学的硕士或博士学位不足以符合学士要求，网上、遥距、夜间、自学或兼读课程取得的学历亦不适用",
+      "conclusion": "香港高才通B类申请人须持合资格大学颁授的合资格学士学位，并在紧接申请前五年内累计至少三年毕业后的全职或自雇工作经验。仅有合资格大学的硕士或博士学位不足以符合学士要求，网上、遥距、夜间、自学或兼读课程取得的学历亦不适用。",
+      "example": "本科毕业已超过五年，可核对学士资历及申请前五年内的合资格工作经验。",
+      "counterexample": "把本科毕业前实习直接计算为毕业后全职经验。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行证计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/TTPS.html",
+          "section": "问1、8至10及13，B类学历与工作经验",
+          "quote": "毕业后累积的全职或自雇工作经验",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-c-quota",
+    "draft": {
+      "title": "高才通C类的毕业年份、经验及配额",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "C类",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "香港高才通C类申请人须在紧接申请前五年内获合资格大学颁授合资格学士学位",
+      "exceptions": "以非本地学生身份在港修毕全日制本地评审课程所得的学士学位不能用作C类申请资格，另有符合条件的境外学士学位须单独核对",
+      "conclusion": "香港高才通C类申请人须在紧接申请前五年内获合资格大学颁授合资格学士学位，按毕业年份计算，毕业后的全职或自雇工作经验须少于三年，并受先到先得的年度配额限制。以非本地学生身份在港修毕全日制本地评审课程所得的学士学位不能用作C类申请资格，另有符合条件的境外学士学位须单独核对。",
+      "example": "具备两个学士学位时，分别核实所用学位、授予年份和能否据该学位申请非本地毕业生安排。",
+      "counterexample": "用合资格大学刚取得的硕士学位替代本科毕业年份。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行证计划",
+          "url": "https://www.immd.gov.hk/hks/services/visas/TTPS.html",
+          "section": "申请资格第3项及注2至7",
+          "quote": "这类申请受年度配额限制",
+          "language": "中文简体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行证计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/TTPS.html",
+          "section": "问8至10及14至18，毕业年份及双学位情形",
+          "quote": "毕业年份",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-change-job",
+    "draft": {
+      "title": "高才通获准逗留期间换工作的审批要求",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "换工作",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "申请人经香港高才通计划获准来港并处于有效逗留期内时",
+      "exceptions": "此项安排不免除续签时对在港受聘或开办、参与业务的证明要求",
+      "conclusion": "申请人经香港高才通计划获准来港并处于有效逗留期内时，按该计划的逗留条件可自行转换工作，无须预先取得入境处处长批准。此项安排不免除续签时对在港受聘或开办、参与业务的证明要求。",
+      "example": "高才通持有人在逗留期内更换雇主，另行准备续签所需的最新在职材料。",
+      "counterexample": "把专才受指定雇佣条件约束时的审批要求一并套用于高才通。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行证计划常见问题",
+          "url": "https://www.immd.gov.hk/hks/faq/TTPS.html",
+          "section": "问22及28，转换工作及延期资料",
+          "quote": "可自由从事及转换工作",
+          "language": "中文简体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-entry",
+    "draft": {
+      "title": "高才通初次申请何时可以先来港找工作",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "雇主",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "申请人符合香港高才通入境条件且适用初次逗留安排时",
+      "exceptions": "在提交申请时或之前六个月内按任何人才入境计划获准留港的主申请人或受养人，须同时满足高才通入境和延期条件，包括已在港受聘有稳定收入，或已在港开办或参与业务",
+      "conclusion": "申请人符合香港高才通入境条件且适用初次逗留安排时，一般无须先取得香港雇主聘用。在提交申请时或之前六个月内按任何人才入境计划获准留港的主申请人或受养人，须同时满足高才通入境和延期条件，包括已在港受聘有稳定收入，或已在港开办或参与业务。",
+      "example": "首次从境外申办、无近期人才计划留港身份的人，先核对类别和一般入境条件。",
+      "counterexample": "从其他人才计划转入高才通，一概只核对学历或收入。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行证计划",
+          "url": "https://www.immd.gov.hk/hks/services/visas/TTPS.html",
+          "section": "申请资格，提出申请时的聘用要求",
+          "quote": "无须已在香港特区觅得工作",
+          "language": "中文简体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026（2026年4月版）",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=4",
+          "section": "第4至7段，近期已按人才计划获准留港的申请人",
+          "quote": "六個月內為透過任何一項人才入境計劃 獲准留港的人士（不論以主申請人或受養人身份）",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-extension",
+    "draft": {
+      "title": "高才通续签的受聘和经营业务两条路径",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "续签",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "香港高才通申请人办理一般续签时",
+      "exceptions": "不能把初次申请可先找工作的安排直接套用于续签",
+      "conclusion": "香港高才通申请人办理一般续签时，须证明已在港受聘并取得稳定收入，或已在港开办或参与业务。受聘岗位通常须达到学位或相应专业技术水平，薪酬福利应符合市场水平。经商者须证明业务实际在港运作、稳健可持续并能对香港经济作出贡献。不能把初次申请可先找工作的安排直接套用于续签。",
+      "example": "已经在港创业的申请人可按业务路径提供实际运营和经济贡献的证明。",
+      "counterexample": "只有租约与住址记录就能满足一般高才通续签要求。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=6",
+          "section": "第15及18段，受聘与取得稳定收入",
+          "quote": "申請人必須證明其已在香港特區受聘並能從中獲得穩定收入",
+          "language": "中文繁体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026（2026年4月版）",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=6",
+          "section": "第15、18、19段，受聘与开办或参与业务",
+          "quote": "業務確實在港運作",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-extension-window",
+    "draft": {
+      "title": "高才通一般续签的递交窗口",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "逗留期限届满",
+      "subject_type": "申请人",
+      "event_type": "续签递交",
+      "valid_from": "2024-11-01",
+      "valid_until": "",
+      "conditions": "自2024年11月01日起，香港高才通申请人按一般安排办理续签时",
+      "exceptions": "此处指常规申请窗口，不能据此推算批准日期或自动延长逗留期限",
+      "conclusion": "自2024年11月01日起，香港高才通申请人按一般安排办理续签时，可在现有逗留期限届满前三个月内递交延长逗留期限申请。此处指常规申请窗口，不能据此推算批准日期或自动延长逗留期限。按2026年12月20日核实的入境处现行指引，申请人应在该窗口内尽早申请，在所有情况下均应至少于逗留期限届满前六星期递交。上述起日仅指三个月的申请窗口，不能据此推定六星期指引的起始日，也不能断言不足六星期一律拒收。",
+      "example": "按实际获准逗留期限倒推递交窗口，提前核对文件。",
+      "counterexample": "把届满前三个月误写为签证届满后三个月仍可留港补交。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "入境事務處二○二五年工作回顧（附圖）",
+          "url": "https://www.info.gov.hk/gia/general/202602/13/P2026021300669p.htm",
+          "section": "第（四）项，优化各项人才入境计划下延长逗留期限申请的安排",
+          "quote": "二○二四年十一月一日",
+          "language": "中文繁体",
+          "issued_on": "2026-02-13"
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=6",
+          "section": "第17段，延长逗留期限的申请时间",
+          "quote": "應最少於逗留期限屆滿前六星期遞交",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-salary-docs",
+    "draft": {
+      "title": "高才通受聘续签的薪金、税务与强积金资料",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "强积金",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "获准完整初次逗留期限的高才通申请人以在港受聘为由申请延期时",
+      "exceptions": "强积金供款记录只是收入证明的例子，非首次且未换雇主的申请另有文件清单",
+      "conclusion": "获准完整初次逗留期限的高才通申请人以在港受聘为由申请延期时，若属首次延期，或再次延期且转换了雇主，应提交聘书或合约、公司盖章的在职证明等，并按适用情况提交收入和税务资料。强积金供款记录只是收入证明的例子，非首次且未换雇主的申请另有文件清单。",
+      "example": "对照在职证明、工资单、适用的税务文件与供款记录核对聘用期间及收入。",
+      "counterexample": "把强积金、租约、水电单和税单打包成所有续签申请的法定固定清单。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃",
+          "url": "https://www.immd.gov.hk/hkt/services/visas/TTPS.html",
+          "section": "延長逗留期限，申請手續，已受聘人士所需文件表兩欄",
+          "quote": "強制性公積金供款紀錄等）（如適用）",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-stay",
+    "draft": {
+      "title": "高才通一般初次逗留期限及不可重复获批的情形",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "首次逗留",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "香港高才通获批申请人适用初次逗留安排时",
+      "exceptions": "提交申请时或之前六个月内按人才入境计划获准留港者，以及曾获高才通初次逗留安排者，均不适用，包括以主申请人或受养人身份获准者",
+      "conclusion": "香港高才通获批申请人适用初次逗留安排时，首次入境时A类一般获准逗留36个月，B类和C类一般获准逗留24个月。提交申请时或之前六个月内按人才入境计划获准留港者，以及曾获高才通初次逗留安排者，均不适用，包括以主申请人或受养人身份获准者。",
+      "example": "先核对最近六个月的获准留港身份及以往是否享有高才通初次逗留安排。",
+      "counterexample": "曾以受养人身份享有高才通初次逗留安排，转换为主申请人后就可重新获得完整初次期限。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026（2026年4月版）",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=4",
+          "section": "第5及7段，初次逗留安排和例外",
+          "quote": "此項「初次逗留安排」並不適用",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-top-tier",
+    "draft": {
+      "title": "高才通顶尖人才类别的六年延期",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "顶尖人才",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "conditions": "高才通申请人符合延期准则、按高才通获准在港逗留不少于两年，且上一评税年度的薪俸税应评税入息至少为200万港元时",
+      "exceptions": "高才通A类首次申请所用的全年收入达标，不能代替上述延期条件",
+      "conclusion": "高才通申请人符合延期准则、按高才通获准在港逗留不少于两年，且上一评税年度的薪俸税应评税入息至少为200万港元时，可申请按顶尖人才类别审批，并提交有关入息证明。获批后一般可延期六年。高才通A类首次申请所用的全年收入达标，不能代替上述延期条件。",
+      "example": "核实高才通下获准逗留的期限及上一评税年度薪俸税评税文件。",
+      "counterexample": "把A类250万港元全年收入门槛写成顶尖人才延期的唯一条件。",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=7",
+          "section": "第22段，顶尖人才年限、薪俸税收入要求和脚注8",
+          "quote": "申請人已根據高才通計劃獲准在香港特區逗留不少於兩 年",
+          "language": "中文繁体",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=7",
+          "section": "第22段末，获准延期年限",
+          "quote": "申請人一般可獲准延長逗留六年而不受其他逗留條件限制",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "pt-ari-fund",
+    "draft": {
+      "title": "葡萄牙 ARI 非房地产基金投资条件",
+      "jurisdiction": "葡萄牙",
+      "program": "黄金签证",
+      "topic": "基金",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "投资者选择葡萄牙 ARI 基金份额路径时",
+      "exceptions": "这一门槛限该投资路径，不能按任意房地产基金或仅按认购金额判定资格",
+      "conclusion": "投资者选择葡萄牙 ARI 基金份额路径时，须转入不少于50万欧元，取得依葡萄牙法律设立的非房地产集体投资工具份额，投资时到期年限不少于五年，且至少60%的投资额投向总部设在葡萄牙的商业公司。这一门槛限该投资路径，不能按任意房地产基金或仅按认购金额判定资格。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核查50万欧元基金的法律形式、到期年限及底层投资比例。",
+      "counterexample": "任何认购50万欧元的基金均合资格，或获批即为欧盟公民。",
+      "sources": [
+        {
+          "authority": "葡萄牙融合、移民与庇护局（AIMA）",
+          "title": "Autorização de Residência para Investimento – Art. 90.º-A",
+          "url": "https://aima.gov.pt/pt/viver/autorizacao-de-residencia-para-investimento-art-90-o-a",
+          "section": "投资方式 · subalínea vii",
+          "quote": "500 mil euros, destinados à aquisição de partes de organismos de investimento coletivo não imobiliários",
+          "language": "葡萄牙语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "uk-innovator-endorsement",
+    "draft": {
+      "title": "英国创新创始人签证须获背书并满足商业要求",
+      "jurisdiction": "英国",
+      "program": "创新创始人",
+      "topic": "背书",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人以新业务申请英国创新创始人签证时",
+      "exceptions": "仅注册公司或接手已经营的企业，不能证明满足这条新业务要求",
+      "conclusion": "申请人以新业务申请英国创新创始人签证时，须由获认可的背书机构评估，项目须有创新性、可行性及可扩展性，申请人须举证增长和创造岗位等计划。仅注册公司或接手已经营的企业，不能证明满足这条新业务要求。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "申请人向获认可机构提交市场差异和扩展计划。",
+      "counterexample": "购买现成企业或有一笔启动资金即可代替背书。",
+      "sources": [
+        {
+          "authority": "英国内政部",
+          "title": "Innovator Founder visa · Overview",
+          "url": "https://www.gov.uk/innovator-founder-visa",
+          "section": "Eligibility · business idea",
+          "quote": "viable, with potential for growth",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "uk-innovator-settlement",
+    "draft": {
+      "title": "英国创新创始人三年定居的限制",
+      "jurisdiction": "英国",
+      "program": "创新创始人",
+      "topic": "永居",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人循英国 Innovator Founder 或 Innovator 签证路径申请定居时",
+      "exceptions": "其他签证的时间不能计入这三年，仍须核实连续居住、离境和生活知识测试等要求",
+      "conclusion": "申请人循英国 Innovator Founder 或 Innovator 签证路径申请定居时，通常须持这两种签证之一或两者合计在英居住满三年，并取得证明企业达到增长要求的新背书。其他签证的时间不能计入这三年，仍须核实连续居住、离境和生活知识测试等要求。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对三年符合类别的居住期及定居用新背书。",
+      "counterexample": "首签期限为三年，因此满三年自动转永久居留。",
+      "sources": [
+        {
+          "authority": "英国内政部",
+          "title": "Indefinite leave to remain if you have an Innovator Founder or Innovator visa",
+          "url": "https://www.gov.uk/indefinite-leave-to-remain-innovator-founder-visa",
+          "section": "Eligibility · knowledge of life and time outside the UK",
+          "quote": "you cannot include time spent in the UK using any other visa",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-pic-business-work-pass",
+    "draft": {
+      "title": "外国人注册公司与赴新加坡经营的许可",
+      "jurisdiction": "新加坡",
+      "program": "自雇PIC",
+      "topic": "创业",
+      "subject_type": "外国人",
+      "event_type": "当前",
+      "conditions": "外国人拟搬到新加坡经营自己注册的公司时",
+      "exceptions": "公司注册或投资安排本身不能替代工作准证，不应把 PIC 作为自动获批的准证类别",
+      "conclusion": "外国人拟搬到新加坡经营自己注册的公司时，须持有适用的工作准证，并满足所选企业形式的本地居住人员要求。公司注册或投资安排本身不能替代工作准证，不应把 PIC 作为自动获批的准证类别。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "完成公司注册后，另查拟任职务可申请的工作准证。",
+      "counterexample": "投资达到预设金额即可本人赴新加坡工作或定居。",
+      "sources": [
+        {
+          "authority": "新加坡会计与企业管制局（ACRA）",
+          "title": "Step 1: Understanding requirements & eligibility",
+          "url": "https://www.acra.gov.sg/register/business/requirements-eligibility/",
+          "section": "Foreigners · moving to Singapore to run the business",
+          "quote": "If foreigners want to move to Singapore to run their business, they need a work pass.",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-application",
+    "draft": {
+      "title": "新加坡 EP 由谁提出申请",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "申请",
+      "subject_type": "雇主",
+      "event_type": "当前",
+      "conditions": "在新加坡办理就业准证 EP 时",
+      "exceptions": "海外公司没有新加坡注册办事处时，须经本地担保人办理",
+      "conclusion": "在新加坡办理就业准证 EP 时，通常由雇主或其指定的职业介绍机构代表候选人申请。海外公司没有新加坡注册办事处时，须经本地担保人办理。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "创业者核查聘用实体及代表其递交申请的人。",
+      "counterexample": "有公司股份即可免去雇主申请手续。",
+      "sources": [
+        {
+          "authority": "新加坡人力部",
+          "title": "Key facts on Employment Pass",
+          "url": "https://www.mom.gov.sg/passes-and-permits/employment-pass/key-facts",
+          "section": "Who can apply",
+          "quote": "An employer or appointed employment agent needs to",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-compass",
+    "draft": {
+      "title": "新加坡 EP 薪资与 COMPASS 的先后关系",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "薪资",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人以新加坡 EP 就业准证路径申请时",
+      "exceptions": "获豁免 COMPASS 不代表免除薪资要求，公司注册资本也不能代替薪资条件",
+      "conclusion": "申请人以新加坡 EP 就业准证路径申请时，须先达到对应年龄和行业的固定月薪要求，通常还须通过 COMPASS 互补专才评估框架。获豁免 COMPASS 不代表免除薪资要求，公司注册资本也不能代替薪资条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "先查行业和年龄档薪资，再核对是否适用 COMPASS 豁免。",
+      "counterexample": "仅凭公司注册资本或积分即可跳过准证薪资要求。",
+      "sources": [
+        {
+          "authority": "新加坡人力部",
+          "title": "Eligibility for Employment Pass",
+          "url": "https://www.mom.gov.sg/passes-and-permits/employment-pass/eligibility",
+          "section": "Eligibility · two-stage framework",
+          "quote": "in addition to meeting the EP qualifying salary",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-salary-2027",
+    "draft": {
+      "title": "新加坡 EP 新申请与续期的调薪分界",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "月薪",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人按新加坡人力部公布的 EP 月薪档次核对时",
+      "exceptions": "上述为各行业最低档，实际要求随年龄上调，须分别核对递交日或原准证到期日",
+      "conclusion": "申请人按新加坡人力部公布的 EP 月薪档次核对时，一般行业和金融服务业当前最低月薪分别为5,600及6,200新元，2027年1月1日起的新申请和原准证于2028年1月1日或以后到期的续期，分别调至6,000及6,600新元。上述为各行业最低档，实际要求随年龄上调，须分别核对递交日或原准证到期日。",
+      "valid_from": "2026-12-20",
+      "valid_until": "2027-01-01",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2026-12-29",
+      "example": "原准证在2027年到期的续期申请，不能直接套用2027年新申请的起薪表。",
+      "counterexample": "不问年龄和行业，统一以6,000新元判断所有续期。",
+      "sources": [
+        {
+          "authority": "新加坡人力部",
+          "title": "Eligibility for Employment Pass",
+          "url": "https://www.mom.gov.sg/passes-and-permits/employment-pass/eligibility",
+          "section": "Stage 1 · sector and age tables",
+          "quote": "renewal of passes expiring from 1 Jan 2028",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-ep-pr",
+    "draft": {
+      "title": "持 EP 申请新加坡永久居民的边界",
+      "jurisdiction": "新加坡",
+      "program": "EP",
+      "topic": "永居",
+      "subject_type": "持有人",
+      "event_type": "当前",
+      "conditions": "新加坡 EP 持有人希望取得永久居民身份时",
+      "exceptions": "符合申请类别不代表获得批准，不能承诺自雇年限届满即转永居",
+      "conclusion": "新加坡 EP 持有人希望取得永久居民身份时，可以按就业准证持有人类别另向移民与关卡局申请永久居留。符合申请类别不代表获得批准，不能承诺自雇年限届满即转永居。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "持有效EP后核查永居申请类别及证明材料。",
+      "counterexample": "公司经营两年后自动换取永久居民身份。",
+      "sources": [
+        {
+          "authority": "新加坡移民与关卡局",
+          "title": "Permanent Residence Application",
+          "url": "https://www.ica.gov.sg/information-and-e-services/citizenship-and-permanent-residence/permanent-residence/permanent-residence-application",
+          "section": "Eligibility · no sponsor required",
+          "quote": "Holder of an Employment Pass or S Pass",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "sg-family-office-incentive",
+    "draft": {
+      "title": "新加坡家族办公室基金税务奖励与永久居留的区别",
+      "jurisdiction": "新加坡",
+      "program": "家族办公室",
+      "topic": "资产管理",
+      "subject_type": "基金",
+      "event_type": "当前",
+      "conditions": "由家族办公室管理的基金申请新加坡第13O或13OA条税务优惠时",
+      "exceptions": "该数额不代表永久居留投资门槛，仍有人员、开支等其他要求，永久居留须另按适用路径审核",
+      "conclusion": "由家族办公室管理的基金申请新加坡第13O或13OA条税务优惠时，资产管理条件涉及2,000万新元的指定投资，须在优惠期内持续符合相应标准。该数额不代表永久居留投资门槛，仍有人员、开支等其他要求，永久居留须另按适用路径审核。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "分别核对基金税收优惠条件和投资者永久居留资格。",
+      "counterexample": "管理2,000万新元资产即可全家获新加坡永居。",
+      "sources": [
+        {
+          "authority": "新加坡金融管理局（MAS）",
+          "title": "Fund Tax Schemes for Family Offices",
+          "url": "https://www.mas.gov.sg/schemes-and-initiatives/fund-tax-incentive-scheme-for-family-offices",
+          "section": "S13O / 13OA · Assets Under Management",
+          "quote": "S$20 million in Designated Investments (DI)",
+          "language": "英文",
+          "issued_on": ""
+        },
+        {
+          "authority": "新加坡移民与关卡局",
+          "title": "Permanent Residence Application",
+          "url": "https://www.ica.gov.sg/information-and-e-services/citizenship-and-permanent-residence/permanent-residence/permanent-residence-application",
+          "section": "Eligibility · foreign investor",
+          "quote": "Foreign investor in Singapore",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-utah-remote-ceremony",
+    "draft": {
+      "title": "犹他县远程结婚的主持地点及跨境承认",
+      "jurisdiction": "美国",
+      "program": "远程结婚",
+      "topic": "认可",
+      "subject_type": "当事人",
+      "event_type": "当前",
+      "conditions": "当事人使用美国犹他县结婚许可远程举行婚礼时",
+      "exceptions": "犹他州依法登记的远程婚姻可能不获当事人居住国承认，境外使用须另核当地规则",
+      "conclusion": "当事人使用美国犹他县结婚许可远程举行婚礼时，主持人须在婚礼举行时身处犹他州，按其实际所在地确定仪式地点。犹他州依法登记的远程婚姻可能不获当事人居住国承认，境外使用须另核当地规则。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "双方人在境外时，先确认主持地点，再向拟使用证书的国家或机构核实承认条件。",
+      "counterexample": "承诺全美及所有海牙公约成员国一律认可。",
+      "sources": [
+        {
+          "authority": "美国犹他县书记官办公室",
+          "title": "Officiant Responsibilities",
+          "url": "https://clerk.utahcounty.gov/marriage-license/officiant-responsibilities",
+          "section": "Ceremony location and remote appearance warning",
+          "quote": "may be invalid in the country where the parties to the marriage reside",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-remote-spouse-ina",
+    "draft": {
+      "title": "美国移民法如何看待双方未共同在场的婚礼",
+      "jurisdiction": "美国",
+      "program": "远程结婚",
+      "topic": "配偶",
+      "subject_type": "当事人",
+      "event_type": "当前",
+      "conditions": "当事人拟按美国移民法主张配偶身份，而婚礼双方未在彼此面前亲身出席时",
+      "exceptions": "法律对婚后已完婚的情形设有例外，仍须核查具体证据和其他移民条件",
+      "conclusion": "当事人拟按美国移民法主张配偶身份，而婚礼双方未在彼此面前亲身出席时，不能仅凭该次婚礼证明符合移民法中的配偶定义。法律对婚后已完婚的情形设有例外，仍须核查具体证据和其他移民条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "二人在不同国家远程举行婚礼，须另核婚后实际完婚情况。",
+      "counterexample": "所有线上婚礼都满足移民配偶定义，或仅因主持人线上参加就认定夫妻二人未共同在场。",
+      "sources": [
+        {
+          "authority": "美国众议院法律修订顾问办公室",
+          "title": "8 USC §1101 · Definitions",
+          "url": "https://uscode.house.gov/us/usc/t8/s1101/",
+          "section": "8 USC §1101(a)(35) · spouse",
+          "quote": "unless the marriage shall have been consummated",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "jp-business-manager-scale",
+    "draft": {
+      "title": "经营管理新申请的事业规模和雇用要求",
+      "jurisdiction": "日本",
+      "program": "经营管理",
+      "topic": "资本金",
+      "subject_type": "申请人",
+      "event_type": "新申请递交",
+      "conditions": "自2025年10月16日起按修订标准新申请日本经营管理在留资格时",
+      "exceptions": "还须核对日语能力等其他要求，施行前已在留者续期及过渡个案另行审查",
+      "conclusion": "自2025年10月16日起按修订标准新申请日本经营管理在留资格时，申请人经营的企业须雇用至少一名合资格常勤职员，资本金等须达3,000万日元，法人按实缴资本或出资额等核对，个人经营按符合规定的事业投入总额核对。还须核对日语能力等其他要求，施行前已在留者续期及过渡个案另行审查。",
+      "valid_from": "2025-10-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "2026年成立公司首次申请，分别核实资金、雇用和其他资格。",
+      "counterexample": "沿用500万日元门槛招揽所有新申请，或称雇员与资本金仅须二选一。",
+      "sources": [
+        {
+          "authority": "日本出入国在留管理厅",
+          "title": "在留資格「経営・管理」に係る上陸基準省令等の改正について",
+          "url": "https://www.moj.go.jp/isa/applications/resources/10_00237.html",
+          "section": "改正内容第1项常勤职员、第2项资本金等及经办问答",
+          "quote": "３，０００万円以上の資本金等",
+          "language": "日语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "jp-business-manager-extension",
+    "draft": {
+      "title": "旧经营管理持有人的更新审查与新申请不同",
+      "jurisdiction": "日本",
+      "program": "经营管理",
+      "topic": "续签",
+      "subject_type": "持有人",
+      "event_type": "当前",
+      "conditions": "修订前已持日本经营管理在留资格的持有人申请续签时",
+      "exceptions": "即便三年后资本金等未达3,000万日元，若经营良好、依法纳税且预计下次更新前达标等，仍按个案综合判断，并非一律拒签",
+      "conclusion": "修订前已持日本经营管理在留资格的持有人申请续签时，改制后前三年内会考虑经营状况和达到新标准的可能性等，过渡期后仍须按修订标准准备。即便三年后资本金等未达3,000万日元，若经营良好、依法纳税且预计下次更新前达标等，仍按个案综合判断，并非一律拒签。",
+      "valid_from": "2025-10-16",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "既有持有人汇总经营、纳税与补足资金计划，按更新时间准备个案资料。",
+      "counterexample": "断言旧持有人永远免除新要求，或在某日未增资便自动丧失在留资格。",
+      "sources": [
+        {
+          "authority": "日本出入国在留管理厅",
+          "title": "在留資格「経営・管理」に係る上陸基準省令等の改正について",
+          "url": "https://www.moj.go.jp/isa/applications/resources/10_00237.html",
+          "section": "常见问答第1、3问及「施行に伴う留意点」第2项，施行后三年内与三年后的续签审查",
+          "quote": "一律に不許可処分となるものではありません",
+          "language": "日语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hu-guest-investor-options",
+    "draft": {
+      "title": "访客投资者居留的两类合资格投资",
+      "jurisdiction": "匈牙利",
+      "program": "投资移民",
+      "topic": "投资",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "第三国投资者按匈牙利现行访客投资者居留项目申请时",
+      "exceptions": "基金须满足登记等要求，官方所列两项不包括直接购买国债，居留许可最长十年，不能称投资即获永久居留",
+      "conclusion": "第三国投资者按匈牙利现行访客投资者居留项目申请时，可核对至少25万欧元的合资格房地产基金份额，或向符合规定的高等教育机构作指定用途的至少100万欧元捐赠。基金须满足登记等要求，官方所列两项不包括直接购买国债，居留许可最长十年，不能称投资即获永久居留。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "先核查基金管理人、登记及投资构成，再评估居留许可申请。",
+      "counterexample": "把旧的30万欧元国债方案当作现行访客投资者居留。",
+      "sources": [
+        {
+          "authority": "匈牙利国家外国人事务总局（OIF）",
+          "title": "Residence permit for guest investor",
+          "url": "https://oif.gov.hu/en/residence-permit-for-guest-investor",
+          "section": "Eligible investments (a)–(b) and validity period",
+          "quote": "at least EUR 250 000",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hu-guest-investor-fund",
+    "draft": {
+      "title": "匈牙利访客投资者基金份额持有要求",
+      "jurisdiction": "匈牙利",
+      "program": "投资移民",
+      "topic": "基金",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "投资者选择匈牙利访客投资者房地产基金路径时",
+      "exceptions": "还须核查基金管理人的法定资质及登记，不能以自行购买住宅代替基金份额",
+      "conclusion": "投资者选择匈牙利访客投资者房地产基金路径时，须至少持有符合规定的份额五年，基金资产净值中至少40%应投资于匈牙利住宅房地产。还须核查基金管理人的法定资质及登记，不能以自行购买住宅代替基金份额。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "审阅份额证明、基金资产配置与管理人资格。",
+      "counterexample": "购买任意房地产基金即可在获批后随时赎回。",
+      "sources": [
+        {
+          "authority": "匈牙利国家外国人事务总局（OIF）",
+          "title": "Residence permit for guest investor",
+          "url": "https://oif.gov.hu/en/residence-permit-for-guest-investor",
+          "section": "Proof of investment · real estate fund shares",
+          "quote": "minimum 40% of investments in residential real estate in Hungary",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "tr-citizenship-property",
+    "draft": {
+      "title": "土耳其购房入籍的金额与登记限售条件",
+      "jurisdiction": "土耳其",
+      "program": "投资入籍",
+      "topic": "购房",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人选择土耳其购房申请特别取得国籍的路径时",
+      "exceptions": "购房只是投资资格条件之一，交易完成不等同于国籍获批",
+      "conclusion": "申请人选择土耳其购房申请特别取得国籍的路径时，合资格房产价值至少为40万美元或等值外币，须在产权登记中限制至少三年内转售，并由主管部门核实。购房只是投资资格条件之一，交易完成不等同于国籍获批。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "按购房路径核查房产、产权登记限售及主管部门证明。",
+      "counterexample": "仅签购房预订合同或付款达到40万美元就自动取得护照。",
+      "sources": [
+        {
+          "authority": "土耳其总统府投资与金融办公室",
+          "title": "Acquiring Property and Citizenship",
+          "url": "https://www.invest.gov.tr/en/investmentguide/pages/acquiring-property-and-citizenship.aspx",
+          "section": "Exceptional Acquisition of Citizenship · property criterion",
+          "quote": "title deed restriction on its resale for at least three years",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "tr-citizenship-deposit",
+    "draft": {
+      "title": "土耳其银行存款入籍路径的锁定要求",
+      "jurisdiction": "土耳其",
+      "program": "投资入籍",
+      "topic": "存款",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人以土耳其境内经营银行的存款作为投资入籍依据时",
+      "exceptions": "购房路径的金额和产权登记要求不能替代存款路径的条件",
+      "conclusion": "申请人以土耳其境内经营银行的存款作为投资入籍依据时，须存入至少50万美元或等值外币，至少三年不提取，并由银行监管部门核实。购房路径的金额和产权登记要求不能替代存款路径的条件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对存款银行、金额、冻结期及银行监管部门确认。",
+      "counterexample": "将购房40万美元门槛直接用于银行存款。",
+      "sources": [
+        {
+          "authority": "土耳其总统府投资与金融办公室",
+          "title": "Acquiring Property and Citizenship",
+          "url": "https://www.invest.gov.tr/en/investmentguide/pages/acquiring-property-and-citizenship.aspx",
+          "section": "Exceptional Acquisition of Citizenship · bank deposit criterion",
+          "quote": "not withdrawn for at least three years",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "mt-mprp-residence",
+    "draft": {
+      "title": "马耳他 MPRP 租房和购房两种住房要求",
+      "jurisdiction": "马耳他",
+      "program": "永居",
+      "topic": "住房",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人按马耳他 MPRP 现行计划满足住房条件时",
+      "exceptions": "五年后仍须在马耳他维持住宅，住房金额不包括其他行政费、政府供款及捐赠等支出",
+      "conclusion": "申请人按马耳他 MPRP 现行计划满足住房条件时，可租用年租至少1.4万欧元的合资格住宅，或购入价值至少37.5万欧元的合资格住宅，合资格住房安排须至少维持五年。五年后仍须在马耳他维持住宅，住房金额不包括其他行政费、政府供款及捐赠等支出。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "按租房路径核算年度租金，另列政府供款和其他申请成本。",
+      "counterexample": "把租金或购房价格写成全家取得永居的全部费用。",
+      "sources": [
+        {
+          "authority": "马耳他居留局",
+          "title": "Malta Permanent Residence Programme (MPRP)",
+          "url": "https://residencymalta.gov.mt/legal-framework-mprp-2/",
+          "section": "MPRP · qualifying property, retention and other costs",
+          "quote": "a minimum annual rent of €14,000",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "mt-mprp-assets",
+    "draft": {
+      "title": "马耳他 MPRP 资产与金融资产的两组组合",
+      "jurisdiction": "马耳他",
+      "program": "永居",
+      "topic": "资产",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人核对马耳他 MPRP 资产条件时",
+      "exceptions": "仍须证明稳定且足以支持本人和受养人的持续财力，不能交叉套用两组门槛",
+      "conclusion": "申请人核对马耳他 MPRP 资产条件时，须有至少50万欧元资本资产且其中金融资产最少15万欧元，或至少65万欧元资本资产且其中金融资产最少7.5万欧元。仍须证明稳定且足以支持本人和受养人的持续财力，不能交叉套用两组门槛。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "分别按两档计算个人资产与金融资产能否同时符合。",
+      "counterexample": "资产共50万欧元、其中金融资产7.5万欧元便满足其中一组。",
+      "sources": [
+        {
+          "authority": "马耳他居留局",
+          "title": "Malta Permanent Residence Programme (MPRP)",
+          "url": "https://residencymalta.gov.mt/legal-framework-mprp-2/",
+          "section": "MPRP · financial resources",
+          "quote": "capital assets of not less than €500,000",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "my-tin-residence",
+    "draft": {
+      "title": "马来西亚个人税号和税务居民身份须分别判断",
+      "jurisdiction": "马来西亚",
+      "program": "税号",
+      "topic": "税务居民",
+      "subject_type": "个人",
+      "event_type": "当前",
+      "conditions": "个人核对马来西亚税号与税务居民身份时",
+      "exceptions": "不足182天时仍须审查跨年关联等其他法定测试，不能凭持有税号或单一年份天数直接下结论",
+      "conclusion": "个人核对马来西亚税号与税务居民身份时，税号登记和所得税法第7条下的居民身份判断须分开，相关基准年累计在马来西亚达182天是其中一项居民测试。不足182天时仍须审查跨年关联等其他法定测试，不能凭持有税号或单一年份天数直接下结论。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "已取得TIN的人士，另按实际逗留记录及适用课税年度核对身份。",
+      "counterexample": "把取得TIN写成已取得马来西亚税务居民身份证明。",
+      "sources": [
+        {
+          "authority": "马来西亚内陆税收局",
+          "title": "Residence Status",
+          "url": "https://www.hasil.gov.my/en/individu/taraf-mastautin/",
+          "section": "Income Tax Act 1967 · section 7(1)(a)–(d)",
+          "quote": "one hundred and eighty-two days or more",
+          "language": "英文",
+          "issued_on": ""
+        },
+        {
+          "authority": "马来西亚内陆税收局",
+          "title": "Frequently Asked Questions (Individual)",
+          "url": "https://www.hasil.gov.my/en/individu/soalan-lazim-individu/",
+          "section": "Step 1 · Tax Identification Number registration, questions 1–2",
+          "quote": "TIN registration can be done online via e-Daftar at MyTax Portal",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "gd-ntf-agent",
+    "draft": {
+      "title": "格林纳达 NTF 捐款所需的代理渠道",
+      "jurisdiction": "格林纳达",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人选择格林纳达国家转型基金（NTF）捐款入籍时",
+      "exceptions": "不能自行向基金直接捐款或绕过代理直接向投资入籍委员会递交申请",
+      "conclusion": "申请人选择格林纳达国家转型基金（NTF）捐款入籍时，须通过获授权的本地代理办理向该基金的一次性捐款。不能自行向基金直接捐款或绕过代理直接向投资入籍委员会递交申请。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "格林纳达投资移民局",
+          "title": "Becoming a Citizen",
+          "url": "https://imagrenada.gd/becoming-a-citizen/",
+          "section": "National Transformation Fund Contribution 与申请流程 Step 1",
+          "quote": "they must use the services of an Authorised Local Agent.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "先确认获授权的国际营销代理及其对接的本地代理，再办理申请与捐款。",
+      "counterexample": "声称申请人直接向基金汇款即可获批。"
+    }
+  },
+  {
+    "policy_key": "gd-cbi-transition-proposal",
+    "draft": {
+      "title": "格林纳达2026年第4号通告的时间表性质",
+      "jurisdiction": "格林纳达",
+      "program": "捐款入籍",
+      "topic": "过渡",
+      "subject_type": "申请人",
+      "event_type": "公告发布",
+      "conditions": "申请人查阅格林纳达投资移民局2026年12月1日第4号通告中的捐款入籍过渡安排时",
+      "exceptions": "不能仅凭这份通告断言最终截止日，须另核后续正式决定",
+      "conclusion": "申请人查阅格林纳达投资移民局2026年12月1日第4号通告中的捐款入籍过渡安排时，其中2029年2月1日起停收新申请、2030年1月1日完成终止的时间表在该通告中属于仍在磋商的提议。不能仅凭这份通告断言最终截止日，须另核后续正式决定。",
+      "valid_from": "2026-12-01",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "格林纳达投资移民局",
+          "title": "Circular No. 4 of 2026 – Grenada’s Citizenship by Investment Programme",
+          "url": "https://imagrenada.gd/wp-content/uploads/2026/12/Circular-No-4-of-2026-Grenadas-Citizenship-by-Investment-Programme-%E2%80%93-European-Commission-Communication.pdf#page=1",
+          "section": "第1至3项及签名前一段",
+          "quote": "The proposed arrangements remain the subject of ongoing dialogue between the Government of Grenada and the European Commission.",
+          "language": "英语",
+          "issued_on": "2026-12-01"
+        }
+      ],
+      "example": "转述该通告时应明确标注提议性质和文件日期。",
+      "counterexample": "直接把邻国已宣布的生效时间当作格林纳达已经确定的时间表。"
+    }
+  },
+  {
+    "policy_key": "ag-ndf-cost",
+    "draft": {
+      "title": "安提瓜和巴布达 NDF 捐款及费用的支付阶段",
+      "jurisdiction": "安提瓜",
+      "program": "捐款入籍",
+      "topic": "费用",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人选择安提瓜和巴布达国家发展基金（NDF）捐款入籍时",
+      "exceptions": "基金捐款不包含上述费用，其他投资路径的付款安排另核",
+      "conclusion": "申请人选择安提瓜和巴布达国家发展基金（NDF）捐款入籍时，递交申请时支付全部尽调费和政府处理费的10%，收到批准函后再支付余下政府处理费、护照费及捐款。基金捐款不包含上述费用，其他投资路径的付款安排另核。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "安提瓜和巴布达投资入籍局",
+          "title": "National Development Fund (NDF)",
+          "url": "https://cip.gov.ag/investment-options/ndf/",
+          "section": "Upon submission of your application 段落",
+          "quote": "pay the full due diligence fees and 10% of the government processing fee.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "向申请人列明递交阶段和批准函发出后的不同付款项目。",
+      "counterexample": "声称首次递交时只要付全额捐款就能办妥所有手续。"
+    }
+  },
+  {
+    "policy_key": "vu-dsp-screening",
+    "draft": {
+      "title": "瓦努阿图发展支持计划的审查程序",
+      "jurisdiction": "瓦努阿图",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人通过瓦努阿图发展支持计划（DSP）办理捐款入籍时",
+      "exceptions": "即使一次付清规定费用也不能免除筛查，其他入籍途径须另核",
+      "conclusion": "申请人通过瓦努阿图发展支持计划（DSP）办理捐款入籍时，公民事务办公室收到申请后须确保每份申请均按《公民法》第8C条进行筛查。即使一次付清规定费用也不能免除筛查，其他入籍途径须另核。",
+      "valid_from": "2024-04-17",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "瓦努阿图议会",
+          "title": "Citizenship (Development Support Program) Regulation, Consolidation Edition 2024",
+          "url": "https://parliament.gov.vu/bills-laws/archive/3400/file",
+          "section": "第67号命令第2条，2024年汇编第6条第1、3款",
+          "quote": "ensure the screening process under section 8C of the Act is carried out for each application.",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "向申请人说明付款和背景审查是两个环节。",
+      "counterexample": "承诺付款即可跳过背景审查取得证书。"
+    }
+  },
+  {
+    "policy_key": "st-ntf-payment",
+    "draft": {
+      "title": "圣多美和普林西比基金捐款与原则批准的顺序",
+      "jurisdiction": "圣多美",
+      "program": "捐款入籍",
+      "topic": "申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人通过圣多美和普林西比国家转型基金捐款入籍时",
+      "exceptions": "原则批准不能替代完成捐款等最终手续，申请提交费与基金捐款分开核算",
+      "conclusion": "申请人通过圣多美和普林西比国家转型基金捐款入籍时，申请须经过背景审查，收到原则批准后才进入完成最低捐款的阶段。原则批准不能替代完成捐款等最终手续，申请提交费与基金捐款分开核算。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "sources": [
+        {
+          "authority": "圣多美和普林西比投资入籍计划办公室",
+          "title": "Donation to the National Transformation Fund",
+          "url": "https://cip.gov.st/donation-to-the-national-transformation-fund",
+          "section": "Donation to the National Transformation Fund 与 Submission Fee",
+          "quote": "Once an applicant receives approval-in-principle, they are required to complete the minimum donation to the fund.",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "圣多美和普林西比投资入籍计划办公室",
+          "title": "Application Process",
+          "url": "https://cip.gov.st/application-process",
+          "section": "Step 04，背景核查",
+          "quote": "All applicants undergo background checks",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ],
+      "example": "收到原则批准后，核查官方要求的捐款与后续手续。",
+      "counterexample": "把递交申请、获得原则批准及取得国籍合并成同一步。"
+    }
+  },
+  {
+    "policy_key": "us-eb5-capital-2022",
+    "draft": {
+      "title": "EB-5 投资额适用窗口与两档门槛",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "投资金额",
+      "subject_type": "投资者",
+      "event_type": "移民申请递交",
+      "conditions": "美国EB-5投资者在2022年3月15日至2026年12月31日递交独立投资者申请，或在2022年5月14日至2026年12月31日按改革后的区域中心计划递交投资者申请时",
+      "exceptions": "独立投资者不能以基础设施项目为由适用较低门槛。上述金额仅指投资本金，2027年1月1日起递交的申请须另核调整后的标准",
+      "conclusion": "美国EB-5投资者在2022年3月15日至2026年12月31日递交独立投资者申请，或在2022年5月14日至2026年12月31日按改革后的区域中心计划递交投资者申请时，一般最低投资本金为105万美元。投资符合目标就业区要求的，最低为80万美元，须按申请路径核实新商业企业或实际创造就业的实体是否主要在该区经营。按上述区域中心计划投资合格基础设施项目，也可适用80万美元的最低门槛。独立投资者不能以基础设施项目为由适用较低门槛。上述金额仅指投资本金，2027年1月1日起递交的申请须另核调整后的标准。",
+      "valid_from": "2022-03-15",
+      "valid_until": "2027-01-01",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2026-12-29",
+      "example": "2026年12月通过区域中心投资符合规定的基础设施项目并递交EB-5申请，按80万美元核对最低投资额。",
+      "counterexample": "把基础设施项目的优惠追溯到2022年3月15日，或将这项优惠套用于独立投资者。",
+      "sources": [
+        {
+          "authority": "美国众议院法律修订顾问办公室",
+          "title": "美国法典第8编第1153条",
+          "url": "https://uscode.house.gov/us/usc/t8/s1153/",
+          "section": "8 USC §1153(b)(5)(C)(i)–(iii)、(D)(iv)、(D)(viii) 及 2022 年修订生效说明",
+          "quote": "shall be $800,000",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第6卷 · 投资移民申请条件",
+          "url": "https://www.uscis.gov/policy-manual/volume-6-part-g-chapter-2",
+          "section": "G 部分第2章导言、A.3 Required Amount of Investment、A.5 Targeted Employment Area",
+          "quote": "$1,050,000 or $800,000 if investing in a TEA or infrastructure project",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第6卷 · 投资移民申请条件",
+          "url": "https://www.uscis.gov/policy-manual/volume-6-part-g-chapter-2",
+          "section": "G 部分第2章 A.6 Infrastructure Projects",
+          "quote": "For regional center-based petitions filed on or after May 14, 2022, investors may qualify for the reduced investment amount",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-capital-indexation",
+    "draft": {
+      "title": "EB-5 自2027年起按递交日适用的投资额调整机制",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "投资金额",
+      "subject_type": "投资者",
+      "event_type": "移民申请递交",
+      "conditions": "投资者于2027年1月1日或之后递交美国EB-5移民申请时",
+      "exceptions": "具体美元金额须核对美国国土安全部公布的标准，不应据旧金额估算",
+      "conclusion": "投资者于2027年1月1日或之后递交美国EB-5移民申请时，适用按法定通胀机制每5年调整一次的一般最低投资金额，合格目标就业区和基础设施项目适用调整后标准额的75%。具体美元金额须核对美国国土安全部公布的标准，不应据旧金额估算。",
+      "valid_from": "2027-01-01",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2026-12-29",
+      "example": "2027年1月1日递交的申请，查该期调整后的标准。",
+      "counterexample": "2026年已签投资协议即可一直沿用当年门槛。",
+      "sources": [
+        {
+          "authority": "美国众议院法律修订顾问办公室",
+          "title": "美国法典第8编第1153条",
+          "url": "https://uscode.house.gov/us/usc/t8/s1153/",
+          "section": "8 USC §1153(b)(5)(C)(iii)(I)–(II)",
+          "quote": "Beginning on January 1, 2027, and every 5 years thereafter, the amount in clause (i) shall automatically adjust",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-jobs",
+    "draft": {
+      "title": "EB-5 新商业企业与合格岗位",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "就业",
+      "subject_type": "投资者",
+      "event_type": "当前",
+      "conditions": "美国EB-5投资者投资新商业企业时",
+      "exceptions": "非区域中心项目须直接创造岗位，区域中心项目可按规则计入间接岗位，符合规定的困难企业可按岗位维持规则评估",
+      "conclusion": "美国EB-5投资者投资新商业企业时，通常须为至少10名符合条件的雇员创造全职就业岗位，每个岗位每周至少35小时，投资者本人及配偶和子女不计入。非区域中心项目须直接创造岗位，区域中心项目可按规则计入间接岗位，符合规定的困难企业可按岗位维持规则评估。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对项目用工计划中的岗位工时、合格雇员和岗位计算方式。",
+      "counterexample": "个人买入自住房，或把投资者本人和家属直接计入10个合格岗位。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "EB-5 签证类别说明",
+          "url": "https://www.uscis.gov/working-in-the-united-states/permanent-workers/employment-based-immigration-fifth-preference-eb-5/about-the-eb-5-visa-classification",
+          "section": "Job Creation Requirements",
+          "quote": "a new commercial enterprise that will create full-time positions for at least 10 qualifying employees",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-cspa-aos-prior",
+    "draft": {
+      "title": "美国境内调整身份的 CSPA 过渡案件",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "调整身份",
+      "subject_type": "子女",
+      "event_type": "调整身份递交",
+      "conditions": "美国EB-5随行子女在2023年2月14日至2025年8月14日期间递交调整身份申请，且在2025年8月15日政策切换前仍由USCIS审理时",
+      "exceptions": "仅当指定使用表B时才按表B核对，此过渡规则不适用于境外领事程序",
+      "conclusion": "美国EB-5随行子女在2023年2月14日至2025年8月14日期间递交调整身份申请，且在2025年8月15日政策切换前仍由USCIS审理时，CSPA年龄按2023年2月14日政策计算，核对当月USCIS指定用于接收调整身份申请的排期表。仅当指定使用表B时才按表B核对，此过渡规则不适用于境外领事程序。",
+      "valid_from": "2023-02-14",
+      "valid_until": "2025-08-15",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "2025年8月14日递交的I-485在切换前仍在审，先查当月USCIS指定用表。",
+      "counterexample": "只要I-526E早于切换日递交，日后提交的I-485就一定按表B锁龄。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 更新 CSPA 年龄计算规则",
+          "url": "https://www.uscis.gov/newsroom/alerts/uscis-updates-policy-on-cspa-age-calculation",
+          "section": "2025 年 8 月 8 日公告首段",
+          "quote": "adjustment of status applications pending with USCIS before August 15, 2025",
+          "language": "英语",
+          "issued_on": "2025-08-08"
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "CSPA 年龄计算原政策",
+          "url": "https://www.uscis.gov/sites/default/files/document/policy-manual-updates/20230214-CSPA.pdf#page=2",
+          "section": "2023年2月14日政策快讯第2页 · Dates for Filing",
+          "quote": "USCIS also uses the Dates for Filing chart",
+          "language": "英语",
+          "issued_on": "2023-02-14"
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-cspa-aos-current",
+    "draft": {
+      "title": "美国境内调整身份的 CSPA 签证可用日",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "调整身份",
+      "subject_type": "子女",
+      "event_type": "调整身份递交",
+      "conditions": "美国EB-5随行子女于2025年8月15日或之后递交I-485调整身份申请时",
+      "exceptions": "即使获准按表B递交也不当然即时锁龄，涉及切换前特殊情形或排期倒退须另核",
+      "conclusion": "美国EB-5随行子女于2025年8月15日或之后递交I-485调整身份申请时，USCIS一般取两个日期中较晚的一天作为CSPA签证可用日，即基础移民申请获批日与表A按类别、优先日和签证归属地显示有名额的月份首日。即使获准按表B递交也不当然即时锁龄，涉及切换前特殊情形或排期倒退须另核。",
+      "valid_from": "2025-08-15",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "I-526E在切换日前递交，但I-485在2025年8月15日递交，一般按新规则核对。",
+      "counterexample": "用I-526E递交日判断适用新旧规则，或把表B开放当天直接当作锁龄日。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 更新 CSPA 年龄计算规则",
+          "url": "https://www.uscis.gov/newsroom/alerts/uscis-updates-policy-on-cspa-age-calculation",
+          "section": "2025 年 8 月 8 日公告首段",
+          "quote": "requests filed on or after August 15, 2025",
+          "language": "英语",
+          "issued_on": "2025-08-08"
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "儿童身份保护法（CSPA）",
+          "url": "https://www.uscis.gov/green-card/green-card-processes-and-procedures/child-status-protection-act-cspa",
+          "section": "Age at Time of Visa Availability",
+          "quote": "the later of these 2 dates",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第7卷 · 儿童身份保护法",
+          "url": "https://www.uscis.gov/policy-manual/volume-7-part-a-chapter-7",
+          "section": "A 部分第7章 · F.4–5、G.2、注64",
+          "quote": "country of chargeability in the Final Action Dates chart.[33]",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-cspa-action",
+    "draft": {
+      "title": "EB-5 子女在美国调整身份的一年内行动与例外",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "一年内",
+      "subject_type": "子女",
+      "event_type": "当前",
+      "conditions": "美国EB-5随行子女通过美国境内调整身份主张CSPA保护时",
+      "exceptions": "如特殊情形并非本人行为或不作为造成、直接导致逾期且延误合理，USCIS可酌情认定满足要求，排期中断另核",
+      "conclusion": "美国EB-5随行子女通过美国境内调整身份主张CSPA保护时，一般须在签证可用起一年内采取合格行动，例如为该子女合规递交I-485或支付该子女的移民签证费，仅咨询律师不足以满足要求。如特殊情形并非本人行为或不作为造成、直接导致逾期且延误合理，USCIS可酌情认定满足要求，排期中断另核。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "保留子女本人的申请收件凭证，核对签证可用日及行动日。",
+      "counterexample": "把签证可用后一年内必须拿到绿卡写成条件，或把逾期原因写成自动豁免。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "儿童身份保护法（CSPA）",
+          "url": "https://www.uscis.gov/green-card/green-card-processes-and-procedures/child-status-protection-act-cspa",
+          "section": "Sought to Acquire Requirement",
+          "quote": "Properly filing Form I-485",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第7卷 · 儿童身份保护法",
+          "url": "https://www.uscis.gov/policy-manual/volume-7-part-a-chapter-7",
+          "section": "A 部分第7章 · G.1、H",
+          "quote": "USCIS may exercise discretion and consider this requirement satisfied",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-cspa-aos-retrogression",
+    "draft": {
+      "title": "美国境内调整身份时排期倒退对锁龄的影响",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "调整身份排期倒退",
+      "subject_type": "子女",
+      "event_type": "调整身份递交",
+      "conditions": "美国EB-5随行子女适用2025年8月15日起的调整身份规则，已在表A签证可用时递交I-485且CSPA年龄未满21岁时",
+      "exceptions": "若此前连续可用不足一年且未采取合格行动，再次可用时一般重算年龄和一年行动期，特殊情形另核",
+      "conclusion": "美国EB-5随行子女适用2025年8月15日起的调整身份规则，已在表A签证可用时递交I-485且CSPA年龄未满21岁时，其后排期倒退通常保留已锁定的年龄，案件仍须等待名额重新可用。若此前连续可用不足一年且未采取合格行动，再次可用时一般重算年龄和一年行动期，特殊情形另核。",
+      "valid_from": "2025-08-15",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "子女合规递交调整身份申请并满足锁龄条件后，下一月排期倒退，区分年龄保护与可否立即审批。",
+      "counterexample": "宣称排期倒退必然解除保护，或首次未采取行动也必然永久锁定原年龄。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第7卷 · 儿童身份保护法",
+          "url": "https://www.uscis.gov/policy-manual/volume-7-part-a-chapter-7",
+          "section": "A 部分第7章 · F.5、G.2、H",
+          "quote": "the alien’s CSPA age is locked in through final adjudication of the application",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 更新 CSPA 年龄计算规则",
+          "url": "https://www.uscis.gov/newsroom/alerts/uscis-updates-policy-on-cspa-age-calculation",
+          "section": "2025 年 8 月 8 日公告首段",
+          "quote": "on or after August 15, 2025",
+          "language": "英语",
+          "issued_on": "2025-08-08"
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb1a-ability",
+    "draft": {
+      "title": "EB-1A 杰出人才的资格和初步举证",
+      "jurisdiction": "美国",
+      "program": "EB-1A",
+      "topic": "杰出人才",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "美国EB-1A杰出人才申请人拟继续从事本人专长领域工作时",
+      "exceptions": "初步证据可为一次获得重大国际公认奖项，或通常满足十项标准中至少三项，标准不易适用时可提交可比证据，仅凭三项证据不能判定申请结果",
+      "conclusion": "美国EB-1A杰出人才申请人拟继续从事本人专长领域工作时，须证明在科学、艺术、教育、商业或体育领域享有持续的全国或国际声誉，成就获认可，赴美将为美国带来实质利益，可自行申请，无须雇主聘书或劳工证。初步证据可为一次获得重大国际公认奖项，或通常满足十项标准中至少三项，标准不易适用时可提交可比证据，仅凭三项证据不能判定申请结果。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对奖项的认可范围、申请人在领域内的持续影响，以及赴美继续从事相关工作的计划。",
+      "counterexample": "有三篇文章就满足三项标准且能直接获批。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "职业移民第一优先类别 EB-1",
+          "url": "https://www.uscis.gov/working-in-the-united-states/permanent-workers/employment-based-immigration-first-preference-eb-1",
+          "section": "Eligibility Criteria、Criteria for Demonstrating Extraordinary Ability、Application Process",
+          "quote": "sustained national or international acclaim. You must meet at least 3 of the 10 criteria",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第6卷 · 杰出能力",
+          "url": "https://www.uscis.gov/policy-manual/volume-6-part-f-chapter-2",
+          "section": "F 部分第2章 · 适用要求与 Initial Evidence of Extraordinary Ability",
+          "quote": "a major, internationally recognized award) or at least three of the ten regulatory criteria",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb1c-executive",
+    "draft": {
+      "title": "EB-1C 跨国经理或高管的雇主和工作经历",
+      "jurisdiction": "美国",
+      "program": "EB-1C",
+      "topic": "高管",
+      "subject_type": "雇主",
+      "event_type": "当前",
+      "conditions": "美国雇主为跨国经理或高管递交EB-1C申请时",
+      "exceptions": "受益人已在美国为申请雇主工作时，须另按最近一次合法非移民入境前的3年窗口核查，企业仅注册满1年不足以证明实际经营",
+      "conclusion": "美国雇主为跨国经理或高管递交EB-1C申请时，须已在美国实际经营至少1年，与境外任职机构具备合格关联关系，拟提供以管理或行政高层职责为主的永久职位，受益人通常须在递交前3年内有至少1年境外合格管理或高管工作经历。受益人已在美国为申请雇主工作时，须另按最近一次合法非移民入境前的3年窗口核查，企业仅注册满1年不足以证明实际经营。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对美国企业连续提供产品或服务的记录、两地企业关系及受益人在境内外的实际职责。",
+      "counterexample": "美国企业刚注册即以开设新办公室为由申请EB-1C，或只凭总监头衔认定合格。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "职业移民第一优先类别 EB-1",
+          "url": "https://www.uscis.gov/working-in-the-united-states/permanent-workers/employment-based-immigration-first-preference-eb-1",
+          "section": "Eligibility Criteria · Multinational manager or executive",
+          "quote": "the most recent lawful nonimmigrant admission",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第6卷 · 跨国高管或经理",
+          "url": "https://www.uscis.gov/policy-manual/volume-6-part-f-chapter-4",
+          "section": "F 部分第4章 · A. Eligibility 及 Doing Business",
+          "quote": "actively engaged in doing business for at least 1 year at the time of filing of the petition",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-niw-dhanasar",
+    "draft": {
+      "title": "EB-2 国家利益豁免的类别资格与三项审查",
+      "jurisdiction": "美国",
+      "program": "NIW",
+      "topic": "国家利益豁免",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "申请人按美国一般NIW国家利益豁免途径自行申请时",
+      "exceptions": "USCIS逐案酌情判断，仅有高学历不足以获批，特定医生另有法定途径",
+      "conclusion": "申请人按美国一般NIW国家利益豁免途径自行申请时，须先满足EB-2高等学位专业人士或特殊能力人士资格，再证明拟从事的事业有实质价值和全国重要性、本人具备推进该事业的条件，且综合衡量后豁免工作邀约和永久劳工认证对美国有益。USCIS逐案酌情判断，仅有高学历不足以获批，特定医生另有法定途径。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "明确拟推进的具体事业，说明潜在影响、已取得的进展和豁免理由。",
+      "counterexample": "仅凭博士学位或所在行业重要，直接推定国家利益豁免成立。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第6卷 · 高等学位或特殊能力",
+          "url": "https://www.uscis.gov/policy-manual/volume-6-part-f-chapter-5",
+          "section": "F 部分第5章 · D. National Interest Waiver of Job Offer",
+          "quote": "The alien’s proposed endeavor has both substantial merit and national importance",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国众议院法律修订顾问办公室",
+          "title": "美国法典第8编第1153条",
+          "url": "https://uscode.house.gov/us/usc/t8/s1153/",
+          "section": "8 USC §1153(b)(2)(B)(ii)",
+          "quote": "Physicians working in shortage areas",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-l1-transfer",
+    "draft": {
+      "title": "L-1 跨国公司内部调动的资格",
+      "jurisdiction": "美国",
+      "program": "L-1",
+      "topic": "跨国",
+      "subject_type": "员工",
+      "event_type": "当前",
+      "conditions": "办理美国L-1跨国公司内部调动签证时",
+      "exceptions": "新设美国办公室有额外条件，仅设立公司或办事处不足以证明合格经营",
+      "conclusion": "办理美国L-1跨国公司内部调动签证时，员工通常须在申请入境前3年内为合格境外机构连续工作1年，担任经理、高管或从事需要专门知识的工作，赴美为同一雇主或合格关联机构工作，L-1A对应经理或高管，L-1B对应专业知识岗位。新设美国办公室有额外条件，仅设立公司或办事处不足以证明合格经营。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对境外工作起止时间、两家公司的合格关联关系及美国拟任岗位职责。",
+      "counterexample": "把任何美国公司的聘书当作跨国调动依据，或把L-1视作直接取得永久居民身份。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "USCIS 政策手册第2卷 · L 类公司内部调动",
+          "url": "https://www.uscis.gov/policy-manual/volume-2-part-l-chapter-2",
+          "section": "L 部分第2章 · General Eligibility",
+          "quote": "employed abroad continuously for 1 of the 3 years",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "L-1A Intracompany Transferee Executive or Manager",
+          "url": "https://www.uscis.gov/working-in-the-united-states/temporary-workers/l-1a-intracompany-transferee-executive-or-manager",
+          "section": "General Qualifications of the Employer and Employee 及 New Offices",
+          "quote": "does not include the mere presence of an agent or office",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "L-1B Intracompany Transferee Specialized Knowledge",
+          "url": "https://www.uscis.gov/working-in-the-united-states/temporary-workers/l-1b-intracompany-transferee-specialized-knowledge",
+          "section": "首段及 General Qualifications of the Employer and Employee",
+          "quote": "a professional employee with specialized knowledge",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-o1-classification",
+    "draft": {
+      "title": "O-1 杰出人才的临时工作类别与申请主体",
+      "jurisdiction": "美国",
+      "program": "O1",
+      "topic": "杰出人才",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "美国O-1杰出人才签证申请人拟临时赴美继续从事专长领域工作时",
+      "exceptions": "须由美国雇主、美国代理人或通过美国代理人的外国雇主为受益人递交申请，O-1获批不等同于取得永久居民身份",
+      "conclusion": "美国O-1杰出人才签证申请人拟临时赴美继续从事专长领域工作时，科学、教育、商业或体育领域的杰出能力适用O-1A，艺术领域的杰出能力或电影电视行业的杰出成就适用O-1B。须由美国雇主、美国代理人或通过美国代理人的外国雇主为受益人递交申请，O-1获批不等同于取得永久居民身份。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "影视从业者先核对O-1B证据要求，再确认美国工作安排和申请主体。",
+      "counterexample": "把O-1与EB-1A混同，声称个人可以按同一程序直接自荐取得绿卡。",
+      "sources": [
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "O-1 Visa: Individuals with Extraordinary Ability or Achievement",
+          "url": "https://www.uscis.gov/working-in-the-united-states/temporary-workers/o-1-visa-individuals-with-extraordinary-ability-or-achievement",
+          "section": "类别说明、General Eligibility、I-129 申请程序",
+          "quote": "A U.S. employer, U.S. agent, or foreign employer through a U.S. agent",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国公民及移民服务局（USCIS）",
+          "title": "O-1 Visa: Individuals with Extraordinary Ability or Achievement",
+          "url": "https://www.uscis.gov/working-in-the-united-states/temporary-workers/o-1-visa-individuals-with-extraordinary-ability-or-achievement",
+          "section": "General Eligibility · O-1A 与 O-1B 的适用领域",
+          "quote": "O-1B: Individuals with an extraordinary ability in the arts or extraordinary achievement in motion picture or television industry",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-bulletin-2026-10",
+    "draft": {
+      "title": "2026年10月 EB-5 中国大陆出生栏的表A排期",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "表A",
+      "subject_type": "中国大陆出生",
+      "event_type": "签证公告月份",
+      "conditions": "按美国国务院2026年10月签证公告表A的中国大陆出生栏核对EB-5时",
+      "exceptions": "仅适用该月和该归属栏，能否递交调整身份申请还须核对USCIS当月指定用表，仍须另核个案资格",
+      "conclusion": "按美国国务院2026年10月签证公告表A的中国大陆出生栏核对EB-5时，非预留类别的优先日须早于2016年12月1日，乡村、高失业地区和基础设施三个预留类别均标为C，表示当月对合格申请人有名额。仅适用该月和该归属栏，能否递交调整身份申请还须核对USCIS当月指定用表，仍须另核个案资格。",
+      "valid_from": "2026-10-01",
+      "valid_until": "2026-11-01",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "优先日恰好为2016年12月1日，当月在该栏非预留类别尚未排到。",
+      "counterexample": "把表B的日期代入表A，或根据该月预留类别为C推断后续月份一直有名额。",
+      "sources": [
+        {
+          "authority": "美国国务院领事事务局",
+          "title": "2026年10月签证公告",
+          "url": "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-october-2026.html",
+          "section": "第5项表A · CHINA-mainland born 栏 · 5th Unreserved 及 5th Set Aside 三行",
+          "quote": "01DEC16",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国国务院领事事务局",
+          "title": "2026年10月签证公告",
+          "url": "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-october-2026.html",
+          "section": "就业移民表A上方的日期说明",
+          "quote": "priority date is earlier than the final action date",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-bulletin-2026-11",
+    "draft": {
+      "title": "2026年11月 EB-5 中国大陆出生栏的表A排期",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "表A",
+      "subject_type": "中国大陆出生",
+      "event_type": "签证公告月份",
+      "conditions": "按美国国务院2026年11月签证公告表A的中国大陆出生栏核对EB-5时",
+      "exceptions": "仅适用该月和该归属栏，能否递交调整身份申请还须核对USCIS当月指定用表，仍须另核个案资格",
+      "conclusion": "按美国国务院2026年11月签证公告表A的中国大陆出生栏核对EB-5时，非预留类别的优先日须早于2016年12月1日，乡村、高失业地区和基础设施三个预留类别均标为C，表示当月对合格申请人有名额。仅适用该月和该归属栏，能否递交调整身份申请还须核对USCIS当月指定用表，仍须另核个案资格。",
+      "valid_from": "2026-11-01",
+      "valid_until": "2026-12-01",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "优先日恰好为2016年12月1日，当月在该栏非预留类别尚未排到。",
+      "counterexample": "把表B的日期代入表A，或根据该月预留类别为C推断后续月份一直有名额。",
+      "sources": [
+        {
+          "authority": "美国国务院领事事务局",
+          "title": "2026年11月签证公告",
+          "url": "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-november-2026.html",
+          "section": "第5项表A · CHINA-mainland born 栏 · 5th Unreserved 及 5th Set Aside 三行",
+          "quote": "01DEC16",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国国务院领事事务局",
+          "title": "2026年11月签证公告",
+          "url": "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-november-2026.html",
+          "section": "就业移民表A上方的日期说明",
+          "quote": "priority date is earlier than the final action date",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "us-eb5-bulletin-2026-12",
+    "draft": {
+      "title": "2026年12月 EB-5 中国大陆出生栏的表A排期",
+      "jurisdiction": "美国",
+      "program": "EB-5",
+      "topic": "表A",
+      "subject_type": "中国大陆出生",
+      "event_type": "签证公告月份",
+      "conditions": "按美国国务院2026年12月签证公告表A的中国大陆出生栏核对EB-5时",
+      "exceptions": "仅适用该月和该归属栏，能否递交调整身份申请还须核对USCIS当月指定用表，仍须另核个案资格",
+      "conclusion": "按美国国务院2026年12月签证公告表A的中国大陆出生栏核对EB-5时，非预留类别的优先日须早于2017年1月1日，乡村、高失业地区和基础设施三个预留类别均标为C，表示当月对合格申请人有名额。仅适用该月和该归属栏，能否递交调整身份申请还须核对USCIS当月指定用表，仍须另核个案资格。",
+      "valid_from": "2026-12-01",
+      "valid_until": "2027-01-01",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2026-12-29",
+      "example": "优先日恰好为2017年1月1日，当月在该栏非预留类别尚未排到。",
+      "counterexample": "把表B的日期代入表A，或根据该月预留类别为C推断后续月份一直有名额。",
+      "sources": [
+        {
+          "authority": "美国国务院领事事务局",
+          "title": "2026年12月签证公告",
+          "url": "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html",
+          "section": "第5项表A · CHINA-mainland born 栏 · 5th Unreserved 及 5th Set Aside 三行",
+          "quote": "01JAN17",
+          "language": "英语",
+          "issued_on": ""
+        },
+        {
+          "authority": "美国国务院领事事务局",
+          "title": "2026年12月签证公告",
+          "url": "https://travel.state.gov/content/travel/en/legal/visa-law0/visa-bulletin/2027/visa-bulletin-for-december-2026.html",
+          "section": "就业移民表A上方的日期说明",
+          "quote": "priority date is earlier than the final action date",
+          "language": "英语",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-roa-temporary-absence",
+    "draft": {
+      "title": "通常居住的暂离判断和不计入情形",
+      "jurisdiction": "香港",
+      "program": "通常居住",
+      "topic": "暂时离港",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "判断一名人士是否仍通常居住在香港时",
+      "exceptions": "违反逗留条件留港的期间不计为通常居住，不能单凭离港天数判定是否符合资格",
+      "conclusion": "判断一名人士是否仍通常居住在香港时，原本合法、自愿并以定居为目的在港居住的人士，如只是暂时离港，仍可被视为通常居住在港。判断时须考虑离港原因、期间和次数、在港惯常住所、是否受雇于以香港为基地的公司及主要家庭成员所在地等因素。违反逗留条件留港的期间不计为通常居住，不能单凭离港天数判定是否符合资格。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "因短暂外派离港，须结合住所、家庭与受雇情况核对通常居住。",
+      "counterexample": "将任何一次暂离香港一律视为居留记录清零，或承诺每年离港未满某一天数必定符合条件。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "居留权及有关用词的定义",
+          "url": "https://www.immd.gov.hk/hks/services/roa/term.html",
+          "section": "通常居住 · 暂时不在香港的考虑因素及排除情形",
+          "quote": "不在香港的原因、期间及次数",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-student-dependant-stay",
+    "draft": {
+      "title": "就读人士受养人的初次逗留和延期",
+      "jurisdiction": "香港",
+      "program": "进修",
+      "topic": "逗留期限",
+      "subject_type": "受养人",
+      "event_type": "当前",
+      "conditions": "保证人获准来港就读时",
+      "exceptions": "延期须经批准，不会因保证人的逗留期限延长而自动获批",
+      "conclusion": "保证人获准来港就读时，其受养人通常首次获准逗留12个月，其后可逐年申请延长逗留期限。延期须经批准，不会因保证人的逗留期限延长而自动获批。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "学生已取得两年课程的入境许可，家属另查各自获准逗留的期限。",
+      "counterexample": "把课程的两年修业期直接当作受养人首次获准逗留的时间。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "Dependants",
+          "url": "https://www.immd.gov.hk/eng/services/visas/residence_as_dependant.html",
+          "section": "Extension of Stay · dependants of persons admitted to take up studies",
+          "quote": "12 months upon entry which is subject to annual extension upon approval. Note 1",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-talent-dependant-stay",
+    "draft": {
+      "title": "人才计划受养人的逗留期限和延期条件",
+      "jurisdiction": "香港",
+      "program": "人才计划",
+      "topic": "逗留期限",
+      "subject_type": "受养人",
+      "event_type": "当前",
+      "conditions": "保证人通过高才通或优才计划获准来港时",
+      "exceptions": "申请延期时受养人仍须符合资格，保证人也须仍为真正居于香港的香港居民，延期不会自动获批",
+      "conclusion": "保证人通过高才通或优才计划获准来港时，受养人的逗留期限一般与保证人的逗留期限挂钩。申请延期时受养人仍须符合资格，保证人也须仍为真正居于香港的香港居民，延期不会自动获批。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "优才申请人办理续签，家属另查受养资格及逗留期限。",
+      "counterexample": "将保证人的延期批准直接当作受养人的延期批准。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "受养人",
+          "url": "https://www.immd.gov.hk/hks/services/visas/residence_as_dependant.html",
+          "section": "延长逗留期限 · 优才及高才通受养人",
+          "quote": "高端人才通行证计划或新资本投资者入境计划注4来港人士的受养人，其逗留期限一般会与其保证人的逗留期限挂钩",
+          "language": "简体中文",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "受养人",
+          "url": "https://www.immd.gov.hk/hks/services/visas/residence_as_dependant.html",
+          "section": "延长逗留期限 · 受养人继续符合资格及保证人居住条件",
+          "quote": "保证人仍为真正居于香港特区的香港居民的情况下才会获得考虑。如受养人为16岁以下",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-talent-sponsor-lapse",
+    "draft": {
+      "title": "人才家长签证失效对受养子女的影响",
+      "jurisdiction": "香港",
+      "program": "人才计划",
+      "topic": "保证人签证失效",
+      "subject_type": "子女",
+      "event_type": "当前",
+      "conditions": "人才计划下作为保证人的家长签证失效时",
+      "exceptions": "递交延期申请本身不延长逗留期限，除获特别批准外，待批期间也须在期限届满前离港。子女日后能否继续就学须另行核实",
+      "conclusion": "人才计划下作为保证人的家长签证失效时，受养子女的签证一般也会同时失效。高才通保证人不再申请或不获准延长逗留期限时，受养子女须与保证人一同在逗留期限届满前离港。递交延期申请本身不延长逗留期限，除获特别批准外，待批期间也须在期限届满前离港。子女日后能否继续就学须另行核实。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "高才通家长决定不申请延期，应核对受养子女的离港安排。",
+      "counterexample": "家长还在准备申请材料，就断言子女须即日停学。",
+      "sources": [
+        {
+          "authority": "香港教育局",
+          "title": "「双非儿童」及受养人子女来港就学的现况与相关政策措施",
+          "url": "https://www.edb.gov.hk/sc/about-edb/press/cleartheair/20250818.html",
+          "section": "受养子女与人才家长的保证关系",
+          "quote": "在一般情况下，会导致受养人的签证也同时失效",
+          "language": "简体中文",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港特区政府",
+          "title": "立法會十題：高才通計劃人才子女的就學安排",
+          "url": "https://www.info.gov.hk/gia/general/202509/25/P2025092500454p.htm",
+          "section": "答复 · 保证人未申请或不获准延期及子女就学安排",
+          "quote": "必須與其保證人一同於逗留期限屆滿前離港",
+          "language": "繁体中文",
+          "issued_on": "2025-09-25"
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "受养人",
+          "url": "https://www.immd.gov.hk/hks/services/visas/residence_as_dependant.html",
+          "section": "延长逗留期限 · 延期申请处理期间",
+          "quote": "除在特别情况下获入境事务处处长批准外，必须在逗留期限届满前离开香港。有关指明计划的详情",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-dependant-school-access",
+    "draft": {
+      "title": "受养子女申请香港中小学和学费标准",
+      "jurisdiction": "香港",
+      "program": "受养人",
+      "topic": "中小学入学",
+      "subject_type": "子女",
+      "event_type": "当前",
+      "conditions": "持受养人签证在香港居住的子女",
+      "exceptions": "学费因学校类型和教育阶段而异，申请不保证录取，这项安排不能用于判断大学资助资格",
+      "conclusion": "持受养人签证在香港居住的子女，可申请入读官立、资助等中小学，同一教育阶段及学校适用的学费标准与香港永久居民子女相同。学费因学校类型和教育阶段而异，申请不保证录取，这项安排不能用于判断大学资助资格。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "比较官立与直资学校时，核对申请条件和各校实际收费。",
+      "counterexample": "把可申请官立学校写成保证录取，或据此认定大学必有资助。",
+      "sources": [
+        {
+          "authority": "香港教育局",
+          "title": "受养子女来港就读",
+          "url": "https://internationalschools.edb.gov.hk/sc/tips-for-parents/studying-with-dependent-visa.html",
+          "section": "受养子女来港就读 · 学校类别",
+          "quote": "受养子女可申请入读香港所有学校",
+          "language": "简体中文",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港教育局",
+          "title": "学费，奖学金和学费资助",
+          "url": "https://internationalschools.edb.gov.hk/sc/tips-for-parents/tuition-fee-scholarships-financial-assistance.html",
+          "section": "中小学教育的学费",
+          "quote": "他们都付相同的中小学学费",
+          "language": "简体中文",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港教育局",
+          "title": "「双非儿童」及受养人子女来港就学的现况与相关政策措施",
+          "url": "https://www.edb.gov.hk/sc/about-edb/press/cleartheair/20250818.html",
+          "section": "受养人子女「插班」安排完善",
+          "quote": "需达到学校的要求",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "cn-hk-parent-settlement",
+    "draft": {
+      "title": "内地父母投靠在港定居子女的单程证条件",
+      "jurisdiction": "内地",
+      "program": "单程证",
+      "topic": "父母投靠",
+      "subject_type": "父母",
+      "event_type": "当前",
+      "conditions": "自2026年7月1日起，内地父母年满60周岁且在内地无子女，如拟投靠已在香港定居且年满18周岁的子女",
+      "exceptions": "内地公安机关按定居名额和条件审批，子女取得香港永久居民身份本身不足以保证父母获批",
+      "conclusion": "自2026年7月1日起，内地父母年满60周岁且在内地无子女，如拟投靠已在香港定居且年满18周岁的子女，可向内地户口所在地的公安机关出入境管理部门申领单程证赴港定居。内地公安机关按定居名额和条件审批，子女取得香港永久居民身份本身不足以保证父母获批。",
+      "effective_on": "2026-07-01",
+      "valid_from": "2026-07-01",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "年满60周岁的父母在内地无子女，拟投靠年满18周岁并已在香港定居的子女。",
+      "counterexample": "把内地单程证投靠条件当作香港受养人签证的担保条件。",
+      "sources": [
+        {
+          "authority": "中华人民共和国出入境管理局",
+          "title": "中华人民共和国出入境管理局关于内地居民前往港澳地区定居审批条件的公告",
+          "url": "https://www.hmo.gov.cn/2026/09/01/ARTIr7Tl2AvuIWBBAfIzNZzi260901.shtml",
+          "section": "2026年第3号公告第四项及审批说明 · 港澳办转载",
+          "quote": "申请人年龄为60周岁以上且在内地无子女",
+          "language": "简体中文",
+          "issued_on": "2026-06-30"
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "内地、澳门、台湾及海外中国居民的入境安排",
+          "url": "https://www.immd.gov.hk/hks/services/visas/overseas-chinese-entry-arrangement.html",
+          "section": "内地居民赴港定居 · 单程证第2、3段",
+          "quote": "须向其内地户口所在地的公安机关出入境管理部门申领《前往港澳通行证》",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-asmtp-transfer-facilitation",
+    "draft": {
+      "title": "专才转换工作时新雇主的部分文件豁免",
+      "jurisdiction": "香港",
+      "program": "专才",
+      "topic": "文件豁免",
+      "subject_type": "雇主",
+      "event_type": "当前",
+      "conditions": "专才申请转换工作时，若新雇主在紧接提交新申请前24个月内有非本地雇员获批就业或培训签证或进入许可，或已在香港联交所主板或创业板上市",
+      "exceptions": "豁免不替代转职所需手续，入境处仍可按个案要求补件",
+      "conclusion": "专才申请转换工作时，若新雇主在紧接提交新申请前24个月内有非本地雇员获批就业或培训签证或进入许可，或已在香港联交所主板或创业板上市，可按便利措施免交商业登记证、公司经济状况证明、公司背景详情及适用的业务计划。豁免不替代转职所需手续，入境处仍可按个案要求补件。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "新雇主符合上市公司条件，申请人应另核对转换工作要求及聘书。",
+      "counterexample": "借旧公司的获批记录免交新公司的材料，或把免交部分文件当作可以直接上岗。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "输入内地人才计划",
+          "url": "https://www.immd.gov.hk/hks/faq/admission-scheme-mainland-talents-professionals.html",
+          "section": "转换工作 · 问29、30及文件第3–6项的脚注",
+          "quote": "便无须提交这些文件",
+          "language": "简体中文",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港入境事务处",
+          "title": "一般就业政策和输入内地人才计划的便利措施",
+          "url": "https://www.immd.gov.hk/hks/services/visas/facilitation-measures-under-GEP-and-ASMTP.html",
+          "section": "便利措施第1、2项和注1",
+          "quote": "如聘用公司已在香港联合交易所有限公司主板或创业板上市",
+          "language": "简体中文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-ttps-extension-duration",
+    "draft": {
+      "title": "高才通一般延期的受聘期限与经营业务评估",
+      "jurisdiction": "香港",
+      "program": "高才通",
+      "topic": "续签期限",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "高才通受聘人士按一般安排获批续签时",
+      "exceptions": "在港开办或参与业务者的延期期限按营运情况、经济贡献、留港时间等因素评定，顶尖人才另有安排",
+      "conclusion": "高才通受聘人士按一般安排获批续签时，获准延长逗留通常不超过三年，或至其在港雇佣合约届满，以较短者为准。在港开办或参与业务者的延期期限按营运情况、经济贡献、留港时间等因素评定，顶尖人才另有安排。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "在港受聘的申请人核对雇佣合约届满日和获批期限。",
+      "counterexample": "把所有受聘和经营业务的高才通申请人都写成固定续签三年。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "高端人才通行證計劃入境指南 ID(C) 1026",
+          "url": "https://www.immd.gov.hk/pdforms/ID%28C%291026.pdf#page=7",
+          "section": "第20段，一般延期安排及经营业务者的评估",
+          "quote": "申請人一般可獲准延長逗留不多於三年",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-qmas-general-extension-duration",
+    "draft": {
+      "title": "优才综合计分制的一般延期安排",
+      "jurisdiction": "香港",
+      "program": "优才",
+      "topic": "续签期限",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "按香港优才综合计分制获准来港的人士申请一般延期时",
+      "exceptions": "两次延期须分别申请，顶尖人才类别和成就计分制另有安排",
+      "conclusion": "按香港优才综合计分制获准来港的人士申请一般延期时，首次延期须证明已采取来港定居的步骤并在港居住，进一步延期须证明已在港定居并对香港有所贡献。申请获批后一般按先三年再两年的模式延长逗留。两次延期须分别申请，顶尖人才类别和成就计分制另有安排。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "优才综合计分制申请人按首续、再续两个阶段准备材料。",
+      "counterexample": "把一般延期年期相加后写成首次续签就可一次获批五年。",
+      "sources": [
+        {
+          "authority": "香港入境事务处",
+          "title": "優秀人才入境計劃申請須知 ID(C) 982",
+          "url": "https://www.immd.gov.hk/pdforms/id%28c%29982.pdf#page=14",
+          "section": "第75段，综合计分制获批延期的一般模式",
+          "quote": "申請人一般會以「 3 + 2 」年的模式獲准在港逗留",
+          "language": "中文繁体",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-hkbu-ugc-ug-2026-27",
+    "draft": {
+      "title": "浸大2026/27学年教资会资助本科课程学费",
+      "jurisdiction": "香港",
+      "program": "浸大",
+      "topic": "2026/27本科收费",
+      "subject_type": "学生",
+      "event_type": "当前",
+      "conditions": "香港浸会大学2026/27学年教资会资助本科课程中",
+      "exceptions": "这些收费仅适用于上述学校、课程、学年与学生类别，不能据此判定受养子女的缴费类别或推算其他学年的学费",
+      "conclusion": "香港浸会大学2026/27学年教资会资助本科课程中，正常修业期内的本地生学费为每学年47,000港元，非本地生本科学费为每学年190,000港元。这些收费仅适用于上述学校、课程、学年与学生类别，不能据此判定受养子女的缴费类别或推算其他学年的学费。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "核对浸大2026/27学年资助本科课程正常修业期内的本地生学费。",
+      "counterexample": "将该校非本地生学费直接用于未来入学的所有不符合资助条件的受养子女。",
+      "sources": [
+        {
+          "authority": "香港浸会大学",
+          "title": "Undergraduate Studies - HKBU University Calendar 2026–2027",
+          "url": "https://calendar.ar.hkbu.edu.hk/2026-2027/fees-and-charges/tuition-fees/undergraduate-studies",
+          "section": "Undergraduate Studies · UGC-funded programmes, item 1",
+          "quote": "$47,000/academic year",
+          "language": "英文",
+          "issued_on": ""
+        },
+        {
+          "authority": "香港浸会大学",
+          "title": "Undergraduate Studies - HKBU University Calendar 2026–2027",
+          "url": "https://calendar.ar.hkbu.edu.hk/2026-2027/fees-and-charges/tuition-fees/undergraduate-studies",
+          "section": "Undergraduate Studies · non-local undergraduate study",
+          "quote": "$190,000/academic year",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "hk-hku-march-funding",
+    "draft": {
+      "title": "港大两年制建筑学硕士的资助与自资模式",
+      "jurisdiction": "香港",
+      "program": "港大",
+      "topic": "建筑学硕士资助",
+      "subject_type": "学生",
+      "event_type": "当前",
+      "conditions": "香港大学建筑学院在2027年1月4日中午截止申请的两年制全日制建筑学硕士（MArch）招生说明中",
+      "exceptions": "该说明只支持相应招生批次和课程的资助方式，不能据此确定学费金额或推及其他学年",
+      "conclusion": "香港大学建筑学院在2027年1月4日中午截止申请的两年制全日制建筑学硕士（MArch）招生说明中，列明本地申请人适用教资会资助模式，非本地申请人适用自资模式。该说明只支持相应招生批次和课程的资助方式，不能据此确定学费金额或推及其他学年。",
+      "valid_from": "2026-12-20",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-04",
+      "example": "核对该招生批次港大两年制全日制建筑学硕士对非本地申请人的资助方式。",
+      "counterexample": "把该批次的资助模式当作另一学年非本地申请人的收费证明。",
+      "sources": [
+        {
+          "authority": "香港大学建筑学院",
+          "title": "Admissions | HKU Faculty of Architecture",
+          "url": "https://www.arch.hku.hk/programmes/arch/master-of-architecture/admissions/",
+          "section": "Application Deadline 及两年制全日制 MArch 课程介绍首段",
+          "quote": "UGC-funded for local applicants and Self-funded mode for non-local applicants",
+          "language": "英文",
+          "issued_on": ""
+        }
+      ]
+    }
+  },
+  {
+    "policy_key": "kn-cbi-transition-2026",
+    "draft": {
+      "title": "圣基茨和尼维斯投资入籍申请的接收及处理截止日",
+      "jurisdiction": "圣基茨和尼维斯",
+      "program": "投资入籍",
+      "topic": "停止接收新申请",
+      "subject_type": "申请人",
+      "event_type": "当前",
+      "conditions": "按圣基茨和尼维斯政府2026年11月26日公布的投资入籍过渡安排",
+      "exceptions": "过渡期内尽职调查等要求继续执行，递交申请不保证获批",
+      "conclusion": "按圣基茨和尼维斯政府2026年11月26日公布的投资入籍过渡安排，新申请接收至2029年1月31日。2029年2月1日前递交的申请可继续处理，全部处理工作须于2029年12月31日前完成（含当日），计划于2030年1月1日结束。过渡期内尽职调查等要求继续执行，递交申请不保证获批。",
+      "valid_from": "2026-11-26",
+      "valid_until": "",
+      "checked_at": "2026-12-20",
+      "review_due_at": "2027-01-19",
+      "example": "申请人按新申请接收截止日安排递交，再核对材料及尽调要求。",
+      "counterexample": "将2029年年底的处理截止日写成接受新申请的最后期限。",
+      "sources": [
+        {
+          "authority": "圣基茨和尼维斯政府新闻处",
+          "title": "SAINT KITTS AND NEVIS SECURES 2030 WIND-DOWN OF ITS CITIZENSHIP BY INVESTMENT PROGRAMME",
+          "url": "https://www.sknis.gov.kn/2026/11/26/saint-kitts-and-nevis-secures-2030-wind-down-of-its-citizenship-by-investment-programme/",
+          "section": "总理办公室公告开头及 For clarity 段",
+          "quote": "Applications submitted before February 1, 2029 may continue to be processed until December 31, 2029",
+          "language": "英语",
+          "issued_on": "2026-11-26"
+        },
+        {
+          "authority": "圣基茨和尼维斯政府新闻处",
+          "title": "PRIME MINISTER DREW’S DIPLOMATIC ENGAGEMENT SECURES OVER THREE YEARS FOR RESPONSIBLE CBI TRANSITION",
+          "url": "https://sknis.gov.kn/2026/11/26/prime-minister-drews-diplomatic-engagement-secures-over-three-years-for-responsible-cbi-transition/",
+          "section": "投资入籍过渡协议的终止时间、尽调和监管要求",
+          "quote": "existing investment thresholds, due diligence requirements and regulatory safeguards will remain firmly in place",
+          "language": "英语",
+          "issued_on": "2026-11-26"
+        }
+      ]
+    }
+  }
+]

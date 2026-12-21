@@ -85,6 +85,14 @@ func unavailable(status, reason string) policy.MatchResult {
 	return policy.MatchResult{Status: status, Reason: reason, Checks: []policy.Check{}}
 }
 
+func policyApproved(v model.PolicyVersion) bool {
+	return !v.Blocked && (v.ReviewerID != 0 || v.EditorID == 0 && v.SystemVerified)
+}
+
+func policyArchived(v model.PolicyVersion, today string) bool {
+	return v.Replaced || v.ValidUntil != "" && v.ValidUntil <= today
+}
+
 func policyChecks(rows []model.PolicyVersion, in policy.MatchRequest, today string) policy.MatchResult {
 	if len(rows) == 0 {
 		return unavailable("unavailable", "未找到适用的已审核资料，请核对地区、计划、事项、对象与时间。")
@@ -97,7 +105,15 @@ func policyChecks(rows []model.PolicyVersion, in policy.MatchRequest, today stri
 	for _, row := range rows {
 		rule := row.Snapshot
 		scope := policyScopeIndex(rule.Scope)
-		if row.ReviewDueAt <= today || validatePolicy(&rule, true, today) != nil {
+		if !writingPolicyIndexed(row, today) {
+			return unavailable("unavailable", "官方依据尚未核实或正在重新核对，暂不能用于事实改写。")
+		}
+		reviewDay := today
+		if in.Historical && policyDate(in.EventDate) && in.EventDate < today && policyArchived(row, today) &&
+			in.EventDate >= row.ValidFrom && (row.ValidUntil == "" || in.EventDate < row.ValidUntil) {
+			reviewDay = in.EventDate
+		}
+		if validatePolicyAt(&rule, true, today, reviewDay) != nil {
 			return unavailable("unavailable", "依据已到复核期限或核验资料不完整，暂不能用于事实改写。")
 		}
 		if rule.EventType != "当前" && (in.EventDate == "" || in.EventType == "") {

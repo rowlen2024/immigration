@@ -18,6 +18,7 @@
         </div>
         <small>#{{ row.page_id }} · {{ row.page_type==='news'?'新闻':'页面' }} · 引用 v{{ row.version }} · {{ row.event_date || '按当前日期' }}</small>
         <p>{{ row.reason }}</p>
+        <p v-if="row.suggestion" class="suggestion">{{ row.suggestion }}</p>
         <NuxtLink v-if="canOpen && (row.status==='revise'||row.status==='review')"
           :to="{path:'/admin/seo-workbench',query:{review_page_id:row.page_id}}">在工作台查看</NuxtLink>
       </article>
@@ -75,6 +76,7 @@ onMounted(()=>load(1));
 small {display:block;margin:7px 0;}
 article {padding:16px 0;border-top:1px solid var(--color-border-light);}
 p {margin:0 0 10px;}
+.suggestion {border-left:3px solid var(--color-border-light);padding-left:12px;white-space:pre-line;}
 a {color:var(--color-primary);}
 .results {margin:16px 0;min-height:60px;}
 </style>

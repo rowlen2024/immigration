@@ -19,7 +19,7 @@ func (r *PolicyRepo) ImpactVersions(ids []uint64) ([]VersionState, error) {
 		Where("a.policy_id IN ?", ids)
 	const limit = 2048
 	var rows []VersionState
-	err := r.db.Table("ai_policy_versions v").Select("v.*, "+withdrawnQuery+" AS withdrawn, "+replacedQuery+" AS replaced").
+	err := r.versions().
 		Where("v.policy_id IN (?)", related).Order("v.policy_id,v.version").Limit(limit + 1).Find(&rows).Error
 	if err == nil && len(rows) > limit {
 		return nil, errors.New("政策版本集合过大，无法完整复查")
@@ -92,7 +92,13 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 	if q.Status != "untracked" {
 		changed := r.db.Table("page_policy_refs f").Select("1").Where("f.page_id=pages.id").
 			Joins("LEFT JOIN ai_policy_versions v ON v.policy_id=f.policy_id AND v.version=f.version").
-			Where("f.stale OR (f.policy_id<>0 AND (v.version IS NULL OR v.review_due_at<=? OR (v.valid_until<>'' AND v.valid_until<=COALESCE(NULLIF(f.event_date,''),?)) OR (NOT f.historical AND f.event_date<>'' AND f.event_date<?) OR "+withdrawnQuery+" OR EXISTS (SELECT 1 FROM ai_policy_versions n WHERE n.policy_id=f.policy_id AND n.version>f.version AND n.valid_from<=COALESCE(NULLIF(f.event_date,''),?))))", q.Today, q.Today, q.Today, q.Today)
+			Joins(policyMaintenanceJoin).
+			Where(`f.stale OR (f.policy_id<>0 AND (v.version IS NULL OR `+unavailablePolicyVersion+`
+				OR `+effectivePolicyDue+`<=?
+				OR (v.valid_until<>'' AND v.valid_until<=COALESCE(NULLIF(f.event_date,''),?))
+				OR (NOT f.historical AND f.event_date<>'' AND f.event_date<?)
+				OR `+withdrawnQuery+` OR EXISTS (SELECT 1 FROM ai_policy_versions n
+					WHERE n.policy_id=f.policy_id AND n.version>f.version AND n.valid_from<=COALESCE(NULLIF(f.event_date,''),?))))`, q.Today, q.Today, q.Today, q.Today)
 		db := pages().Where("EXISTS (?)", changed)
 		var rows []model.Page
 		err := db.Select(fields).FindInBatches(&rows, 32, func(_ *gorm.DB, _ int) error {

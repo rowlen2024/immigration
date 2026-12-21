@@ -3,6 +3,7 @@ package service
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -119,7 +120,7 @@ func coverageEvidenceIssue(unit coverageUnit, blockText string, ids []string, ve
 			if found {
 				return "同一编号对应多份资料，请先核对引用版本。"
 			}
-			if c.Version == 0 || len(c.Sources) == 0 || strings.TrimSpace(c.Sources[0].Quote) == "" {
+			if c.Version == 0 || len(c.Sources) == 0 || slices.ContainsFunc(c.Sources, func(src policy.Source) bool { return strings.TrimSpace(src.Quote) == "" }) {
 				return "引用缺少有效版本或来源原文，请补全资料后核对。"
 			}
 			if !coverageComplete(c) {

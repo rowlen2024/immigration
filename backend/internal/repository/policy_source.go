@@ -13,7 +13,7 @@ func (r *PolicyRepo) Sources(page, size int) ([]model.PolicySource, int64, error
 		return nil, 0, err
 	}
 	var rows []model.PolicySource
-	err := q.Omit("material", "digest").Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error
+	err := q.Omit("material", "confirmed_material").Order("id DESC").Offset((page - 1) * size).Limit(size).Find(&rows).Error
 	return rows, count, err
 }
 
@@ -34,11 +34,20 @@ func (r *PolicyRepo) UpdateSource(row *model.PolicySource, columns ...string) (b
 	return db.RowsAffected == 1, db.Error
 }
 
-func (r *PolicyRepo) DueSources(now time.Time) ([]model.PolicySource, error) {
-	var rows []model.PolicySource
-	err := r.db.Select("id", "revision").Where("enabled AND next_check_at<=?", now).
-		Order("next_check_at, id").Limit(12).Find(&rows).Error
-	return rows, err
+// 只选一个到期来源。用数据库时钟争用全局时隙，即使多实例或重启也不会成批补抓。
+// 来源修订号在发起请求前另行校验。若失去竞争，留到下一轮，不在同一时隙重试。
+func (r *PolicyRepo) TakeDueSource(now time.Time, gap time.Duration) (model.PolicySource, error) {
+	var row model.PolicySource
+	q := r.db.Select("id", "revision").Where("enabled AND next_check_at<=?", now).
+		Order("next_check_at, id").Limit(1).Find(&row)
+	if q.Error != nil || q.RowsAffected == 0 {
+		return model.PolicySource{}, q.Error
+	}
+	lease := r.db.Exec("UPDATE ai_policy_monitor_schedule SET next_at=DATE_ADD(CURRENT_TIMESTAMP(3), INTERVAL ? SECOND) WHERE id=1 AND (next_at IS NULL OR next_at<=CURRENT_TIMESTAMP(3))", int(gap/time.Second))
+	if lease.Error != nil || lease.RowsAffected != 1 {
+		return model.PolicySource{}, lease.Error
+	}
+	return row, nil
 }
 
 func (r *PolicyRepo) RecordSourceCheck(row *model.PolicySourceCheck) error {

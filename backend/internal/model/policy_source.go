@@ -11,6 +11,13 @@ type PolicySource struct {
 	Status, Digest, Material, Difference string
 	AttemptedAt, CheckedAt, ChangedAt    *time.Time
 	NextCheckAt                          time.Time
+	ConfirmedDigest, ConfirmedMaterial   string
+	ConfirmedAt                          *time.Time
+	SuccessCount, FailureCount           int
+	LastError                            string
+	Directory, Intake                    bool
+	DirectoryChecked                     bool
+	ParentID                             uint64
 }
 
 func (PolicySource) TableName() string { return "ai_policy_sources" }

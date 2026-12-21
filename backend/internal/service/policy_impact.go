@@ -27,18 +27,22 @@ func classifyPolicyPages(today string, pages []model.Page, refs []model.PagePoli
 			if err == nil && len(raw) == len(ref.savedDigest) {
 				copy(ref.savedDigest[:], raw)
 			}
-			var status, reason string
+			var status, reason, suggestion string
 			switch {
+			case r.Stale && r.PolicyID == 0 && r.SavedDigest == "":
+				status, reason = writingReview, "知识库已重建，需要按新的政策依据重新审核。"
 			case r.Stale || ref.savedDigest != digest:
 				status, reason = writingReview, "页面已经改动，原记录与当前保存稿不一致。"
 			case r.PolicyID == 0 && r.Version == 0:
 				status, reason = writingUnchanged, "上次完整审核未发现政策主张。"
 			default:
-				status, reason = writingPolicyImpact(ref, digest, r.Quote, today, writingPolicySet{versions: versions, complete: true})
+				status, reason, suggestion = writingPolicyImpact(ref, digest, r.Quote, today, writingPolicySet{versions: versions, complete: true})
 			}
 			if rank[status] > rank[view.Status] {
-				view.Status, view.Reason = status, reason
+				view.Status, view.Reason, view.Suggestion = status, reason, suggestion
 				view.EventDate, view.Version = r.EventDate, r.Version
+			} else if status == writingRevise && view.Status == writingRevise {
+				view.Suggestion += "\n\n" + suggestion
 			}
 		}
 		out = append(out, view)

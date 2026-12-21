@@ -31,6 +31,7 @@ func (r *PolicyRepo) LockRelease() error {
 
 type PolicySummary struct {
 	model.Policy
+	Blocked                                     bool
 	Authority, ValidFrom, ValidUntil, CheckedAt string
 }
 
@@ -55,13 +56,15 @@ func (r *PolicyRepo) List(q dto.PolicyQuery) ([]PolicySummary, int64, error) {
 	// Never mix a work-in-progress edit with dates on a published version.
 	const summary = `ai_policies.id, policy_key, title, ai_policies.jurisdiction, ai_policies.program,
 		ai_policies.topic, ai_policies.subject_type, current_version, draft_revision, base_version,
-		state, owner_id, ai_policies.review_due_at, updated_at,
+		ai_policies.state, ai_policies.owner_id, ai_policies.review_due_at, ai_policies.updated_at,
+		(v.version IS NOT NULL AND (` + unavailablePolicyVersion + `)) AS blocked,
 		JSON_UNQUOTE(JSON_EXTRACT(COALESCE(v.snapshot, draft_json), '$.sources[0].authority')) AS authority,
-		JSON_UNQUOTE(JSON_EXTRACT(COALESCE(v.snapshot, draft_json), '$.checked_at')) AS checked_at,
+		CASE WHEN ` + maintainedPolicyDates + ` THEN m.checked_on ELSE
+			JSON_UNQUOTE(JSON_EXTRACT(COALESCE(v.snapshot, draft_json), '$.checked_at')) END AS checked_at,
 		JSON_UNQUOTE(JSON_EXTRACT(COALESCE(v.snapshot, draft_json), '$.valid_from')) AS valid_from,
 		JSON_UNQUOTE(JSON_EXTRACT(COALESCE(v.snapshot, draft_json), '$.valid_until')) AS valid_until`
 	err := db.Select(summary).Joins("LEFT JOIN ai_policy_versions v ON v.policy_id=ai_policies.id AND v.version=ai_policies.current_version").
-		Order("updated_at DESC, ai_policies.id DESC").Offset((q.Page - 1) * q.PerPage).Limit(q.PerPage).Find(&rows).Error
+		Joins(policyMaintenanceJoin).Order("ai_policies.updated_at DESC, ai_policies.id DESC").Offset((q.Page - 1) * q.PerPage).Limit(q.PerPage).Find(&rows).Error
 	return rows, total, err
 }
 
@@ -98,14 +101,27 @@ func (r *PolicyRepo) Events(id, version uint64) ([]model.PolicyEvent, error) {
 type VersionState struct {
 	model.PolicyVersion
 	Withdrawn bool
-	Replaced  bool
 }
 
 const withdrawnQuery = "EXISTS (SELECT 1 FROM ai_policy_events e WHERE e.policy_id=v.policy_id AND e.version=v.version AND e.action='withdraw')"
 const replacedQuery = "EXISTS (SELECT 1 FROM ai_policy_versions n WHERE n.policy_id=v.policy_id AND n.version>v.version AND n.valid_from<=DATE(UTC_TIMESTAMP()+INTERVAL 8 HOUR))"
 
-func (r *PolicyRepo) versions(id uint64) *gorm.DB {
-	return r.db.Table("ai_policy_versions v").Select("v.*, "+withdrawnQuery+" AS withdrawn, "+replacedQuery+" AS replaced").Where("v.policy_id=?", id)
+// 核验只覆盖同一内容版的两项日期。保留被阻断和已撤回的后继版本，
+// 先确定事件日适用的版本，再判断能否使用，防止前一版重新生效。
+const policyMaintenanceJoin = "LEFT JOIN ai_policy_maintenance m ON m.policy_id=v.policy_id AND m.version=v.version"
+const unavailablePolicyVersion = "COALESCE(m.blocked,0) OR (v.reviewer_id=0 AND (v.editor_id<>0 OR NOT COALESCE(m.system_verified,0)))"
+const maintainedPolicyDates = "m.checked_on<>'' AND m.review_due_at<>''"
+const effectivePolicyDue = "CASE WHEN " + maintainedPolicyDates + " THEN m.review_due_at ELSE v.review_due_at END"
+const effectivePolicyFields = `v.policy_id,v.version,v.jurisdiction,v.program,v.topic,v.subject_type,v.event_type,
+	v.valid_from,v.valid_until,v.editor_id,v.reviewer_id,v.published_at,v.supersedes,
+	COALESCE(m.blocked,0) AS blocked,COALESCE(m.system_verified,0) AS system_verified,
+	` + replacedQuery + ` AS replaced, ` + effectivePolicyDue + ` AS review_due_at,
+	CASE WHEN ` + maintainedPolicyDates + ` THEN JSON_SET(v.snapshot,
+		'$.checked_at',m.checked_on,'$.review_due_at',m.review_due_at) ELSE v.snapshot END AS snapshot`
+
+func (r *PolicyRepo) versions() *gorm.DB {
+	return r.db.Table("ai_policy_versions v").Joins(policyMaintenanceJoin).
+		Select(effectivePolicyFields + ", " + withdrawnQuery + " AS withdrawn")
 }
 
 func (r *PolicyRepo) History(id uint64, page, perPage int) ([]VersionState, int64, error) {
@@ -114,20 +130,20 @@ func (r *PolicyRepo) History(id uint64, page, perPage int) ([]VersionState, int6
 		return nil, 0, err
 	}
 	var rows []VersionState
-	err := r.versions(id).Order("v.version DESC").Offset((page - 1) * perPage).Limit(perPage).Find(&rows).Error
+	err := r.versions().Where("v.policy_id=?", id).Order("v.version DESC").Offset((page - 1) * perPage).Limit(perPage).Find(&rows).Error
 	return rows, total, err
 }
 
 func (r *PolicyRepo) Version(id, version uint64) (VersionState, error) {
 	var row VersionState
-	err := r.versions(id).Where("v.version=?", version).Take(&row).Error
+	err := r.versions().Where("v.policy_id=? AND v.version=?", id, version).Take(&row).Error
 	return row, err
 }
 
 // Earlier publications are superseded from the newer start date, including
 // when the replacement is later withdrawn. Never resurrect an old version.
 func (r *PolicyRepo) Candidates(date string, scope policy.Scope, text string) ([]model.PolicyVersion, error) {
-	db := r.db.Table("ai_policy_versions v").Select("v.*").
+	db := r.db.Table("ai_policy_versions v").Joins(policyMaintenanceJoin).Select(effectivePolicyFields).
 		Where("v.valid_from <= ? AND (v.valid_until='' OR v.valid_until>?)", date, date).
 		Where("NOT "+withdrawnQuery).
 		Where("NOT EXISTS (SELECT 1 FROM ai_policy_versions n WHERE n.policy_id=v.policy_id AND n.version>v.version AND n.valid_from<=?)", date)

@@ -41,6 +41,14 @@ func TestPolicyMonitorMySQL(t *testing.T) {
 	_, err = s.checkSource(ctx, 0, item.ID, 1, fetch)
 	aiRequireCode(t, err, 409)
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
+	if time.Until(item.NextCheckAt) < policyCheckGap-time.Second || time.Until(item.NextCheckAt) > 24*time.Hour {
+		t.Fatal("首次检查未错峰", item.NextCheckAt)
+	}
+	_, err = s.checkSource(ctx, 0, item.ID, 1, fetch)
+	aiRequireCode(t, err, 409)
+	if err := tx.Model(&model.PolicySource{}).Where("id=?", item.ID).Update("next_check_at", time.Now().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
 	item, err = s.checkSource(ctx, 0, item.ID, 1, fetch)
 	if err != nil || item.Status != "baseline" || item.Revision != 3 || !item.Monitoring {
 		t.Fatal(item, err)

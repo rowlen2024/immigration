@@ -24,16 +24,16 @@ func TestPolicySourceAllowlist(t *testing.T) {
 	t.Setenv("AI_POLICY_SOURCE_URLS", "")
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "")
 	RunPolicyMonitor(t.Context(), nil)
-	if trustedPolicyURL(testPolicyURL) {
+	if envPolicySettings().trustedURL(testPolicyURL) {
 		t.Fatal("未配置时应默认禁用")
 	}
 	t.Setenv("AI_POLICY_SOURCE_URLS", "https://www.gov.hk/\n"+testPolicyURL)
-	if !trustedPolicyURL(testPolicyURL) || trustedPolicyURL(testPolicyURL+"unapproved") {
+	if !envPolicySettings().trustedURL(testPolicyURL) || envPolicySettings().trustedURL(testPolicyURL+"unapproved") {
 		t.Fatal("未逐字核对路径")
 	}
 	for _, url := range []string{"http://www.gov.hk/", "https://user:pw@www.gov.hk/", "https://www.gov.hk:443/", "https://localhost/", "https://127.0.0.1/", "https://www.gov.hk.evil.tld/", testPolicyURL + "?query=abc", testPolicyURL + "#fragment", testPolicyURL + "../private", testPolicyURL + "%2fpath", testPolicyURL + "/path"} {
 		t.Setenv("AI_POLICY_SOURCE_URLS", url)
-		if trustedPolicyURL(url) {
+		if envPolicySettings().trustedURL(url) {
 			t.Errorf("不安全地址被接受 %s", url)
 		}
 	}
@@ -54,11 +54,12 @@ func TestPolicySourceRead(t *testing.T) {
 		status          int
 		typ, body, want string
 	}{
-		{200, "text/html; charset=UTF-8", "<body>skip<main><p>政策 <strong>公告</strong></p><script>ignore</script><span hidden>skip</span><p>期限 5 天</p></main><footer>变动日期</footer></body>", "政策 公告 期限 5 天"},
-		{200, "text/plain", "公开\n    内容", "公开 内容"},
-		{200, "text/plain", "联系人：张三", ""}, {200, "text/plain", "https://example.org", ""},
+		{200, "text/html; charset=UTF-8", "<body>skip<main><p>政策 <strong>公告</strong></p><script>ignore</script><span hidden>skip</span><p>期限 5 天</p></main><footer>变动日期</footer></body>", "政策 公告\n期限 5 天"},
+		{200, "text/plain", "公开\n    内容", "公开\n内容"},
+		{200, "text/plain", "公开咨询 contact@example.org", "公开咨询 contact@example.org"},
+		{200, "text/plain", "办理须知 https://example.org", "办理须知 https://example.org"},
 		{200, "text/html", "<nav>菜单</nav>", ""}, {200, "text/html; charset=GBK", "测试", ""},
-		{200, "application/pdf", "PDF", ""}, {200, "text/plain", strings.Repeat("字", sourceCharacters+1), ""},
+		{200, "application/pdf", "PDF", ""}, {200, "text/plain", strings.Repeat("字", sourceCharacters+1), strings.Repeat("字", sourceCharacters+1)},
 		{200, "text/plain", strings.Repeat("A", sourceBytes+1), ""}, {200, "text/plain", string([]byte{0xff}), ""},
 		{302, "text/html", "redirect", ""}, {404, "text/html", "错误页", ""},
 	} {
@@ -70,11 +71,11 @@ func TestPolicySourceRead(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.status, Header: http.Header{"Content-Type": {tc.typ}, "Location": {"https://www.gov.hk/"}}, Body: io.NopCloser(strings.NewReader(tc.body)), ContentLength: -1}, nil
 		})
-		text, err := fetchPolicySource(t.Context(), testPolicyURL, tr)
+		text, _, err := envPolicySettings().fetchPolicyDocument(t.Context(), testPolicyURL, tr)
 		if text != tc.want || (err == nil) != (tc.want != "") {
-			t.Errorf("读取结果 %s: %s %v", tc.typ, text, err)
+			t.Errorf("读取结果 %s，正文长度 %d，错误 %v", tc.typ, len(text), err)
 		}
-		if _, err := fetchPolicySource(t.Context(), testPolicyURL+"extra", tr); err == nil || calls != 1 {
+		if _, _, err := envPolicySettings().fetchPolicyDocument(t.Context(), testPolicyURL+"extra", tr); err == nil || calls != 1 {
 			t.Fatal("非许可地址触发请求")
 		}
 	}
@@ -85,11 +86,11 @@ func TestPolicySourceChanges(t *testing.T) {
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "false")
 	now := time.Now()
 	row := model.PolicySource{ID: 1, URL: testPolicyURL, Enabled: true, Revision: 4, AttemptedAt: &now}
-	if policySourceView(row).Monitoring {
+	if envPolicySettings().sourceView(row).Monitoring {
 		t.Fatal("服务器未启用")
 	}
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
-	if !policySourceView(row).Monitoring {
+	if !envPolicySettings().sourceView(row).Monitoring {
 		t.Fatal("监测开关")
 	}
 	a := noteSourceCheck(&row, 0, now, "申请费 1000 港元", nil)
@@ -98,11 +99,11 @@ func TestPolicySourceChanges(t *testing.T) {
 	if a.Status != "baseline" || a.ActorID != 0 || b.Status != "unchanged" || b.Digest != a.Digest || b.ActorID != 3 || c.Status != "changed" || c.PreviousDigest != a.Digest || !strings.Contains(c.Difference, "1000") || !strings.Contains(c.Difference, "2000") {
 		t.Fatal(a, b, c)
 	}
-	if !usablePolicySource(row, 4) || usablePolicySource(row, 3) {
+	if !envPolicySettings().usablePolicySource(row, 4) || envPolicySettings().usablePolicySource(row, 3) {
 		t.Fatal("修订号失效")
 	}
 	d := noteSourceCheck(&row, 0, now.Add(time.Hour), "", errPolicyFetch)
-	if d.Status != "failed" || d.Digest != "" || row.Digest != c.Digest || !row.CheckedAt.Equal(now) || row.Material != "申请费 2000 港元" || usablePolicySource(row, 4) {
+	if d.Status != "failed" || d.Digest != "" || row.Digest != c.Digest || !row.CheckedAt.Equal(now) || row.Material != "申请费 2000 港元" || envPolicySettings().usablePolicySource(row, 4) {
 		t.Fatal("失败不能延长时效或清空候选记录")
 	}
 }

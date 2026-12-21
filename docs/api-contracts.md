@@ -51,7 +51,9 @@
 | [政策管理](../backend/internal/router/admin_policy.go)的 `/admin/ai-policies` 及子路径 | `ai:policy`，退回、发布、撤回、恢复历史版本另需 `ai:policy-publish`，查看影响另需 `pages:read` |
 | `GET /admin/ai-writing/reviews` | `pages:read`、`ai:seo`、`ai:body` |
 | `POST /admin/ai-writing/policy-drafts/extract`、`GET /admin/ai-writing/sources` | `ai:policy` |
-| 来源新增、修改和手动检查 | 同时具备 `ai:policy`、`ai:policy-publish`、`ai:manage` |
+| `GET /admin/ai-writing/knowledge`、`/knowledge/links`、`/knowledge/research` | `ai:policy` |
+| 批量核验、关闭写作缺口 | 同时具备 `ai:policy`、`ai:policy-publish` |
+| `GET/PUT /admin/ai-writing/knowledge/settings`、来源新增、修改、手动检查、基线确认、栏目链接处理、暂停或恢复自动维护 | 同时具备 `ai:policy`、`ai:policy-publish`、`ai:manage` |
 
 ### 模型调用和错误处理
 
@@ -91,7 +93,7 @@
 
 ### 按事实核对与复审
 
-策划阶段从站内已发布资料选择相关范围，结合原文、地区、计划、事项、对象、事件和日期重新核验版本。检索到的候选不直接算作证据。缺少适用依据、时点不明、已撤回或存在冲突时保留问题。仅对本次任务实际提供的证据编号核对引用，不接受前端直接指定审核结果。
+[写作检索](plans/seo-copy-assistant.md#政策依据与审核)从选题、简报、标题、表格和各句拆分问题，按请求构建全文索引。已发布版本超过 4,096 时停止检索，禁止用截断的集合判断冲突。按问题分配最多 12 个候选，策划最多选 8 项依据。明确依据超限时阻断自动采用。审稿接收各依据所有短引。提纲、成稿和修订触发补查，结合原文、地区、计划、事项、对象、事件和日期重新核验版本。检索到的候选不直接算作证据。缺少适用依据、时点不明、已撤回或存在冲突时保留问题。仅对本次任务实际提供的证据编号核对引用，不接受前端直接指定审核结果。
 
 [覆盖校验](../backend/internal/service/writing_coverage.go)按标题和正文位置核对 `checks[{ref,status,reason,evidence_ids?}]`，逐项状态可为 `context,supported,unverified,incomplete`。`coverage` 返回 `total,assessed,status`，区分 `no_policy`（无须政策依据）、`supported`（有适用依据）、`missing_evidence`（缺依据）、`incomplete`（未完整审核）。覆盖不完整或复审仍有未决事项时转入 `needs_review`，候选仅供检查，不能作为已通过正文采用。
 
@@ -161,16 +163,31 @@
 
 | 方法与相对路径 | 请求与结果 |
 | --- | --- |
-| `GET /ai-writing/sources` | 返回来源配置、`id,revision,trusted,monitoring,status,difference` 和可用的 `attempted_at,checked_at,changed_at,next_check_at` |
-| `POST /ai-writing/sources`、`PUT /ai-writing/sources/:id` | 必传 `title,url,interval_hours,enabled`。标题 1–180 字，间隔 1–720 小时。更新须带当前 `revision`。已有来源不能换 URL |
+| `GET /ai-writing/knowledge/settings`、`PUT /ai-writing/knowledge/settings` | [监测配置](../backend/internal/service/policy_settings.go)读取和保存均返回 `source_urls,source_prefixes` 字符串数组、`monitor_enabled,auto_review` 布尔值、非负整数 `model_daily_limit`、模型名 `embed_model` 和修订号 `revision`。PUT 须完整提交这七项，空数组、空模型名、false、0 有效。请求体上限 64 KiB，字段缺失或格式不符返回 400，地址或模型不合规返回 422，修订号冲突返回 409 |
+| `GET /ai-writing/sources` | 返回来源配置、`id,revision,trusted,monitoring,status,difference` 和可用的 `attempted_at,checked_at,changed_at,next_check_at`。另含 `directory,parent_id,confirmed,pending,confirmed_at,success_count,failure_count,last_error,intake`，列表提供 `intake_state,intake_reason,attempts,next_attempt_at` 等诊断，`next_check_at` 为最早可检查时间 |
+| `POST /ai-writing/sources`、`PUT /ai-writing/sources/:id` | 必传 `title,url,interval_hours,enabled`。可选 `directory` 表示公告栏目，`intake` 表示独立原文可自动入库，两者互斥，默认关闭，更新时须保留原选择。标题 1–180 字，间隔 24–720 小时，表单默认 168。更新须带当前 `revision`。已有来源不能换 URL |
 | `POST /ai-writing/sources/:id/check` | 传当前 `revision`，同一来源两次尝试间隔至少 5 分钟。读取一次来源并记录状态、时间和差异。状态有 `unchecked,baseline,unchanged,changed,failed` |
-| `POST /ai-writing/policy-drafts/extract` | 传完整 `scope` 和 `budget=1`。提供已脱敏 `material` 或成对的 `source_id,source_revision`。使用来源记录时复核最近一次检查成功、材料及授权仍有效。返回 `draft,gaps,calls`，供编辑确认后走原草稿、送审与发布接口 |
+| `POST /ai-writing/sources/:id/confirm` | 传 `revision`，对最新成功材料确认比较基线，返回来源。不能借此延长政策复核日 |
+| `GET /ai-writing/knowledge` | 支持 `status=normal/updated/waiting/attention/retrying/future/historical/paused` 及 `ready/due`。`updated` 表示近 30 天自动发布，和其他状态有交集。`ready` 为可直接核验，`due` 为七日内到期。汇总 `published,covered,ready,due,sources,healthy,failed,changed,discovered,missing,auto_enabled,normal,updated,attention,retrying,future,historical,paused,model_daily_limit`。条目附 `checked_on,paused,attempts,next_attempt_at,last_update_at`、依据、差异和原因，旧字段 `auto_until` 留空 |
+| `POST /ai-writing/knowledge/:id/maintenance` | 按政策编号传 `version,revision,paused`，返回 `id,paused`。暂停时保留原核验时限，恢复时重新排队。版本或修订不符返回 409 |
+| `POST /ai-writing/knowledge/verify` | 传 `reviewed=true` 和 1–20 项 `items[{policy_id,version,revision,token}]`，旧字段 `allow_auto` 可选且不再改变授权。事务重查来源、政策、草稿与栏目，通过后只写核验记录，返回 `verified`。版本或依据变化不部分成功 |
+| `GET /ai-writing/knowledge/links`、`POST /ai-writing/knowledge/links/:id` | 查询待核链接和已关联目标。`state` 为 `waiting/retrying/attention`，附 `reason,attempts,next_attempt_at`。`action=monitor` 和 `title` 登记新来源并允许入库，`action=ignore` 终止当前栏目分配的任务。返回 `id` |
+| `GET /ai-writing/knowledge/research`、`POST /ai-writing/knowledge/research/:id/resolve` | 查询缺证检索词、出现次数及可用的公开原文片段。传 `occurrences` 确认当前次数，若期间又出现则返回 409。无匹配时仅累计匿名缺口，不保存客户原句。返回 `id` |
+| `POST /ai-writing/policy-drafts/extract` | 传完整 `scope` 和 `budget=1`。提供已脱敏 `material` 或成对的 `source_id,source_revision`。使用来源时可带不超过 280 字的 `anchor`。校验定位唯一、检查成功、版本及授权有效，模型只接收最多 12,000 字的合格段落。PDF 由服务从新引文重新定位页码。返回 `draft,gaps,calls`，供编辑确认后走原草稿、送审与发布接口 |
 | `GET /ai-writing/reviews` | 可按 `status=review/revise/untracked` 筛选普通页面和新闻。分别表示需要复核、建议修订和无完整记录。未跟踪的旧文须先补查 |
 | `GET /ai-policies/:id/impact` | 可传正整数 `version`，只列引用相应政策或版本的文章。按保存摘要、范围和事件日评估影响，可另有 `historical,unchanged`，按更新时间和页面编号倒序 |
 
-[来源检查](../backend/internal/service/policy_fetch.go)要求服务器 `AI_POLICY_SOURCE_URLS` 逐一授权完整 HTTPS 地址，拒绝内网和重定向。只读 UTF-8 HTML 或纯文本，响应最多 1 MiB，正文最多 12000 字，超时 10 秒。[自动监测](../backend/internal/service/policy_sources.go)默认关闭，须配置 `AI_POLICY_MONITOR_ENABLED=true` 并启用对应来源。旧政策证据链接不会自动变为监测对象。变更不自动发布政策或延长复核日。
+[网站设置](../frontend/pages/admin/settings.vue)通过同一个「保存设置」入口分别提交有修改的区块。监测配置以独立键 `ai_policy_settings` 存入 `home_configs`，不进入后台 `site` 记录或官网响应。首次保存前修订号为 0，使用六个 `AI_POLICY_*` 环境变量的有效值。成功保存后递增修订号，后续按数据库中完整配置运行。两组都改动时先保存监测配置，网站信息保存失败可单独重试。
 
-[政策抽取](../backend/internal/service/policy_extract.go)按一次模型调用计量，手填材料同样最多 12000 字。抽取和检查均不直接改稿。[复核项](../backend/internal/dto/policy_source.go)含 `page_id,title,page_type,status,reason,updated_at`，可有 `event_date,version`，不返回候选正文。发起修订仍需编辑权限和写作任务预算。
+[来源检查](../backend/internal/service/policy_fetch.go)要求 `source_urls` 精确核准完整地址，或 `source_prefixes` 核准以 `/` 结尾的具体子目录。只请求公网 HTTPS，拒绝重定向、内网和歧义路径。页码 `#page=N` 只作引文定位。网页和文本最多 4 MiB，PDF 最多 16 MiB，规范化正文最多 2 MiB。一般请求限 30 秒，PDF 或以 `/file` 结尾的请求限 95 秒，PDF 解析另限 15 秒。手动检查写响应期限 125 秒，Nginx 读取期限 128 秒。失败保留上次成功原文，记录原因，禁止用于新核验。栏目首次检查记录已有链接，后续变化进入待核。同站核准栏目下每次最多新增 10 个来源，超过 500 条链接的栏目须拆小。
+
+[定期检查](../backend/internal/service/policy_sources.go)默认关闭，须配置 `monitor_enabled=true` 并启用对应来源。首次计划按资源错峰，数据库跨实例每五分钟最多放行一个自动任务。临时故障间隔从一天倍增至正常周期，403 和 404 按正常周期再查。手动操作冷却中返回 429。参数无效返回 400，地址未核准或材料不适合提取等业务校验返回 422。来源配置和手动操作使用相同修订号。
+
+[自动维护](../backend/internal/service/policy_maintenance.go)跟随监测开关，显式 `auto_review=false` 停用。已核原件未变且全部短引定位正确时刷新核验，期限从最早的成功采集日计算，受适用期限制。新原文或事实变化需独立提取和验证。`model_daily_limit` 默认 10，按请求占额，设为 0 停用自动模型。独立入库成功状态包括 `published,linked,irrelevant`。`verify,auto_verify,auto_update,auto_create,auto_pause,auto_resume,auto_block` 分别记录人工核验、系统核验、系统发布变更、自动新增、暂停、恢复和阻断，系统操作 `actor_id=0`。
+
+[政策列表](../backend/internal/repository/policy_repo.go)可返回 `blocked=true`。`state` 仍表示编辑流程。已出现实质疑点的依据暂停使用，查询不回退到已被替代的旧版。匹配、事实预览、写作、采用及保存按有效版本和核验状态复查。仅刷新核验日期不使原有写作凭证失效。已结束或被取代的历史规则仅在明确过去事件日、处于当时适用区间且当时核验有效时可引用，撤回或阻断的资料不适用。
+
+[政策抽取](../backend/internal/service/policy_extract.go)按一次模型调用计量，手填材料同样最多 12000 字。抽取和检查均不直接改稿。[复核项](../backend/internal/dto/policy_source.go)含 `page_id,title,page_type,status,reason,updated_at`，可有 `event_date,version,suggestion`。建议依据真实引用及旧版与新版结论、条件、例外和日期生成，不自动更改页面。发起修订仍需编辑权限和写作任务预算。
 
 ### 政策知识库管理
 
@@ -274,7 +291,7 @@
 | `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project_svc.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
 | `PUT /admin/projects/:id/unpublish` | 需 `projects:write`，无请求体。仅将项目状态改为草稿并更新项目及所属类目的时间，保留其他字段和关联。重复下架成功，不存在或已删除返回 404 |
 | `POST /admin/pages/:id/projects` | 需 `pages:write` 和 `projects:read`。向草稿或已发布新闻提交非空 `{ project_ids: [...] }`，在同一事务中去重并追加关联，保留原有关联和旧字段 `project_id`。无效项目使整批失败。两种新闻关联请求对不存在、已删除或非新闻页面均返回 404 |
-| `PUT /admin/home-config` | [首页配置](../backend/internal/service/home_config_svc.go)按提交的顶层键逐个保存，保留未提交区块。每个已提交区块整体写入，多区块写入没有统一事务。展示区只提交标题、副标题和排序后的 ID 数组，详见[后台选择组件](admin-paginated-select.md) |
+| `PUT /admin/home-config` | [首页配置](../backend/internal/service/home_config_svc.go)按提交的顶层键逐个保存，保留未提交区块。该接口未限制键名，持有 `homepage:write` 的账号也能覆盖同表的监测配置，专用接口的三项权限与修订号检查仅对专用接口有效。每个已提交区块整体写入，多区块写入没有统一事务。展示区只提交标题、副标题和排序后的 ID 数组，详见[后台选择组件](admin-paginated-select.md) |
 | `PUT /admin/site-config` | 先用 `GET /admin/site-config` 读取最新值（需 `settings:read`），修改后完整提交（需 `settings:write`）。[配置服务](../backend/internal/service/home_config_svc.go)整体替换 `home_configs` 中键为 `site` 的 JSON。保存时使用后台返回的完整配置，避免清空 `notification_email`。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
 
 ## 项目对比与公开数据刷新
