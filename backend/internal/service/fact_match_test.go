@@ -90,7 +90,7 @@ func TestFactTopicsStayWithTheirBlocks(t *testing.T) {
 	}
 }
 
-func TestV14FactPreviewAndReviewIsolation(t *testing.T) {
+func TestFactPreviewIsolation(t *testing.T) {
 	ctx := t.Context()
 	svc := NewPolicyService(nil)
 	in := factSample("准备行李", "把清单放在行李箱里。", "保留一份备份。")
@@ -104,12 +104,9 @@ func TestV14FactPreviewAndReviewIsolation(t *testing.T) {
 	if err != nil || !next.ExpiresAt.Equal(*match.ExpiresAt) {
 		t.Fatal("recheck extended preview", err)
 	}
-	fc := &policy.FactContext{FactRevision: match.FactRevision, Bindings: []policy.FactBinding{}}
-	_, err = svc.VerifyFacts(ctx, 11, in.BodyInput, fc)
+	_, err = svc.MatchFacts(ctx, 11, in)
 	aiRequireCode(t, err, 409)
-	_, err = svc.Verify(ctx, 10, "body", in.MatchText(), &policy.Context{MatchRevision: match.FactRevision})
-	aiRequireCode(t, err, 409)
-	_, err = svc.VerifyReview(ctx, 10, match.FactRevision, in.PageType, in.Subject, factExcerpt(in.BodyInput), false)
+	_, err = svc.Match(ctx, 10, policy.MatchRequest{Scene: "body", Text: in.MatchText(), MatchRevision: in.FactRevision})
 	aiRequireCode(t, err, 409)
 	for _, change := range []func(*seo.BodyInput){
 		func(b *seo.BodyInput) { b.PageType = "default" },
@@ -121,41 +118,19 @@ func TestV14FactPreviewAndReviewIsolation(t *testing.T) {
 		func(b *seo.BodyInput) { b.Blocks[0].ID = "B7" },
 		func(b *seo.BodyInput) { slices.Reverse(b.Blocks) },
 	} {
-		copy := in.BodyInput
+		copy := in
 		copy.Blocks = slices.Clone(copy.Blocks)
-		change(&copy)
-		_, err = svc.VerifyFacts(ctx, 10, copy, fc)
+		change(&copy.BodyInput)
+		_, err = svc.MatchFacts(ctx, 10, copy)
 		aiRequireCode(t, err, 409)
 	}
-	key, until, err := svc.IssueReview(ctx, 10, in.BodyInput, fc)
-	if err != nil || key == "" || until == nil || key == fc.FactRevision {
-		t.Fatal(key, err)
-	}
-	text := factExcerpt(in.BodyInput)
-	if _, err = svc.VerifyReview(ctx, 10, key, in.PageType, in.Subject, text, false); err != nil {
-		t.Fatal(err)
-	}
-	for _, test := range []struct {
-		uid                    uint64
-		page, subject, excerpt string
-		partial                bool
-	}{
-		{11, in.PageType, in.Subject, text, false}, {10, "default", in.Subject, text, false},
-		{10, in.PageType, in.Subject + "x", text, false}, {10, in.PageType, in.Subject, text + "x", false}, {10, in.PageType, in.Subject, text, true},
-	} {
-		_, err := svc.VerifyReview(ctx, test.uid, key, test.page, test.subject, test.excerpt, test.partial)
-		aiRequireCode(t, err, 409)
-	}
-	fc.FactRevision = key
-	_, err = svc.VerifyFacts(ctx, 10, in.BodyInput, fc)
-	aiRequireCode(t, err, 409)
-	ticket := svc.matches[key]
+	ticket := svc.matches[in.FactRevision]
 	ticket.expires = time.Now().Add(-time.Second)
-	svc.matches[key] = ticket
-	_, err = svc.VerifyReview(ctx, 10, key, in.PageType, in.Subject, text, false)
+	svc.matches[in.FactRevision] = ticket
+	_, err = svc.MatchFacts(ctx, 10, in)
 	aiRequireCode(t, err, 409)
 	in.FactRevision = ""
-	for i := 1; i < 64; i++ {
+	for i := 0; i < 64; i++ {
 		if _, err = svc.MatchFacts(ctx, 10, in); err != nil {
 			t.Fatal(i, err)
 		}
@@ -196,23 +171,18 @@ func TestV14FactWorkflowMySQL(t *testing.T) {
 	if err != nil || len(out.Facts) != 3 || !out.Complete {
 		t.Fatalf("%+v %v", out, err)
 	}
-	fc := policy.FactContext{FactRevision: out.FactRevision}
+	in.FactRevision = out.FactRevision
 	for i, f := range out.Facts {
 		if len(f.Checks) != 1 || f.Checks[0].ID != fmt.Sprintf("K%dV1", versions[i%2].ID) || f.Checks[0].EffectiveOn != "2020-01-01" {
 			t.Fatalf("%+v", f)
 		}
-		fc.Bindings = append(fc.Bindings, policy.FactBinding{FactRef: f.FactRef, EvidenceIDs: checkIDs(f.Checks)})
 	}
-	for _, wrong := range [][]policy.FactBinding{fc.Bindings[:2], {fc.Bindings[1], fc.Bindings[0], fc.Bindings[2]}, {{FactRef: fc.Bindings[0].FactRef, EvidenceIDs: fc.Bindings[1].EvidenceIDs}, fc.Bindings[1], fc.Bindings[2]}} {
-		_, err = svc.VerifyFacts(ctx, uid, in.BodyInput, &policy.FactContext{FactRevision: fc.FactRevision, Bindings: wrong})
-		aiRequireCode(t, err, 409)
-	}
-	key, _, err := svc.IssueReview(ctx, uid, in.BodyInput, &fc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, err := svc.VerifyReview(ctx, uid, key, in.PageType, in.Subject, factExcerpt(in.BodyInput), false)
-	if err != nil || len(got) != 3 || got[0].Quote != out.Facts[0].Quote || got[1].Quote != out.Facts[1].Quote || got[2].BlockID != "B2" {
+	// 首次响应被改动不能改变服务端复验使用的绑定和位置。
+	out.Facts[0].Checks[0].ID = out.Facts[1].Checks[0].ID
+	rechecked, err := svc.MatchFacts(ctx, uid, in)
+	got := rechecked.Facts
+	if err != nil || len(got) != 3 || got[0].Quote != out.Facts[0].Quote || got[1].Quote != out.Facts[1].Quote || got[2].BlockID != "B2" ||
+		len(got[0].Checks) != 1 || got[0].Checks[0].ID != fmt.Sprintf("K%dV1", versions[0].ID) {
 		t.Fatal(got, err)
 	}
 	d := versions[1]
@@ -220,11 +190,6 @@ func TestV14FactWorkflowMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	in.FactRevision = fc.FactRevision
 	_, err = svc.MatchFacts(ctx, uid, in)
-	aiRequireCode(t, err, 409)
-	_, err = svc.VerifyFacts(ctx, uid, in.BodyInput, &fc)
-	aiRequireCode(t, err, 409)
-	_, err = svc.VerifyReview(ctx, uid, key, in.PageType, in.Subject, factExcerpt(in.BodyInput), false)
 	aiRequireCode(t, err, 409)
 }

@@ -111,9 +111,12 @@ func TestV14FactHintsAndLimits(t *testing.T) {
 	if err != nil || match.Complete || len(match.Facts) != 24 || match.FactRevision == "" || !strings.Contains(match.Facts[23].Reason, "B1") {
 		t.Fatal("silent overflow", err)
 	}
-	fc := &policy.FactContext{FactRevision: match.FactRevision, Bindings: []policy.FactBinding{}}
-	_, _, err = svc.IssueReview(ctx, 9, in.BodyInput, fc)
-	aiRequireCode(t, err, 422)
+	in.FactRevision = match.FactRevision
+	again, err := svc.MatchFacts(ctx, 9, in)
+	if err != nil || again.Complete || len(again.Facts) != 24 || !strings.Contains(again.Facts[23].Reason, "B1") {
+		t.Fatal("recheck lost overflow", err)
+	}
+	in.FactRevision = ""
 	for i := 1; i <= 13; i++ {
 		in.Hints = append(in.Hints, policy.FactHint{FactRef: fmt.Sprintf("B1.S%d.F1", i), EventDate: fmt.Sprintf("2026-11-%02d", i), Historical: true})
 	}

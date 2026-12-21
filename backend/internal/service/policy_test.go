@@ -135,25 +135,26 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 		t.Fatalf("publication %#v", d)
 	}
 	m := match("matched")
-	receipt := &policy.Context{MatchRevision: m.MatchRevision, EvidenceIDs: checkIDs(m.Checks)}
+	receipt := req
+	receipt.MatchRevision = m.MatchRevision
+	rechecked, err := svc.Match(ctx, uid, receipt)
+	if err != nil || m.MatchRevision == "" || rechecked.MatchRevision != m.MatchRevision || m.ExpiresAt == nil || rechecked.ExpiresAt == nil || !rechecked.ExpiresAt.Equal(*m.ExpiresAt) {
+		t.Fatal("recheck changed preview", err)
+	}
 	for _, tc := range []struct {
 		uid         uint64
 		scene, text string
-		want        bool
 	}{
-		{uid, "body", req.Text, true}, {uid, "seo-news", req.Text, false}, {uid + 1, "body", req.Text, false}, {uid, "body", req.Text + "新", false},
+		{uid, "seo-news", req.Text}, {uid + 1, "body", req.Text}, {uid, "body", req.Text + "新"},
 	} {
-		_, err = svc.Verify(ctx, tc.uid, tc.scene, tc.text, receipt)
-		if (err == nil) != tc.want {
-			t.Fatal(tc, err)
-		}
+		changed := receipt
+		changed.Scene, changed.Text = tc.scene, tc.text
+		_, err = svc.Match(ctx, tc.uid, changed)
+		aiRequireCode(t, err, 409)
 	}
 	req.MatchRevision = m.MatchRevision
-	match("matched")
 	req.SubjectType = "父母"
 	_, err = svc.Match(ctx, uid, req)
-	aiRequireCode(t, err, 409)
-	_, err = svc.Verify(ctx, uid, req.Scene, req.Text, &policy.Context{MatchRevision: m.MatchRevision, EvidenceIDs: []string{"K88V1"}})
 	aiRequireCode(t, err, 409)
 	req.MatchRevision = ""
 	match("unavailable")
@@ -181,6 +182,13 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	req.EventDate = "2099-01-01"
 	match("needs_input")
 	req = saved
+	expiring := req
+	expiring.MatchRevision = match("matched").MatchRevision
+	ticket := svc.matches[expiring.MatchRevision]
+	ticket.expires = time.Now().Add(-time.Minute)
+	svc.matches[expiring.MatchRevision] = ticket
+	_, err = svc.Match(ctx, uid, expiring)
+	aiRequireCode(t, err, 409)
 	alias := rule
 	alias.Program = "来港就读"
 	duplicate, err := svc.Create(ctx, uid, dto.PolicyCreate{Key: "p-" + uuid.NewString(), Draft: &alias})
@@ -202,7 +210,7 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	}
 	edit("submit", 0, nil)
 	edit("publish", 0, nil)
-	_, err = svc.Verify(ctx, uid, req.Scene, req.Text, receipt)
+	_, err = svc.Match(ctx, uid, receipt)
 	if !errors.Is(err, policyChanged) {
 		t.Fatal("stale receipt", err)
 	}
@@ -220,7 +228,8 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	latest := match("matched")
 	edit("withdraw", 2, nil)
 	match("unavailable")
-	_, err = svc.Verify(ctx, uid, req.Scene, req.Text, &policy.Context{MatchRevision: latest.MatchRevision, EvidenceIDs: checkIDs(latest.Checks)})
+	req.MatchRevision = latest.MatchRevision
+	_, err = svc.Match(ctx, uid, req)
 	aiRequireCode(t, err, 409)
 	edit("rollback", 1, nil)
 	if d.Draft == nil || d.Draft.CheckedAt != "" || d.Draft.ReviewDueAt != "" {
@@ -243,13 +252,6 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	rows, err := svc.List(ctx, dto.PolicyQuery{Page: 1, PerPage: 20, Keyword: "进修受养人", State: "withdrawn"})
 	if err != nil || len(rows.Items) != 1 || rows.Total != 1 || rows.Items[0].ValidFrom != newer.ValidFrom || rows.Items[0].Authority != newer.Sources[0].Authority {
 		t.Fatal(rows, err)
-	}
-	s := svc.matches[receipt.MatchRevision]
-	s.expires = time.Now().Add(-time.Minute)
-	svc.matches[receipt.MatchRevision] = s
-	_, err = svc.Verify(ctx, uid, req.Scene, req.Text, receipt)
-	if !errors.Is(err, policyChanged) {
-		t.Fatal("expired receipt", err)
 	}
 }
 

@@ -195,6 +195,7 @@ func checkIDs(items []policy.Check) []string {
 	}
 	return ids
 }
+
 func (s *PolicyService) Match(ctx context.Context, uid uint64, in policy.MatchRequest) (policy.MatchResult, error) {
 	var empty policy.MatchResult
 	if uid == 0 || !slices.Contains([]string{"seo-page", "seo-news", "seo-category", "body"}, in.Scene) || !policyScopeOK(in.Scope, false) || strings.TrimSpace(in.Text) == "" || in.EventDate != "" && !policyDate(in.EventDate) {
@@ -204,7 +205,7 @@ func (s *PolicyService) Match(ctx context.Context, uid uint64, in policy.MatchRe
 		return empty, aiBlocked
 	}
 	if in.MatchRevision != "" {
-		return s.verifyReceipt(ctx, uid, in, policy.Context{MatchRevision: in.MatchRevision}, true)
+		return s.verifyReceipt(ctx, uid, in)
 	}
 	now := time.Now()
 	out, err := s.resolve(ctx, in, now)
@@ -222,8 +223,7 @@ func (s *PolicyService) Match(ctx context.Context, uid uint64, in policy.MatchRe
 	return out, nil
 }
 
-// Single-scope previews, fact previews and linked reviews share a capacity
-// limit. A request cannot turn a recheck into a renewal or switch uses.
+// 两类预览共享凭证容量，凭证不可混用，复验不延长期限。
 func (s *PolicyService) remember(t policyReceipt, now time.Time) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -245,22 +245,19 @@ func (s *PolicyService) remember(t policyReceipt, now time.Time) (string, error)
 
 var policyChanged = &AIError{409, "政策依据、材料或权限已变化，请重新匹配核对"}
 
-func (s *PolicyService) verifyReceipt(ctx context.Context, uid uint64, in policy.MatchRequest, p policy.Context, recheck bool) (policy.MatchResult, error) {
+func (s *PolicyService) verifyReceipt(ctx context.Context, uid uint64, in policy.MatchRequest) (policy.MatchResult, error) {
 	var empty policy.MatchResult
+	key := in.MatchRevision
 	s.mu.Lock()
-	t, ok := s.matches[p.MatchRevision]
+	t, ok := s.matches[key]
 	s.mu.Unlock()
-	if !ok || t.facts != nil || uid != t.user || t.query.Scene != in.Scene || !t.expires.After(time.Now()) || t.digest != sha256.Sum256([]byte(in.Text)) {
+	if !ok || t.facts != nil || uid != t.user || !t.expires.After(time.Now()) || t.digest != sha256.Sum256([]byte(in.Text)) {
 		return empty, policyChanged
 	}
 	query := t.query
 	query.Text = in.Text
-	if recheck {
-		in.MatchRevision = ""
-		if in != query {
-			return empty, policyChanged
-		}
-	} else if !slices.Equal(t.ids, p.EvidenceIDs) {
+	in.MatchRevision = ""
+	if in != query {
 		return empty, policyChanged
 	}
 	out, err := s.resolve(ctx, query, time.Now())
@@ -270,16 +267,6 @@ func (s *PolicyService) verifyReceipt(ctx context.Context, uid uint64, in policy
 	if out.Status != "matched" || !slices.Equal(t.ids, checkIDs(out.Checks)) || !t.expires.After(time.Now()) {
 		return empty, policyChanged
 	}
-	out.MatchRevision, out.ExpiresAt = p.MatchRevision, &t.expires
+	out.MatchRevision, out.ExpiresAt = key, &t.expires
 	return out, nil
-}
-
-// Verify is called before and after a model request. Never trust claims
-// supplied by the caller, including the meaning of an evidence reference.
-func (s *PolicyService) Verify(ctx context.Context, uid uint64, scene, text string, p *policy.Context) ([]policy.Check, error) {
-	if p == nil {
-		return nil, nil
-	}
-	out, err := s.verifyReceipt(ctx, uid, policy.MatchRequest{Text: text, Scene: scene}, *p, false)
-	return out.Checks, err
 }

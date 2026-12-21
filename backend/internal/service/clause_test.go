@@ -96,31 +96,19 @@ func TestClauseRevocationAndLayout(t *testing.T) {
 	original := *m.Facts[0].Span
 	m.Facts[0].Span.EndUTF16 = 0
 	m.Facts[0].Actor.Target = "child"
-	fc := &policy.FactContext{FactRevision: m.FactRevision, Bindings: []policy.FactBinding{}}
-	verified, err := svc.VerifyFacts(ctx, 11, in.BodyInput, fc)
-	if err != nil || *verified.Facts[0].Span != original || verified.Facts[0].Actor.Target != "applicant" {
+	in.FactRevision = m.FactRevision
+	verified, err := svc.MatchFacts(ctx, 11, in)
+	if err != nil || len(verified.Facts) != 2 || *verified.Facts[0].Span != original || verified.Facts[0].Actor.Target != "applicant" ||
+		verified.Facts[1].Span.StartUTF16 != original.EndUTF16 || verified.Facts[1].Actor.Action != "transaction" {
 		t.Fatal(verified, err)
 	}
-	legacy := in.BodyInput
+	changed := in
 	mode := policy.Guided
-	legacy.ReviewMode = &mode
-	_, err = svc.VerifyFacts(ctx, 11, legacy, fc)
+	changed.ReviewMode = &mode
+	_, err = svc.MatchFacts(ctx, 11, changed)
 	aiRequireCode(t, err, 409)
-	key, _, err := svc.IssueReview(ctx, 11, in.BodyInput, fc)
-	if err != nil {
-		t.Fatal(err)
-	}
-	verify := func(mode string) ([]policy.Fact, error) {
-		return svc.VerifyReviewMode(ctx, 11, key, in.PageType, in.Subject, factExcerpt(in.BodyInput), false, mode)
-	}
-	v, err := verify(policy.Clause)
-	if err != nil || v[1].Span.StartUTF16 != original.EndUTF16 || v[1].Actor.Action != "transaction" {
-		t.Fatal(v, err)
-	}
-	_, err = verify(policy.Guided)
-	aiRequireCode(t, err, 409)
-	svc.matches[key].facts.rules++
-	_, err = verify(policy.Clause)
+	svc.matches[in.FactRevision].facts.rules++
+	_, err = svc.MatchFacts(ctx, 11, in)
 	aiRequireCode(t, err, 409)
 
 	in = guidedTable()

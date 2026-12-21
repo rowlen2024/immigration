@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/seo"
@@ -43,7 +42,6 @@ type factQuery struct {
 }
 
 type factProof struct {
-	review        bool
 	anchors       []factAnchor
 	overflow      string
 	mode          string
@@ -86,23 +84,6 @@ func factExcerpt(in seo.BodyInput) string {
 	return strings.Join(parts, "\n")
 }
 
-func reviewDigest(pageType, subject, excerpt string, partial bool) [32]byte {
-	return factDigest(struct {
-		PageType, Subject, Excerpt string
-		Partial                    bool
-	}{pageType, subject, excerpt, partial})
-}
-
-func (s *PolicyService) factTicket(uid uint64, key string, digest [32]byte, review bool) (policyReceipt, error) {
-	s.mu.Lock()
-	t, ok := s.matches[key]
-	s.mu.Unlock()
-	if !ok || uid == 0 || t.user != uid || !t.expires.After(time.Now()) || t.facts == nil || t.facts.review != review || t.digest != digest {
-		return policyReceipt{}, policyChanged
-	}
-	return t, nil
-}
-
 func (s *PolicyService) MatchFacts(ctx context.Context, uid uint64, in FactRequest) (policy.FactMatch, error) {
 	var empty policy.FactMatch
 	if uid == 0 || len(in.Hints) > maxFactPositions || !in.ReviewOptions.Valid() {
@@ -117,8 +98,10 @@ func (s *PolicyService) MatchFacts(ctx context.Context, uid uint64, in FactReque
 	digest := factDigest(in.BodyInput)
 	excerpt := factExcerpt(in.BodyInput)
 	if in.FactRevision != "" {
-		t, err := s.factTicket(uid, in.FactRevision, digest, false)
-		if err != nil || t.facts.hints != factDigest(in.Hints) {
+		s.mu.Lock()
+		t, ok := s.matches[in.FactRevision]
+		s.mu.Unlock()
+		if !ok || t.user != uid || !t.expires.After(time.Now()) || t.facts == nil || t.digest != digest || t.facts.hints != factDigest(in.Hints) {
 			return empty, policyChanged
 		}
 		return s.recheckFacts(ctx, t, in.FactRevision, excerpt)
@@ -141,86 +124,6 @@ func (s *PolicyService) MatchFacts(ctx context.Context, uid uint64, in FactReque
 	}
 	out.FactRevision, out.ExpiresAt = key, &t.expires
 	return out, nil
-}
-
-// VerifyFacts accepts exactly the ordered evidence shown for every matched
-// position. Unmatched facts cannot disappear when a client omits a binding.
-func (s *PolicyService) VerifyFacts(ctx context.Context, uid uint64, in seo.BodyInput, fc *policy.FactContext) (policy.FactMatch, error) {
-	var empty policy.FactMatch
-	if !in.ReviewOptions.Valid() || fc == nil || fc.FactRevision == "" || fc.Bindings == nil || len(fc.Bindings) > maxFactPositions {
-		return empty, aiBadRequest
-	}
-	t, err := s.factTicket(uid, fc.FactRevision, factDigest(in), false)
-	if err != nil {
-		return empty, err
-	}
-	out, err := s.recheckFacts(ctx, t, fc.FactRevision, factExcerpt(in))
-	if err != nil {
-		return empty, err
-	}
-	bindings := fc.Bindings
-	for _, f := range out.Facts {
-		if f.Status != "matched" {
-			continue
-		}
-		if len(bindings) == 0 || bindings[0].FactRef != f.FactRef || !slices.Equal(bindings[0].EvidenceIDs, checkIDs(f.Checks)) {
-			return empty, policyChanged
-		}
-		bindings = bindings[1:]
-	}
-	if len(bindings) != 0 {
-		return empty, policyChanged
-	}
-	return out, nil
-}
-
-// IssueReview is called only after the body validator approves all positions.
-// A review has a separate purpose and can only be used with the exact excerpt.
-func (s *PolicyService) IssueReview(ctx context.Context, uid uint64, in seo.BodyInput, fc *policy.FactContext) (string, *time.Time, error) {
-	out, err := s.VerifyFacts(ctx, uid, in, fc)
-	if err != nil {
-		return "", nil, err
-	}
-	if !out.Complete {
-		return "", nil, policyInvalid("正文核对范围不完整，请缩小选段后复审")
-	}
-	excerpt := factExcerpt(in)
-	if utf8.RuneCountInString(excerpt) > 4000 || seo.Sensitive(excerpt) {
-		return "", nil, policyInvalid("请重新选择合规的 SEO 摘录")
-	}
-	t, err := s.factTicket(uid, fc.FactRevision, factDigest(in), false)
-	if err != nil {
-		return "", nil, err
-	}
-	proof := *t.facts
-	proof.review = true
-	t.facts = &proof
-	t.digest = reviewDigest(in.PageType, in.Subject, excerpt, in.Partial)
-	now := time.Now()
-	t.expires = now.Add(5 * time.Minute)
-	key, err := s.remember(t, now)
-	if err != nil {
-		return "", nil, err
-	}
-	return key, &t.expires, nil
-}
-
-func (s *PolicyService) VerifyReview(ctx context.Context, uid uint64, revision, pageType, subject, excerpt string, partial bool) ([]policy.Fact, error) {
-	return s.VerifyReviewMode(ctx, uid, revision, pageType, subject, excerpt, partial, "")
-}
-
-// A review ticket vouches for one exact excerpt, its approved layout and one
-// validation mode. Rebuilding the same text in another mode needs a new review.
-func (s *PolicyService) VerifyReviewMode(ctx context.Context, uid uint64, revision, pageType, subject, excerpt string, partial bool, mode string) ([]policy.Fact, error) {
-	t, err := s.factTicket(uid, revision, reviewDigest(pageType, subject, excerpt, partial), true)
-	if err != nil || t.facts.mode != mode {
-		return nil, policyChanged
-	}
-	out, err := s.recheckFacts(ctx, t, revision, excerpt)
-	if err != nil {
-		return nil, err
-	}
-	return out.Facts, nil
 }
 
 func (s *PolicyService) recheckFacts(ctx context.Context, t policyReceipt, key, excerpt string) (policy.FactMatch, error) {

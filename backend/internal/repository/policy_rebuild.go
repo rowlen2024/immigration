@@ -39,7 +39,7 @@ func (r *PolicyRepo) ReplacePolicies(reviewer uint64, install func(*PolicyRepo) 
 			return errors.New("审核人及其角色须有效并具有政策维护、发布和 AI 管理权限")
 		}
 
-		tables := []string{"ai_policy_maintenance", "ai_policy_intakes", "ai_policy_research", "ai_policy_source_links", "ai_policy_verifications",
+		tables := []string{"ai_policy_maintenance", "ai_policy_intakes", "ai_policy_research", "ai_policy_source_links",
 			"ai_policy_source_checks", "ai_policy_sources", "ai_policy_events", "ai_policy_versions", "ai_policies"}
 		var count int64
 		if err := tx.Table("information_schema.tables").

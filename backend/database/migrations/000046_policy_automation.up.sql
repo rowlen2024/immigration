@@ -14,7 +14,7 @@ PREPARE add_column FROM @add_column;
 EXECUTE add_column;
 DEALLOCATE PREPARE add_column;
 
--- 可变核验记录与只追加的事实版本分离。旧核验表保留作历史审计。
+-- 可变核验记录与只追加的事实版本分离。
 CREATE TABLE IF NOT EXISTS ai_policy_maintenance (
     policy_id BIGINT UNSIGNED NOT NULL,
     version BIGINT UNSIGNED NOT NULL,

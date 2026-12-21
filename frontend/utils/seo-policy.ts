@@ -34,21 +34,3 @@ export interface PolicyMatch {
   checks: PolicyCheck[];
   expires_at?: string;
 }
-export interface PolicyReceipt {
-  query: PolicyQuery;
-  context: { match_revision: string; evidence_ids: string[] };
-  checks: PolicyCheck[];
-}
-export function sameEvidence(oldChecks: PolicyCheck[], next: PolicyCheck[]) {
-  return oldChecks.length > 0 && oldChecks.length === next.length
-    && oldChecks.every(a => next.some(b => a.id === b.id && a.version === b.version));
-}
-
-export async function recheckPolicy(api: ReturnType<typeof useApi>, item: PolicyReceipt, signal?: AbortSignal) {
-  const next = await api<PolicyMatch>('/admin/ai-policy-matches', {
-    method: 'POST', retry: 0, signal, timeout: 10000,
-    body: { ...item.query, match_revision: item.context.match_revision },
-  });
-  return next.status === 'matched' && next.match_revision === item.context.match_revision
-    && Array.isArray(next.checks) && sameEvidence(item.checks, next.checks);
-}

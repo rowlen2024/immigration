@@ -146,7 +146,8 @@ async function testPolicySettings(scenario) {
     const restricted = await scenario('settings', [...rights.filter(code => code !== missing), 'settings:write'], {
       site: ({ respond }) => respond(info),
     })
-    await restricted.visible(missing === 'settings:read' ? '无权查看网站设置' : '基础信息')
+    if (missing === 'settings:read') await restricted.visible('无权查看网站设置')
+    else await restricted.page.getByRole('heading', { name: '基础信息', exact: true }).waitFor()
     assert.equal(await restricted.page.getByRole('region', { name: 'AI 政策监测' }).count(), 0)
     assert.deepEqual(restricted.calls.map(c => c.api), missing === 'settings:read' ? [] : ['site-config'])
     await restricted.page.close()

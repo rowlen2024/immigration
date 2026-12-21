@@ -40,7 +40,6 @@ func TestPolicyRebuildMySQL(t *testing.T) {
 	put(&head)
 	put(&model.PolicyVersion{PolicyID: head.ID, Version: 1, Snapshot: old, PublishedAt: now})
 	put(&model.PolicyEvent{PolicyID: head.ID, Action: "publish", Version: 1, EventAt: now})
-	put(&model.PolicyVerification{PolicyID: head.ID, Version: 1, VerifiedAt: now})
 	source := model.PolicySource{URL: old.Sources[0].URL, Material: "旧正文", Revision: 1, NextCheckAt: now}
 	put(&source)
 	put(&model.PolicyIntake{SourceID: source.ID})
@@ -168,7 +167,7 @@ func TestPolicyRebuildMySQL(t *testing.T) {
 	if check.Digest != digest || check.ActorID != user.ID || check.Status != "baseline" {
 		t.Fatal(check)
 	}
-	for _, table := range []string{"ai_policy_source_links", "ai_policy_research", "ai_policy_verifications", "ai_policy_maintenance", "ai_policy_intakes"} {
+	for _, table := range []string{"ai_policy_source_links", "ai_policy_research", "ai_policy_maintenance", "ai_policy_intakes"} {
 		var n int64
 		must(tx.Table(table).Count(&n).Error)
 		if n != 0 {

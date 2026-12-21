@@ -10,16 +10,6 @@ type FactHint struct {
 	Historical bool   `json:"historical"`
 }
 
-type FactBinding struct {
-	FactRef     string   `json:"fact_ref"`
-	EvidenceIDs []string `json:"evidence_ids"`
-}
-
-type FactContext struct {
-	FactRevision string        `json:"fact_revision"`
-	Bindings     []FactBinding `json:"bindings"`
-}
-
 const (
 	Guided = "guided"
 	Clause = "clause"

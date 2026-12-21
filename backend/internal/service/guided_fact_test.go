@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
@@ -105,7 +104,7 @@ func TestGuidedTableMatchMySQL(t *testing.T) {
 	aiRequireCode(t, err, 409)
 }
 
-func TestGuidedReviewBoundToMode(t *testing.T) {
+func TestGuidedPreviewBoundToMode(t *testing.T) {
 	ctx := t.Context()
 	svc := NewPolicyService(nil)
 	in := factSample("随身物品", "保留清单。")
@@ -116,24 +115,18 @@ func TestGuidedReviewBoundToMode(t *testing.T) {
 		m.Coverage.BlockCount != 1 || m.Coverage.FactCount != 0 || !m.Complete {
 		t.Fatal(m, err)
 	}
-	fc := &policy.FactContext{FactRevision: m.FactRevision, Bindings: []policy.FactBinding{}}
-	key, _, err := svc.IssueReview(ctx, 10, in.BodyInput, fc)
-	if err != nil {
+	in.FactRevision = m.FactRevision
+	if _, err = svc.MatchFacts(ctx, 10, in); err != nil {
 		t.Fatal(err)
 	}
-	excerpt := factExcerpt(in.BodyInput)
-	if _, err = svc.VerifyReviewMode(ctx, 10, key, in.PageType, in.Subject, excerpt, false, mode); err != nil {
-		t.Fatal(err)
-	}
-	_, err = svc.VerifyReview(ctx, 10, key, in.PageType, in.Subject, excerpt, false)
+	_, err = svc.MatchFacts(ctx, 11, in)
 	aiRequireCode(t, err, 409)
-	_, err = svc.VerifyReviewMode(ctx, 11, key, in.PageType, in.Subject, excerpt, false, mode)
-	aiRequireCode(t, err, 409)
-	legacy := in.BodyInput
+	legacy := in
 	legacy.ReviewMode = nil
-	_, err = svc.VerifyFacts(ctx, 10, legacy, fc)
+	_, err = svc.MatchFacts(ctx, 10, legacy)
 	aiRequireCode(t, err, 409)
-	old, err := svc.MatchFacts(ctx, 10, FactRequest{BodyInput: legacy})
+	legacy.FactRevision = ""
+	old, err := svc.MatchFacts(ctx, 10, legacy)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,13 +134,8 @@ func TestGuidedReviewBoundToMode(t *testing.T) {
 	if strings.Contains(string(raw), "coverage") || strings.Contains(string(raw), "review_mode") {
 		t.Fatal("legacy changed")
 	}
-	fc.FactRevision = old.FactRevision
-	_, err = svc.VerifyFacts(ctx, 10, in.BodyInput, fc)
-	aiRequireCode(t, err, 409)
-	ticket := svc.matches[key]
-	ticket.expires = time.Now().Add(-time.Second)
-	svc.matches[key] = ticket
-	_, err = svc.VerifyReviewMode(ctx, 10, key, in.PageType, in.Subject, excerpt, false, mode)
+	in.FactRevision = old.FactRevision
+	_, err = svc.MatchFacts(ctx, 10, in)
 	aiRequireCode(t, err, 409)
 }
 
@@ -165,10 +153,11 @@ func TestGuidedCoverageAndLayoutProof(t *testing.T) {
 			t.Fatal(f)
 		}
 	}
-	fc := &policy.FactContext{FactRevision: m.FactRevision, Bindings: []policy.FactBinding{}}
-	_, _, err = svc.IssueReview(ctx, 10, in.BodyInput, fc)
-	aiRequireCode(t, err, 422)
 	in.FactRevision = m.FactRevision
+	again, err := svc.MatchFacts(ctx, 10, in)
+	if err != nil || again.Complete || again.Coverage == nil || !slices.Equal(again.Coverage.Reasons, m.Coverage.Reasons) {
+		t.Fatal(again, err)
+	}
 	in.TableLayouts = nil
 	_, err = svc.MatchFacts(ctx, 10, in)
 	aiRequireCode(t, err, 409)

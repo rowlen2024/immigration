@@ -8,6 +8,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"mygo-immigration/backend/internal/policyfetch"
 )
 
 func TestPolicyFetchResourceAuthorization(t *testing.T) {
@@ -94,7 +96,7 @@ func TestPolicyFetchSafeFailures(t *testing.T) {
 		length                 int64
 		encoding, part, reason string
 	}{
-		{200, 100, "", "", "不完整"}, {200, -1, "gzip", "", "压缩"}, {200, -1, "", "bytes 0-9/100", "类型"}, {200, sourceBytes + 1, "", "", "上限"}, {301, 0, "", "", "301"}, {403, 0, "", "", "403"}, {206, 0, "", "", "206"},
+		{200, 100, "", "", "不完整"}, {200, -1, "gzip", "", "压缩"}, {200, -1, "", "bytes 0-9/100", "类型"}, {200, policyfetch.HTMLBytes + 1, "", "", "上限"}, {301, 0, "", "", "301"}, {403, 0, "", "", "403"}, {206, 0, "", "", "206"},
 	} {
 		tr := policyRoundTrip(func(r *http.Request) (*http.Response, error) {
 			h := http.Header{"Content-Type": {"text/plain"}, "Location": {"https://secret.invalid/private"}}

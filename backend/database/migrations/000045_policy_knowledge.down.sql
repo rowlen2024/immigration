@@ -1,4 +1,4 @@
-DROP TABLE IF EXISTS ai_policy_research, ai_policy_verifications, ai_policy_source_links, ai_policy_monitor_schedule;
+DROP TABLE IF EXISTS ai_policy_research, ai_policy_source_links, ai_policy_monitor_schedule;
 ALTER TABLE ai_policy_sources ALTER COLUMN interval_hours SET DEFAULT 24;
 
 SET @source_columns = IF(

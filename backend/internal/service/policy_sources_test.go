@@ -11,6 +11,7 @@ import (
 	"mygo-immigration/backend/internal/aigateway"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/repository"
 )
 
@@ -60,7 +61,7 @@ func TestPolicySourceRead(t *testing.T) {
 		{200, "text/plain", "办理须知 https://example.org", "办理须知 https://example.org"},
 		{200, "text/html", "<nav>菜单</nav>", ""}, {200, "text/html; charset=GBK", "测试", ""},
 		{200, "application/pdf", "PDF", ""}, {200, "text/plain", strings.Repeat("字", sourceCharacters+1), strings.Repeat("字", sourceCharacters+1)},
-		{200, "text/plain", strings.Repeat("A", sourceBytes+1), ""}, {200, "text/plain", string([]byte{0xff}), ""},
+		{200, "text/plain", strings.Repeat("A", policyfetch.HTMLBytes+1), ""}, {200, "text/plain", string([]byte{0xff}), ""},
 		{302, "text/html", "redirect", ""}, {404, "text/html", "错误页", ""},
 	} {
 		calls := 0

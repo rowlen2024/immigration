@@ -40,18 +40,6 @@ CREATE TABLE IF NOT EXISTS ai_policy_source_links (
     CONSTRAINT fk_policy_link_source FOREIGN KEY (source_id) REFERENCES ai_policy_sources(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
-CREATE TABLE IF NOT EXISTS ai_policy_verifications (
-    policy_id BIGINT UNSIGNED NOT NULL,
-    version BIGINT UNSIGNED NOT NULL,
-    fingerprint CHAR(64) NOT NULL,
-    verified_at DATETIME(3) NOT NULL,
-    actor_id BIGINT UNSIGNED NOT NULL,
-    auto_until CHAR(10) NOT NULL DEFAULT '',
-    PRIMARY KEY (policy_id, version),
-    KEY idx_policy_verification_due (auto_until),
-    CONSTRAINT fk_policy_verified_version FOREIGN KEY (policy_id, version) REFERENCES ai_policy_versions(policy_id, version)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
 CREATE TABLE IF NOT EXISTS ai_policy_research (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
     fingerprint CHAR(64) NOT NULL UNIQUE,

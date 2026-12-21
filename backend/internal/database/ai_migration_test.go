@@ -125,6 +125,22 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 	run("UPDATE ai_policies SET maintenance_paused=TRUE WHERE policy_key='sample'")
 	run("UPDATE ai_policy_sources SET intake=TRUE WHERE title='合成材料'")
 	run("INSERT INTO ai_policy_intakes(source_id,status,attempts) SELECT id,'retrying',2 FROM ai_policy_sources WHERE title='合成材料'")
+	if db.Migrator().HasTable("ai_policy_verifications") {
+		t.Fatal("新装不应创建旧核验表")
+	}
+	// 曾执行早期 000045 的实例已登记该迁移，须由后续迁移清理。
+	run("CREATE TABLE ai_policy_verifications (policy_id BIGINT UNSIGNED PRIMARY KEY)")
+	run("INSERT INTO ai_policy_verifications SELECT id FROM ai_policies WHERE policy_key='sample'")
+	const retireVerifications = "000047_remove_policy_verifications"
+	addMigration(retireVerifications)
+	names = append(names, retireVerifications)
+	if err := RunMigrations(db, dir); err != nil {
+		t.Fatal(err)
+	}
+	if db.Migrator().HasTable("ai_policy_verifications") {
+		t.Fatal("升级后仍存在旧核验表")
+	}
+	run("DELETE FROM migrations WHERE name='" + retireVerifications + ".up.sql'")
 	run("DELETE FROM migrations WHERE name='" + automation + ".up.sql'")
 	if err := RunMigrations(db, dir); err != nil {
 		t.Fatal(err)

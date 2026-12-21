@@ -14,12 +14,6 @@ type Source struct {
 	IssuedOn  string `json:"issued_on"`
 }
 
-// Context is a receipt, never a client-supplied policy.
-type Context struct {
-	MatchRevision string   `json:"match_revision"`
-	EvidenceIDs   []string `json:"evidence_ids"`
-}
-
 type Scope struct {
 	Jurisdiction string `json:"jurisdiction"`
 	Program      string `json:"program"`
