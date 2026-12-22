@@ -108,11 +108,11 @@ func collectImageRefs(repos *repository.Repository) (imageRefs, error) {
 	}
 	configs, err := repos.HomeConfig.FindAll()
 	if err != nil {
-		return nil, fmt.Errorf("scan home_configs: %w", err)
+		return nil, fmt.Errorf("扫描首页及网站配置失败: %w", err)
 	}
 	for _, cfg := range configs {
 		if err := refs.addJSON(cfg.ConfigKey, cfg.ConfigValue); err != nil {
-			return nil, fmt.Errorf("decode home_configs.%s: %w", cfg.ConfigKey, err)
+			return nil, fmt.Errorf("解析配置 %s 失败: %w", cfg.ConfigKey, err)
 		}
 	}
 	return refs, nil

@@ -60,8 +60,12 @@ async function checkLogin() {
   assert.notEqual(await input.evaluate(el => getComputedStyle(el).boxShadow), 'none', '登录输入框缺少 Element Plus 样式')
   assert.match(await page.locator('.login-btn').evaluate(el => getComputedStyle(el).display),
     /^(inline-)?flex$/, '登录按钮缺少 Element Plus 样式')
-  await page.locator('.login-btn').click()
-  await page.waitForURL(base + '/admin', { waitUntil: 'networkidle' })
+  // 客户端先切换 URL，后台布局挂载后才读取菜单权限。等待这次请求而非前一页的空闲状态。
+  await Promise.all([
+    page.waitForResponse(base + '/api/v1/admin/me/permissions'),
+    page.locator('.login-btn').click(),
+  ])
+  await page.waitForURL(base + '/admin')
   assert.deepEqual(authorizations, ['Bearer local-fixture'])
   await page.close()
   console.log('未登录跳转、登录响应和权限令牌通过')
@@ -382,7 +386,7 @@ async function checkHomepage() {
     assert.deepEqual(response.request().postDataJSON(), expected)
   }
   await tab('轮播管理').waitFor()
-  assert.equal(await page.locator('a[href="/admin/settings"], a[href="/admin/ai-policies"]').count(), 0)
+  assert.equal(await page.locator('a[href="/admin/settings"], a[href="/admin/ai-policies"], a[href="/admin/ai-policy-settings"]').count(), 0)
   await page.route('**/admin/home-config', route => route.fulfill({ status: 500, json: { code: 500 } }))
   await page.reload()
   await page.getByRole('button', { name: '重新加载首页配置' }).waitFor()

@@ -15,6 +15,9 @@ export const usePermissions = () => {
   };
 
   const hasPermission = (permission: string) => permissions.value.includes(permission);
+  // 政策监测菜单、直达页和知识库操作共同遵循服务端的三项授权。
+  const canManagePolicySettings = computed(() => loaded.value
+    && ['ai:policy', 'ai:policy-publish', 'ai:manage'].every(hasPermission));
   const hasAnyPermission = (required?: string[]) => {
     if (!required || required.length === 0) return true;
     return required.some((permission) => permissions.value.includes(permission));
@@ -31,6 +34,7 @@ export const usePermissions = () => {
     loadPermissions,
     hasPermission,
     hasAnyPermission,
+    canManagePolicySettings,
     clearPermissions,
   };
 };

@@ -26,6 +26,14 @@ const errors = []
 const updated = { updated_by: 7, updated_at: '2026-01-01T00:00:00Z' }
 const ai = ['ai:manage', 'ai:seo', 'ai:skills', 'ai:publish', 'ai:body', 'ai:policy', 'ai:policy-publish']
 const catalog = ai.map(code => ({ module: 'ai', name: '权限 ' + code, code }))
+// 网站分权后，角色和个人权限编辑器必须展示八项新权限并保留旧授权。
+const siteCodes = ['settings', 'seo', 'integration', 'notification', 'canonical']
+  .flatMap(module => [module + ':read', module + ':write'])
+for (const code of siteCodes) catalog.push({
+  module: code.split(':')[0],
+  name: '权限 ' + code,
+  code,
+})
 const role = { id: 1, name: '运营', code: 'ops', status: 1 }
 const user = { id: 1, username: 'sample', display_name: '测试', role: 'ops', status: 1 }
 const active = { steps: '核对材料。', requirements: '避免重复。', positive_example: '', negative_example: '' }
@@ -98,8 +106,15 @@ async function scenario(path, permissions, options = {}) {
     if (api === 'users') return respond([user], 1)
     if (api === 'roles/1' || api === 'users/1') {
       if (options.incomplete) return respond({})
-      return respond(api === 'roles/1' ? { ...role, permission_codes: ai } : {
-        user, permission_overrides: [{ permission: catalog[0], effect: 'deny' }],
+      return respond(api === 'roles/1' ? {
+        ...role,
+        permission_codes: [...ai, ...siteCodes],
+      } : {
+        user,
+        permission_overrides: [catalog[0], catalog.at(-1)].map(permission => ({
+          permission,
+          effect: 'deny',
+        })),
       })
     }
     if (api === 'ai-settings/test') {
@@ -205,12 +220,16 @@ async function access() {
     flags.incomplete = false
     await button('编辑').click()
     await visible('AI 文案助手')
-    for (const permission of ai) await visible(permission)
+    for (const permission of [...ai, ...siteCodes]) await visible(permission)
+    for (const label of ['网站基础信息', '网站 SEO', '第三方集成', '咨询通知', '规范域名']) await visible(label)
     await button('保存').click()
     await visible(path === 'roles' ? '角色已更新' : '用户已更新')
     const payload = calls.find(row => row.method === 'PUT').body
-    if (path === 'roles') assert.deepEqual(payload.permission_codes, ai)
-    else assert.deepEqual(payload.permission_overrides, [{ permission_code: 'ai:manage', effect: 'deny' }])
+    if (path === 'roles') assert.deepEqual(payload.permission_codes, [...ai, ...siteCodes])
+    else assert.deepEqual(payload.permission_overrides, ['ai:manage', 'canonical:write'].map(permission_code => ({
+      permission_code,
+      effect: 'deny',
+    })))
     await page.close()
   }
   console.log('AI 管理路由权限、角色和用户权限回显与加载失败保护通过')

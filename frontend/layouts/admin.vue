@@ -159,6 +159,7 @@
 import '~/assets/css/admin.css';
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { getIconSvg } from '~/composables/lucideIcons';
+import { siteReadPermissions } from '~/utils/admin-settings';
 
 useHead({ title: '北极星移民后台' });
 
@@ -242,6 +243,10 @@ const baseNavGroups: NavGroup[] = [
       { to: '/admin/ai-settings', label: 'AI 模型设置' },
       { to: '/admin/ai-skills', label: 'AI 技能管理' },
       { to: '/admin/ai-policies', label: 'AI 政策知识库' },
+      {
+        to: '/admin/ai-policy-settings',
+        label: 'AI 政策监测',
+      },
     ],
   },
 ];
@@ -261,13 +266,13 @@ const routePermissions: Record<string, string[]> = {
   '/admin/leads': ['leads:read'],
   '/admin/users': ['users:read'],
   '/admin/roles': ['roles:read'],
-  '/admin/settings': ['settings:read'],
+  '/admin/settings': siteReadPermissions,
   '/admin/ai-settings': ['ai:manage'],
   '/admin/ai-skills': ['ai:skills'],
   '/admin/ai-policies': ['ai:policy'],
 };
 
-const { loadPermissions, hasAnyPermission } = usePermissions();
+const { loadPermissions, hasAnyPermission, canManagePolicySettings } = usePermissions();
 
 const withRoutePermissions = <T extends NavItem | NavGroup>(item: T): T => ({
   ...item,
@@ -286,7 +291,8 @@ const navGroups = computed<NavGroup[]>(() => {
           permissions: routePermissions['/admin/roles'],
         });
       }
-      const visibleChildren = children.filter((child) => hasAnyPermission(child.permissions));
+      const visibleChildren = children.filter((child) => child.to === '/admin/ai-policy-settings'
+        ? canManagePolicySettings.value : hasAnyPermission(child.permissions));
       if (visibleChildren.length > 0) {
         groups.push({ ...group, children: visibleChildren });
       }

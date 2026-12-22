@@ -6,17 +6,7 @@ export const useAiAdmin = (permission: 'ai:manage' | 'ai:skills' | 'ai:policy', 
   const api = useApi();
 
   const confirm = (message: string) => notify.confirm(message).then(() => true, () => false);
-  const confirmLeave = () => !dirty.value || confirm('还有未保存的修改，确定放弃并离开？');
-  onBeforeRouteLeave(to => to.path === '/admin/login' || confirmLeave());
-
-  const beforeUnload = (event: BeforeUnloadEvent) => {
-    if (dirty.value) {
-      event.preventDefault();
-      event.returnValue = true;
-    }
-  };
-  onMounted(() => window.addEventListener('beforeunload', beforeUnload));
-  onBeforeUnmount(() => window.removeEventListener('beforeunload', beforeUnload));
+  const confirmLeave = useAdminLeaveGuard(dirty);
 
   const handleError = (error: unknown, fallback: string) => {
     const e = error as { response?: { status?: number }; data?: { message?: string } };

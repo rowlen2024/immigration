@@ -113,7 +113,7 @@ func loadPolicySettings(r *repository.PolicyRepo, lock bool) (policySettings, er
 	if err != nil {
 		return policySettings{}, err
 	}
-	// 仅当独立配置键尚不存在时沿用环境值。空清单、false、0 都是有效的显式配置。
+	// 仅当单例仍处于未保存状态时沿用环境值。空清单、false、0 都是有效的显式配置。
 	if row.Revision == 0 {
 		return envPolicySettings(), nil
 	}
@@ -135,8 +135,16 @@ func (s *PolicyService) SaveSettings(ctx context.Context, uid uint64, in dto.Pol
 	if err != nil {
 		return empty, err
 	}
+	// 保存可以直接由旧表单发起，先检查持久化快照是否丢失或损坏，再由数据库比较版本。
+	r := s.repo.ForRequest(ctx)
+	if _, err := loadPolicySettings(r, false); err != nil {
+		return empty, err
+	}
 	cfg.Revision++
-	ok, err := s.repo.ForRequest(ctx).SavePolicySettings(&repository.PolicySettings{PolicySettings: cfg.PolicySettings, UpdatedBy: uid})
+	ok, err := r.SavePolicySettings(&repository.PolicySettings{
+		PolicySettings: cfg.PolicySettings,
+		UpdatedBy:      uid,
+	})
 	if err != nil {
 		return empty, err
 	}

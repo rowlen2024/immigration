@@ -12,7 +12,6 @@ import (
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
 )
@@ -91,9 +90,13 @@ func TestPolicySettingsMySQL(t *testing.T) {
 	if !maps.Equal(before, versions()) {
 		t.Fatal("政策设置不应刷新官网缓存")
 	}
-	row, err := repos.HomeConfig.FindByKey(repository.PolicySettingsKey)
-	if err != nil || !strings.Contains(string(row.ConfigValue), resource) {
-		t.Fatal("未独立保存到网站配置表", err)
+	row, err := repos.Policies.PolicySettings(false)
+	if err != nil || row.UpdatedBy != 42 || !reflect.DeepEqual(row.PolicySettings, saved) {
+		t.Fatal("监测快照或操作人未独立保存", err)
+	}
+	var legacy int64
+	if err := tx.Table("home_configs").Where("config_key = 'ai_policy_settings'").Count(&legacy).Error; err != nil || legacy != 0 {
+		t.Fatal("正常保存不应写旧键", err)
 	}
 	site := DefaultSiteConfig()
 	site.NotificationEmail = "private@example.com"
@@ -150,20 +153,35 @@ func TestPolicySettingsMySQL(t *testing.T) {
 	if err != nil || len(list.Items) != 1 || list.Items[0].Monitoring || list.Items[0].Trusted {
 		t.Fatal("来源授权仍使用旧配置", list, err)
 	}
-	if err := svc.HomeConfig.Update(map[string]json.RawMessage{repository.PolicySettingsKey: json.RawMessage("{}")}); err == nil {
+	if err := svc.HomeConfig.Update(map[string]json.RawMessage{
+		"ai_policy_settings": json.RawMessage("{}"),
+	}); err == nil {
 		t.Fatal("首页设置不能写入监测配置")
 	}
 	if current, err := s.Settings(ctx); err != nil || !reflect.DeepEqual(current, zero) {
 		t.Fatal("拒绝写入后监测配置必须保持原样", err)
 	}
-	for _, raw := range []string{"{}", `{"revision":3,"source_urls":[],"source_prefixes":[],"monitor_enabled":true}`} {
+	for _, raw := range []string{"{}", `{"revision":2,"source_urls":[],"source_prefixes":[],"monitor_enabled":true}`,
+		`{"revision":3,"source_urls":[],"source_prefixes":[],"monitor_enabled":true,"auto_review":true,"model_daily_limit":1,"embed_model":""}`} {
 		// 仅隔离库直接制造损坏记录，正常写入入口均应拒绝这些值。
-		if err := tx.Model(&model.HomeConfig{}).Where("config_key = ?", repository.PolicySettingsKey).Update("config_value", raw).Error; err != nil {
+		if err := tx.Table("ai_policy_settings").Where("id = 1").Update("config_value", raw).Error; err != nil {
 			t.Fatal(err)
 		}
 		if _, err := s.Settings(ctx); err == nil {
 			t.Fatal("损坏的配置不能回退环境授权")
 		}
+		if _, err := s.SaveSettings(ctx, 43, zero); err == nil {
+			t.Fatal("旧表单不能覆盖损坏的快照")
+		}
+	}
+	if err := tx.Exec("DELETE FROM ai_policy_settings WHERE id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Settings(ctx); err == nil {
+		t.Fatal("配置丢失不能重新启用环境授权")
+	}
+	if _, err := s.SaveSettings(ctx, 43, cfg); err == nil {
+		t.Fatal("不能重新创建丢失的配置")
 	}
 }
 

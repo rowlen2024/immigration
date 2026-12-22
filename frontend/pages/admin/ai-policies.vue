@@ -4,6 +4,7 @@
       <template #actions>
         <el-button v-if="allowed" type="primary" :disabled="busy" @click="knowledgeOpen = true">知识库监控</el-button>
         <el-button v-if="allowed" :disabled="busy" @click="sourcesOpen = true">监测来源</el-button>
+        <el-button v-if="canManagePolicySettings" :disabled="busy" @click="navigateTo('/admin/ai-policy-settings')">监测设置</el-button>
         <el-button v-if="allowed" :disabled="busy" @click="create">新增政策</el-button>
       </template>
     </AdminPageHeader>
@@ -219,6 +220,8 @@ const historyTotal = ref(0);
 const selected = ref<PolicyHistory>();
 const { allowed, loaded, loadPermissions, hasPermission, api, confirm, confirmLeave, handleError, notify } = useAiAdmin('ai:policy',dirty);
 const publisher = computed(() => allowed.value && hasPermission('ai:policy-publish'));
+// 与监测菜单和直达页共用同一权限判断。
+const { canManagePolicySettings } = usePermissions();
 const canAct = computed(() => !!detail.value && !busy.value && !dirty.value && !conflict.value);
 const canReview = computed(() => canAct.value && publisher.value && !!reason.value.trim());
 let serial = 0;

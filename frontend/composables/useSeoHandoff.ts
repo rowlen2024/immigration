@@ -2,6 +2,7 @@ import { ElMessage } from 'element-plus';
 import { useAdminSeoSession } from '~/composables/useAuth';
 import { auditRevision, loadAuditSource, type AuditRow } from '~/utils/seo-audit';
 import type { SeoFields } from '~/utils/seo-input';
+import { homeSeoEditPermissions } from '~/utils/admin-settings';
 
 const targets = {
   page: '/admin/pages', news: '/admin/pages', category: '/admin/project-categories',
@@ -22,7 +23,8 @@ export interface SeoOffer {
 }
 
 function required(kind: Kind, suggested: boolean) {
-  const resource = kind === 'page' || kind === 'news' ? 'pages' : kind === 'home' ? 'settings' : 'projects';
+  if (kind === 'home') return homeSeoEditPermissions;
+  const resource = kind === 'page' || kind === 'news' ? 'pages' : 'projects';
   return [resource + ':read', resource + ':write', ...(suggested ? ['ai:seo'] : [])];
 }
 

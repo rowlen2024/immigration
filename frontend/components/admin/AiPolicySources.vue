@@ -2,7 +2,7 @@
   <el-drawer :model-value="true" append-to-body size="min(740px, 100%)" :title="picker ? '选择已检查来源' : '政策来源监测'"
     :before-close="close" :close-on-click-modal="false">
     <p class="hint">
-      {{ manager && hasPermission('settings:read') ? '请在「网站设置 → AI 政策监测」中核准官方地址和栏目，设置定时监测与自动维护。' : '如需调整采集范围或自动维护设置，请联系管理员。' }}
+      {{ manager ? '请在「系统设置 → AI 政策监测」中核准官方地址和栏目，设置定时监测与自动维护。' : '如需调整采集范围或自动维护设置，请联系管理员。' }}
       启用自动维护后，新文件与内容变化可能触发模型调用。
     </p>
     <div v-if="!editing" class="line">
@@ -92,8 +92,7 @@ const props=defineProps<{picker?:boolean}>();
 const emit=defineEmits<{close:[]; select:[row:PolicySourceRecord]}>();
 const api=useApi();
 const notify=useNotify();
-const { hasPermission, loadPermissions }=usePermissions();
-const manager=computed(()=>['ai:policy','ai:policy-publish','ai:manage'].every(hasPermission));
+const { canManagePolicySettings: manager, loadPermissions }=usePermissions();
 const canManage=computed(()=>!props.picker && manager.value);
 const endpoint='/admin/ai-writing/sources';
 const states={unchecked:'尚未检查',baseline:'已建立基准',changed:'正文有变化',unchanged:'本次无变化',failed:'检查失败'};

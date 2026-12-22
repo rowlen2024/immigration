@@ -53,12 +53,29 @@ func (m *mockHomeConfigRepo) SaveHomeSections(sections map[string]json.RawMessag
 	return nil
 }
 
-func (m *mockHomeConfigRepo) ReplaceSite(previous *model.HomeConfig, value json.RawMessage) (bool, error) {
-	if previous == nil {
-		return true, m.Create(&model.HomeConfig{ConfigKey: "site", ConfigValue: value})
+// SiteSettings 使用测试中的站点快照模拟已迁移的单例。
+func (m *mockHomeConfigRepo) SiteSettings() (*model.SiteSettings, error) {
+	row := &model.SiteSettings{
+		ID:          1,
+		ConfigValue: m.configs["site"],
 	}
-	previous.ConfigValue = value
-	return true, m.Update(previous)
+	if row.ConfigValue != nil {
+		var cfg SiteConfig
+		if err := json.Unmarshal(row.ConfigValue, &cfg); err != nil {
+			return nil, err
+		}
+		row.Revision = cfg.Revision
+	}
+	return row, nil
+}
+
+// ReplaceSite 模拟原子替换，旧版本不得覆盖新写入。
+func (m *mockHomeConfigRepo) ReplaceSite(previous *model.SiteSettings, value json.RawMessage, _ model.OperationLog) (bool, error) {
+	if !slices.Equal(previous.ConfigValue, m.configs["site"]) {
+		return false, nil
+	}
+	m.configs["site"] = slices.Clone(value)
+	return true, nil
 }
 
 // TestHomeConfigServiceGetAdminLoadsSelectedItems 验证后台按配置顺序补齐已选项目、案例及评价明细。

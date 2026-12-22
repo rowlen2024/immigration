@@ -4,10 +4,57 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 )
+
+// TestSiteTrackingIDs 验证统计标识可以独立留空，不接受脚本、网址或带空格的标识。
+func TestSiteTrackingIDs(t *testing.T) {
+	for _, sample := range []struct {
+		// google 是提交的 GA4 衡量标识。
+		google string
+		// baidu 是提交的百度站点标识。
+		baidu string
+		// valid 表示两个标识是否都符合输入约定。
+		valid bool
+	}{
+		{
+			valid: true,
+		},
+		{
+			google: "G-012xyZ",
+			baidu:  "023aBc",
+			valid:  true,
+		},
+		{
+			google: "G-",
+		},
+		{
+			google: " G-123",
+		},
+		{
+			google: "https://example.com",
+		},
+		{
+			baidu: "123 ",
+		},
+		{
+			baidu: "<script>",
+		},
+	} {
+		values := service.SiteConfig{
+			PublicSiteConfig: dto.PublicSiteConfig{
+				GATrackingID:  sample.google,
+				BaiduTongjiID: sample.baidu,
+			},
+		}
+		if err := validateSiteValues(&values); (err == nil) != sample.valid {
+			t.Fatalf("统计标识 %q 和 %q 校验结果错误，%v", sample.google, sample.baidu, err)
+		}
+	}
+}
 
 // TestSiteConfigNotificationEmailBinding 验证设置入口接受空值和合法邮箱，拒绝非法原始输入。
 func TestSiteConfigNotificationEmailBinding(t *testing.T) {

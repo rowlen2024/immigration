@@ -177,7 +177,7 @@
 | `GET /ai-writing/reviews` | 可按 `status=review/revise/untracked` 筛选普通页面和新闻。分别表示需要复核、建议修订和无完整记录。未跟踪的旧文须先补查 |
 | `GET /ai-policies/:id/impact` | 可传正整数 `version`，只列引用相应政策或版本的文章。按保存摘要、范围和事件日评估影响，可另有 `historical,unchanged`，按更新时间和页面编号倒序 |
 
-[网站设置](../frontend/pages/admin/settings.vue)通过同一个「保存设置」入口分别提交有修改的区块。监测配置以独立键 `ai_policy_settings` 存入 `home_configs`，不进入后台 `site` 记录或官网响应。首次保存前修订号为 0，使用六个 `AI_POLICY_*` 环境变量的有效值。成功保存后递增修订号，后续按数据库中完整配置运行。两组都改动时先保存监测配置，网站信息保存失败可单独重试。
+[AI 政策监测](../frontend/pages/admin/ai-policy-settings.vue)位于「系统设置 → AI 政策监测」，也可从政策知识库进入。菜单、直达页和后端读写均需 `ai:policy`、`ai:policy-publish`、`ai:manage`，无需网站权限。独立按钮「保存监测设置」只提交监测配置。首次保存前 `ai_policy_settings` 表的单例为 SQL NULL、版本 0，沿用六项 `AI_POLICY_*` 有效环境值。保存后以数据库快照为准。缺行、快照损坏或修订号不符都会报错并阻止启动，不得恢复环境授权。冲突保留编辑内容，重新加载前确认放弃。
 
 [来源检查](../backend/internal/service/policy_fetch.go)要求 `source_urls` 精确核准完整地址，或 `source_prefixes` 核准以 `/` 结尾的具体子目录。只请求公网 HTTPS，拒绝重定向、内网和歧义路径。页码 `#page=N` 只作引文定位。网页和文本最多 4 MiB，PDF 最多 16 MiB，规范化正文最多 2 MiB。一般请求限 30 秒，PDF 或以 `/file` 结尾的请求限 95 秒，PDF 解析另限 15 秒。手动检查写响应期限 125 秒，Nginx 读取期限 128 秒。失败保留上次成功原文，记录原因，禁止用于新核验。栏目首次检查记录已有链接，后续变化进入待核。同站核准栏目下每次最多新增 10 个来源，超过 500 条链接的栏目须拆小。
 
@@ -296,11 +296,26 @@
 | `PUT /admin/pages/:id` | 需 `pages:write`。普通整稿保存必须带打开表单时的 `base_revision`。创建无此要求。AI 采用沿用 `ai_adoption` 绑定的版本及凭证校验。缺少版本 400，已删除或不存在 404，版本冲突 409。冲突时保留用户输入，重新核对底稿，禁止套用新版本重放旧稿 |
 | `PUT /admin/pages/:id/status` | 需 `pages:write`。仅接收 `status`（`draft` 或 `published`）与 `base_revision`，缺失、重复、额外字段或非法状态返回 400。在行锁内校验，过期返回 409，记录不存在返回 404。版本匹配且目标已生效时原样成功，否则仅更新状态和更新时间。成功后刷新列表 |
 | `PUT /admin/home-config` | 需 `homepage:write`，后台读取仍需 `homepage:read`。按[首页区块](../backend/internal/service/home_sections.go)精确匹配七键，可只更新部分。空批次、越界键、重复顶层键、无效值或混合非法批次返回 400，缺权 403，存储故障 500。按稳定顺序在同一事务保存，失败整批回滚 |
-| `GET /admin/site-config`、`PUT /admin/site-config` | 读取需 `settings:read`，完整写入需 `settings:write`。使用[站点配置](../backend/internal/service/site_config.go)返回的全部字段，保留通知邮箱和整数 `revision`。缺记录首次读取使用默认值，旧记录无版本时版本为 0。保存缺少有效版本返回 400，版本冲突 409，数据损坏或存储异常 500。成功返回 `data.revision`，新版本和操作人同写。官网仅返回公开字段。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
+| `GET /admin/site-config`、`PUT /admin/site-config` | [网站设置](../frontend/pages/admin/settings.vue)按下方[五组权限](#网站设置分组)读取与合并。GET 返回可读字段和 `revision`。PUT 提交 `revision` 及要修改的字段，成功只返回 `data.revision`。参见[咨询邮件](contact-email-notification.md)及[网站统计](statistics-setup.md) |
 
 首页允许 `hero_slides`、`hero_trust`、`advantage_items`、`advantage_section`、`project_showcase`、`case_showcase`、`testimonial_showcase`。每个提交的区块整体替换，未提交区块不变。展示区只存标题、副标题与按顺序提交的 ID 数组，允许 `[]` 清空。ID 必须为已存在的正整数，不能重复。后台可保留下架项目。图片变体、精选对象均在读取时派生。见[后台选择组件](admin-paginated-select.md)。
 
-网站信息与政策监测分别使用各自的修订号，网站信息冲突时可以核对最新值，按字段选择后合并到表单，需再次明确保存。网站与页面版本校验需要前后台同步升级，已打开的旧表单请先保留未提交内容再刷新。
+### 网站设置分组
+
+[路由](../backend/internal/router/admin.go)按操作检查是否具备任一对应权限，[服务](../backend/internal/service/site_permissions.go)按字段授权。每组的 `:read` 和 `:write` 相互独立，写权不授予读取能力。后台只显示可读组，编辑同一组还需写权限。图片浏览、上传仍使用媒体库原有权限。
+
+| 权限前缀 | 可读写范围 |
+|---|---|
+| `settings` | `site_name`、`site_logo`、`site_favicon`、`hero_title`、所有 `contact_*` 公开联系方式、`copyright_text`、`icp_number`、`footer_tagline` |
+| `seo` | `seo_title`、`seo_description`、`seo_keywords`、`og_image`、所有 `organization_*` 机构字段和 `same_as` |
+| `integration` | `ga_tracking_id`、`baidu_tongji_id`、`custom_head_code`、`custom_body_code` |
+| `notification` | `notification_email`，不进入官网响应 |
+| `canonical` | `canonical_base` |
+
+- GET 省略不可读键。首次未设置时使用结构默认值，旧记录无版本时按 0 读取。官网 `GET /site-config` 维持原公开白名单，统计 ID 和自定义脚本仍用于官网加载。工作台扫描首页仍需 `settings:read`，定位网站 SEO 编辑还需 `seo:read` 和 `seo:write`。页面、项目与分页行为不变。
+- PUT 示例 `{"revision":3,"seo_title":"新标题"}`。精确匹配键名，至少提供一个业务字段。未提交项保持原值，空字符串或空数组表示主动清空。兼容旧表单的 `same_as: null`。整表单也按全部出现的键判权，混入无权字段整批返回 403。缺版本、错误类型、重复或未知键、无效邮箱及统计 ID 返回 400。GA4 仅接受 `G-` 后接字母或数字，百度统计只填字母或数字，均可留空。
+- 所有网站分组共用 `site_settings` 的一份修订号，独立于政策监测。冲突返回 409，保留本地输入。按字段核对最新值并合并后需要明确再次保存。存储异常、单例丢失或损坏返回 500。保存和 `operation_logs` 审计同事务，记录操作者、时间、修订号和实际变动的字段名，不记录字段内容。
+- [权限迁移](../backend/database/migrations/000050_site_permissions.up.sql)仅为管理员角色初始化新增八项权限，旧站点个人拒绝按读写分别继承。普通角色及个人允许只保留基础范围，新组另授。前后台需同步升级，旧网站、角色和个人授权表单须先保留未提交内容再刷新。
 
 ## 项目对比与公开数据刷新
 

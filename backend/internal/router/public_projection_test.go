@@ -32,7 +32,7 @@ func TestPublicSiteAndSitemap(t *testing.T) {
 	}
 	defer pool.Close()
 	if err := db.Callback().Query().After("gorm:query").Register("fixture:site", func(tx *gorm.DB) {
-		if cfg, ok := tx.Statement.Dest.(*model.HomeConfig); ok {
+		if cfg, ok := tx.Statement.Dest.(*model.SiteSettings); ok {
 			cfg.ConfigValue = json.RawMessage(`{"site_name":"Site","contact_email":"support@example.com","notification_email":"private@example.com","future_secret":"private"}`)
 		}
 	}); err != nil {

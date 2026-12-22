@@ -5,7 +5,7 @@
 ## 启用和停用
 
 1. 为后端进程配置 SMTP。更改后重启进程，使用 Compose 时需以新环境变量重建后端容器。
-2. 在后台「网站设置」填写「运营通知邮箱」并保存。该地址独立于客服邮箱 `contact_email`，仅支持一个有效邮箱，不自动去除首尾空格。
+2. 使用同时具备 `notification:read` 和 `notification:write` 的账号，在后台「系统设置 → 网站设置 → 咨询通知」填写「运营通知邮箱」，点击「保存设置」。该地址独立于客服邮箱 `contact_email`，仅支持一个有效邮箱，不自动去除首尾空格。
 3. 清空「运营通知邮箱」并保存即可停用后续通知，已开始发送的邮件不会撤回。
 
 | 后端环境变量 | 用途 | 代码默认值 |
@@ -19,9 +19,9 @@
 
 ## 网站设置契约
 
-- 通过接口修改 `notification_email` 时，按[网站配置读写规则](api-contracts.md#保存项目和网站配置)保留其他字段。
-- 公开接口 `GET /api/v1/site-config` 仅保留对外联系信息，省略 `notification_email`。验收时单独检查公开联系邮箱和后台通知收件地址。SMTP 账号和密码不属于网站设置。
-- 旧配置缺少该字段时默认留空。查询 `site` 记录出错时，[配置服务](../backend/internal/service/home_config_svc.go) 返回默认设置，此时也会跳过发送。配置 JSON 无法解析则返回错误。
+- 后台 `GET /api/v1/admin/site-config` 仅向具备 `notification:read` 的账号返回 `notification_email`。修改需 `notification:write`，按[网站配置读写规则](api-contracts.md#保存项目和网站配置)向同一路径 PUT 当前 `revision` 和新地址即可。未提交的字段保持原值，清空时明确提交空字符串。
+- 公开接口 `GET /api/v1/site-config` 返回对外联系方式，省略 `notification_email`。验收时单独检查公开联系邮箱和后台通知收件地址。SMTP 账号和密码不属于网站设置。
+- [配置服务](../backend/internal/service/site_config.go)从 `site_settings` 读取当前收件地址。首次保存前或旧配置缺少该字段时，收件地址为空。记录丢失、查询失败或配置损坏时返回错误，通知器停止本次发送，已保存的咨询不受影响。
 
 ## 提交和发送流程
 

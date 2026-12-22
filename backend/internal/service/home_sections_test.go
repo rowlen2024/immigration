@@ -82,7 +82,8 @@ func TestHomeSaveForms(t *testing.T) {
 
 type failedSiteRead struct{ *mockHomeConfigRepo }
 
-func (*failedSiteRead) FindByKey(string) (*model.HomeConfig, error) {
+// SiteSettings 模拟新表的读取故障。
+func (*failedSiteRead) SiteSettings() (*model.SiteSettings, error) {
 	return nil, errors.New("read failed")
 }
 

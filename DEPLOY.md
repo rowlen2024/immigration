@@ -53,13 +53,13 @@
 - 先备份并核实可恢复，再按下方流程迁移。新装核对 `000034` 至 `000047` 登记、六项 writing 技能的初版及 admin 的七个 AI 权限。新装模型默认停用，政策库需业务人员审核发布。
 - **V3 须同步更新前后台和 Nginx**。`000041` 初始化六项 v1，`000042` 建立页面引用，`000043` 新增受控来源和检查记录。`000044` 精确清除 `seo-common/seo-page/seo-news/seo-category` 的技能行、草稿和历史，旧接口下线。降级到旧版需从升级前备份恢复 `ai_skills` 和 `ai_skill_versions`，单独执行 down 无法复原。保留模型设置、授权、用量与政策数据。切换前关闭或完成在途任务，提醒编辑保存草稿。
 - `000045` 新增原文基线、栏目、队列及全局调度表，旧来源间隔不足 24 小时的提升到 24 小时。升级前暂停监测和内容写入，旧实例全部退出。如另行批准从清单重建，可按[知识库切换步骤](docs/plans/policy-seeds/README.md)在受控环境用同一版代码和 Poppler 重新采集、预览并执行一次事务替换。只有明确执行 `policy-rebuild -apply` 才清除旧库及历史，旧文章保留并按需标记待核。下行迁移不恢复旧库。核对现行政策和来源数量、授权、复核队列与错峰时间后再开放写入。禁止将正文快照、旧清单、数据库或凭据复制进应用镜像。
-- [网站设置](frontend/pages/admin/settings.vue)的「AI 政策监测」复用 `home_configs` 中的独立键 `ai_policy_settings`，无需新建表。首次修改并保存该区块前，后端沿用下列六个环境变量。保存后六项均以数据库为准，包括空列表、关闭开关及零额度。后台请求读取最新值，定时任务每轮读取一次，通常间隔一分钟。无需重建容器。回退旧镜像前核对环境变量，旧版本会重新使用它们。
+- 「系统设置 → [AI 政策监测](frontend/pages/admin/ai-policy-settings.vue)」独立保存，不需要网站读取权限。首次保存前采用下列六个环境变量。保存后按 `ai_policy_settings` 表完整快照运行，空列表、关闭开关和零额度均生效。请求与定时任务按次读取，服务启动即运行一次监测循环，之后通常每分钟检查。涉及 `000048` 至 `000050` 的发布先按[配置迁移与回退](#配置迁移与回退)操作。
 - `AI_POLICY_SOURCE_URLS` 用空格分隔完整官方 HTTPS 资源，`AI_POLICY_SOURCE_PREFIXES` 可选具体栏目子目录，必须以 `/` 结束，禁止主机根目录。后台也支持每行一条。两者仍受认可的官方域名及公网请求限制。定时监测（初值 `AI_POLICY_MONITOR_ENABLED=false`）开启后，还需在「AI 政策知识库 → 监测来源」登记并启用来源。默认每周一次，跨实例至少间隔五分钟。手动检查保留同一来源五分钟冷却。不要另配定时批抓。
 - `000047` 清理早期开发版本的逐批授权表 `ai_policy_verifications`。新版核验统一写入 `ai_policy_maintenance`。已应用早期版本的环境须先备份，回退脚本不还原旧记录。新装不创建该表。
 - `000046` 增加版本核验、公告入库进度、暂停状态和来源入库选择。普通升级保留已发布政策和版本历史。启用新版本后，系统发布记录使用账号编号 0 及独立核验标记。降级前停用监测并备份新增的核验状态，旧程序不认识系统发布和阻断，禁止直接混跑。回退需恢复升级前一致的版本、引用及相关表。
 - 自动维护（初值 `AI_POLICY_AUTO_REVIEW=true`）跟随定时监测生效。关闭自动维护时，仍按计划采集并停用已变化的旧依据，暂停自动核验与发布。每日自动模型请求上限（初值 `AI_POLICY_MODEL_DAILY_LIMIT=10`）设为 0 时只自动核验依据未变的政策。自动任务同时受站点限额约束。已核依据未变不收费，新内容成功核对需 2 次请求，涉及另一文件替代共需 4 次，失败请求也可能计费。上线前核对网关、额度、监测范围和历史配置。
 - 本地嵌入模型（初值 `AI_POLICY_EMBED_MODEL`）默认留空，选填时仅访问后端所在网络命名空间的 `http://127.0.0.1:11434/api/embed`，超时回退到全文检索。详见[复核设计](docs/plans/policy-knowledge.md)。
-- 首页通用配置接口仍允许提交任意键，分配 `homepage:write` 权限时需考虑其对监测配置的写入能力。若该键损坏，定时任务停止执行，后台不会回退到旧环境值。请核对备份并恢复该键最近一次有效的完整记录，避免删除记录后重新启用旧授权。
+- 首页写权限仅支持七个展示区块。维护政策监测须同时具备 `ai:policy`、`ai:policy-publish`、`ai:manage`。配置迁移后缺行或损坏应从最近的有效快照恢复，不能通过删除记录或重置为初始状态恢复服务。
 - 两份 Compose 均将独立卷 `ai_secrets` 挂至后端 `/app/ai-secrets`。直接从 `backend/` 运行时使用 `backend/ai-secrets/`。第一次保存凭据时生成 `master.key`。数据库保存密文，密钥另行受限备份，不放入镜像、上传目录、仓库或前端。不要删除密钥卷或在没有对应密钥时恢复旧库后直接启用。镜像替换或跨主机恢复后核对卷、目录权限和密钥配对。
 - 后台可通过 HTTP 或 HTTPS 录入 Token、测试、保存和启用。独立后台主机在仓库中默认监听 HTTP。后台使用 HTTP 时登录凭据和新录入的 Token 以明文传输。网关使用 HTTP 时，每次调用的 Token 和请求材料以明文传输。设置页会分别提示风险，不拦截操作。条件允许时建议两段都使用 HTTPS。
 - `000040_add_ai_use_proxy.up.sql` 为 `ai_model_settings` 增加 `use_proxy`，已有连接默认直连，并保留启用状态、密文和配置版本。先迁移，再更新后端和后台，最后按需[选择渠道和网络](#模型渠道与网络配置)。回退镜像前先停用新渠道，保留该列。执行 down 会丢失代理选择，再升级后应重新选择并测试。
@@ -84,6 +84,34 @@ AI_SUB2API_INTERNAL_BASE_URL=http://172.18.0.1:18080/v1
 - **Sub2API** 使用网关签发的 Token。保留公网 HTTP(S) 基址及端口 1–65535，例如 `https://gateway.example/v1`。需要内网时点击「使用内网基址」。服务器仅接受一个使用私网 IP 和 `/v1` 路径的 HTTP(S) 基址，按规范化后的协议、IP、端口和路径精确匹配。容器内的 `127.0.0.1` 指向容器本身。示例通过后端所在 Docker 网桥的宿主机地址，访问已发布的 Sub2API 端口，不必修改服务所属网络。仅在可信网络内使用明文 HTTP。取消或更换预设后，旧内网地址会被拒绝。Sub2API 到上游模型的代理由该网关管理。
 - **上线检查** 先确认两项地址在后端容器内可达。可用 `docker compose -f docker-compose.yml exec -T backend wget -T 5 -O /dev/null http://172.18.0.1:18080/health` 检查示例网关。网桥重建后要重新核对 IP。两条渠道都由后端追加 `/chat/completions`，不继承系统代理，不跟随重定向。核实模型支持非流式中文 JSON 和当前令牌授权，确认费用及材料留存策略。
 - **切换** 在「系统设置 → AI 模型设置」录入凭据，先「测试连接」，再保存。切换渠道或基址必须重新输入对应凭据，保存会替换原连接，切回时也须重新输入。仅切换 OpenAI 代理可保留密钥，仍须重测。只改后台选项无需重启。模型配置版本变化后，技能发布前需重新试跑。
+
+### 配置迁移与回退
+
+从第一阶段升级时按以下顺序操作。线上已有数据只在维护窗口处理。
+
+1. **准备。** 暂停网站设置、政策监测、角色与个人授权编辑，保存草稿并关闭旧表单。停止旧后端实例和其他写入方，等在途任务退出，按[备份与回滚](#备份与回滚)备份数据库、配置与上传文件并验证恢复。核对 `home_configs` 的 `ai_policy_settings` 和 `site` 是否存在，留存受控的旧版本、角色和个人覆盖清单。先核实缺记录是否确实从未保存。
+2. **迁移。** 按[应用更新](#3-核对迁移并更新应用)使用新后端执行 `migrate` 和 `migrate --check`，此时不要启动 HTTP 服务。依次执行 [000048](backend/database/migrations/000048_create_ai_policy_settings.up.sql)、[000049](backend/database/migrations/000049_create_site_settings.up.sql)、[000050](backend/database/migrations/000050_site_permissions.up.sql)。前两份迁移保留旧键，分别建立单例。SQL NULL 表示从未设置，已保存的 JSON、版本、操作人及时间原样复制。建表或登记中断可以重试，较新的快照不会被旧版本覆盖。检查命令核对登记、关键列，并按运行时逻辑解析两份新配置。
+3. **核对。** 在首次切换和反向同步后分别运行下方查询。两行 `matched` 均应为 1，检查时不要打印配置原文。若上次迁移已产生新写入，两端可能合理不同，须核实修订历史后决定保留哪份，禁止直接覆盖新端。受保护的 `admin` 角色新增八项网站权限。普通角色与个人允许只保留基础资料，原个人拒绝按读写分别继承到四个新组。对照升级前后的有效权限，核实所需的 [SEO、集成、通知和规范域名授权](docs/api-contracts.md#网站设置分组)，缺少的逐项授权。
+4. **切换。** 校验通过后在同一窗口更新前后台，要求旧网站、用户及角色表单重新加载。核对监测范围与额度、官网响应、图片引用、缓存和通知地址，再恢复编辑。未保存监测仍沿用环境值，切换前先核对实际运行环境。
+
+```sql
+SELECT 'policy' AS scope, s.revision,
+       (s.id IS NOT NULL AND (s.config_value <=> h.config_value) AND
+        (h.id IS NULL OR (s.created_at = h.created_at AND s.updated_at = h.updated_at))) AS matched
+FROM (SELECT 1 AS id) b LEFT JOIN ai_policy_settings s ON s.id = b.id
+LEFT JOIN home_configs h ON h.config_key = 'ai_policy_settings'
+UNION ALL
+SELECT 'site', s.revision,
+       (s.id IS NOT NULL AND (s.config_value <=> h.config_value) AND
+        (h.id IS NULL OR (s.created_at = h.created_at AND s.updated_at = h.updated_at)))
+FROM (SELECT 1 AS id) b LEFT JOIN site_settings s ON s.id = b.id
+LEFT JOIN home_configs h ON h.config_key = 'site';
+```
+
+**回退至第一阶段。** 先暂停后台网站读写、权限编辑及监测，停掉全部新旧写入方并备份最新数据，用新版本 `migrate --check` 核对快照。旧程序忽略分组授权，恢复旧版整站权限可能扩大访问范围。先保持相关入口关闭，确认每个旧站点读写授权均可接受后再开放。不得从新权限推算旧授权。
+
+- [000050 down](backend/database/migrations/000050_site_permissions.down.sql)保留新码、角色授权和个人拒绝。随后依次执行 [000049 down](backend/database/migrations/000049_create_site_settings.down.sql) 和 [000048 down](backend/database/migrations/000048_create_ai_policy_settings.down.sql)。使用有临时表权限的账号，在同一数据库连接内完整执行每个文件。遇错停止并执行 `ROLLBACK`，禁止忽略错误继续。
+- 两个脚本分别将新快照同步至旧键，保留新表，确认值和时间相同后移除相应的迁移登记。重新运行上方查询并核对两条登记均已移除。确认旧程序将读取最新的关闭状态、空来源、零额度、站点设置与收件人，才能启动旧实例。旧端版本领先、同版异值、丢行或任何结果无法核实时继续停写并向前修复。再次升级会按旧端更高的修订号同步。
 
 ## 发布与验收
 
@@ -166,7 +194,7 @@ docker compose -f docker-compose.yml pull backend frontend
 docker compose -f docker-compose.yml run --rm -T --no-deps --pull never backend ./server migrate --check
 ```
 
-检查通过时跳过写库步骤。检查失败时先查明原因。**只有确认有待执行迁移且已停写并备份**，才执行以下两条命令。第一条执行未登记的 SQL 和 GORM `AutoMigrate`。第二条只核对登记与关键列，另需检查结构变化及业务数据回填。
+检查通过时跳过写库步骤。检查失败时先查明原因。**只有确认有待执行迁移且已停写并备份**，才执行以下两条命令。第一条执行未登记的 SQL 和 GORM `AutoMigrate`。第二条核对登记、关键列与两份设置快照，另需检查结构变化、回填对照及有效授权。
 
 ```bash
 docker compose -f docker-compose.yml run --rm -T --no-deps --pull never backend ./server migrate

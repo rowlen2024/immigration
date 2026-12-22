@@ -53,6 +53,11 @@ async function open(permissions = perms, width = 1370) {
       if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: test.revision ?? 'base', updated_at: pages[0].updated_at })
       if (api === 'admin/me/permissions') return ok({ permissions: test.permissions })
       if (api === 'site-config') return ok({ site_name: '演示站点', seo_description: '站点描述', canonical_base: 'https://example.org' })
+      if (api === 'admin/site-config') return ok({
+        revision: 1,
+        site_name: '演示站点',
+        seo_title: '网站标题',
+      })
       if (api === 'project-categories') return ok([{ id: 5, slug: 'start', project_count: 1 }])
       if (api === 'admin/projects/regions') return ok([])
       if (['admin/projects', 'admin/pages', 'admin/project-categories'].includes(api)) {
@@ -85,9 +90,38 @@ async function open(permissions = perms, width = 1370) {
   await p.goto(base + '/admin/seo-workbench')
   test.button = name => p.getByRole('button', { name, exact: typeof name === 'string' })
   test.tab = name => p.getByRole('tab', { name }).click()
+  if (!permissions.some(code => ['pages:read', 'projects:read', 'settings:read'].includes(code))) {
+    await p.getByText('没有可查看的内容').waitFor()
+    return test
+  }
   await test.button('开始检查').click()
   await p.locator('.workbench .audit-row').first().waitFor()
   return test
+}
+
+// 首页只沿用基础读取权限。交接给网站编辑器时再检查 SEO 读写。
+async function homePermissions() {
+  for (const permissions of [[], ['seo:read', 'seo:write'], ['notification:read'], ['integration:read'], ['canonical:read']]) {
+    const t = await open(permissions)
+    assert.equal(await t.p.locator('a[href="/admin/seo-workbench"]').count(), 0)
+    assert.ok(t.requests.every(path => path === 'admin/me/permissions'))
+    await t.p.close()
+  }
+  for (const extra of [[], ['settings:write'], ['seo:read'], ['seo:write'], ['seo:read', 'seo:write']]) {
+    const t = await open(['settings:read', ...extra])
+    assert.equal(await t.p.locator('.audit-row').count(), 1)
+    assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions'), ['site-config'])
+    const edit = t.button('回到编辑')
+    if (extra.length === 2) {
+      await edit.click()
+      await t.p.getByPlaceholder('{site_name} - 业务描述').waitFor()
+      assert.ok(await t.p.getByPlaceholder('北极星移民').isDisabled())
+      assert.ok(await t.p.getByPlaceholder('{site_name} - 业务描述').isEnabled())
+      assert.equal(t.requests.at(-1), 'admin/site-config')
+    } else assert.equal(await edit.count(), 0)
+    await t.p.close()
+  }
+  console.log('工作台首页可见范围、SEO 读写和网站编辑定位通过')
 }
 
 async function workflow() {
@@ -220,6 +254,7 @@ try {
     await sleep(100)
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
+  await homePermissions()
   await workflow()
   await categoryHandoff()
   await writingBatch()

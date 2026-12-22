@@ -91,7 +91,7 @@ func scanTestRepos(t *testing.T, onQuery func(*gorm.DB)) *repository.Repository 
 
 func TestImageRefsScanFailure(t *testing.T) {
 	queryErr := errors.New("scan failure")
-	for _, table := range []string{"media", "projects", "home_configs"} {
+	for _, table := range []string{"media", "projects", "home_configs", "site_settings"} {
 		repos := scanTestRepos(t, func(tx *gorm.DB) {
 			if tx.Statement.Table == table {
 				tx.AddError(queryErr)
@@ -104,6 +104,23 @@ func TestImageRefsScanFailure(t *testing.T) {
 		if !errors.Is(err, queryErr) {
 			t.Fatalf("%s: err = %v", table, err)
 		}
+	}
+}
+
+// TestWebsiteImageRefs 验证图片工具可识别只在新表中使用的分享图和二维码。
+func TestWebsiteImageRefs(t *testing.T) {
+	repos := scanTestRepos(t, func(tx *gorm.DB) {
+		if site, ok := tx.Statement.Dest.(*model.SiteSettings); ok {
+			site.ConfigValue = []byte(`{"og_image":"/uploads/share.png","contact_wechat":"/uploads/qrcode.jpg"}`)
+		}
+	})
+	refs, err := collectImageRefs(repos)
+	want := imageRefs{
+		"share.png":  {"og-image"},
+		"qrcode.jpg": {"qr-code"},
+	}
+	if err != nil || !reflect.DeepEqual(refs, want) {
+		t.Fatal("网站图片引用识别失败", refs, err)
 	}
 }
 

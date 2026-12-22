@@ -126,14 +126,16 @@ export async function testPolicies(scenario) {
   }
   await testPolicySources(scenario)
   await testPolicySettings(scenario)
+  await testWebsiteSettings(scenario)
   await testKnowledge(scenario)
   await testChangedPolicy(scenario)
   console.log('政策复核队列、共享草稿、提交、审核权限、退回、发布、撤回和恢复草稿通过')
 }
 
+// 验证监测入口只依赖三项 AI 权限，读取、提交、重载和离开都独立于网站表单。
 async function testPolicySettings(scenario) {
   const apiPath = 'ai-writing/knowledge/settings'
-  const rights = ['settings:read', 'ai:policy', 'ai:policy-publish', 'ai:manage']
+  const rights = ['ai:policy', 'ai:policy-publish', 'ai:manage']
   const root = 'https://www.immd.gov.hk/'
   const prefix = root + 'hks/news/'
   const url = prefix + 'item.html'
@@ -141,51 +143,61 @@ async function testPolicySettings(scenario) {
     revision: 0, source_urls: [url], source_prefixes: [], monitor_enabled: false,
     auto_review: true, model_daily_limit: 10, embed_model: '',
   }
-  const info = { revision: 0, site_name: '测试站点', notification_email: 'owner@example.org', same_as: ['https://example.org'] }
-  const siteRights = ['settings:read', 'settings:write']
-  const legacy = await scenario('settings', siteRights, {
-    site: ({ respond }) => respond({ site_name: '没有版本的旧接口' }),
-  })
-  await legacy.visible('网站信息读取失败')
-  assert.ok(await legacy.button('保存设置').isDisabled())
-  await legacy.page.close()
+  // 每次只去掉一项监测权限，网站读写不能代替它。
   for (const missing of rights) {
-    const restricted = await scenario('settings', [...rights.filter(code => code !== missing), 'settings:write'], {
-      site: ({ respond }) => respond(info),
-    })
-    if (missing === 'settings:read') await restricted.visible('无权查看网站设置')
-    else await restricted.page.getByRole('heading', { name: '基础信息', exact: true }).waitFor()
-    assert.equal(await restricted.page.getByRole('region', { name: 'AI 政策监测' }).count(), 0)
-    assert.deepEqual(restricted.calls.map(c => c.api), missing === 'settings:read' ? [] : ['site-config'])
+    const restricted = await scenario('ai-policy-settings', [...rights.filter(code => code !== missing), 'settings:read', 'settings:write'])
+    await restricted.visible('无权管理 AI 政策监测')
+    assert.equal(await restricted.page.locator('a[href="/admin/ai-policy-settings"]').count(), 0)
+    assert.deepEqual(restricted.calls, [])
     await restricted.page.close()
   }
 
-  // 网站信息只读的管理员仍可按独立的三项 AI 权限维护监测设置。
-  const aiOnly = await scenario('settings', rights, {
-    site: ({ api, method, body, respond }) => respond(api === 'site-config' ? info : method === 'GET' ? initial : { ...body, revision: 1 }),
+  // 无网站权限的账号从知识库进入，未保存时取消离开，服务端撤权后收起表单和菜单。
+  const active = [...rights]
+  let fromMenu = initial
+  const aiOnly = await scenario('ai-policies', active, {
+    policy: policyFixture(),
+    site: ({ method, body, respond, fail }) => {
+      if (method === 'GET') return respond(fromMenu)
+      if (active.length !== rights.length) return fail(403)
+      fromMenu = {
+        ...body,
+        revision: 1,
+      }
+      return respond(fromMenu)
+    },
   })
+  await aiOnly.button('监测设置').click()
   await aiOnly.visible('当前沿用环境变量')
-  assert.ok(await aiOnly.page.getByPlaceholder('北极星移民').isDisabled())
-  await aiOnly.page.getByLabel('每日自动模型请求上限', { exact: true }).fill('800')
-  await aiOnly.button('保存设置').click()
+  await aiOnly.page.locator('a[href="/admin/ai-policy-settings"]').waitFor()
+  assert.equal(await aiOnly.page.locator('a[href="/admin/settings"]').count(), 0)
+  const budget = aiOnly.page.getByLabel('每日自动模型请求上限', { exact: true })
+  await budget.fill('800')
+  await aiOnly.button('返回政策知识库').click()
+  await aiOnly.visible('还有未保存的修改')
+  await aiOnly.button('取消').click()
+  assert.equal(await budget.inputValue(), '800')
+  await aiOnly.button('保存监测设置').click()
   await aiOnly.visible('当前使用后台保存的配置')
-  assert.deepEqual(aiOnly.calls.filter(c => c.method === 'PUT').map(c => c.api), [apiPath])
+  await aiOnly.button('返回政策知识库').click()
+  await aiOnly.button('监测设置').waitFor()
+  await aiOnly.page.locator('a[href="/admin/ai-policy-settings"]').click()
+  await aiOnly.visible('当前使用后台保存的配置')
+  assert.equal(await budget.inputValue(), '800')
+  active.pop()
+  await budget.fill('4')
+  await aiOnly.button('保存监测设置').click()
+  await aiOnly.visible('无权管理 AI 政策监测')
+  assert.equal(await budget.count(), 0)
+  assert.equal(await aiOnly.page.locator('a[href="/admin/ai-policy-settings"]').count(), 0)
+  assert.deepEqual(aiOnly.calls.filter(c => !c.api.startsWith('ai-policies')).map(c => c.api), [apiPath, apiPath, apiPath, apiPath])
   await aiOnly.page.close()
 
   let settings = initial
-  let siteInfo = info
-  let failSite = false
   let failLoad = true
   const writes = []
-  const { page, button, visible, calls } = await scenario('settings', [...rights, 'settings:write'], {
-    site: ({ api, method, body, respond, fail }) => {
-      if (api === 'site-config') {
-        if (method === 'GET') return respond(siteInfo)
-        if (failSite) return fail(500)
-        if (body.revision !== siteInfo.revision) return fail(409)
-        siteInfo = { ...body, revision: body.revision + 1 }
-        return respond({ revision: siteInfo.revision })
-      }
+  const { page, button, visible, calls } = await scenario('ai-policy-settings', [...rights, 'settings:read', 'settings:write'], {
+    site: ({ method, body, respond, fail }) => {
       if (method === 'GET') return failLoad ? fail(500, '监测读取失败') : respond(settings)
       writes.push(body)
       if (writes.length === 1) return fail(422, '来源不在许可范围内')
@@ -205,19 +217,11 @@ async function testPolicySettings(scenario) {
   const model = card.getByLabel('本地嵌入模型', { exact: true })
   const monitor = card.getByRole('switch', { name: '定时监测' })
   const review = card.getByRole('switch', { name: '自动维护' })
-  const siteName = page.getByPlaceholder('北极星移民')
-  const save = button('保存设置')
+  const save = button('保存监测设置')
   const written = () => calls.filter(c => c.method === 'PUT').map(c => c.api)
   await visible('监测读取失败')
-  assert.equal(await button('保存配置').count(), 0)
-  assert.equal(await save.count(), 1)
+  assert.equal(await button('保存设置').count(), 0)
   assert.ok(await save.isDisabled())
-  await siteName.fill('只改网站')
-  await save.click()
-  await visible('设置已保存')
-  assert.deepEqual(written(), ['site-config'])
-  assert.equal(siteInfo.notification_email, info.notification_email)
-  assert.equal(siteInfo.source_urls, undefined)
   failLoad = false
   await button('重新加载监测配置').click()
   await visible('当前沿用环境变量')
@@ -228,9 +232,6 @@ async function testPolicySettings(scenario) {
   assert.equal(await limit.inputValue(), '10')
   await urls.fill(url + '\n  ')
   assert.ok(await save.isDisabled())
-  await siteName.fill('不覆盖监测')
-  await Promise.all([page.waitForResponse(r => r.url().endsWith('/site-config') && r.request().method() === 'PUT'), save.click()])
-  assert.deepEqual(written(), ['site-config', 'site-config'])
   await monitor.press('Enter')
   await visible('自动调用模型可能产生费用')
   await urls.fill(url + '\n   ' + prefix + 'notice.pdf')
@@ -248,7 +249,7 @@ async function testPolicySettings(scenario) {
   await urls.fill(url + ' ' + prefix + 'new.pdf')
   await save.click()
   await visible('当前使用后台保存的配置')
-  assert.deepEqual(written().slice(2), [apiPath, apiPath])
+  assert.deepEqual(written(), [apiPath, apiPath])
   assert.deepEqual(writes[1], {
     revision: 0, source_urls: [url, prefix + 'new.pdf'], source_prefixes: [prefix],
     monitor_enabled: true, auto_review: true, model_daily_limit: 0, embed_model: 'bge-m3',
@@ -261,7 +262,6 @@ async function testPolicySettings(scenario) {
   assert.equal(await urls.inputValue(), url + '\n' + prefix + 'new.pdf')
   assert.equal(await limit.inputValue(), '0')
   assert.ok(await save.isDisabled())
-  await siteName.fill('网站与监测同时修改')
   await limit.fill('111')
   await save.click()
   await visible('配置已被其他人修改')
@@ -272,52 +272,201 @@ async function testPolicySettings(scenario) {
   await button('确定').click()
   await card.getByText('配置已被其他人修改', { exact: false }).waitFor({ state: 'hidden' })
   assert.equal(await limit.inputValue(), '50')
-  assert.equal(await siteName.inputValue(), '网站与监测同时修改')
   await review.press('Enter')
   await monitor.press('Enter')
   await urls.fill('')
   await prefixes.fill('')
   await model.fill('')
   await visible('所有来源都无法采集')
-  failSite = true
   await save.click()
-  await visible('AI 政策监测已保存，网站信息保存失败')
-  assert.deepEqual(written().slice(-2), [apiPath, 'site-config'])
+  await visible('监测设置已保存')
   assert.deepEqual(writes[3], {
     revision: 2, source_urls: [], source_prefixes: [], monitor_enabled: false,
     auto_review: false, model_daily_limit: 50, embed_model: '',
   })
-  failSite = false
-  await save.click()
-  await visible('设置已保存')
-  assert.equal(writes.length, 4)
-  assert.equal(siteInfo.site_name, '网站与监测同时修改')
-  await siteName.fill('合并保存')
-  await limit.fill('1000')
-  await Promise.all([page.waitForResponse(r => r.url().endsWith('/site-config') && r.request().method() === 'PUT'), save.click()])
-  assert.deepEqual(written().slice(-2), [apiPath, 'site-config'])
-  assert.equal(writes[4].revision, 3)
-  assert.equal(writes[4].model_daily_limit, 1000)
-  assert.equal(siteInfo.site_name, '合并保存')
+  assert.ok(calls.every(c => c.api === apiPath))
   await page.close()
-  assert.deepEqual(calls.filter(c => c.method === 'PUT' && c.api === 'site-config').map(c => c.body.revision), [0, 1, 2, 2, 3])
+  console.log('监测设置独立入口、政策三权、离开保护、撤权、手机端、显式清空和冲突重载通过')
+}
 
+// 检查网站分组投影、局部提交、失权、独立重试和多窗口冲突。
+async function testWebsiteSettings(scenario) {
+  const siteRights = ['settings:read', 'settings:write']
+  const legacy = await scenario('settings', siteRights, {
+    site: ({ respond }) => respond({ site_name: '没有版本的旧接口' }),
+  })
+  await legacy.visible('网站信息读取失败')
+  assert.ok(await legacy.button('保存设置').isDisabled())
+  await legacy.page.close()
+
+  // 写权限不隐含读取权限，政策三权也不能访问网站设置。
+  const denied = await scenario('settings', ['settings:write', 'seo:write', 'notification:write', 'ai:policy', 'ai:manage', 'ai:policy-publish'])
+  await denied.visible('无权查看网站设置')
+  assert.equal(await denied.page.locator('a[href="/admin/settings"]').count(), 0)
+  assert.deepEqual(denied.calls, [])
+  await denied.page.close()
+
+  // 每次只有一个分组可用。保存必须精确命中改动键，不能补写隐藏字段。
+  const examples = [
+    ['settings', 'site_name', '北极星移民', '只改网站'],
+    ['seo', 'seo_title', '{site_name} - 业务描述', '只改 SEO'],
+    ['integration', 'ga_tracking_id', 'G-XXXXXXXX', 'G-ABC123'],
+    ['notification', 'notification_email', 'operations@example.com', ''],
+    ['canonical', 'canonical_base', 'https://www.example.com', 'https://site.example.org'],
+  ]
+  for (const [domain, key, placeholder, value] of examples) {
+    const rights = [domain + ':read', domain + ':write', 'ai:policy', 'ai:policy-publish', 'ai:manage']
+    const t = await scenario('settings', rights, {
+      site: ({ method, respond, fail, body }) => {
+        if (method === 'GET') return respond({
+          revision: 7,
+          [key]: key === 'notification_email' ? 'owner@example.com' : '',
+        })
+        if (body.ga_tracking_id === 'bad') return fail(400, '统计标识不合法')
+        return respond({ revision: 8 })
+      },
+    })
+    const input = t.page.getByPlaceholder(placeholder, { exact: true })
+    await input.waitFor()
+    await t.page.locator('a[href="/admin/settings"]').waitFor()
+    assert.equal(await t.page.getByRole('region', { name: 'AI 政策监测' }).count(), 0)
+    for (const [other, , hidden] of examples) {
+      if (domain !== other) assert.equal(await t.page.getByPlaceholder(hidden, { exact: true }).count(), 0)
+    }
+    if (domain === 'integration') {
+      await input.fill('bad')
+      await t.button('保存设置').click()
+      await t.visible('统计标识不合法')
+      assert.equal(await input.inputValue(), 'bad')
+    }
+    await input.fill(value)
+    await t.button('保存设置').click()
+    await t.visible('设置已保存')
+    assert.deepEqual(t.calls.at(-1).body, {
+      revision: 7,
+      [key]: value,
+    })
+    assert.ok(t.calls.every(c => c.api === 'site-config'))
+    await t.page.close()
+  }
+
+  // 一个分组只读，另一个可编辑。服务端撤掉可编辑组后，按钮和对应字段一起消失。
+  const mixed = ['settings:read', 'seo:read', 'seo:write']
+  const revoked = await scenario('settings', mixed, {
+    site: ({ method, respond, fail }) => method === 'GET' ? respond({
+      revision: 2,
+      site_name: '原站名',
+      seo_title: '原标题',
+    }) : fail(403),
+  })
+  await revoked.page.getByPlaceholder('{site_name} - 业务描述').fill('新标题')
+  assert.ok(await revoked.page.getByPlaceholder('北极星移民').isDisabled())
+  mixed.splice(1)
+  await revoked.button('保存设置').click()
+  await revoked.visible('网站设置权限已变化')
+  assert.equal(await revoked.page.getByPlaceholder('{site_name} - 业务描述').count(), 0)
+  assert.equal(await revoked.button('保存设置').count(), 0)
+  await revoked.page.close()
+
+  // 只撤通知维护权时，未落库的邮箱不能继续冒充当前值，也不能随站名重试。
+  const retained = [...siteRights, 'notification:read', 'notification:write']
+  const partial = await scenario('settings', retained, {
+    site: ({ method, body, respond, fail }) => {
+      if (method === 'GET') return respond({
+        revision: 3,
+        site_name: '原始站点',
+        notification_email: 'saved@example.org',
+      })
+      if (Object.hasOwn(body, 'notification_email')) return fail(403)
+      return respond({ revision: 4 })
+    },
+  })
+  const siteName = partial.page.getByPlaceholder('北极星移民')
+  const recipient = partial.page.getByPlaceholder('operations@example.com')
+  await siteName.fill('保留的站名草稿')
+  await recipient.fill('draft@example.org')
+  retained.pop()
+  await partial.button('保存设置').click()
+  await partial.visible('网站设置权限已变化')
+  assert.ok(await recipient.isDisabled())
+  assert.equal(await recipient.inputValue(), 'saved@example.org')
+  assert.equal(await siteName.inputValue(), '保留的站名草稿')
+  await partial.button('保存设置').click()
+  await partial.visible('设置已保存')
+  assert.deepEqual(partial.calls.at(-1).body, {
+    revision: 3,
+    site_name: '保留的站名草稿',
+  })
+  assert.ok(await partial.button('保存设置').isDisabled())
+  assert.equal(await recipient.inputValue(), 'saved@example.org')
+  await partial.page.close()
+
+  // 发生冲突后管理员撤销通知读写。核对仍可成功，但不能再显示或提交原收件地址。
+  const narrowed = [...siteRights, 'notification:read', 'notification:write']
+  const conflict = await scenario('settings', narrowed, {
+    site: ({ method, respond, fail, body }) => {
+      if (method === 'GET') return respond({
+        site_name: '旧站名',
+        revision: narrowed.length === 2 ? 5 : 4,
+        ...(narrowed.length === 2 ? {} : { notification_email: 'first@example.org' }),
+      })
+      if (body.revision === 4) return fail(409)
+      return respond({ revision: 6 })
+    },
+  })
+  await conflict.page.getByPlaceholder('北极星移民').fill('局部合并')
+  await conflict.page.getByPlaceholder('operations@example.com').fill('other@example.org')
+  await conflict.button('保存设置').click()
+  await conflict.visible('网站设置已被其他人修改')
+  narrowed.splice(2)
+  await conflict.button('核对最新设置').click()
+  await conflict.visible('网站设置权限已变化')
+  await conflict.visible('当前可见字段无需选择')
+  assert.equal(await conflict.page.getByPlaceholder('operations@example.com').count(), 0)
+  await conflict.button('合并到表单').click()
+  await conflict.button('保存设置').click()
+  await conflict.visible('设置已保存')
+  assert.deepEqual(conflict.calls.at(-1).body, {
+    revision: 5,
+    site_name: '局部合并',
+  })
+  await conflict.page.close()
+
+  const info = {
+    revision: 0,
+    site_name: '测试站点',
+    contact_email: '',
+    seo_title: '原标题',
+    notification_email: 'owner@example.org',
+    same_as: ['https://example.org'],
+  }
+  const permissions = [...siteRights, 'seo:read', 'seo:write', 'notification:read']
+  let failSite = true
   // 两个窗口同时打开同一版本。冲突不能丢掉任何一侧未冲突的修改。
   let current = info
   const store = ({ method, body, fail, respond }) => {
     if (method === 'GET') return respond(current)
     if (body.revision !== current.revision) return fail(409)
-    current = { ...body, revision: body.revision + 1 }
+    if (failSite) return fail(500, '网站信息写入失败')
+    current = {
+      ...current,
+      ...body,
+      revision: body.revision + 1,
+    }
     return respond({ revision: current.revision })
   }
-  const a = await scenario('settings', siteRights, { site: store })
-  const b = await scenario('settings', siteRights, { site: store })
+  const a = await scenario('settings', permissions, { site: store })
+  const b = await scenario('settings', permissions, { site: store })
   await b.page.setViewportSize({ width: 390, height: 844 })
   const name = b.page.getByPlaceholder('北极星移民')
   await name.fill('乙方站名')
   await b.page.getByPlaceholder('info@example.com').fill('editor@example.org')
   await a.page.getByPlaceholder('北极星移民').fill('甲方站名')
   await a.page.getByPlaceholder('{site_name} - 业务描述').fill('甲方优化后的标题')
+  await a.button('保存设置').click()
+  await a.visible('网站信息写入失败')
+  assert.equal(await a.page.getByPlaceholder('北极星移民').inputValue(), '甲方站名')
+  failSite = false
   await a.button('保存设置').click()
   await a.visible('设置已保存')
   await b.button('保存设置').click()
@@ -339,9 +488,14 @@ async function testPolicySettings(scenario) {
   assert.equal(current.seo_title, '甲方优化后的标题')
   assert.equal(current.contact_email, 'editor@example.org')
   assert.equal(current.notification_email, info.notification_email)
+  assert.deepEqual(b.calls.at(-1).body, {
+    revision: 1,
+    site_name: '乙方站名',
+    contact_email: 'editor@example.org',
+  })
   await a.page.close()
   await b.page.close()
-  console.log('网站设置与 AI 政策监测分权、桌面和手机、独立与合并保存、校验、冲突和部分保存重试通过')
+  console.log('网站分组投影、字段级更新、旧接口拒绝、失权、失败重试和冲突合并通过')
 }
 
 async function testKnowledge(scenario) {
@@ -512,7 +666,7 @@ async function testChangedPolicy(scenario) {
 
 async function testPolicySources(scenario) {
   for (const manage of [false, true]) {
-    const permissions = ['ai:policy', 'ai:policy-publish', ...(manage ? ['ai:manage', 'settings:read'] : [])]
+    const permissions = ['ai:policy', 'ai:policy-publish', ...(manage ? ['ai:manage'] : [])]
     const { page, button, visible, calls } = await scenario('ai-policies', permissions, { policy: policyFixture() })
     if (!manage) await page.setViewportSize({ width: 390, height: 844 })
     const source = {
@@ -555,7 +709,8 @@ async function testPolicySources(scenario) {
     })
     await button('监测来源').click()
     await visible('官方材料样例')
-    await visible(manage ? '请在「网站设置 → AI 政策监测」中核准' : '如需调整采集范围或自动维护设置，请联系管理员')
+    await visible(manage ? '请在「系统设置 → AI 政策监测」中核准' : '如需调整采集范围或自动维护设置，请联系管理员')
+    assert.equal(await button('监测设置').count(), manage ? 1 : 0)
     await visible('此来源已启用，全局定时监测已关闭')
     assert.equal(requests[0].query.per_page, '20')
     assert.equal(await button('登记来源').count(), manage ? 1 : 0)

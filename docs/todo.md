@@ -1,6 +1,6 @@
 # SEO 后续工作
 
-当前暂停扩展 AI 功能，未安排新的付费测试。[第一阶段](plans/seo-ai-review/plan.md#第一阶段)已在本地实施，发布前核对[验收台账](plans/seo-ai-review/verification.md)。首页写入修复优先发布，网站设置和页面版本校验需前后台同步升级。百度推送的生产证书、回执迁移和凭据轮换另行验收。保留[原始复盘](plans/seo-ai-review/README.md)和[离线基线](plans/seo-ai-review/baseline-806b22f.json)供逐项复验。
+当前暂停扩展 AI 功能，未安排新的付费测试。[第一阶段](plans/seo-ai-review/plan.md#第一阶段)和[第二阶段](plans/seo-ai-review/verification.md#第二阶段记录)已在本地实施，发布前核对[验收台账](plans/seo-ai-review/verification.md)。首页写入修复优先发布，网站设置和页面版本校验需前后台同步升级。[配置迁移](../DEPLOY.md#配置迁移与回退)前暂停设置与授权编辑、监测作业，核对普通角色和个人覆盖。百度推送的生产证书、回执迁移和凭据轮换另行验收。保留[原始复盘](plans/seo-ai-review/README.md)和[离线基线](plans/seo-ai-review/baseline-806b22f.json)供逐项复验。
 
 现有能力与未来候选需求见[官网 SEO 与 AI 文案助手设计和计划](plans/seo-copy-assistant.md#后续优化方向)。
 

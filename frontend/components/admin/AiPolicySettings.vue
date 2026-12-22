@@ -2,7 +2,7 @@
   <el-card class="admin-settings-card" role="region" aria-label="AI 政策监测">
     <template #header>
       <div class="line">
-        <h3 class="admin-card-title">AI 政策监测</h3>
+        <h3 class="admin-card-title">监测设置</h3>
         <el-tag v-if="revision !== undefined" size="small" :type="revision ? 'success' : 'info'">
           {{ revision ? '后台配置' : '环境变量' }}
         </el-tag>
@@ -11,7 +11,7 @@
     <p v-if="loading" role="status">正在读取监测配置…</p>
     <el-form v-else-if="revision !== undefined" :model="form" label-position="top" :disabled="saving" class="settings" @submit.prevent>
       <p class="origin">
-        {{ revision ? '当前使用后台保存的配置，修改后无需重启。' : '当前沿用环境变量。首次修改并保存本栏后，六项设置都由后台管理。' }}
+        {{ revision ? '当前使用后台保存的配置，修改后无需重启。' : '当前沿用环境变量。首次保存后，六项设置都由后台管理。' }}
       </p>
       <div class="grid switches">
         <div>
@@ -70,6 +70,9 @@
       <el-button v-if="conflict || revision === undefined" :disabled="saving" link type="primary" @click="load">重新加载监测配置</el-button>
     </div>
   </el-card>
+  <div class="admin-save-bar">
+    <el-button type="primary" size="large" :loading="saving" :disabled="!canSave" @click="save">保存监测设置</el-button>
+  </div>
 </template>
 
 <script setup lang="ts">
@@ -83,7 +86,8 @@ interface Settings {
   revision:number;
 }
 
-defineProps<{saving:boolean}>();
+// 监测配置使用自己的修订号和保存状态。
+const saving = ref(false);
 const endpoint = '/admin/ai-writing/knowledge/settings';
 const revision = ref<number>();
 const form = reactive({urls:'', prefixes:'', monitor:false, review:true, limit:'', model:''});
@@ -100,8 +104,13 @@ const body = computed<Settings>(() => ({
 // 仅改变网址之间的空白时，不应把原先沿用的环境配置固化到数据库。
 const snapshot = computed(() => JSON.stringify({ ...body.value, model_daily_limit:form.limit.trim() }));
 const dirty = computed(() => revision.value !== undefined && snapshot.value !== baseline.value);
-const { api, hasPermission, confirmLeave, loadPermissions } = useAiAdmin('ai:policy',dirty);
-const canManage = computed(() => ['settings:read','ai:policy','ai:policy-publish','ai:manage'].every(hasPermission));
+const { canManagePolicySettings, loadPermissions } = usePermissions();
+// 重新加载也需要保护尚未保存的修改。
+const confirmLeave = useAdminLeaveGuard(dirty);
+// 使用后台接口解包后的七项监测字段。
+const api = useApi();
+// 保存成功后提示当前操作的结果。
+const notify = useNotify();
 const issue = computed(() => {
   if (revision.value === undefined) return '';
   const data = body.value;
@@ -116,7 +125,9 @@ const issue = computed(() => {
   }
   return '';
 });
-const blocked = computed(() => loading.value || (dirty.value && (conflict.value || !!issue.value)));
+// 版本冲突时保留编辑区内容，待核对并重载后才能提交。
+const canSave = computed(() => canManagePolicySettings.value && dirty.value && !loading.value
+  && !saving.value && !conflict.value && !issue.value);
 
 function restore(data:Settings) {
   form.urls = data.source_urls.join('\n');
@@ -137,7 +148,7 @@ function failure(reason:unknown, fallback:string) {
   error.value = e.data?.message || fallback;
 }
 async function load() {
-  if (!canManage.value || loading.value || !await confirmLeave()) return;
+  if (loading.value || saving.value || !await confirmLeave() || !canManagePolicySettings.value) return;
   loading.value = true;
   try {
     restore(await api<Settings>(endpoint,{retry:0}));
@@ -145,16 +156,17 @@ async function load() {
   finally { loading.value = false; }
 }
 async function save() {
-  if (!canManage.value || !dirty.value || blocked.value) return false;
+  if (!canSave.value) return;
+  saving.value = true;
   try {
     restore(await api<Settings>(endpoint,{method:'PUT',retry:0,body:body.value}));
-    return true;
+    notify.success('监测设置已保存');
   } catch (reason) {
     failure(reason,'监测配置保存失败，请核对后重试。');
-    return false;
+  } finally {
+    saving.value = false;
   }
 }
-defineExpose({dirty, blocked, save});
 watch(form, () => { error.value = ''; });
 onMounted(load);
 </script>

@@ -59,7 +59,7 @@ V3 使用隔离库验证 `000041` 至 `000047`。新装不建立旧核验表，`
 
 ## 迁移断言
 
-在 `backend/` 运行 `go run ./cmd/server migrate` 和 `go run ./cmd/server migrate --check`。服务启动和迁移命令都会在连接前校验工作目录，若缺少后端基线或媒体补列脚本则退出。只读检查校验 SQL 文件登记与关键列，无法替代全部模型结构对照。
+在 `backend/` 运行 `go run ./cmd/server migrate` 和 `go run ./cmd/server migrate --check`。服务启动和迁移命令都会在连接前校验工作目录，若缺少后端基线或媒体补列脚本则退出。只读检查核对 SQL 文件登记、关键列以及政策监测和网站设置的单例快照。记录丢失或内容损坏会阻断启动。通过检查后仍需在隔离库对照实际配置、权限和回退结果。
 
 [启动测试](../backend/internal/repository/schema_integration_test.go)检查重跑、完整文件名登记、媒体变体及类目问答列。两个编号相同的 `000023` 文件须分别登记。历史根目录脚本 `database/migrations/000024_add_media_variants.up.sql` 不在启动扫描路径内，不要手动重放。
 
@@ -67,4 +67,12 @@ V3 使用隔离库验证 `000041` 至 `000047`。新装不建立旧核验表，`
 
 [知识库重建演练](../backend/internal/service/policy_rebuild_mysql_test.go)验证权限、一次性替换、旧引用清理、中途失败回滚与重复执行保护。默认使用合成材料。要核对整库，先在本机[采集现行资料](plans/policy-seeds/README.md#预览和采集)，将 `POLICY_TEST_SNAPSHOTS` 指向未过期 JSONL 的绝对路径，再从根目录运行 `node scripts/test-mysql.mjs 8.4`。测试仍只连接临时容器，整库导入在回滚事务内完成。`GOFLAGS=-v` 可查看首次复查时间、滑动一小时峰值、标题检索及逐条覆盖数。测试完成后清除临时文件及进程变量。
 
-[政策监测配置测试](../backend/internal/service/policy_settings_test.go)在同一隔离事务中验证网站配置共表、环境初值、显式清空、并发修订冲突、官网响应与缓存隔离、调度开关重读及抓取期间撤销授权。采集和模型调用均使用合成材料。
+### 政策监测与网站设置
+
+| 迁移 | 隔离库检查 |
+|---|---|
+| `000048` 政策监测 | [迁移演练](../backend/internal/database/policy_settings_migration_test.go)覆盖未保存的环境初值、旧记录、登记中断、重试、反向同步和重新升级。核对 `ai_policy_settings` 的空清单、关闭开关、零预算、修订号、操作人和时间。旧端版本领先、同版本异值或新记录丢失时应阻止回退 |
+| `000049` 网站设置 | 对照 `site_settings` 和旧键，确认旧记录无修订号时按 0 读取。[服务回归](../backend/internal/service/site_config_integration_test.go)检查并发写入、同秒版本、公开字段、图片引用、模拟邮件去向及审计失败回滚 |
+| `000050` 网站分权 | [权限迁移](../backend/internal/database/site_permissions_migration_test.go)核对管理员角色、新组读写、个人拒绝和重试。普通角色与个人允许仅保留原基础权限。[路由测试](../backend/internal/service/config_routes_test.go)检查各组可见字段、局部更新、越权混写整批拒绝和版本冲突 |
+
+[政策监测配置测试](../backend/internal/service/policy_settings_test.go)验证监测与网站独立保存、显式清空、修订冲突、官网响应与缓存隔离、监测开关重读及抓取期间撤销授权。采集和模型调用均使用合成材料。回退演练的测试账号还需具备创建临时表的权限。

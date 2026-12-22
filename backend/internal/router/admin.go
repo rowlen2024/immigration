@@ -61,8 +61,9 @@ func registerAdminRoutes(api *gin.RouterGroup, h *handler.Handler, cfg *config.C
 		admin.GET("/home-config", middleware.RBAC("homepage:read"), h.GetAdminHomeConfig)
 		admin.PUT("/home-config", middleware.RBAC("homepage:write"), h.UpdateHomeConfig)
 
-		admin.GET("/site-config", middleware.RBAC("settings:read"), h.GetSiteConfig)
-		admin.PUT("/site-config", middleware.RBAC("settings:write"), h.UpdateSiteConfig)
+		// 路由检查是否拥有任一分组的对应权限，服务层逐字段决定可读、可写范围。
+		admin.GET("/site-config", middleware.RBACAny("settings:read", "seo:read", "integration:read", "notification:read", "canonical:read"), h.GetSiteConfig)
+		admin.PUT("/site-config", middleware.RBACAny("settings:write", "seo:write", "integration:write", "notification:write", "canonical:write"), h.UpdateSiteConfig)
 
 		admin.GET("/navigation", middleware.RBAC("navigation:read"), h.AdminListNavigationTree)
 		admin.POST("/navigation", middleware.RBAC("navigation:write"), h.CreateNavigation)

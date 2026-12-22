@@ -326,7 +326,10 @@ type HomeConfigRepository interface {
 	Create(cfg *model.HomeConfig) error
 	Update(cfg *model.HomeConfig) error
 	SaveHomeSections(sections map[string]json.RawMessage) error
-	ReplaceSite(previous *model.HomeConfig, value json.RawMessage) (bool, error)
+	// SiteSettings 读取网站设置单例，未保存时快照内容为空。
+	SiteSettings() (*model.SiteSettings, error)
+	// ReplaceSite 在同一事务中比较旧快照、更新网站设置并记录变更范围。
+	ReplaceSite(previous *model.SiteSettings, value json.RawMessage, audit model.OperationLog) (bool, error)
 	FindAllConfigValues() ([]json.RawMessage, error)
 }
 

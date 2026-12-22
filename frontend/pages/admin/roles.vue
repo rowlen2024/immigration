@@ -75,6 +75,9 @@
             <p v-if="group.module === 'ai'" class="admin-row-meta">
               文案生成还需对应内容的写权限。发布和回滚须同时授予「编辑与试跑 AI 技能」。模型测试、生成与试跑可能计费。
             </p>
+            <p v-if="group.module === 'settings'" class="admin-row-meta">
+              网站各分组独立授权。在线编辑需要同时具备对应分组的查看和维护权限。
+            </p>
             <el-checkbox-group v-model="selectedPermissions" :disabled="isEditingAdminRole">
               <el-checkbox v-for="permission in group.items" :key="permission.code" :label="permission.code">
                 {{ permission.name }}
@@ -99,6 +102,7 @@
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus';
 import { Refresh } from '@element-plus/icons-vue';
 import { getIconSvg } from '~/composables/lucideIcons';
+import { sitePermissionLabels } from '~/utils/admin-settings';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 
@@ -167,7 +171,7 @@ const moduleLabel = (module: string) => {
     lawyers: '律师团队',
     testimonials: '客户评价',
     leads: '咨询',
-    settings: '网站设置',
+    ...sitePermissionLabels,
     ai: 'AI 文案助手',
     users: '用户',
     roles: '角色权限',

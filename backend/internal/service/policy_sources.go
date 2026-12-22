@@ -79,7 +79,7 @@ func (s *PolicyService) SaveSource(ctx context.Context, uid, id uint64, in dto.P
 func (cfg policySettings) saveSource(r *repository.PolicyRepo, uid, id uint64, in dto.PolicySourceEdit) (dto.PolicySourceItem, error) {
 	var empty dto.PolicySourceItem
 	if !cfg.trustedURL(in.URL) && (id == 0 || in.Enabled) {
-		return empty, policyInvalid("请先在网站设置的 AI 政策监测中核准该官方 HTTPS 地址或所属栏目")
+		return empty, policyInvalid("请先在「AI 政策监测」中核准该官方 HTTPS 地址或所属栏目")
 	}
 	if id == 0 {
 		in.URL = policyResourceURL(in.URL)
@@ -253,7 +253,7 @@ func (s *PolicyService) checkSource(ctx context.Context, uid, id, revision uint6
 	}
 	trusted := cfg.trustedURL(row.URL)
 	if !trusted && uid != 0 {
-		return empty, policyInvalid("该来源尚未在网站设置的 AI 政策监测中核准，禁止检查")
+		return empty, policyInvalid("该来源尚未在「AI 政策监测」中核准，禁止检查")
 	}
 	if row.AttemptedAt != nil && now.Sub(*row.AttemptedAt) < 5*time.Minute {
 		return empty, &AIError{429, "同一来源两次检查需间隔至少 5 分钟"}

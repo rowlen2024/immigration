@@ -31,8 +31,8 @@ type LeadNotifier interface {
 
 // siteConfigReader 提供通知器需要的网站设置读取能力。
 type siteConfigReader interface {
-	// GetSiteConfig 返回当前网站设置。
-	GetSiteConfig() (*SiteConfig, error)
+	// NotificationEmail 返回本次通知的收件地址。
+	NotificationEmail() (string, error)
 }
 
 // notificationProjectReader 提供不加载关联数据的项目名称查询能力。
@@ -78,11 +78,11 @@ type leadNotificationView struct {
 
 // Notify 向已配置的运营邮箱发送咨询快照，未配置时直接结束。
 func (n *LeadEmailNotifier) Notify(lead model.Lead) error {
-	cfg, err := n.siteConfig.GetSiteConfig()
+	recipient, err := n.siteConfig.NotificationEmail()
 	if err != nil {
 		return fmt.Errorf("read lead notification config: %w", err)
 	}
-	if cfg.NotificationEmail == "" {
+	if recipient == "" {
 		return nil
 	}
 
@@ -108,5 +108,5 @@ func (n *LeadEmailNotifier) Notify(lead model.Lead) error {
 	if err := leadNotificationTemplate.Execute(&body, view); err != nil {
 		return fmt.Errorf("render lead notification: %w", err)
 	}
-	return n.mailer.SendHTML(cfg.NotificationEmail, leadNotificationSubject, body.String())
+	return n.mailer.SendHTML(recipient, leadNotificationSubject, body.String())
 }

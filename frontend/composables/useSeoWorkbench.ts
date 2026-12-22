@@ -2,6 +2,7 @@ import { useWritingTask, type WritingBlock, type WritingTask } from './useWritin
 import { captureWritingHTML, setWritingHandoff } from '~/utils/seo-writing-handoff';
 import { loadAuditSource, scanSeoAudit, type AuditRow } from '~/utils/seo-audit';
 import { prepareSeoInput, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
+import { homeSeoEditPermissions } from '~/utils/admin-settings';
 
 type Phase = 'ready' | 'sending' | 'done' | 'error' | 'stale' | 'ignored' | 'opened';
 interface Entry {
@@ -55,7 +56,8 @@ export function useSeoWorkbench() {
   const allowed = computed(() => loaded.value && valid(owner)
     && hasAnyPermission(['pages:read', 'projects:read', 'settings:read']));
   const canEdit = (row: AuditRow) => {
-    const module = row.kind === 'home' ? 'settings' : ['page', 'news'].includes(row.kind) ? 'pages' : 'projects';
+    if (row.kind === 'home') return allowed.value && homeSeoEditPermissions.every(can);
+    const module = ['page', 'news'].includes(row.kind) ? 'pages' : 'projects';
     return allowed.value && can(module + ':read') && can(module + ':write');
   };
   const canGenerate = (row: AuditRow) => canEdit(row) && can('ai:seo') && row.indexable === true

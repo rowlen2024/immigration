@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 	svc := New(repos, &config.Config{})
 	defer repository.SetDefaultDB(nil)
 
-	if err := tx.Where("config_key = ?", "site").Delete(&model.HomeConfig{}).Error; err != nil {
+	if err := tx.Exec("UPDATE site_settings SET config_value=NULL, revision=0 WHERE id=1").Error; err != nil {
 		t.Fatal(err)
 	}
 	version := func() string {
@@ -52,7 +53,7 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 	if first == before || settings.Revision != 1 {
 		t.Fatal("admin save did not invalidate public site config")
 	}
-	old, err := repos.HomeConfig.FindByKey("site")
+	old, err := repos.HomeConfig.SiteSettings()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,13 +65,10 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 		t.Fatal("同秒第二次保存未更新官网版本")
 	}
 	// 在提交前已读过旧快照的请求，必须在数据库层拒绝。
-	if saved, err := repos.HomeConfig.ReplaceSite(old, old.ConfigValue); err != nil || saved {
+	if saved, err := repos.HomeConfig.ReplaceSite(old, old.ConfigValue, model.OperationLog{}); err != nil || saved {
 		t.Fatal("过期快照写入", err)
 	}
-	if saved, err := repos.HomeConfig.ReplaceSite(nil, old.ConfigValue); err != nil || saved {
-		t.Fatal("并发首写覆盖", err)
-	}
-	row, err := repos.HomeConfig.FindByKey("site")
+	row, err := repos.HomeConfig.SiteSettings()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +87,7 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 		t.Fatalf("admin settings: %v, %v", admin, err)
 	}
 	for _, invalid := range []string{"null", "[]", `{"revision":"bad"}`, `{"revision":null}`} {
-		if err := tx.Model(&model.HomeConfig{}).Where("config_key = ?", "site").Update("config_value", invalid).Error; err != nil {
+		if err := tx.Model(&model.SiteSettings{}).Where("id = 1").Update("config_value", invalid).Error; err != nil {
 			t.Fatal(err)
 		}
 		if _, err := svc.HomeConfig.GetSiteConfig(); err == nil {
@@ -101,18 +99,110 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 	}
 }
 
+// TestSiteStorageBoundariesMySQL 验证新表中的图片、通知和审计事务不依赖旧配置。
+func TestSiteStorageBoundariesMySQL(t *testing.T) {
+	tx := openServiceTestDB(t).Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	defer repository.SetDefaultDB(nil)
+	repos := repository.New(tx)
+	svc := New(repos, &config.Config{})
+	if err := tx.Exec(`INSERT INTO home_configs(config_key,config_value) VALUES('site', '{"notification_email":"stale@example.com","site_logo":"/uploads/stale.png"}')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	settings, err := svc.HomeConfig.GetSiteConfig()
+	if err != nil || settings.NotificationEmail != "" {
+		t.Fatal("误读旧通知地址", err)
+	}
+	settings.SiteLogo = "/uploads/new-logo.png"
+	settings.NotificationEmail = "private@example.com"
+	settings.CustomHeadCode = "private-script"
+	if err := svc.HomeConfig.UpdateSiteConfig(settings, 77); err != nil {
+		t.Fatal(err)
+	}
+	// 启动检查沿用服务层的快照读取逻辑。
+	if err := CheckSettings(t.Context(), repos); err != nil {
+		t.Fatal(err)
+	}
+	refs := map[string]bool{
+		"new-logo.png": false,
+		"stale.png":    false,
+	}
+	if err := svc.Media.MarkReferencedFiles(refs); err != nil || !refs["new-logo.png"] || refs["stale.png"] {
+		t.Fatal("媒体引用与当前站点不一致", refs, err)
+	}
+	var recipient string
+	notifier := NewLeadEmailNotifier(svc.HomeConfig, unexpectedNotificationProjects(t), notificationMailerFunc(func(to, _, _ string) error {
+		recipient = to
+		return nil
+	}))
+	if err := notifier.Notify(model.Lead{}); err != nil || recipient != settings.NotificationEmail {
+		t.Fatal("收件地址与网站当前设置不一致", err)
+	}
+	var log model.OperationLog
+	if err := tx.Where("target = ? AND operator_id = ?", "site_settings", 77).Last(&log).Error; err != nil {
+		t.Fatal(err)
+	}
+	var detail struct {
+		// Revision 是本次已提交版本。
+		Revision uint64 `json:"revision"`
+		// Fields 只列出实际变化的字段名。
+		Fields []string `json:"fields"`
+	}
+	if json.Unmarshal(log.Details, &detail) != nil || detail.Revision != settings.Revision ||
+		strings.Join(detail.Fields, ",") != "custom_head_code,notification_email,site_logo" ||
+		strings.Contains(string(log.Details), "private") || log.CreatedAt.IsZero() {
+		t.Fatal("审计范围或版本错误")
+	}
+	// 模拟审计插入失败，网站修订及其他设置也必须一起回滚。
+	if err := tx.Callback().Create().Before("gorm:create").Register("test:site_audit", func(q *gorm.DB) {
+		if q.Statement.Table == "operation_logs" {
+			q.AddError(errors.New("审计失败"))
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Callback().Create().Remove("test:site_audit")
+	settings.SiteName = "不应保存"
+	if err := svc.HomeConfig.UpdateSiteConfig(settings, 77); err == nil {
+		t.Fatal("审计失败仍返回成功")
+	}
+	saved, err := svc.HomeConfig.GetSiteConfig()
+	if err != nil || saved.SiteName == settings.SiteName || saved.Revision != detail.Revision {
+		t.Fatal("配置未随审计失败回滚", err)
+	}
+	if err := tx.Exec("DELETE FROM site_settings WHERE id = 1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := CheckSettings(t.Context(), repos); err == nil {
+		t.Fatal("单例丢失未阻断启动")
+	}
+	if _, err := svc.HomeConfig.GetSiteConfig(); err == nil {
+		t.Fatal("单例丢失后错误读取默认配置")
+	}
+}
+
 // 不同连接分别发起首写。只使用空测试库中未被种子数据占用的键。
 func TestConcurrentConfigMySQL(t *testing.T) {
 	db := openServiceTestDB(t)
 	repos := repository.New(db)
 	defer repository.SetDefaultDB(nil)
-	svc := &HomeConfigService{repo: repos.HomeConfig}
-	keys := []string{"site", "advantage_section"}
+	svc := New(repos, &config.Config{}).HomeConfig
+	site, err := repos.HomeConfig.SiteSettings()
+	if err != nil || site.ConfigValue != nil {
+		t.Fatal("并发首写样例需要未配置的网站", err)
+	}
+	keys := []string{"advantage_section"}
 	var existing int64
 	if err := db.Model(&model.HomeConfig{}).Where("config_key IN ?", keys).Count(&existing).Error; err != nil || existing != 0 {
 		t.Fatal("并发首写样例需要空闲的测试键", existing, err)
 	}
 	defer func() {
+		if err := db.Exec("UPDATE site_settings SET config_value=NULL, revision=0 WHERE id=1").Error; err != nil {
+			t.Error(err)
+		}
 		if err := db.Where("config_key IN ?", keys).Delete(&model.HomeConfig{}).Error; err != nil {
 			t.Error(err)
 		}

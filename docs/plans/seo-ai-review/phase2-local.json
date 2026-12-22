@@ -1,0 +1,162 @@
+{
+  "baseline_commit": "eeb7c13ba2ff1b0fabe97ca04a763b2b46cba91d",
+  "date": "2026-12-22",
+  "build": "7ed68d6d1292",
+  "environment": {
+    "go": "1.27.5",
+    "node": "24.15.0",
+    "browser": "Chrome",
+    "platform": "Windows amd64"
+  },
+  "scope": "本机隔离库与模拟 HTTP。未连接生产数据、发出真实咨询或调用真实模型。",
+  "before": {
+    "C06": {
+      "policy_permissions_only": {
+        "monitor_links": 0,
+        "config_requests": []
+      },
+      "with_settings_read": [
+        "site-config",
+        "ai-writing/knowledge/settings"
+      ]
+    },
+    "C05": {
+      "changed": [
+        "site_name"
+      ],
+      "submitted_field_count_including_revision": 30,
+      "other_fields_included": [
+        "canonical_base",
+        "custom_head_code",
+        "notification_email",
+        "seo_title"
+      ]
+    }
+  },
+  "checks": [
+    {
+      "command": "go build ./...",
+      "cwd": "backend",
+      "exit_code": 0
+    },
+    {
+      "command": "go vet ./...",
+      "cwd": "backend",
+      "exit_code": 0
+    },
+    {
+      "command": "node scripts/test-mysql.mjs 8.0",
+      "mysql": "8.0.46",
+      "isolation": "Docker 临时容器",
+      "exit_code": 0
+    },
+    {
+      "command": "go test -count=1 -json ./...",
+      "cwd": "backend",
+      "mysql": "8.4.8",
+      "isolation": "仅绑定本机回环地址的临时实例，三个独立测试库，MYGO_REQUIRE_MYSQL=1",
+      "exit_code": 0,
+      "top_level": {
+        "pass": 652,
+        "skip": 2
+      },
+      "skipped": [
+        "TestPDFToText",
+        "TestPolicyLibraryAcceptanceMySQL"
+      ]
+    },
+    {
+      "command": "go test -v -count=1 ./internal/policyfetch -run '^TestPDFToText$'",
+      "cwd": "backend",
+      "exit_code": 0,
+      "note": "为测试进程临时补入 Git 自带的 pdftotext 后通过。"
+    },
+    {
+      "command": "npx nuxi typecheck",
+      "cwd": "frontend",
+      "exit_code": 0
+    },
+    {
+      "command": "node scripts/check.mjs --build --browser",
+      "exit_code": 0,
+      "node_tests_passed": 25,
+      "browser_suites": [
+        "test-ssr.mjs --browser",
+        "test-admin-projects.mjs",
+        "test-project-compare.mjs",
+        "test-rich-editor.mjs",
+        "test-ai-editor.mjs",
+        "test-ai-admin.mjs",
+        "test-seo-workbench.mjs"
+      ]
+    },
+    {
+      "command": "server migrate --check",
+      "mysql": "8.4.8",
+      "after_migration": 0,
+      "damaged_policy_snapshot": 1,
+      "after_repair": 0
+    },
+    {
+      "script": "scripts/sql/seo-site-config-fix.sql",
+      "mysql": "8.4.8",
+      "runs": 2,
+      "revision": 1,
+      "audit_rows": 1,
+      "legacy_site_rows": 0
+    }
+  ],
+  "remaining": "未提供 POLICY_TEST_SNAPSHOTS，未运行真实政策材料回放。生产授权差异、备份恢复及上线验收需另行核对。",
+  "files_sha256_lf": {
+    "backend/cmd/server/generate.go": "b511dbc9265746ed8ddac11af9f43bc33df5e94a5e13f02ffa650a085b9f0e3f",
+    "backend/cmd/server/generate_test.go": "bcef7afb35040cbb2688f2b1966344afa4f65a9354690612739d720ee3439e50",
+    "backend/cmd/server/migrate.go": "1feb594fc9334c0f750ac2347d31f185e7e05e0bbac37928ef37fa7ca9894a48",
+    "backend/database/migrations/000048_create_ai_policy_settings.down.sql": "641d8d5a37e570b0d7d2877e130baa515a38df1c92ca0da47a03811cb3e8cb0a",
+    "backend/database/migrations/000048_create_ai_policy_settings.up.sql": "9f21ec96c977b9d2040c1434a01d6c9417e433956dece1eef3d6879db6514600",
+    "backend/database/migrations/000049_create_site_settings.down.sql": "ec50d08de4eb4da14aca9eb170d5d57e7878bfade9bed542349a27c71789362b",
+    "backend/database/migrations/000049_create_site_settings.up.sql": "215038b1914f2a3e3b7f59d0a742bd9cd4f380ac613f8a0d6d9c14fd58618851",
+    "backend/database/migrations/000050_site_permissions.down.sql": "a563d1c0bf06e272479e86b14fefbe164419f59f1e46bce08c4629b283656d47",
+    "backend/database/migrations/000050_site_permissions.up.sql": "bda2a0c647aeead6b26dd0430d15bc3895431f1842539ca412ff320e395656ef",
+    "backend/internal/database/policy_settings_migration_test.go": "0121b3e7e1d2481d60d15bd853d72b780a0523d397e12012f317faa0c7ad62fe",
+    "backend/internal/database/site_permissions_migration_test.go": "f63d4957161cf92015ae310e70ef45b8ab2530d1d5016949c7da34702b2e85d4",
+    "backend/internal/handler/home_handler.go": "cc953fca118dcafc25184e8ae22c6a173f6bc99bcdcedd1060c05da90dc06f68",
+    "backend/internal/handler/site_config_binding_test.go": "7acd739b55d48025c246d9d7f0b81397d8c6999a84e9789b0002b01af388a9bf",
+    "backend/internal/model/site_settings.go": "d0ceb04e51f617efec09b770a5495d021e9297b8aa574ec5d9b93d107cd98444",
+    "backend/internal/repository/home_config_repo.go": "ace8bcc8ff2a40d6d05cd8cb06c83de2f172c4f324074eac5bce9e0d07968d00",
+    "backend/internal/repository/interfaces.go": "73894d7f7d6ef4a4d9842b740affc00bcc940c23ff88debc8010fb68be26d06b",
+    "backend/internal/repository/policy_settings.go": "b6b86b7749e3790cfe8eecd0d1cf63813d211fa3892957950dbd393cada11d70",
+    "backend/internal/router/admin.go": "1d088fd852f8c188d70dcd6d309ec821876e09d16a20335ff505edf0d5acdf18",
+    "backend/internal/router/public_projection_test.go": "c1335234d52f41a56c8aa10685d69a73ff5f803e438ededf3a3b808f1b0f574d",
+    "backend/internal/service/config_routes_test.go": "e382cc2ff426878abff09b4324259ff13d0df4ef55aa1b5eaaa32e51f7797de0",
+    "backend/internal/service/home_config_svc_test.go": "0df38c57504e420eea1be7acccba3b1dd91850fcd1d5fd244d490f7c38b65033",
+    "backend/internal/service/home_sections_test.go": "99c9c9bf9ee94e0103149689c7d1da10d44898e31c6e616123beb93cf2cedfef",
+    "backend/internal/service/lead_notification.go": "bfcad4ecfd809c19e52d81a569485ebcfa1bf1ad5d1dc7d0c22734f09d2b3180",
+    "backend/internal/service/policy_settings.go": "7a9f9b66cab8035e720be85f2f11671eedc4b7411d69e0772133732cb4810125",
+    "backend/internal/service/policy_settings_test.go": "ced7d54e88d9b46fb0484412aad304e591a0ef066092051fd57242681f41fb74",
+    "backend/internal/service/policy_sources.go": "72c4fb653d9891dd3f9a4987e34e22e1e577436f6677ba5ef4353b6a81e4da4b",
+    "backend/internal/service/site_config.go": "5952b4f497f47d86ce47d076fd571dc8ccb6deaf6c0beca2e331c6b7b421aae3",
+    "backend/internal/service/site_config_integration_test.go": "f4de47f2776abd155ac91f4368505d8b28e800725550b11ea4436a2d329575df",
+    "backend/internal/service/site_permissions.go": "e1ba8d1d44937f06ee6388ee9dcee961bb793b1fd143dae9be671b913460aafb",
+    "backend/internal/service/site_permissions_test.go": "02299be0145c85695a551afd727e3bf92abf46f6c88191b19d0d32e919d966f9",
+    "frontend/components/admin/AiPolicyKnowledge.vue": "a5f2dc9f683481d044d8b7c6789bbdd955a6bfad34ce5f8983c1aa283f9329ca",
+    "frontend/components/admin/AiPolicySettings.vue": "7b29fc0a0313f10f89310f64597add889cf3cb6c18718ec758d1a82c54337c0a",
+    "frontend/components/admin/AiPolicySources.vue": "cc035efe9a324e7e12407ec3cfad85e7846a3d3254eee7cfce4894f8ba5ab3ea",
+    "frontend/composables/useAdminLeaveGuard.ts": "5aac80b5c28e3ac5b3fd9dd43e99cc94dc462a50a23cc73f5353b0859d18510a",
+    "frontend/composables/useAiAdmin.ts": "273ad08d1e32a1ba9418a0a6ec1a65b0644cf18659a0e362edb7a78a8912eee4",
+    "frontend/composables/usePermissions.ts": "8f9c4fa4fbb5f1598c707ed4cb44f8f7f20e9bf6041e7e29380db181075d4be9",
+    "frontend/composables/useSeoHandoff.ts": "2a07e660674948bc855056d612da53624a84fe043dff8ed1a5668f6ed56d2d7c",
+    "frontend/composables/useSeoWorkbench.ts": "45f72fd307875b4527904e9ea6ddd4213a56ba666e28d107829ec39587a3030a",
+    "frontend/layouts/admin.vue": "7e91000a3fad35b91cbac30562f4faa9ed8bdb7d6acba281a3bbf4ee6ac94ada",
+    "frontend/pages/admin/ai-policies.vue": "5b7730eb36f81dcc43274acf7d79908fd9c88af721c99aafd85d90de9df165ee",
+    "frontend/pages/admin/ai-policy-settings.vue": "99555cf1180d9d961b8b0c4a8064da64f5997925e091d634caa539df6c5fab5d",
+    "frontend/pages/admin/roles.vue": "ed1ae4ba2d7a0c609896298f037da66952e8b4b7334651fabcc3d01b603afac8",
+    "frontend/pages/admin/settings.vue": "04d9bcdf3999fd082cd62b714b937ece45a5b749878a00b1b783e5ae769173c0",
+    "frontend/pages/admin/users.vue": "c9745161d01f9467c2d756b37a36f3b9fd65e0c8d57332ce80b119e51adbb981",
+    "frontend/utils/admin-settings.ts": "1d35839764799f90acde51d785cce6d45d1dfc0d499c10631ce94c0f7eddde35",
+    "scripts/sql/seo-site-config-fix.sql": "975503677b5dd90aa64b2bdafa98a062c10da2c1291b5d2f84e7f31a059cd4f7",
+    "scripts/test-admin-projects.mjs": "59e06d5df8d789297dc1dec39276ccd4bf060276f498ae912321e5712a07231b",
+    "scripts/test-ai-admin.mjs": "9b6ec1bcf780153f6106e7f949d3f466d93221e829bbb5d8ee5103537eda4a3b",
+    "scripts/test-ai-policies.mjs": "ad048cfa64e75f89ae011afa69c53d9608bb0c82d8b1a1d3baa4c52a09679d54",
+    "scripts/test-seo-workbench.mjs": "8f6888c6ceac73c24f7bc92f39311ec7bc36df9a3f207e15cc1c00bf1b4230ac"
+  }
+}

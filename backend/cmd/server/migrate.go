@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -9,6 +10,8 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/logging"
+	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service"
 
 	"github.com/spf13/cobra"
 	"gorm.io/gorm"
@@ -45,7 +48,7 @@ func init() {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&check, "check", false, "只读检查待执行的 SQL 和关键列，不修改数据库")
+	cmd.Flags().BoolVar(&check, "check", false, "只读检查待执行的 SQL、关键列与配置快照，不修改数据库")
 	rootCmd.AddCommand(cmd)
 }
 
@@ -74,6 +77,9 @@ func migrationFiles() ([]string, error) {
 		"000045_policy_knowledge.up.sql",
 		"000046_policy_automation.up.sql",
 		"000047_remove_policy_verifications.up.sql",
+		"000048_create_ai_policy_settings.up.sql",
+		"000049_create_site_settings.up.sql",
+		"000050_site_permissions.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -107,6 +113,8 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		}
 	}
 	for _, field := range []struct{ table, column string }{
+		{"ai_policy_settings", "revision"}, {"ai_policy_settings", "config_value"}, {"ai_policy_settings", "updated_at"},
+		{"site_settings", "revision"}, {"site_settings", "config_value"}, {"site_settings", "updated_at"},
 		{"media", "variants"}, {"project_categories", "guide_questions"},
 		{"ai_model_settings", "token_cipher"}, {"ai_model_settings", "use_proxy"}, {"ai_daily_usage", "calls"},
 		{"ai_skills", "active_version"}, {"ai_skill_versions", "rules"},
@@ -120,5 +128,6 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 			return fmt.Errorf("缺失或无法读取 %s.%s", field.table, field.column)
 		}
 	}
-	return nil
+	// 启动即执行监测。先按实际读取逻辑核对两份快照，禁止丢行或损坏配置随服务上线。
+	return service.CheckSettings(context.Background(), repository.New(db))
 }

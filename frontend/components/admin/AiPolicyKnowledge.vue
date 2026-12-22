@@ -137,9 +137,8 @@ type Source=Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>;
 const emit=defineEmits<{close:[];policy:[id:number];sources:[];extract:[source:Source];proposal:[id:number,version:number,revision:number,index:number,source:Source]}>();
 const api=useApi();
 const notify=useNotify();
-const {hasPermission,loadPermissions}=usePermissions();
+const {hasPermission,loadPermissions,canManagePolicySettings:manage}=usePermissions();
 const publish=computed(()=>hasPermission('ai:policy') && hasPermission('ai:policy-publish'));
-const manage=computed(()=>publish.value && hasPermission('ai:manage'));
 const endpoint='/admin/ai-writing/knowledge';
 const view=ref('');
 const page=ref(1);
@@ -229,7 +228,7 @@ function resolve(item:Research){
 }
 function maintenance(item:PolicyCard){
   const {version,revision,paused}=item;
-  const prompt=paused?'恢复后按「网站设置 → AI 政策监测」中的设置排队核验。确认恢复自动维护？':'暂停后系统不会自动核验和更新该政策。已核依据到期后将无法自动引用。确认暂停？';
+  const prompt=paused?'恢复后按「系统设置 → AI 政策监测」中的设置排队核验。确认恢复自动维护？':'暂停后系统不会自动核验和更新该政策。已核依据到期后将无法自动引用。确认暂停？';
   return post('/'+item.policy_id+'/maintenance',{version,revision,paused:!paused},'《'+item.title+'》v'+version+' · '+prompt);
 }
 onMounted(()=>refresh());
