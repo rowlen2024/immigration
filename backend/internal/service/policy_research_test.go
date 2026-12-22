@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -11,35 +10,6 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 )
-
-func TestPolicyResearchExcerpt(t *testing.T) {
-	scope := examplePolicy().Scope
-	if policyModelExcerpt("第 111 页", "11", scope) != "" {
-		t.Fatal("重叠定位词不能确定章节")
-	}
-	if policyModelExcerpt("联络 contact@example.org\n网站导航", "", scope) != "" {
-		t.Fatal("无关段落不能作为默认候选")
-	}
-	for _, raw := range []string{
-		"第一章 申请条件\n第二章 申请条件",
-		"申请条件和申请条件分别列示",
-		strings.Repeat("说明文字", sourceCharacters) + "\n申请条件与申请条件",
-		"官方联络 contact@example.org 申请条件\n申请条件",
-		"申请  条件\n申请\t条件",
-	} {
-		anchor := "申请条件"
-		if strings.Contains(raw, "\t") {
-			anchor = "申请 条件"
-		}
-		if policyModelExcerpt(raw, anchor, scope) != "" {
-			t.Fatal("重复定位词不能确定章节")
-		}
-	}
-	material := policyModelExcerpt("联络 contact@example.org\n申请\t条件\n申请人须提交材料。", "申请 条件", scope)
-	if !strings.Contains(material, "提交材料") || strings.Contains(material, "@") {
-		t.Fatal("无法安全定位表格正文")
-	}
-}
 
 func TestPolicyResearchCannotUseOnlyTitle(t *testing.T) {
 	t.Setenv("AI_POLICY_SOURCE_URLS", testPolicyURL)

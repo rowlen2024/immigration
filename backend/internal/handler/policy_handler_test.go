@@ -8,7 +8,8 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func TestPolicyActionAndScenePermissions(t *testing.T) {
+// TestPolicyActionPermissions 检查政策操作所需的审核和发布权限。
+func TestPolicyActionPermissions(t *testing.T) {
 	h := &Handler{}
 	for _, tc := range []struct {
 		action      string
@@ -17,15 +18,13 @@ func TestPolicyActionAndScenePermissions(t *testing.T) {
 		body        string
 		code        int
 	}{
-		{"page", h.PolicyMatches, []string{"ai:seo", "projects:write"}, `{"scene":"seo-page","text":"文案"}`, 403},
-		{"news", h.PolicyMatches, []string{"ai:seo", "projects:write"}, `{"scene":"seo-news","text":"文案"}`, 403},
-		{"body", h.PolicyMatches, []string{"ai:seo", "pages:write"}, `{"scene":"body","text":"文案"}`, 403},
-		{"category", h.PolicyMatches, []string{"ai:seo", "pages:write"}, `{"scene":"seo-category","text":"文案"}`, 403},
 		{"return", h.EditPolicy("review"), []string{"ai:policy"}, `{"draft_revision":1,"base_version":1,"action":"return"}`, 403},
 		{"publish via review", h.EditPolicy("review"), []string{"ai:policy"}, `{"draft_revision":1,"base_version":1,"action":"publish"}`, 400},
 		{"rollback via save", h.EditPolicy("draft"), []string{"ai:policy"}, `{"draft_revision":1,"base_version":1,"action":"rollback"}`, 400},
-		{"unknown scope", h.PolicyMatches, []string{"ai:seo", "pages:write"}, `{"scene":"seo-page","text":"文案","policy_id":1}`, 400},
 		{"duplicate source", h.CreatePolicy, []string{"ai:policy"}, `{"policy_key":"hk","draft":{"sources":[{"url":"a","url":"b"}]}}`, 400},
+		{"缺少复核版本", h.ConfirmPageSEOReview, nil, `{}`, 400},
+		{"空复核版本", h.ConfirmPageSEOReview, nil, `{"base_revision":""}`, 400},
+		{"复核夹带更新内容", h.ConfirmPageSEOReview, nil, `{"base_revision":"old","meta_title":"改稿"}`, 400},
 	} {
 		t.Run(tc.action, func(t *testing.T) {
 			w := httptest.NewRecorder()

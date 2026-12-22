@@ -42,6 +42,8 @@ async function open(permissions = perms, width = 1370) {
   const test = { p, permissions, pages: structuredClone(pages), category: { ...cat }, requests: [], calls: [], delay: 0, status: 200 }
   // 只记录页面和类目编辑器实际发出的更新请求。
   test.writes = []
+  // 人工复核通过单独的交接版本提交，不应写入编辑表单。
+  test.confirmations = []
   await p.route('**/*', async route => {
     const req = route.request()
     const { origin, pathname, searchParams } = new URL(req.url())
@@ -51,7 +53,20 @@ async function open(permissions = perms, width = 1370) {
     test.requests.push(api)
     const ok = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
     if (req.method() === 'GET') {
-      if (api === 'admin/ai-writing/reviews') return ok({ items: [{ page_id: 1, title: pages[0].title, status: 'revise', reason: '依据已变化', suggestion: '按新公告更新文章中的材料清单' }], total: 1 })
+      if (api === 'admin/ai-writing/reviews') {
+        // 仅在人工复核场景替换默认的政策修订记录。
+        const items = test.reviews ?? [{
+          page_id: 1,
+          title: pages[0].title,
+          status: 'revise',
+          reason: '依据已变化',
+          suggestion: '按新公告更新文章中的材料清单',
+        }]
+        return ok({
+          items,
+          total: items.length,
+        })
+      }
       if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: test.revision ?? 'base', updated_at: pages[0].updated_at })
       if (api === 'admin/me/permissions') return ok({ permissions: test.permissions })
       if (api === 'site-config') return ok({ site_name: '演示站点', seo_description: '站点描述', canonical_base: 'https://example.org' })
@@ -61,6 +76,11 @@ async function open(permissions = perms, width = 1370) {
         seo_title: '网站标题',
       })
       if (api === 'project-categories') return ok([{ id: 5, slug: 'start', project_count: 1 }])
+      if (api === 'project-categories/start') return ok({
+        id: 5,
+        slug: 'start',
+        projects: [{ id: 1 }],
+      })
       if (api === 'admin/projects/regions') return ok([])
       if (['admin/projects', 'admin/pages', 'admin/project-categories'].includes(api)) {
         // 工作台出发前也会重读同一接口，只在编辑器首批列表返回时模拟交接超时。
@@ -79,6 +99,22 @@ async function open(permissions = perms, width = 1370) {
         body: req.postDataJSON(),
       })
       return ok(test.writes.at(-1).body)
+    }
+    if (req.method() === 'POST' && api === 'admin/ai-writing/reviews/1/confirm-seo') {
+      test.confirmations.push(req.postDataJSON())
+      if (test.status === 409) {
+        test.reviews[0].seo_review.base_revision = 'revision-2'
+        test.reviews[0].seo_review.title = '最新 SEO 标题'
+        return route.fulfill({
+          status: 409,
+          json: {
+            code: 409,
+            message: '版本已变更，请重新加载并核对修改',
+          },
+        })
+      }
+      test.reviews = []
+      return ok(null)
     }
     if (api === 'admin/ai-writing/tasks') {
       const input = req.postDataJSON()
@@ -204,7 +240,7 @@ async function workflow() {
 
 // 普通页在导航交接、手工填入及保存三个节点分别检查时限、权限和材料。
 async function pageHandoff() {
-  for (const scenario of ['过期', '撤权', '原文变化', '正常保存']) {
+  for (const scenario of ['过期', '撤权', '失去页面权限', '原文变化', '正常保存']) {
     // 每轮独立打开工作台，避免复用前一轮的权限和交接状态。
     const t = await open(['pages:read', 'pages:write', 'ai:seo'])
     // 当前浏览器页和按钮定位器。
@@ -230,12 +266,51 @@ async function pageHandoff() {
       await button('撤销填入').waitFor()
       assert.equal(t.writes.length, 0)
       // 填入后才改变模拟服务端状态，确保保存前会再次复核。
-      if (scenario === '撤权') t.permissions = ['pages:read', 'pages:write']
+      if (scenario === '撤权') {
+        await p.locator('.el-drawer .el-form-item').filter({ hasText: /^标题/ }).locator('input').first().fill('手写未保存标题')
+        await p.locator('.seo-editor input').fill('手工修改 SEO 标题')
+        t.permissions = ['pages:read', 'pages:write']
+      }
       if (scenario === '原文变化') t.pages[1].content = '<p>其他人刚修改了原文。</p>'
+      if (scenario === '失去页面权限') t.permissions = ['ai:seo']
       await button('保存').click()
       if (scenario === '撤权') {
         await p.getByText(/权限已变化，工作台建议已停用/).waitFor()
+        await p.getByRole('dialog', { name: '编辑页面' }).waitFor()
+        assert.equal(await button('填入建议').count(), 0)
+        assert.equal(await button('仅优化 SEO').count(), 0)
+        await button('保存').click()
+        await p.getByText('请先撤除已停用的建议，再按手工稿保存。').waitFor()
+        assert.equal(t.writes.length, 0)
+        // 转移焦点后关闭抽屉或直接离开页面，都应询问未保存的修改。
+        assert.equal(await p.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), false)
+        await p.keyboard.press('Escape')
+        await p.getByText(/确定离开并丢弃本次修改/).waitFor()
+        await p.locator('.el-message-box').getByRole('button', { name: '取消' }).click()
+        await button('撤除建议，保留手改').click()
+        assert.equal(await p.locator('.seo-editor input').inputValue(), '手工修改 SEO 标题')
+        assert.equal(await p.locator('.seo-editor textarea').inputValue(), pages[1].meta_description)
+        assert.equal(t.writes.length, 0)
+        await button('保存').click()
+        await p.getByText('更新成功').waitFor()
+        assert.equal(t.writes.length, 1)
+        assert.equal(t.writes[0].body.title, '手写未保存标题')
+        assert.equal(t.writes[0].body.meta_title, '手工修改 SEO 标题')
+        assert.equal(t.writes[0].body.meta_description, pages[1].meta_description)
+        assert.ok(!Object.hasOwn(t.writes[0].body, 'ai_adoption'))
+        // 恢复 AI 权限后返回工作台，不得复用已撤销的旧建议。
+        t.permissions = ['pages:read', 'pages:write', 'ai:seo']
+        await Promise.all([
+          p.waitForResponse(r => r.url().endsWith('/admin/me/permissions')),
+          button('返回 SEO 工作台').click(),
+        ])
+        await button('开始检查').click()
+        await p.getByText('选择本页可生成项').waitFor()
+        assert.equal(await button('继续当前批次').count(), 0)
+        assert.equal(await button('重新核对').count(), 0)
+      } else if (scenario === '失去页面权限') {
         await p.getByRole('dialog', { name: '编辑页面' }).waitFor({ state: 'hidden' })
+        assert.equal(t.writes.length, 0)
       } else if (scenario === '原文变化') {
         await p.getByText(/原记录或权限无法核实，请返回工作台重新检查后再保存/).waitFor()
       } else {
@@ -243,14 +318,14 @@ async function pageHandoff() {
         assertManualPageSave(t, pages[1])
       }
     }
-    if (scenario !== '正常保存') assert.equal(t.writes.length, 0)
+    if (scenario === '过期' || scenario === '原文变化') assert.equal(t.writes.length, 0)
     await p.close()
   }
-  console.log('普通页交接过期、填入后撤权或原文变化拒绝保存、手工保存不改正文且不带凭证通过')
+  console.log('普通页交接过期、失权保留手改并阻止静默保存、离开确认、原文变化拒绝保存通过')
 }
 
-// 类目成功保存只改两项 SEO 字段，原介绍发生变化时拒绝填入。
-async function categoryHandoff(changed) {
+// 类目成功保存只改两项 SEO 字段，原介绍发生变化时拒绝填入，失去 AI 权限后保留手工内容。
+async function categoryHandoff(scenario) {
   const t = await open(['projects:read', 'projects:write', 'ai:seo'])
   const { p, button } = t
   await p.getByText('选择本页可生成项').click()
@@ -262,12 +337,29 @@ async function categoryHandoff(changed) {
   await button('填入建议').waitFor()
   assert.equal(t.calls[0].scene, 'seo-category')
   assert.deepEqual(Object.keys(t.calls[0].seo).sort(), ['description', 'excerpt', 'partial', 'title'])
-  if (changed) t.category.intro = '之后更新的介绍'
+  if (scenario === '原文变化') t.category.intro = '之后更新的介绍'
   await button('填入建议').click()
-  if (changed) {
+  if (scenario === '原文变化') {
     await p.getByText(/原记录或权限无法核实/).waitFor()
     assert.equal(await button('撤销填入').count(), 0)
     assert.equal(t.writes.length, 0)
+  } else if (scenario === '撤权') {
+    await button('撤销填入').waitFor()
+    await p.locator('.seo-editor textarea').fill('人工描述')
+    t.permissions = ['projects:read', 'projects:write']
+    await button('保存').click()
+    await p.getByText(/权限已变化，工作台建议已停用/).waitFor()
+    await p.getByRole('dialog', { name: '编辑类目' }).waitFor()
+    assert.equal(t.writes.length, 0)
+    await button('撤除建议，保留手改').click()
+    assert.equal(await p.locator('.seo-editor input').inputValue(), cat.seo_title)
+    assert.equal(await p.locator('.seo-editor textarea').inputValue(), '人工描述')
+    await button('保存').click()
+    await p.getByText('类目已保存').waitFor()
+    assert.equal(t.writes.length, 1)
+    assert.equal(t.writes[0].body.seo_title, cat.seo_title)
+    assert.equal(t.writes[0].body.seo_description, '人工描述')
+    assert.equal(t.writes[0].body.intro, cat.intro)
   } else {
     await button('撤销填入').waitFor()
     assert.equal(t.writes.length, 0)
@@ -286,7 +378,58 @@ async function categoryHandoff(changed) {
     })
   }
   await p.close()
-  console.log(changed ? '类目拒绝填入过期建议通过' : '类目只改 SEO 字段、保留介绍且不提交项目关联通过')
+  console.log('类目工作台交接、手工字段及保存范围检查通过', scenario)
+}
+
+// 人工复核只允许页面写入人显式发起，冲突后必须重新确认服务端返回的最新底稿。
+async function manualSEOReview() {
+  for (const writable of [false, true]) {
+    // 阅读和 AI 复核权限始终有效，单独改变页面写权限。
+    const t = await open(['pages:read', 'ai:seo', 'ai:body', ...(writable ? ['pages:write'] : [])])
+    const { p, button, tab } = t
+    t.reviews = [{
+      page_id: 1,
+      title: pages[0].title,
+      status: 'review',
+      reason: '仅 SEO 待核。',
+      seo_review: {
+        base_revision: 'revision-1',
+        title: '人工核对标题',
+        description: '人工核对描述',
+      },
+    }]
+    // 即使工作台仍保留待生成批次，人工复核也应可以独立完成。
+    if (writable) {
+      await p.locator('.audit-row').first().locator('.el-checkbox').click()
+      await button('预览发送材料').click()
+      await button('确认生成 1 条').waitFor()
+    }
+    await tab('待复查文章')
+    await p.getByText('SEO 标题：人工核对标题').waitFor()
+    await p.getByText('SEO 描述：人工核对描述').waitFor()
+    if (writable) {
+      await button('确认 SEO 已复核').click()
+      await p.locator('.el-message-box').getByRole('button', { name: '取消' }).click()
+      assert.equal(t.confirmations.length, 0)
+      t.status = 409
+      await button('确认 SEO 已复核').click()
+      await p.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+      await p.getByText(/版本已变更，请重新加载并核对修改/).waitFor()
+      await p.getByText('SEO 标题：最新 SEO 标题').waitFor()
+      assert.deepEqual(t.confirmations, [{ base_revision: 'revision-1' }])
+      t.status = 200
+      await button('确认 SEO 已复核').click()
+      await p.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+      await p.getByText('已记录 SEO 人工复核结果。').waitFor()
+      await p.getByText('本次筛选没有待复查记录。').waitFor()
+      assert.deepEqual(t.confirmations, [{ base_revision: 'revision-1' }, { base_revision: 'revision-2' }])
+    } else {
+      assert.equal(await button('确认 SEO 已复核').count(), 0)
+    }
+    assert.equal(t.writes.length + t.calls.length, 0)
+    await p.close()
+  }
+  console.log('仅 SEO 人工复核权限、取消、冲突后重新确认且不改稿不调用模型通过')
 }
 
 async function writingBatch() {
@@ -294,6 +437,7 @@ async function writingBatch() {
   const {p, tab, button} = t
   await tab('待复查文章')
   await p.getByText('依据已变化').waitFor()
+  assert.equal(await button('确认 SEO 已复核').count(), 0)
   await p.getByText('按新公告更新文章中的材料清单').waitFor()
   await p.locator('.reviews article .el-checkbox').first().click()
   await button('预览全文优化（1）').click()
@@ -368,8 +512,10 @@ try {
   await homePermissions()
   await workflow()
   await pageHandoff()
-  await categoryHandoff(true)
-  await categoryHandoff(false)
+  await categoryHandoff('原文变化')
+  await categoryHandoff('撤权')
+  await categoryHandoff('正常保存')
+  await manualSEOReview()
   await writingBatch()
   await staleRevision()
   await testWritingOpportunities(open)

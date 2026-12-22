@@ -1,12 +1,14 @@
 package service
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/homepage"
@@ -15,8 +17,6 @@ import (
 
 // homeVersionReader 限定首页和网站设置刷新时需要的版本查询。
 type homeVersionReader interface {
-	// versionQuery 提供首页七个持久化区块的版本查询。
-	versionQuery
 	// SiteConfigVersion 读取独立网站设置的公开版本。
 	SiteConfigVersion() (repository.PublicVersion, error)
 	// PublishedProjectsVersion 读取轮播和精选项目依赖的已发布项目版本。
@@ -63,76 +63,55 @@ func (s *HomeConfigService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	reg.Register("public:home", s.publicHomeVersion)
 }
 
+// publicHomeVersion 从同一批区块读取内容摘要和精选引用，避免同秒覆盖或关联查询失败造成漏刷。
 func (s *HomeConfigService) publicHomeVersion(string) (repository.PublicVersion, error) {
-	versions := make([]repository.PublicVersion, 0, 4)
-	homeCfgVersion, err := tableVersion(
-		s.versionRepo,
-		"home_configs",
-		"config_key IN ?",
-		homepage.Keys(),
-	)
+	data, rows, err := s.readHomeSections()
 	if err != nil {
 		return repository.PublicVersion{}, err
 	}
-	versions = append(versions, homeCfgVersion)
+	return s.homeSnapshotVersion(data, rows)
+}
+
+// homeSnapshotVersion 使用实际展示的区块快照，在加载关联内容前获取依赖版本。
+// 关联内容在两次查询间变更时，浏览器会再次刷新，不会把旧内容记成新版本。
+func (s *HomeConfigService) homeSnapshotVersion(data *HomeConfigData, rows []model.HomeConfig) (repository.PublicVersion, error) {
+	home := repository.PublicVersion{
+		Count: int64(len(rows)),
+	}
+	hash := sha256.New()
+	for _, row := range rows {
+		// 仓储按键名排序，零字节不会出现在合法的 JSON 文本或区块键中。
+		hash.Write([]byte(row.ConfigKey))
+		hash.Write([]byte{0})
+		hash.Write(row.ConfigValue)
+		hash.Write([]byte{0})
+		if row.UpdatedAt.After(home.UpdatedAt) {
+			home.UpdatedAt = row.UpdatedAt
+		}
+	}
+	home.Digest = hex.EncodeToString(hash.Sum(nil))
 
 	// 轮播按 slug 关联，精选项目、案例和评价按 ID 关联。上架或下架均应重新取数。
 	projects, err := s.versionRepo.PublishedProjectsVersion()
 	if err != nil {
 		return repository.PublicVersion{}, err
 	}
-	versions = append(versions, projects)
-	if ids := s.featuredCaseIDs(); len(ids) > 0 {
-		v, err := s.versionRepo.FeaturedCasesVersion(ids)
+	versions := []repository.PublicVersion{home, projects}
+	if section := data.CaseShowcase; section != nil && len(section.FeaturedCaseIDs) > 0 {
+		v, err := s.versionRepo.FeaturedCasesVersion(section.FeaturedCaseIDs)
 		if err != nil {
 			return repository.PublicVersion{}, err
 		}
 		versions = append(versions, v)
 	}
-	if ids := s.featuredTestimonialIDs(); len(ids) > 0 {
-		v, err := s.versionRepo.FeaturedTestimonialsVersion(ids)
+	if section := data.TestimonialShowcase; section != nil && len(section.FeaturedTestimonialIDs) > 0 {
+		v, err := s.versionRepo.FeaturedTestimonialsVersion(section.FeaturedTestimonialIDs)
 		if err != nil {
 			return repository.PublicVersion{}, err
 		}
 		versions = append(versions, v)
 	}
 	return repository.MergePublicVersions(versions...), nil
-}
-
-func (s *HomeConfigService) featuredProjectIDs() []uint64 {
-	cfg, err := s.repo.FindByKey("project_showcase")
-	if err != nil {
-		return nil
-	}
-	var data ProjectShowcaseConfig
-	if json.Unmarshal(cfg.ConfigValue, &data) != nil {
-		return nil
-	}
-	return data.FeaturedProjectIDs
-}
-
-func (s *HomeConfigService) featuredCaseIDs() []uint64 {
-	cfg, err := s.repo.FindByKey("case_showcase")
-	if err != nil {
-		return nil
-	}
-	var data CaseShowcaseConfig
-	if json.Unmarshal(cfg.ConfigValue, &data) != nil {
-		return nil
-	}
-	return data.FeaturedCaseIDs
-}
-
-func (s *HomeConfigService) featuredTestimonialIDs() []uint64 {
-	cfg, err := s.repo.FindByKey("testimonial_showcase")
-	if err != nil {
-		return nil
-	}
-	var data TestimonialShowcaseConfig
-	if json.Unmarshal(cfg.ConfigValue, &data) != nil {
-		return nil
-	}
-	return data.FeaturedTestimonialIDs
 }
 
 // HeroSlide 沿用首页轮播项定义。
@@ -206,6 +185,8 @@ type TestimonialShowcaseConfig struct {
 
 // HomeConfigData holds the parsed homepage configuration data.
 type HomeConfigData struct {
+	// Version 对应本次官网读取的公开版本，只通过响应头传递。
+	Version             string                     `json:"-"`
 	HeroSlides          []HeroSlide                `json:"hero_slides"`
 	AdvantageItems      []AdvantageItem            `json:"advantage_items"`
 	AdvantageSection    *AdvantageSectionConfig    `json:"advantage_section"`
@@ -225,14 +206,77 @@ func (s *HomeConfigService) GetAdmin() (*HomeConfigData, error) {
 	return s.get(false)
 }
 
-// get 解析首页配置，并按配置顺序填充已选内容。
-func (s *HomeConfigService) get(public bool) (*HomeConfigData, error) {
+// readHomeSections 只允许尚未保存的区块缺失，读取或解析失败时不提供可回写的部分配置。
+func (s *HomeConfigService) readHomeSections() (*HomeConfigData, []model.HomeConfig, error) {
+	rows, err := s.repo.FindHomeSections(homepage.Keys())
+	if err != nil {
+		return nil, nil, fmt.Errorf("读取首页区块失败: %w", err)
+	}
 	data := &HomeConfigData{}
-
-	if heroCfg, err := s.repo.FindByKey("hero_slides"); err == nil {
-		if err := json.Unmarshal(heroCfg.ConfigValue, &data.HeroSlides); err != nil {
-			logging.Logger.Warn("home_config: failed to unmarshal hero_slides", "error", err)
+	for _, row := range rows {
+		if err := data.decodeSection(row); err != nil {
+			return nil, nil, fmt.Errorf("解析首页区块 %s 失败: %w", row.ConfigKey, err)
 		}
+	}
+	return data, rows, nil
+}
+
+// decodeSection 在持久化读取边界还原区块，防止损坏的列表变成可提交的空值或被当作失效引用清除。
+func (data *HomeConfigData) decodeSection(row model.HomeConfig) error {
+	var err error
+	switch row.ConfigKey {
+	case "hero_slides":
+		data.HeroSlides, err = homepage.DecodeItems[HeroSlide](row.ConfigValue)
+	case "hero_trust":
+		data.TrustItems, err = homepage.DecodeItems[TrustItem](row.ConfigValue)
+	case "advantage_items":
+		data.AdvantageItems, err = homepage.DecodeItems[AdvantageItem](row.ConfigValue)
+	case "advantage_section":
+		data.AdvantageSection, err = homepage.DecodeAdvantageSection(row.ConfigValue)
+	case "project_showcase":
+		section := &ProjectShowcaseConfig{}
+		if err := json.Unmarshal(row.ConfigValue, section); err != nil {
+			return err
+		}
+		data.ProjectShowcase = section
+		return homepage.ValidateFeaturedIDs(section.FeaturedProjectIDs)
+	case "case_showcase":
+		// 早期案例和评价允许只存区块标题或空对象。缺失的选择按空数组回显，显式 null 仍属于坏数据。
+		section := &CaseShowcaseConfig{
+			FeaturedCaseIDs: []uint64{},
+		}
+		if err := json.Unmarshal(row.ConfigValue, &section); err != nil || section == nil {
+			return homepage.ErrInvalidHomeSection
+		}
+		data.CaseShowcase = section
+		return homepage.ValidateFeaturedIDs(section.FeaturedCaseIDs)
+	case "testimonial_showcase":
+		section := &TestimonialShowcaseConfig{
+			FeaturedTestimonialIDs: []uint64{},
+		}
+		if err := json.Unmarshal(row.ConfigValue, &section); err != nil || section == nil {
+			return homepage.ErrInvalidHomeSection
+		}
+		data.TestimonialShowcase = section
+		return homepage.ValidateFeaturedIDs(section.FeaturedTestimonialIDs)
+	default:
+		return homepage.ErrInvalidHomeSection
+	}
+	return err
+}
+
+// get 按配置顺序填充已选内容。
+func (s *HomeConfigService) get(public bool) (*HomeConfigData, error) {
+	data, rows, err := s.readHomeSections()
+	if err != nil {
+		return nil, err
+	}
+	if public {
+		version, err := s.homeSnapshotVersion(data, rows)
+		if err != nil {
+			return nil, err
+		}
+		data.Version = version.String()
 	}
 	if public && len(data.HeroSlides) > 0 {
 		slugs := make([]string, 0, len(data.HeroSlides))
@@ -256,76 +300,58 @@ func (s *HomeConfigService) get(public bool) (*HomeConfigData, error) {
 	for i := range data.HeroSlides {
 		data.HeroSlides[i].ImageVariants = ResolveImageVariants(data.HeroSlides[i].Image, UploadContextHomepageSlide)
 	}
-	if advCfg, err := s.repo.FindByKey("advantage_items"); err == nil {
-		if err := json.Unmarshal(advCfg.ConfigValue, &data.AdvantageItems); err != nil {
-			logging.Logger.Warn("home_config: failed to unmarshal advantage_items", "error", err)
+	if section := data.AdvantageSection; section != nil {
+		section.ImageVariants = ResolveImageVariants(section.Image, UploadContextGeneral)
+	}
+	// 回显依赖全部成功后再修复失效引用。公开过滤永远不写回后台配置。
+	cleaned := make(map[string][]uint64)
+	if section := data.ProjectShowcase; section != nil {
+		count := len(section.FeaturedProjectIDs)
+		if err := s.loadFeaturedProjects(section, public); err != nil {
+			return nil, err
+		}
+		if !public && len(section.FeaturedProjectIDs) < count {
+			cleaned["project_showcase"] = section.FeaturedProjectIDs
 		}
 	}
-	if advSecCfg, err := s.repo.FindByKey("advantage_section"); err == nil {
-		var asc AdvantageSectionConfig
-		if err := json.Unmarshal(advSecCfg.ConfigValue, &asc); err == nil {
-			asc.ImageVariants = ResolveImageVariants(asc.Image, UploadContextGeneral)
-			data.AdvantageSection = &asc
+	if section := data.CaseShowcase; section != nil {
+		count := len(section.FeaturedCaseIDs)
+		if err := s.loadFeaturedCases(section, public); err != nil {
+			return nil, err
+		}
+		if !public && len(section.FeaturedCaseIDs) < count {
+			cleaned["case_showcase"] = section.FeaturedCaseIDs
 		}
 	}
-	if projCfg, err := s.repo.FindByKey("project_showcase"); err == nil {
-		var psc ProjectShowcaseConfig
-		if err := json.Unmarshal(projCfg.ConfigValue, &psc); err == nil {
-			s.loadFeaturedProjects(&psc, public)
-			data.ProjectShowcase = &psc
-		} else {
-			logging.Logger.Warn("home_config: failed to unmarshal project_showcase", "error", err)
+	if section := data.TestimonialShowcase; section != nil {
+		count := len(section.FeaturedTestimonialIDs)
+		if err := s.loadFeaturedTestimonials(section, public); err != nil {
+			return nil, err
 		}
-	} else {
-		logging.Logger.Warn("home_config: project_showcase config not found", "error", err)
+		if !public && len(section.FeaturedTestimonialIDs) < count {
+			cleaned["testimonial_showcase"] = section.FeaturedTestimonialIDs
+		}
 	}
-	if caseCfg, err := s.repo.FindByKey("case_showcase"); err == nil {
-		var csc CaseShowcaseConfig
-		if err := json.Unmarshal(caseCfg.ConfigValue, &csc); err == nil {
-			s.loadFeaturedCases(&csc, public)
-			data.CaseShowcase = &csc
-		} else {
-			logging.Logger.Warn("home_config: failed to unmarshal case_showcase", "error", err)
-		}
-	} else {
-		logging.Logger.Warn("home_config: case_showcase config not found", "error", err)
-	}
-	if testimonialCfg, err := s.repo.FindByKey("testimonial_showcase"); err == nil {
-		var tsc TestimonialShowcaseConfig
-		if err := json.Unmarshal(testimonialCfg.ConfigValue, &tsc); err == nil {
-			if err := s.loadFeaturedTestimonials(&tsc, public); err != nil {
-				return nil, err
-			}
-			data.TestimonialShowcase = &tsc
-		} else {
-			logging.Logger.Warn("home_config: failed to unmarshal testimonial_showcase", "error", err)
-		}
-	} else {
-		logging.Logger.Warn("home_config: testimonial_showcase config not found", "error", err)
-	}
-	if trustCfg, err := s.repo.FindByKey("hero_trust"); err == nil {
-		if err := json.Unmarshal(trustCfg.ConfigValue, &data.TrustItems); err != nil {
-			logging.Logger.Warn("home_config: failed to unmarshal hero_trust", "error", err)
-		}
+	if err := s.repairFeaturedIDs(rows, cleaned); err != nil {
+		return nil, err
 	}
 
 	return data, nil
 }
 
-func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig, public bool) {
+// loadFeaturedProjects 仅从实时查询生成项目明细，读取失败时不签发部分内容对应的版本。
+func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig, public bool) error {
 	ids := psc.FeaturedProjectIDs
+	psc.FeaturedProjects = nil
 	if public {
-		// 不使用历史配置中内嵌的明细，所有公开数据均从实时记录重新生成。
-		psc.FeaturedProjects = nil
 		psc.FeaturedProjectIDs = []uint64{}
 	}
-	if len(ids) == 0 || s.projectRepo == nil {
-		return
+	if len(ids) == 0 {
+		return nil
 	}
 	projects, err := s.projectRepo.FindFeaturedByIDs(ids)
 	if err != nil {
-		logging.Logger.Warn("home_config: failed to load featured projects", "error", err)
-		return
+		return fmt.Errorf("读取首页精选项目失败: %w", err)
 	}
 	projectByID := make(map[uint64]model.Project, len(projects))
 	for _, project := range projects {
@@ -334,16 +360,11 @@ func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig, pub
 
 	visibleIDs := make([]uint64, 0, len(projects))
 	items := make([]FeaturedProject, 0, len(projects))
-	seen := make(map[uint64]struct{}, len(projects))
 	for _, id := range ids {
 		p, ok := projectByID[id]
 		if !ok || (public && !projectVisible(&p)) {
 			continue
 		}
-		if _, ok := seen[id]; ok {
-			continue
-		}
-		seen[id] = struct{}{}
 		visibleIDs = append(visibleIDs, id)
 		items = append(items, FeaturedProject{
 			Name:               p.Name,
@@ -354,29 +375,24 @@ func (s *HomeConfigService) loadFeaturedProjects(psc *ProjectShowcaseConfig, pub
 			OverviewText:       p.OverviewText,
 		})
 	}
-	// 仅后台可以自动修复失效引用。公开过滤结果不能覆盖下架项目的配置。
-	if !public && len(visibleIDs) != len(ids) {
-		logging.Logger.Warn("home_config: detected stale featured project refs, auto-healing",
-			"before", len(ids), "after", len(visibleIDs))
-		_ = s.persistFromJSONArray("project_showcase", "featured_project_ids", visibleIDs)
-	}
 	psc.FeaturedProjectIDs = visibleIDs
 	psc.FeaturedProjects = items
+	return nil
 }
 
-func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig, public bool) {
+// loadFeaturedCases 仅从实时查询生成案例明细，读取失败时不签发部分内容对应的版本。
+func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig, public bool) error {
 	ids := csc.FeaturedCaseIDs
+	csc.FeaturedCases = nil
 	if public {
-		csc.FeaturedCases = nil
 		csc.FeaturedCaseIDs = []uint64{}
 	}
-	if len(ids) == 0 || s.caseRepo == nil {
-		return
+	if len(ids) == 0 {
+		return nil
 	}
 	cases, err := s.caseRepo.FindByIDs(ids, public)
 	if err != nil {
-		logging.Logger.Warn("home_config: failed to load featured cases", "error", err)
-		return
+		return fmt.Errorf("读取首页精选案例失败: %w", err)
 	}
 	// Self-healing: remove stale IDs (soft-deleted or hard-deleted records not returned by GORM)
 	if !public && len(cases) < len(ids) {
@@ -390,10 +406,7 @@ func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig, public bo
 				cleanIDs = append(cleanIDs, id)
 			}
 		}
-		logging.Logger.Warn("home_config: detected stale featured case refs, auto-healing",
-			"before", len(csc.FeaturedCaseIDs), "after", len(cleanIDs))
 		csc.FeaturedCaseIDs = cleanIDs
-		_ = s.persistFromJSONArray("case_showcase", "featured_case_ids", cleanIDs)
 	}
 	if public {
 		cases = slices.DeleteFunc(cases, func(c model.Case) bool {
@@ -432,13 +445,12 @@ func (s *HomeConfigService) loadFeaturedCases(csc *CaseShowcaseConfig, public bo
 			csc.FeaturedCaseIDs = append(csc.FeaturedCaseIDs, item.ID)
 		}
 	}
+	return nil
 }
 
 // loadFeaturedTestimonials 按配置顺序加载评价，并批量补齐当前关联项目的名称。
 func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseConfig, public bool) error {
-	if public {
-		tsc.FeaturedTestimonials = nil
-	}
+	tsc.FeaturedTestimonials = nil
 	if len(tsc.FeaturedTestimonialIDs) == 0 {
 		return nil
 	}
@@ -478,10 +490,7 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 				cleanIDs = append(cleanIDs, id)
 			}
 		}
-		logging.Logger.Warn("home_config: detected stale featured testimonial refs, auto-healing",
-			"before", len(tsc.FeaturedTestimonialIDs), "after", len(cleanIDs))
 		tsc.FeaturedTestimonialIDs = cleanIDs
-		_ = s.persistFromJSONArray("testimonial_showcase", "featured_testimonial_ids", cleanIDs)
 	}
 	if public {
 		testimonials = slices.DeleteFunc(testimonials, func(t model.Testimonial) bool {
@@ -528,125 +537,57 @@ func (s *HomeConfigService) loadFeaturedTestimonials(tsc *TestimonialShowcaseCon
 	return nil
 }
 
-// removeFromJSONArray removes a uint64 value from a JSON array field within a home_config row.
-func (s *HomeConfigService) removeFromJSONArray(configKey, fieldName string, targetID uint64) error {
-	cfg, err := s.repo.FindByKey(configKey)
+// deletedFeaturedRefs 描述同一次删除涉及的精选对象，案例和评价也可单独删除。
+type deletedFeaturedRefs struct {
+	// projectID 为被删除项目的标识，单独删除案例或评价时为零。
+	projectID uint64
+	// caseIDs 为本次删除的全部案例标识。
+	caseIDs []uint64
+	// testimonialIDs 为本次删除的全部评价标识。
+	testimonialIDs []uint64
+}
+
+// cleanupFeaturedRefs 一次读取受影响区块，整批按原快照清理。读取、解析或并发冲突均交由删除入口处理。
+func (s *HomeConfigService) cleanupFeaturedRefs(deleted deletedFeaturedRefs) error {
+	keys := make([]string, 0, 3)
+	if deleted.projectID != 0 {
+		keys = append(keys, "project_showcase")
+	}
+	if len(deleted.caseIDs) > 0 {
+		keys = append(keys, "case_showcase")
+	}
+	if len(deleted.testimonialIDs) > 0 {
+		keys = append(keys, "testimonial_showcase")
+	}
+	rows, err := s.repo.FindHomeSections(keys)
 	if err != nil {
-		return nil // row doesn't exist, nothing to clean
+		return err
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(cfg.ConfigValue, &m); err != nil {
-		return fmt.Errorf("home_config: failed to unmarshal %s: %w", configKey, err)
-	}
-	rawIDs, ok := m[fieldName]
-	if !ok {
-		return nil
-	}
-	var ids []uint64
-	if err := json.Unmarshal(rawIDs, &ids); err != nil {
-		return fmt.Errorf("home_config: failed to unmarshal %s.%s: %w", configKey, fieldName, err)
-	}
-	newIDs := make([]uint64, 0, len(ids))
-	for _, id := range ids {
-		if id != targetID {
-			newIDs = append(newIDs, id)
+	cleaned := make(map[string][]uint64)
+	for _, row := range rows {
+		var data HomeConfigData
+		if err := data.decodeSection(row); err != nil {
+			return fmt.Errorf("解析首页区块 %s 失败: %w", row.ConfigKey, err)
+		}
+		var current, removed []uint64
+		switch row.ConfigKey {
+		case "project_showcase":
+			current, removed = data.ProjectShowcase.FeaturedProjectIDs, []uint64{deleted.projectID}
+		case "case_showcase":
+			current, removed = data.CaseShowcase.FeaturedCaseIDs, deleted.caseIDs
+		case "testimonial_showcase":
+			current, removed = data.TestimonialShowcase.FeaturedTestimonialIDs, deleted.testimonialIDs
+		}
+		stale := make(map[uint64]bool, len(removed))
+		for _, id := range removed {
+			stale[id] = true
+		}
+		kept := slices.DeleteFunc(current, func(id uint64) bool { return stale[id] })
+		if len(kept) != len(current) {
+			cleaned[row.ConfigKey] = kept
 		}
 	}
-	if len(newIDs) == len(ids) {
-		return nil // target not found
-	}
-	newRaw, err := json.Marshal(newIDs)
-	if err != nil {
-		return fmt.Errorf("home_config: failed to marshal %s.%s: %w", configKey, fieldName, err)
-	}
-	m[fieldName] = newRaw
-	updated, err := json.Marshal(m)
-	if err != nil {
-		return fmt.Errorf("home_config: failed to marshal %s: %w", configKey, err)
-	}
-	cfg.ConfigValue = updated
-	return s.repo.Update(cfg)
-}
-
-// RemoveFeaturedCaseID removes a case ID from case_showcase.featured_case_ids.
-func (s *HomeConfigService) RemoveFeaturedCaseID(caseID uint64) error {
-	return s.removeFromJSONArray("case_showcase", "featured_case_ids", caseID)
-}
-
-// RemoveFeaturedProjectID 从 project_showcase.featured_project_ids 中移除项目 ID。
-func (s *HomeConfigService) RemoveFeaturedProjectID(projectID uint64) error {
-	return s.removeFromJSONArray("project_showcase", "featured_project_ids", projectID)
-}
-
-// RemoveFeaturedTestimonialID removes a testimonial ID from testimonial_showcase.featured_testimonial_ids.
-func (s *HomeConfigService) RemoveFeaturedTestimonialID(testimonialID uint64) error {
-	return s.removeFromJSONArray("testimonial_showcase", "featured_testimonial_ids", testimonialID)
-}
-
-// CleanupFeaturedRefs removes stale case and testimonial IDs from home_config featured lists.
-// Reads once, conditionally writes once per section — fixed 2-4 SQL regardless of stale count.
-func (s *HomeConfigService) CleanupFeaturedRefs(caseIDs, testimonialIDs []uint64) error {
-	if len(caseIDs) > 0 {
-		staleCaseSet := make(map[uint64]bool, len(caseIDs))
-		for _, id := range caseIDs {
-			staleCaseSet[id] = true
-		}
-		cfg, err := s.repo.FindByKey("case_showcase")
-		if err == nil {
-			var m map[string]json.RawMessage
-			if json.Unmarshal(cfg.ConfigValue, &m) == nil {
-				if raw, ok := m["featured_case_ids"]; ok {
-					var ids []uint64
-					if json.Unmarshal(raw, &ids) == nil {
-						cleaned := make([]uint64, 0, len(ids))
-						for _, id := range ids {
-							if !staleCaseSet[id] {
-								cleaned = append(cleaned, id)
-							}
-						}
-						if len(cleaned) < len(ids) {
-							newRaw, _ := json.Marshal(cleaned)
-							m["featured_case_ids"] = newRaw
-							updated, _ := json.Marshal(m)
-							cfg.ConfigValue = updated
-							_ = s.repo.Update(cfg)
-						}
-					}
-				}
-			}
-		}
-	}
-	if len(testimonialIDs) > 0 {
-		staleTestimonialSet := make(map[uint64]bool, len(testimonialIDs))
-		for _, id := range testimonialIDs {
-			staleTestimonialSet[id] = true
-		}
-		cfg, err := s.repo.FindByKey("testimonial_showcase")
-		if err == nil {
-			var m map[string]json.RawMessage
-			if json.Unmarshal(cfg.ConfigValue, &m) == nil {
-				if raw, ok := m["featured_testimonial_ids"]; ok {
-					var ids []uint64
-					if json.Unmarshal(raw, &ids) == nil {
-						cleaned := make([]uint64, 0, len(ids))
-						for _, id := range ids {
-							if !staleTestimonialSet[id] {
-								cleaned = append(cleaned, id)
-							}
-						}
-						if len(cleaned) < len(ids) {
-							newRaw, _ := json.Marshal(cleaned)
-							m["featured_testimonial_ids"] = newRaw
-							updated, _ := json.Marshal(m)
-							cfg.ConfigValue = updated
-							_ = s.repo.Update(cfg)
-						}
-					}
-				}
-			}
-		}
-	}
-	return nil
+	return s.repairFeaturedIDs(rows, cleaned)
 }
 
 func sortByOrder[T any](items []T, keyFn func(T) int) {
@@ -660,25 +601,32 @@ func sortByOrder[T any](items []T, keyFn func(T) int) {
 	}
 }
 
-// persistFromJSONArray writes a uint64 array back to a home_config JSON field.
-func (s *HomeConfigService) persistFromJSONArray(configKey, fieldName string, ids []uint64) error {
-	cfg, err := s.repo.FindByKey(configKey)
-	if err != nil {
-		return err
+// repairFeaturedIDs 在读取快照上只替换失效的精选引用，不将回显数据或并发保存的内容写回。
+func (s *HomeConfigService) repairFeaturedIDs(rows []model.HomeConfig, cleaned map[string][]uint64) error {
+	if len(cleaned) == 0 {
+		return nil
 	}
-	var m map[string]json.RawMessage
-	if err := json.Unmarshal(cfg.ConfigValue, &m); err != nil {
-		return err
+	updates := make(map[string]json.RawMessage, len(cleaned))
+	for _, row := range rows {
+		ids, ok := cleaned[row.ConfigKey]
+		if !ok {
+			continue
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(row.ConfigValue, &fields); err != nil {
+			return err
+		}
+		raw, err := json.Marshal(ids)
+		if err != nil {
+			return err
+		}
+		kind := strings.TrimSuffix(row.ConfigKey, "_showcase")
+		fields["featured_"+kind+"_ids"] = raw
+		value, err := json.Marshal(fields)
+		if err != nil {
+			return err
+		}
+		updates[row.ConfigKey] = value
 	}
-	raw, err := json.Marshal(ids)
-	if err != nil {
-		return err
-	}
-	m[fieldName] = raw
-	updated, err := json.Marshal(m)
-	if err != nil {
-		return err
-	}
-	cfg.ConfigValue = updated
-	return s.repo.Update(cfg)
+	return s.repo.RepairHomeSections(rows, updates)
 }

@@ -17,6 +17,7 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/repository"
 )
 
 // Repository 限定网站服务可使用的单例读取和原子更新操作。
@@ -63,13 +64,19 @@ func DefaultConfig() *Config {
 	}
 }
 
-// GetPublicSiteConfig 只返回官网所需的展示配置，排除修订号和通知邮箱。
-func (s *Service) GetPublicSiteConfig() (*dto.PublicSiteConfig, error) {
-	settings, err := s.GetSiteConfig()
+// GetPublicSiteConfig 从同一行生成公开字段和刷新版本，不在公开 JSON 中返回修订号或通知邮箱。
+func (s *Service) GetPublicSiteConfig() (*dto.PublicSiteConfig, string, error) {
+	settings, row, err := s.readSite()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return &settings.PublicSiteConfig, nil
+	// 与 SiteConfigVersion 的未配置状态及首次写入计数保持一致。
+	var version repository.PublicVersion
+	if row.ConfigValue != nil {
+		version.UpdatedAt = row.UpdatedAt
+		version.Count = 1 + int64(row.Revision)
+	}
+	return &settings.PublicSiteConfig, version.String(), nil
 }
 
 // GetSiteConfig 读取完整快照，供后台投影、设置维护和通知使用。

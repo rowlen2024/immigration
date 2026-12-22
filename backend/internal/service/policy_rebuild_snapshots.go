@@ -8,13 +8,13 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/policyfetch"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
 type policySeedSnapshot struct {
@@ -27,29 +27,6 @@ type policySeedSnapshot struct {
 	Digest      string    `json:"digest"`
 	FetchedAt   time.Time `json:"fetched_at"`
 	confirmed   bool
-}
-
-// 使用采集器标注的物理页，不能把目录或相邻页的命中算到引用页。
-// 全文中有重复短引时，页码本身也不能代替对上下文的审核。
-func policyEvidenceExcerpt(body string, src policy.Source) (string, string) {
-	_, fragment, hasFragment := strings.Cut(src.URL, "#")
-	if !hasFragment {
-		return evidenceExcerpt(body, src.Quote)
-	}
-	n, err := strconv.Atoi(strings.TrimPrefix(fragment, "page="))
-	if err != nil || n < 1 || policyResourceURL(src.URL) == "" {
-		return "missing", ""
-	}
-	marker := fmt.Sprintf("【第 %d 页】\n", n)
-	_, page, ok := strings.Cut("\n"+body, "\n"+marker)
-	if !ok || strings.Contains(page, "\n"+marker) {
-		return "missing", ""
-	}
-	page, _, _ = strings.Cut(page, "\n【第 ")
-	if status, _ := evidenceExcerpt(page, src.Quote); status == "missing" {
-		return "missing", ""
-	}
-	return evidenceExcerpt(body, src.Quote)
 }
 
 // 同一文件按物理页码复核每次引用。只要有一处短引重复，该文件就需另行确认。
@@ -70,7 +47,7 @@ func checkPolicySnapshot(s *policySeedSnapshot, refs []policy.Source) bool {
 		if len(s.Pages) == 0 && strings.Contains(ref.URL, "#page=") {
 			return false
 		}
-		status, _ := policyEvidenceExcerpt(s.Text, ref)
+		status, _ := evidence.SourceExcerpt(s.Text, ref)
 		if status == "missing" {
 			return false
 		}
@@ -106,7 +83,7 @@ func readPolicySnapshots(path string, refs map[string][]policy.Source, now time.
 		if len(refs[raw]) == 0 || snap.Error != "" || snap.Status != 200 {
 			continue
 		}
-		if !officialSource(snap.URL) || snap.FetchedAt.After(now) || now.Sub(snap.FetchedAt) > 24*time.Hour || strings.TrimSpace(snap.Text) == "" || len(snap.Text) > policyfetch.TextBytes || strings.ContainsAny(snap.Text, "\x00\uFFFD") ||
+		if !evidence.OfficialSource(snap.URL) || snap.FetchedAt.After(now) || now.Sub(snap.FetchedAt) > 24*time.Hour || strings.TrimSpace(snap.Text) == "" || len(snap.Text) > policyfetch.TextBytes || strings.ContainsAny(snap.Text, "\x00\uFFFD") ||
 			fmt.Sprintf("%x", sha256.Sum256([]byte(snap.Text))) != snap.Digest {
 			return nil, fmt.Errorf("第 %d 行成功快照的时间、正文或摘要不合格", line)
 		}

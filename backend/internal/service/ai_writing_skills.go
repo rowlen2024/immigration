@@ -7,9 +7,10 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 )
 
-const writingCommonSkill = "writing-common"
+const writingCommonSkill = skills.Common
 const writingSuiteVersion = 1
 
 var writingSkillOrder, writingTemplates = func() ([]string, map[string]writingSkillSeed) {

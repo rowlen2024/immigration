@@ -1,5 +1,5 @@
 import type { SitemapUrlInput } from '@nuxtjs/sitemap'
-import { ABOUT_PATH, LEGACY_ABOUT_SLUG } from '../../utils/seo-indexing'
+import { ABOUT_PATH, LEGACY_ABOUT_SLUG, categoryIndexStatus, type CategoryDetail } from '../../utils/seo-indexing'
 
 interface ApiResponse<T> {
   data: T
@@ -51,12 +51,37 @@ function mapSitemapEntries(
     }))
 }
 
+/** 仅复查汇总中有项目的类目，限制同时读取的详情数，避免下架窗口仍列出空类目。 */
+async function indexableCategories(summaries: CategorySummary[]) {
+  const visible: CategorySummary[] = []
+  for (let start = 0; start < summaries.length; start += 4) {
+    const batch = summaries.slice(start, start + 4)
+    const results = await Promise.all(batch.map(async (item) => {
+      if (!(item.project_count > 0)) return false
+      const response = await $fetch<ApiResponse<CategoryDetail>>('/api/v1/project-categories/' + encodeURIComponent(item.slug), {
+        retry: 0,
+      }).catch(() => null)
+      return categoryIndexStatus(item.id, item.slug, response?.data)
+    }))
+    visible.push(...batch.filter((_, i) => results[i]))
+  }
+  return visible
+}
+
+/** 公开类目摘要只提供核对身份和收录所需的字段。 */
+interface CategorySummary extends SitemapResource {
+  /** 类目编号。 */
+  id: number
+  /** 汇总时的公开项目数。 */
+  project_count: number
+}
+
 export default defineSitemapEventHandler(async () => {
   const [{ data }, categories] = await Promise.all([
     $fetch<ApiResponse<SitemapResources>>('/api/v1/sitemap-resources'),
-    $fetch<ApiResponse<SitemapResource[]>>('/api/v1/project-categories').catch(() => {
+    $fetch<ApiResponse<CategorySummary[]>>('/api/v1/project-categories').then(response => indexableCategories(response.data)).catch(() => {
       console.warn('[sitemap] Failed to load project categories')
-      return { data: [] }
+      return []
     }),
   ])
 
@@ -66,6 +91,6 @@ export default defineSitemapEventHandler(async () => {
     // 跳转由前端路由定义。保留公开资源接口中的旧记录，不把其更新时间转给独立页。
     ...mapSitemapEntries(data.pages.filter(page => page.slug !== LEGACY_ABOUT_SLUG), 'pages', 0.7),
     ...mapSitemapEntries(data.cases, 'case', 0.6),
-    ...mapSitemapEntries(categories.data, 'projects/category', 0.7),
+    ...mapSitemapEntries(categories, 'projects/category', 0.7),
   ] satisfies SitemapUrlInput[]
 })

@@ -363,6 +363,7 @@ usePublicDataFreshness(['public:home', 'public:lawyers:list'])
 // Fetch home config (now includes featured projects/cases/testimonials embedded)
 const { data: homeConfig, pending: pendingHome, error: homeConfigError, refresh: refreshHome } = await useFetch('/api/v1/home-config', {
   key: 'public:home',
+  onResponse: usePublicSnapshot('public:home'),
   onResponseError({ error: err }) {
     console.error('[首页] 获取首页配置失败:', err?.message ?? err)
   },

@@ -340,7 +340,10 @@ definePageMeta({ layout: 'admin', middleware: ['auth'] });
 const notify = useNotify();
 const { loaded, hasPermission, loadPermissions } = usePermissions();
 const canRead = computed(() => loaded.value && hasPermission('homepage:read'));
-const canWrite = computed(() => canRead.value && hasPermission('homepage:write'));
+const loading = ref(false);
+const loadFailed = ref(false);
+// 读取期间或失败时不允许从弹窗或保存回调提交未初始化的区块。
+const canWrite = computed(() => canRead.value && !loading.value && !loadFailed.value && hasPermission('homepage:write'));
 
 import ImageInput from '~/components/admin/ImageInput.vue';
 import IconPicker from '~/components/admin/IconPicker.vue';
@@ -474,8 +477,6 @@ const testimonialToAdd = ref<number | null>(null);
 const testimonialLabels = ref(new Map<number, string>());
 const testimonialSaving = ref(false);
 
-const loading = ref(false);
-const loadFailed = ref(false);
 let loadRequest = 0;
 
 const load = async () => {

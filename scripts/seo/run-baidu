@@ -38,8 +38,8 @@ def main():
     if not token:
         print("百度推送预演，不提交地址、不写入成功记录", flush=True)
 
-    # 使用推送脚本默认的 HTTPS 地址及站点参数。旧 HTTP 回执须先经人工核对迁移。
-    options = ["--state", "/state/baidu.json"]
+    # 官方普通收录地址仅在此显式选择 HTTP，回执仍校验站点和完整端点。
+    options = ["--api", "http://data.zz.baidu.com/urls", "--state", "/state/baidu.json"]
     if args.verify_home:
         options += ["--url", "/", "--limit", "1", "--batch-size", "1", "--retries", "0"]
     else:

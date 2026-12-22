@@ -11,6 +11,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/writing/retrieval"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
 // 每次请求或任务使用自己的配置快照，处理整批来源时不逐条查询数据库。
@@ -32,11 +33,11 @@ func (cfg policySettings) approvedDirectory(raw string) bool {
 
 func (cfg policySettings) trustedURL(raw string) bool {
 	target := policyResourceURL(raw)
-	return target != "" && officialSource(raw) && (cfg.resources[target] || cfg.approvedDirectory(target))
+	return target != "" && evidence.OfficialSource(raw) && (cfg.resources[target] || cfg.approvedDirectory(target))
 }
 
 func policyDirectory(raw string) bool {
-	if !strings.HasSuffix(raw, "/") || strings.ContainsAny(raw, "%?#") || policyResourceURL(raw) == "" || !officialSource(raw) {
+	if !strings.HasSuffix(raw, "/") || strings.ContainsAny(raw, "%?#") || policyResourceURL(raw) == "" || !evidence.OfficialSource(raw) {
 		return false
 	}
 	u, err := url.Parse(raw)
@@ -51,9 +52,9 @@ func parsePolicySettings(in dto.PolicySettings, strict bool) (policySettings, er
 	for i, raw := range in.SourceURLs {
 		raw = strings.TrimSpace(raw)
 		resource := policyResourceURL(raw)
-		if resource == "" || !officialSource(raw) {
+		if resource == "" || !evidence.OfficialSource(raw) {
 			if strict {
-				return policySettings{}, policyInvalid(fmt.Sprintf("第 %d 个完整网址无效，请使用认可的官方 HTTPS 地址，不含查询参数", i+1))
+				return policySettings{}, evidence.Invalid(fmt.Sprintf("第 %d 个完整网址无效，请使用认可的官方 HTTPS 地址，不含查询参数", i+1))
 			}
 			continue
 		}
@@ -67,7 +68,7 @@ func parsePolicySettings(in dto.PolicySettings, strict bool) (policySettings, er
 		raw = strings.TrimSpace(raw)
 		if !policyDirectory(raw) {
 			if strict {
-				return policySettings{}, policyInvalid(fmt.Sprintf("第 %d 个栏目目录无效，请使用以 / 结尾的官方 HTTPS 子目录，不能填写站点根目录", i+1))
+				return policySettings{}, evidence.Invalid(fmt.Sprintf("第 %d 个栏目目录无效，请使用以 / 结尾的官方 HTTPS 子目录，不能填写站点根目录", i+1))
 			}
 			continue
 		}
@@ -77,11 +78,11 @@ func parsePolicySettings(in dto.PolicySettings, strict bool) (policySettings, er
 		}
 	}
 	if cfg.ModelDailyLimit < 0 {
-		return policySettings{}, policyInvalid("每日模型请求上限必须是非负整数")
+		return policySettings{}, evidence.Invalid("每日模型请求上限必须是非负整数")
 	}
 	if cfg.EmbedModel != "" && !retrieval.ValidEmbeddingModel(cfg.EmbedModel) {
 		if strict {
-			return policySettings{}, policyInvalid("请填写本地嵌入模型名称，不支持网址或云端模型")
+			return policySettings{}, evidence.Invalid("请填写本地嵌入模型名称，不支持网址或云端模型")
 		}
 		cfg.EmbedModel = ""
 	}

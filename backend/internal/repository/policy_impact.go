@@ -2,8 +2,10 @@ package repository
 
 import (
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 )
@@ -36,12 +38,57 @@ type PolicyReviewsQuery struct {
 
 type classifyPolicyPages func([]model.Page, []model.PagePolicyRef, []VersionState) []dto.PolicyPageReview
 
+// reviewPages 限定待复查清单和确认操作为未删除的普通页面及新闻。
+func (r *PolicyRepo) reviewPages() *gorm.DB {
+	return r.db.Model(&model.Page{}).Where("page_type IN ('default','news')")
+}
+
+// LockReviewPage 在政策发布锁之后锁定当前页面，与编辑和整稿采用串行。
+func (r *PolicyRepo) LockReviewPage(id uint64) (model.Page, error) {
+	var page model.Page
+	err := r.reviewPages().Clauses(clause.Locking{Strength: "UPDATE"}).First(&page, id).Error
+	return page, err
+}
+
+// ReviewData 载入查询范围内的全部引用与相关政策版本，清单及实际确认使用同一套依据。
+func (r *PolicyRepo) ReviewData(ids []uint64, policyID, version uint64) ([]model.PagePolicyRef, []VersionState, error) {
+	links, err := r.ReviewRefs(ids, policyID, version)
+	if err != nil {
+		return nil, nil, err
+	}
+	var policies []uint64
+	seen := map[uint64]bool{}
+	for _, link := range links {
+		if link.PolicyID != 0 && !seen[link.PolicyID] {
+			policies = append(policies, link.PolicyID)
+			seen[link.PolicyID] = true
+		}
+	}
+	versions, err := r.ImpactVersions(policies)
+	return links, versions, err
+}
+
+// SaveSEOReview 仅更新已确认的整稿摘要和失效标记，在同一事务中记录复核人。
+func (r *PolicyRepo) SaveSEOReview(page model.Page, actor uint64) error {
+	if err := r.db.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).Updates(map[string]any{
+		"saved_digest": fmt.Sprintf("%x", page.ReviewDigest()),
+		"stale":        false,
+	}).Error; err != nil {
+		return err
+	}
+	return r.db.Create(&model.OperationLog{
+		OperatorID: &actor,
+		Action:     "confirm_seo",
+		Target:     "pages",
+		TargetID:   &page.ID,
+	}).Error
+}
+
 // 隔离查询未关联的历史文章，避免把它们误归到某一具体政策。审批期间
 // 使用同一事务快照，版本、撤回、引用和总数始终对应同一时刻。
 func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPages) (dto.PolicyList[dto.PolicyPageReview], error) {
 	out := dto.PolicyList[dto.PolicyPageReview]{Items: []dto.PolicyPageReview{}}
 	offset := (q.Page - 1) * q.Size
-	pages := func() *gorm.DB { return r.db.Model(&model.Page{}).Where("page_type IN ('default','news')") }
 	refs := r.db.Model(&model.PagePolicyRef{}).Select("1").Where("page_id=pages.id")
 	load := func(rows []model.Page) ([]dto.PolicyPageReview, error) {
 		if len(rows) == 0 {
@@ -51,19 +98,7 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 		for _, row := range rows {
 			ids = append(ids, row.ID)
 		}
-		links, err := r.ReviewRefs(ids, q.PolicyID, q.Version)
-		if err != nil {
-			return nil, err
-		}
-		var policies []uint64
-		seen := map[uint64]bool{}
-		for _, link := range links {
-			if link.PolicyID != 0 && !seen[link.PolicyID] {
-				policies = append(policies, link.PolicyID)
-				seen[link.PolicyID] = true
-			}
-		}
-		versions, err := r.ImpactVersions(policies)
+		links, versions, err := r.ReviewData(ids, q.PolicyID, q.Version)
 		if err != nil {
 			return nil, err
 		}
@@ -75,7 +110,7 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 		if q.Version != 0 {
 			refs = refs.Where("version=?", q.Version)
 		}
-		db := pages().Where("EXISTS (?)", refs)
+		db := r.reviewPages().Where("EXISTS (?)", refs)
 		if err := db.Count(&out.Total).Error; err != nil {
 			return out, err
 		}
@@ -99,9 +134,10 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 				OR (NOT f.historical AND f.event_date<>'' AND f.event_date<?)
 				OR `+withdrawnQuery+` OR EXISTS (SELECT 1 FROM ai_policy_versions n
 					WHERE n.policy_id=f.policy_id AND n.version>f.version AND n.valid_from<=COALESCE(NULLIF(f.event_date,''),?))))`, q.Today, q.Today, q.Today, q.Today)
-		db := pages().Where("EXISTS (?)", changed)
+		db := r.reviewPages().Where("EXISTS (?)", changed)
 		var rows []model.Page
-		err := db.Select(fields).FindInBatches(&rows, 32, func(_ *gorm.DB, _ int) error {
+		// 人工复核必须绑定完整编辑底稿，包括状态、封面、标签和排序。
+		err := db.FindInBatches(&rows, 32, func(_ *gorm.DB, _ int) error {
 			items, err := load(rows)
 			if err != nil {
 				return err
@@ -122,7 +158,7 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 		}
 	}
 	if q.Status == "" || q.Status == "untracked" {
-		db := pages().Where("NOT EXISTS (?)", refs)
+		db := r.reviewPages().Where("NOT EXISTS (?)", refs)
 		var count int64
 		if err := db.Count(&count).Error; err != nil {
 			return out, err

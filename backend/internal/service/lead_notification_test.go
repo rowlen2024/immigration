@@ -181,7 +181,7 @@ func TestSiteConfigNotificationEmailRoundTrip(t *testing.T) {
 	settings := site.New(&mockHomeConfigRepo{
 		configs: map[string]json.RawMessage{},
 	})
-	defaults, err := settings.GetPublicSiteConfig()
+	defaults, _, err := settings.GetPublicSiteConfig()
 	if err != nil || defaults.SiteName == "" || defaults.CopyrightText == "" {
 		t.Fatalf("缺少配置时应保留公开默认值：%#v，%v", defaults, err)
 	}

@@ -52,6 +52,7 @@ class MonitorTests(unittest.TestCase):
             "/case/two": '<h1>案例二</h1><div class="case-content">正文</div>',
         }
         self.calls = []
+        self.canonicals = {}
         mock = patch.object(seo.opener, "open", side_effect=self.respond)
         mock.start()
         self.addCleanup(mock.stop)
@@ -66,6 +67,8 @@ class MonitorTests(unittest.TestCase):
         if path == "/sitemap.xml" and not body:
             items = "".join(f"<url><loc>{SITE}{p}</loc><lastmod>{UTC}</lastmod></url>" for p in self.paths)
             body = f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{items}</urlset>'
+        if isinstance(body, str) and path != "/sitemap.xml":
+            body = self.canonicals.get(path, f'<link rel="canonical" href="{SITE}{path}">') + body
         response = io.BytesIO((body if isinstance(body, str) else json.dumps(body)).encode())
         response.status = 200
         response.headers = self.headers
@@ -159,9 +162,28 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaises(ValueError) as error:
             self.check(baseline=self.baseline)
         for item in ("项目 /projects/alpha 失败 HTTP 503", "内容页 /pages/guide/指南 失败 详情页缺少标题或正文",
-                     "案例 /case/case-one 失败 详情页标记了 noindex"):
+                     "案例 /case/case-one 失败 页面标记了 noindex"):
             self.assertIn(item, str(error.exception))
         self.assertFalse(self.baseline.exists())
+
+    def test_indexability_and_canonical(self):
+        """即使两张地图一致，空类目、禁止收录响应和跨站规范链接也不推进基线。"""
+        self.check(sample=None, baseline=self.baseline)
+        saved = self.baseline.read_bytes()
+        self.responses["/projects/category/hot"] = '<meta content="noindex,follow" name="robots">'
+        self.responses["/faq"] = '<meta name="Baiduspider" content="none">'
+        self.canonicals["/"] = '<link rel="canonical" href="https://other.test/">'
+        self.canonicals["/about"] = ""
+        self.canonicals["/contact"] = f'<link rel="canonical" href="{SITE}/about">'
+        with self.assertRaises(ValueError) as error:
+            self.check(sample=None, baseline=self.baseline)
+        for item in ("类目 /projects/category/hot 失败 页面标记了 noindex", "/faq 失败 页面标记了 noindex",
+                     "首页 https://example.org/ 失败 canonical", "/about 失败 canonical 缺失", "/contact 失败 canonical 与页面地址不一致"):
+            self.assertIn(item, str(error.exception))
+        self.headers["X-Robots-Tag"] = "baiduspider: noindex"
+        with self.assertRaisesRegex(ValueError, "首页 .*noindex"):
+            self.check(sample=0, baseline=self.baseline)
+        self.assertEqual(saved, self.baseline.read_bytes())
 
     def test_reject_bad_xml_or_noncanonical_urls(self):
         for body in ("<broken>", "<urlset/>", "<sitemapindex/>"):

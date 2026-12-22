@@ -63,13 +63,15 @@ git log --oneline f80fa77..806b22f
 
 ### A01 服务包与编排边界
 
-[service.New](../../../backend/internal/service/service.go#L42) 负责组装官网原有项目、页面、案例、咨询等服务。写作任务却有 `StartWriting`、`GetWriting`、`StepWriting`、`VerifyWriting`、`SaveWritingPage` 等方法直接挂在根 `Service` 上。[任务代码](../../../backend/internal/service/writing_task.go#L126)、[材料和权限检查](../../../backend/internal/service/writing_material.go#L98)、[保存](../../../backend/internal/service/writing_save.go#L213)跨越账号、AI、项目、页面和政策。文件前缀不能限制 Go 包内私有成员互访。
+**复查结果**　[写作任务](../../../backend/internal/service/writing/service.go)、[政策提取](../../../backend/internal/service/policy/extraction/service.go)、[维护](../../../backend/internal/service/policy/maintenance/workflow.go)与[知识库](../../../backend/internal/service/policy/knowledge/index.go)现已分包。以下行数与问题描述对应原审查基准，链接指向迁移后的实现。详见[复验记录](phase3-knowledge.md)。
+
+原 [service.New](../../../backend/internal/service/service.go) 负责组装官网原有项目、页面、案例、咨询等服务。写作任务却有 `StartWriting`、`GetWriting`、`StepWriting`、`VerifyWriting`、`SaveWritingPage` 等方法直接挂在根 `Service` 上。[任务代码](../../../backend/internal/service/writing/task.go)、[材料和权限检查](../../../backend/internal/service/writing/material.go)、[保存](../../../backend/internal/service/writing/save.go)跨越账号、AI、项目、页面和政策。文件前缀不能限制 Go 包内私有成员互访。
 
 | 文件 | 行数 | 需要分离或明确的职责 |
 |---|---:|---|
-| [writing_model.go](../../../backend/internal/service/writing_model.go#L54) | 558 | 上下文、提示词、解析、模型执行、检索、技能试跑 |
-| [policy_maintenance.go](../../../backend/internal/service/policy_maintenance.go#L220) | 414 | 任务领取、重试、证据检查、版本发布与事务 |
-| [writing_retrieval.go](../../../backend/internal/service/writing_retrieval.go) | 406 | 文本规范化、匹配、排序、证据选择 |
+| [writing_model.go](../../../backend/internal/service/writing/model.go) | 558 | 上下文、提示词、解析、模型执行、检索、技能试跑 |
+| [policy_maintenance.go](../../../backend/internal/service/policy/maintenance/verify.go) | 414 | 任务领取、重试、证据检查、版本发布与事务 |
+| [writing_retrieval.go](../../../backend/internal/service/writing/retrieval.go) | 406 | 文本规范化、匹配、排序、证据选择 |
 | [policy_sources.go](../../../backend/internal/service/policy_sources.go) | 380 | 来源管理、采集、队列与定时循环 |
 | [seo/facts.go](../../../backend/internal/seo/facts.go) | 512 | 事实边界和语义规则，需要区分复用部分与旧流程依赖 |
 
@@ -89,26 +91,28 @@ git log --oneline f80fa77..806b22f
 
 ### A03 技能依赖范围过大
 
-[activeWritingSkills](../../../backend/internal/service/ai_writing_skills.go#L37)读取并校验六项技能。[writingRun](../../../backend/internal/service/writing_material.go#L301)将全套技能、模型版本、项目材料计入任务摘要。[政策自动评估](../../../backend/internal/service/policy_official_ai.go#L73)也依赖技能集合。发布无关创作技能可能使仅优化 SEO 的在途任务失效。这是现行[快照契约](../../api-contracts.md#正文审校和联动)的保守选择，缩小依赖前须先确认哪些规则实际影响每个阶段。
+[activeWritingSkills](../../../backend/internal/service/ai_writing_skills.go#L37)读取并校验六项技能。[writingRun](../../../backend/internal/service/writing/material.go)将全套技能、模型版本、项目材料计入任务摘要。[政策自动评估](../../../backend/internal/service/policy_official_ai.go#L73)也依赖技能集合。发布无关创作技能可能使仅优化 SEO 的在途任务失效。这是现行[快照契约](../../api-contracts.md#正文审校和联动)的保守选择，缩小依赖前须先确认哪些规则实际影响每个阶段。
 
 ### A04 新旧审校实现并存
 
-[BodyPrompt 和 ParseBody](../../../backend/internal/seo/body.go#L106) 在本仓库未发现非测试调用，后者仍有多组旧审校测试。新流程使用 [writeOnce](../../../backend/internal/service/writing_model.go#L468)。前端 [seo-facts.ts](../../../frontend/utils/seo-facts.ts#L330) 仍含旧复验逻辑，[seo-writing-document.ts](../../../frontend/utils/seo-writing-document.ts#L5) 继续复用正文分块和表格处理。必须先分出生产复用、兼容契约、仅测试引用和可退役代码。仓库内搜索无法证明没有外部使用者，独立事实预览和政策匹配接口仍在[契约](../../api-contracts.md#分句与同类修订)中。
+`BodyPrompt 和 ParseBody` 在本仓库未发现非测试调用，后者仍有多组旧审校测试。新流程使用 [writeOnce](../../../backend/internal/service/writing/model.go)。前端 `seo-facts.ts` 仍含旧复验逻辑，[seo-writing-document.ts](../../../frontend/utils/seo-writing-document.ts#L5) 继续复用正文分块和表格处理。必须先分出生产复用、兼容契约、仅测试引用和可退役代码。仓库内搜索无法证明没有外部使用者，基准版本仍提供独立事实预览和政策匹配接口。后续下线范围见[清理记录](phase3-compatibility.md)。
 
 ### A05 单进程任务存储的运行边界
 
-[writingStore](../../../backend/internal/service/writing_task.go#L16)在内存保留含正文的任务，每账号最多 32 个、全局 256 个，闲置 30 分钟且总寿命不超过 2 小时。重启会丢失在途任务，多实例需要处理请求归属。当前可保留有界内存实现。先测重启行为和提示，再凭并发与恢复需求决定是否引入共享存储，避免无依据地延长正文留存。
+[writingStore](../../../backend/internal/service/writing/task.go)在内存保留含正文的任务，每账号最多 32 个、全局 256 个，闲置 30 分钟且总寿命不超过 2 小时。重启会丢失在途任务，多实例需要处理请求归属。当前可保留有界内存实现。先测重启行为和提示，再凭并发与恢复需求决定是否引入共享存储，避免无依据地延长正文留存。
 
 ### A06 政策知识库分页需要全量计算
 
-[Knowledge](../../../backend/internal/service/policy_knowledge.go#L267) 以空的 URL 限制读取来源库，[KnowledgeSources](../../../backend/internal/repository/policy_knowledge.go#L94)仍包含原文材料。[KnowledgePage](../../../backend/internal/repository/policy_knowledge.go#L145)读取所有当前政策，逐条检查引文和状态后统计、分页。状态依赖当前授权、时间和引文定位，直接先做 SQL 分页会改变筛选结果。现有清单 113 条，尚无线上慢查询证据。先量化增长成本，再考虑按变更刷新摘要，最终核验仍需复查实时证据。
+原列表每次请求都读取全部当前政策和原文，先定位引文再统计与分页。直接对政策表先分页会漏掉依赖实时授权、时间和引文的状态。
+
+**复查结果**　[后台入口](../../../backend/internal/service/policy_knowledge.go)现在使用[按变更刷新的索引](../../../backend/internal/service/policy/knowledge/index.go)。[仓储](../../../backend/internal/repository/policy_knowledge_index.go)先比较变更摘要，只加载受影响的政策和缺少定位结果的原文。首次构建仍需处理全部当前政策，热读仍有数据库聚合成本。[测量和失效测试](phase3-knowledge.md)区分了这两种开销。
 
 ### 拆分时必须保留的行为
 
 - [AI 网关](../../../backend/internal/aigateway/targets.go)集中处理网络目标、预设、凭据和错误保护。试连、技能、写作和政策调用共享策略。
 - [写作状态机](../../../backend/internal/service/writing/flow.go)限制每步至多一次模型请求，显式追加预算，允许取消并拒绝迟到响应。
 - [官方原文采集](../../../backend/internal/policyfetch/fetch.go)与[PDF 处理](../../../backend/internal/policyfetch/pdf.go)独立，采集失败不能视为政策撤销或已核验。
-- [采用保存事务](../../../backend/internal/service/writing_save.go#L230)同时保护页面版本、净化后的内容和政策引用。模型等待不持有数据库事务。自动更新知识库版本不能直接覆盖或发布官网正文。
+- [采用保存事务](../../../backend/internal/service/writing/save.go)同时保护页面版本、净化后的内容和政策引用。模型等待不持有数据库事务。自动更新知识库版本不能直接覆盖或发布官网正文。
 
 ## 二、配置与权限
 
@@ -166,11 +170,11 @@ git log --oneline f80fa77..806b22f
 
 ### W02 已采用稿的保存和离开保护
 
-[任务期限](../../../backend/internal/service/writing_task.go#L35)与[采用凭证期限](../../../backend/internal/service/writing_save.go#L58)不同。后者为 15 分钟且受任务寿命限制。[前端复验](../../../frontend/composables/useWritingTask.ts#L204)只取凭证 ID，[编辑器](../../../frontend/components/admin/WritingAssistant.vue#L198)主要按任务 `expires_at` 计时。立即采用后校对 16 分钟可能遇到凭证已过期、界面仍显示任务可用、保存被拒绝。[离开判断](../../../frontend/components/admin/WritingAssistant.vue#L399)还排除了已采用稿。需要保留人工改稿，支持无模型复验和明确的人工保存选择。
+[任务期限](../../../backend/internal/service/writing/task.go)与[采用凭证期限](../../../backend/internal/service/writing/save.go)不同。后者为 15 分钟且受任务寿命限制。[前端复验](../../../frontend/composables/useWritingTask.ts#L204)只取凭证 ID，[编辑器](../../../frontend/components/admin/WritingAssistant.vue#L198)主要按任务 `expires_at` 计时。立即采用后校对 16 分钟可能遇到凭证已过期、界面仍显示任务可用、保存被拒绝。[离开判断](../../../frontend/components/admin/WritingAssistant.vue#L399)还排除了已采用稿。需要保留人工改稿，支持无模型复验和明确的人工保存选择。
 
 ### W03 单独改 SEO 也可能要求全文复核
 
-[审核摘要](../../../backend/internal/service/writing_revision.go#L9)包含正文和 SEO 字段，[仓储更新](../../../backend/internal/repository/page_repo.go#L176)会将变化标旧，[采用保存](../../../backend/internal/service/writing_save.go#L263)只在采用正文时替换引用。[影响分类](../../../backend/internal/service/policy_impact.go#L34)将标旧记录归为待核。保守规则可防漏审，但纯品牌或标点修改也产生人工负担。应区分页面并发版本、正文证据状态和 SEO 事实审校，新增金额、日期、条件和否定关系仍需核对。
+[审核摘要](../../../backend/internal/service/snapshot/revision.go)包含正文和 SEO 字段，[仓储更新](../../../backend/internal/repository/page_repo.go#L176)会将变化标旧，[采用保存](../../../backend/internal/service/writing/save.go)只在采用正文时替换引用。[影响分类](../../../backend/internal/service/policy_impact.go#L34)将标旧记录归为待核。保守规则可防漏审，但纯品牌或标点修改也产生人工负担。应区分页面并发版本、正文证据状态和 SEO 事实审校，新增金额、日期、条件和否定关系仍需核对。
 
 ### W04 两个入口的 SEO 采用语义不同
 
@@ -248,6 +252,6 @@ git log --oneline f80fa77..806b22f
 
 失败 0 项。缺少 Poppler 的 `pdftotext`，`TestPDFToText` 跳过。未运行隔离 MySQL、完整构建与全站 SSR、部署、真实模型、真实推送、线上流量或咨询核验。离线浏览器富文本测试不覆盖整个后台流程。路由单测只检查专用入口，无法排除 C01 的跨入口问题。
 
-[检索回放](../../../backend/internal/service/writing_replay_test.go#L31)对新写和旧文优化各得标题首位 113/113。同一组另拟问题在两入口各为候选及首位 20/20，按首位模拟选材、原句绑定、审核与引用复验各 20/20，模拟误引 0。问题已参与调试，样本重复使用，未调用模型。结果只支持该组检索和校验判断，不能外推真实成稿率、事实准确率、工时、咨询增长或因果关系。详见[原验证口径](../seo-copy-assistant.md#写作检索与审核回放)。
+[检索回放](../../../backend/internal/service/writing/replay_test.go)对新写和旧文优化各得标题首位 113/113。同一组另拟问题在两入口各为候选及首位 20/20，按首位模拟选材、原句绑定、审核与引用复验各 20/20，模拟误引 0。问题已参与调试，样本重复使用，未调用模型。结果只支持该组检索和校验判断，不能外推真实成稿率、事实准确率、工时、咨询增长或因果关系。详见[原验证口径](../seo-copy-assistant.md#写作检索与审核回放)。
 
 **以上是修复前的证据。** 通过既有回归不能证明下面的整改已完成。按[实施方案](plan.md)逐项建立能识别原问题的对照，再在[验收台账](verification.md)记录结果。

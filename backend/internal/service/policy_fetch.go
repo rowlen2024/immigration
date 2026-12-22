@@ -7,8 +7,6 @@ import (
 	"mygo-immigration/backend/internal/policyfetch"
 )
 
-const sourceCharacters = 12000 // 仅用于模型材料，不限制官网监测全文。
-
 var errPolicyFetch error = policyfetch.Unapproved
 
 func policyResourceURL(raw string) string { return policyfetch.ResourceURL(raw) }

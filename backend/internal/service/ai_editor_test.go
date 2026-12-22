@@ -16,6 +16,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/snapshot"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
@@ -24,6 +26,9 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
 	svc := New(repo, &config.Config{})
+	// 只推进采用凭证时间，任务时钟和模型额度保持真实运行状态。
+	now := time.Now()
+	svc.Writing = writing.New(writingDependencies(repo, svc.AI, svc.RBAC.EffectivePermissions, func() time.Time { return now }))
 	s := svc.AI
 	s.vault.Directory = t.TempDir()
 	g := &fakeAI{Client: aigateway.NewClient("", "")}
@@ -48,20 +53,20 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	in := dto.WritingInput{Mode: "create", Scene: "seo-page", Subject: "如何整理文件", ClientRequestID: uuid.NewString(), Budget: 6}
-	start, err := svc.StartWriting(ctx, uid, in)
+	start, err := svc.Writing.StartWriting(ctx, uid, in)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := svc.StartWriting(ctx, uid, in)
+	second, err := svc.Writing.StartWriting(ctx, uid, in)
 	if err != nil || second.TaskID != start.TaskID {
 		t.Fatal("请求未去重", err)
 	}
-	if _, err = svc.GetWriting(ctx, uid+1, start.TaskID); err != aiNotFound {
+	if _, err = svc.Writing.GetWriting(ctx, uid+1, start.TaskID); err != aiNotFound {
 		t.Fatal("他人不可读取任务", err)
 	}
 	g.trialReply = `{"question":"如何整理文件","outline":["按用途分类"],"references":[]}`
 	step := func(rev uint64) dto.WritingTask {
-		result, err := svc.StepWriting(ctx, uid, start.TaskID, rev, "continue", 0)
+		result, err := svc.Writing.StepWriting(ctx, uid, start.TaskID, rev, "continue", 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -70,7 +75,7 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if got := step(1); got.Stage != "create" {
 		t.Fatalf("策划失败 %+v", got)
 	}
-	if _, err = svc.StepWriting(ctx, uid, start.TaskID, 1, "continue", 0); err != aiConflict {
+	if _, err = svc.Writing.StepWriting(ctx, uid, start.TaskID, 1, "continue", 0); err != aiConflict {
 		t.Fatal("旧版本推进", err)
 	}
 	g.trialReply = `{"article_title":"文件整理方法","blocks":[{"id":"B1","kind":"paragraph","text":"按用途分类归档。"}],"changes":[],"issues":[]}`
@@ -90,30 +95,25 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 			t.Fatal("模型时限错误")
 		}
 	}
-	proof, err := svc.VerifyWriting(ctx, uid, start.TaskID, 9, []string{"body"})
+	proof, err := svc.Writing.VerifyWriting(ctx, uid, start.TaskID, 9, []string{"body"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	page := dto.UpdatePageRequest{AIAdoption: &proof, Title: result.ArticleTitle, Content: "<p>夹带了别的内容。</p>", Status: "draft", PageType: "default", Slug: "writing-adoption"}
-	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
+	if _, err := svc.Writing.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
 		t.Fatal("未拒绝替换正文", err)
 	}
 	page.Content = "<p><strong>按用途分类归档。</strong></p>"
 	// 模拟长时间校对后凭证已过期、原任务仍在。复验只换凭证，不能重跑模型。
-	task, err := svc.lockWriting(ctx, uid, start.TaskID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	task.VerifiedUntil = time.Now().Add(-time.Second)
-	task.Unlock()
-	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
+	now = now.Add(16 * time.Minute)
+	if _, err := svc.Writing.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
 		t.Fatal("过期凭证仍然可用", err)
 	}
-	renewed, err := svc.VerifyWriting(ctx, uid, start.TaskID, 9, proof.Fields)
+	renewed, err := svc.Writing.VerifyWriting(ctx, uid, start.TaskID, 9, proof.Fields)
 	if err != nil || renewed.AdoptionRevision == proof.AdoptionRevision || len(g.calls) != 5 {
 		t.Fatal("复验没有换发凭证或重复调用模型", err, len(g.calls))
 	}
-	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
+	if _, err := svc.Writing.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
 		t.Fatal("换发后仍接受旧凭证", err)
 	}
 	page.AIAdoption = &renewed
@@ -121,7 +121,7 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key='writing-revise'").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiDisabled {
+	if _, err := svc.Writing.SaveWritingPage(ctx, uid, 0, page); err != aiDisabled {
 		t.Fatal("修订技能缺失仍允许采用", err)
 	}
 	if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key='writing-revise'").Error; err != nil {
@@ -144,7 +144,7 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.SaveWritingPage(ctx, uid, 0, page)
+	_, err = svc.Writing.SaveWritingPage(ctx, uid, 0, page)
 	if removeErr := tx.Callback().Create().Remove(callback); removeErr != nil {
 		t.Fatal(removeErr)
 	}
@@ -158,14 +158,14 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if err := tx.Model(&model.PagePolicyRef{}).Where("page_id=?", rejectedID).Count(&remaining).Error; err != nil || remaining != 0 {
 		t.Fatal("失败的采用事务残留引用", remaining, err)
 	}
-	saved, err := svc.SaveWritingPage(ctx, uid, 0, page)
+	saved, err := svc.Writing.SaveWritingPage(ctx, uid, 0, page)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key='writing-optimize'").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err = svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
+	if _, err = svc.Writing.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
 		t.Fatal("重复采用", err)
 	}
 	check := func(stale bool) {
@@ -176,21 +176,21 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	}
 	check(false)
 	// 已打开的旧稿即便尚未扣费，原表单被他人修改后也必须停止。
-	base, err := svc.WritingPageRevision(ctx, uid, saved.ID)
+	base, err := svc.Writing.WritingPageRevision(ctx, uid, saved.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	existing := dto.WritingInput{Mode: "optimize", Scene: "seo-page", ClientRequestID: uuid.NewString(), Budget: 6,
 		PageID: saved.ID, BaseRevision: base["base_revision"].(string), Subject: saved.Title,
 		Blocks: []dto.WritingBlock{{ID: "W1.1", Kind: "paragraph", Text: "按用途分类归档。"}}}
-	stale, err := svc.StartWriting(ctx, uid, existing)
+	stale, err := svc.Writing.StartWriting(ctx, uid, existing)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := tx.Model(&model.User{}).Where("id=?", uid).Update("status", 0).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.GetWriting(ctx, uid, stale.TaskID); err != writingDenied {
+	if _, err := svc.Writing.GetWriting(ctx, uid, stale.TaskID); err != writing.ErrDenied {
 		t.Fatal("停用账号仍可读取", err)
 	}
 	if err := tx.Model(&model.User{}).Where("id=?", uid).Update("status", 1).Error; err != nil {
@@ -200,11 +200,11 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if err = pages.UpdateStatus(saved.ID, dto.UpdatePageStatusRequest{Status: "published", BaseRevision: existing.BaseRevision}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.StepWriting(ctx, uid, stale.TaskID, 1, "continue", 0); err != aiConflict {
+	if _, err := svc.Writing.StepWriting(ctx, uid, stale.TaskID, 1, "continue", 0); err != aiConflict {
 		t.Fatal("旧稿版本未阻断", err)
 	}
 	check(false)
-	latest, err := svc.WritingPageRevision(ctx, uid, saved.ID)
+	latest, err := svc.Writing.WritingPageRevision(ctx, uid, saved.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -222,19 +222,19 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal("删除后残留", err)
 	}
 	in.ClientRequestID = uuid.NewString()
-	start, err = svc.StartWriting(ctx, uid, in)
+	start, err = svc.Writing.StartWriting(ctx, uid, in)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := step(1); got.State != "waiting" || got.ResumeAt == nil || got.Calls != 0 {
 		t.Fatalf("未按分钟窗口暂停 %+v", got)
 	}
-	if _, err = svc.CancelWriting(ctx, uid, start.TaskID, 3); err != nil {
+	if _, err = svc.Writing.CancelWriting(ctx, uid, start.TaskID, 3); err != nil {
 		t.Fatal(err)
 	}
 	s.limits = ai.Limits{} // 模拟下一分钟，日额度不得重置
 	in.ClientRequestID = uuid.NewString()
-	start, err = svc.StartWriting(ctx, uid, in)
+	start, err = svc.Writing.StartWriting(ctx, uid, in)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestAICategoryPreviewMySQL(t *testing.T) {
 	if err := tx.Create(&cat).Error; err != nil {
 		t.Fatal(err)
 	}
-	preview := func(user uint64) CategoryPreview {
+	preview := func(user uint64) ai.CategoryPreview {
 		out, err := s.CategoryPreview(t.Context(), user, cat.ID)
 		if err != nil {
 			t.Fatal(err)
@@ -349,7 +349,7 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 		input := dto.WritingInput{
 			ClientRequestID: uuid.NewString(),
 			PageID:          page.ID,
-			BaseRevision:    writingRevision(before),
+			BaseRevision:    snapshot.Page(before),
 			Scene:           "seo-page",
 			Mode:            "seo",
 			Budget:          1,
@@ -360,7 +360,7 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 				Excerpt:     "本页介绍如何核对在职证明和工资记录。\n申请费用另见其他专题。",
 			},
 		}
-		task, err := svc.StartWriting(ctx, editor.ID, input)
+		task, err := svc.Writing.StartWriting(ctx, editor.ID, input)
 		if err != nil {
 			t.Fatal(i, err)
 		}
@@ -376,7 +376,7 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 				}
 			}
 		}
-		result, err := svc.StepWriting(ctx, editor.ID, task.TaskID, 1, "continue", 0)
+		result, err := svc.Writing.StepWriting(ctx, editor.ID, task.TaskID, 1, "continue", 0)
 		if fields == nil {
 			if err != aiDisabled || result.SEO != nil || len(gateway.calls) != 4 {
 				t.Fatal("停用后仍返回旧建议或额外扣费", err, result, len(gateway.calls))
@@ -386,7 +386,7 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 		if err != nil || result.State != "done" || result.BodyApproved || result.SEO == nil || result.SEO.Suggestion == nil {
 			t.Fatal(i, err, result)
 		}
-		proof, err := svc.VerifyWriting(ctx, editor.ID, task.TaskID, 3, fields)
+		proof, err := svc.Writing.VerifyWriting(ctx, editor.ID, task.TaskID, 3, fields)
 		if err != nil {
 			t.Fatal(fields, err, result.SEO.Apply)
 		}
@@ -407,7 +407,7 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 		if slices.Contains(fields, "description") {
 			req.MetaDescription = result.SEO.Suggestion.Description
 		}
-		saved, err := svc.SaveWritingPage(ctx, editor.ID, page.ID, req)
+		saved, err := svc.Writing.SaveWritingPage(ctx, editor.ID, page.ID, req)
 		if err != nil || saved.BodyDigest() != before.BodyDigest() || saved.MetaTitle != req.MetaTitle || saved.MetaDescription != req.MetaDescription {
 			t.Fatal(fields, err, saved)
 		}

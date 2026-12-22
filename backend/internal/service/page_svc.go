@@ -9,7 +9,9 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 
+	"golang.org/x/net/html"
 	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // PageService handles business logic for content pages.
@@ -110,7 +112,7 @@ func (s *PageService) List(req dto.PageListRequest) ([]dto.AdminPage, int64, err
 	items := make([]dto.AdminPage, len(pages))
 	for i, page := range pages {
 		// 必须使用数据库底稿计算版本，旧标签整理和封面变体均属于展示处理。
-		items[i] = dto.AdminPage{BaseRevision: writingRevision(page), Page: pageListItem(page)}
+		items[i] = dto.AdminPage{BaseRevision: snapshot.Page(page), Page: pageListItem(page)}
 	}
 	return items, total, nil
 }
@@ -220,6 +222,9 @@ func (s *PageService) Create(req *dto.CreatePageRequest) (*model.Page, error) {
 		return nil, err
 	}
 	page.Content = SanitizeRichText(page.Content)
+	if err := validatePagePublication(page); err != nil {
+		return nil, err
+	}
 	if err := s.repo.Create(page); err != nil {
 		return nil, fmt.Errorf("failed to create page: %w", err)
 	}
@@ -231,8 +236,61 @@ var (
 	ErrPageInput    = errors.New("页面参数有误")
 )
 
+// validatePagePublication 在保存净化后的正文或锁定底稿切换状态时，检查官网能否展示该稿件。
+// 草稿可以暂时留空，存量异常页也必须能下架。
+func validatePagePublication(page *model.Page) error {
+	// MySQL 枚举可按不区分大小写的排序规则匹配。必须按接口枚举判断，避免绕过发布检查。
+	switch page.Status {
+	case "", "draft":
+		return nil
+	case "published":
+	default:
+		return fmt.Errorf("%w，页面状态无效", ErrPageInput)
+	}
+	switch page.Template {
+	case "", "default", "fullwidth", "landing":
+	default:
+		return fmt.Errorf("%w，官网不支持该页面模板", ErrPageInput)
+	}
+	if strings.TrimSpace(page.Title) == "" {
+		return fmt.Errorf("%w，发布前请填写标题", ErrPageInput)
+	}
+	// 富文本编辑器会为留空的正文生成段落和换行。独立图片或嵌入视频也可以作为正文。
+	tokens := html.NewTokenizer(strings.NewReader(page.Content))
+	video := false
+	for {
+		switch tokens.Next() {
+		case html.ErrorToken:
+			return fmt.Errorf("%w，发布前请填写正文", ErrPageInput)
+		case html.TextToken:
+			if strings.TrimSpace(string(tokens.Text())) != "" {
+				return nil
+			}
+		case html.EndTagToken:
+			if name, _ := tokens.TagName(); string(name) == "video" {
+				video = false
+			}
+		case html.StartTagToken, html.SelfClosingTagToken:
+			name, more := tokens.TagName()
+			tag := string(name)
+			if tag == "video" {
+				video = true
+			} else if tag != "iframe" && tag != "img" && !(video && tag == "source") {
+				continue
+			}
+			for more {
+				key, value, next := tokens.TagAttr()
+				if string(key) == "src" && strings.TrimSpace(string(value)) != "" {
+					return nil
+				}
+				more = next
+			}
+		}
+	}
+}
+
 func checkPageRevision(page model.Page, revision string) error {
-	if writingRevision(page) != revision {
+	if snapshot.Page(page) != revision {
 		return ErrPageConflict
 	}
 	return nil
@@ -243,7 +301,11 @@ func (s *PageService) UpdateStatus(id uint64, req dto.UpdatePageStatusRequest) e
 		return fmt.Errorf("%w，状态或底稿版本无效", ErrPageInput)
 	}
 	return s.repo.UpdateStatus(id, req.Status, func(page model.Page) error {
-		return checkPageRevision(page, req.BaseRevision)
+		if err := checkPageRevision(page, req.BaseRevision); err != nil {
+			return err
+		}
+		page.Status = req.Status
+		return validatePagePublication(&page)
 	})
 }
 
@@ -294,7 +356,7 @@ func (s *PageService) Update(id uint64, req dto.UpdatePageRequest) (*model.Page,
 		page.Status = req.Status
 		page.SortOrder = req.SortOrder
 		page.IsPinned = req.IsPinned
-		return nil
+		return validatePagePublication(page)
 	})
 }
 

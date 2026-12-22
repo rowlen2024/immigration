@@ -167,15 +167,12 @@ export function captureWritingDocument(editor: Editor, html: string) {
 
   // 跨批时仍使用原表头的全局编号。不能确定列边界的合并单元格不参与整稿采用。
   const headers = new Map<number, string>();
-  if (rows.some(row => row.kind === 'table_row')) {
-    const table = bodySelection(source, rows.filter(row => row.kind === 'table_row').map(row => row.index));
-    const refs = new Map(table.blocks.map((block, i) => [block.id, table.rows[i]]));
-    for (const layout of tableLayouts(table)) {
-      const head = id(refs.get(layout.header_block_id)!);
-      for (const key of [layout.header_block_id, ...layout.row_block_ids]) headers.set(refs.get(key)!.index, head);
-    }
-    if (headers.size !== table.rows.length) reasons.add('部分表格无法确定列边界或对应表头。');
+  const tableRows = rows.filter(row => row.kind === 'table_row' && !row.unavailable);
+  for (const table of tableLayouts(source, tableRows)) {
+    const head = id(table[0]);
+    for (const row of table) headers.set(row.index, head);
   }
+  if (headers.size !== tableRows.length) reasons.add('部分表格无法确定列边界或对应表头。');
 
   // 文字跨段或在原文中已经被切开时，仍须先整体排查，再按单批材料复验。
   const privateText = unsafe(doc.textContent);

@@ -4,7 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
+	"strconv"
+	"strings"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
@@ -22,6 +25,7 @@ func (h *Handler) GetHomeConfig(c *gin.Context) {
 		return
 	}
 
+	c.Header("X-Public-Version", configs.Version)
 	c.JSON(http.StatusOK, dto.Success(configs))
 }
 
@@ -49,13 +53,14 @@ func (h *Handler) DashboardStats(c *gin.Context) {
 }
 
 func (h *Handler) GetPublicSiteConfig(c *gin.Context) {
-	cfg, err := h.svc.HomeConfig.GetPublicSiteConfig()
+	cfg, version, err := h.svc.HomeConfig.GetPublicSiteConfig()
 	if err != nil {
 		logging.Logger.Error("failed in GetPublicSiteConfig", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
 		return
 	}
 
+	c.Header("X-Public-Version", version)
 	c.JSON(http.StatusOK, dto.Success(cfg))
 }
 
@@ -81,6 +86,20 @@ var baiduTrackingID = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 func validateSiteValues(values *service.SiteConfig) error {
 	if binding.Validator.ValidateStruct(values) != nil {
 		return errors.New("运营通知邮箱格式无效")
+	}
+	// 首选域名只接受站点根地址；不把路径、凭证或参数带入全站规范链接。
+	if base := values.CanonicalBase; base != "" {
+		origin, err := url.Parse(base)
+		if err != nil || (origin.Scheme != "http" && origin.Scheme != "https") ||
+			origin.Hostname() == "" || origin.User != nil || strings.ContainsAny(base, "?#%") ||
+			(origin.Path != "" && origin.Path != "/") {
+			return errors.New("首选域名须为 http 或 https 站点根地址")
+		}
+		if port := origin.Port(); port != "" {
+			if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+				return errors.New("首选域名端口无效")
+			}
+		}
 	}
 	if values.GATrackingID != "" && !gaTrackingID.MatchString(values.GATrackingID) {
 		return errors.New("Google Analytics ID 应以 G- 开头，后接字母或数字")

@@ -11,6 +11,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // mockPageRepo implements repository.PageRepository for testing.
@@ -472,7 +473,7 @@ func TestPage_Update_Success(t *testing.T) {
 	svc := NewPageService(repo, nil)
 
 	base, _ := repo.FindByID(1)
-	page, err := svc.Update(1, dto.UpdatePageRequest{BaseRevision: writingRevision(*base), Title: "Updated", Slug: "updated", Content: "<p>Safe</p><script>bad</script>", Tags: []string{" visa ", "visa"}, IsPinned: true})
+	page, err := svc.Update(1, dto.UpdatePageRequest{BaseRevision: snapshot.Page(*base), Title: "Updated", Slug: "updated", Content: "<p>Safe</p><script>bad</script>", Tags: []string{" visa ", "visa"}, IsPinned: true})
 	if err != nil {
 		t.Fatalf("expected success, got error: %v", err)
 	}
@@ -500,7 +501,7 @@ func TestPage_Update_RejectsMoreThanTenTags(t *testing.T) {
 	}}
 
 	base, _ := repo.FindByID(1)
-	_, err := NewPageService(repo, nil).Update(1, dto.UpdatePageRequest{BaseRevision: writingRevision(*base), Slug: "existing", Tags: tags})
+	_, err := NewPageService(repo, nil).Update(1, dto.UpdatePageRequest{BaseRevision: snapshot.Page(*base), Slug: "existing", Tags: tags})
 	if err == nil || !strings.Contains(err.Error(), "cannot exceed 10") {
 		t.Fatalf("expected tag limit error, got %v", err)
 	}
@@ -513,7 +514,7 @@ func TestPage_Update_RejectsTagLongerThanFiftyCharacters(t *testing.T) {
 
 	base, _ := repo.FindByID(1)
 	_, err := NewPageService(repo, nil).Update(1, dto.UpdatePageRequest{
-		BaseRevision: writingRevision(*base),
+		BaseRevision: snapshot.Page(*base),
 		Slug:         "existing", Tags: []string{strings.Repeat("签", 51)},
 	})
 	if err == nil || !strings.Contains(err.Error(), "cannot exceed 50") {
@@ -553,7 +554,7 @@ func TestPage_Update_RepoError(t *testing.T) {
 	svc := NewPageService(repo, nil)
 
 	base, _ := repo.FindByID(1)
-	_, err := svc.Update(1, dto.UpdatePageRequest{BaseRevision: writingRevision(*base), Title: "T", Slug: "s", Content: "c"})
+	_, err := svc.Update(1, dto.UpdatePageRequest{BaseRevision: snapshot.Page(*base), Title: "T", Slug: "s", Content: "c"})
 	if !errors.Is(err, want) {
 		t.Fatal("expected error from repo")
 	}
@@ -741,5 +742,68 @@ func TestPage_Search_Error(t *testing.T) {
 	_, err := svc.Search("query")
 	if err == nil {
 		t.Fatal("expected error from repo")
+	}
+}
+
+// TestPagePublication 检查新建、整稿编辑和单独发布都不能生成空白详情。
+func TestPagePublication(t *testing.T) {
+	base := model.Page{
+		ID:     1,
+		Title:  "标题",
+		Slug:   "article",
+		Status: "draft",
+	}
+	repo := &mockPageRepo{
+		findByIDFn: func(uint64) (*model.Page, error) { return &base, nil },
+	}
+	svc := NewPageService(repo, categoryNavFixture{})
+	if _, err := svc.Create(&dto.CreatePageRequest{
+		Title:  base.Title,
+		Slug:   base.Slug,
+		Status: "PUBLISHED",
+	}); !errors.Is(err, ErrPageInput) {
+		t.Fatalf("非契约发布状态未被拒绝 %v", err)
+	}
+	for _, content := range []string{"", "<p><br>&nbsp;</p>", "<img alt='无地址'>", "<script>被过滤</script>", "<p>正常正文</p>"} {
+		base.Content = SanitizeRichText(content)
+		base.Template = "default"
+		if content == "<p>正常正文</p>" {
+			base.Template = "v2"
+		}
+		req := dto.UpdatePageRequest{
+			BaseRevision: snapshot.Page(base),
+			Title:        base.Title,
+			Slug:         base.Slug,
+			Content:      content,
+			Template:     base.Template,
+			Status:       "published",
+		}
+		if _, err := svc.Create((*dto.CreatePageRequest)(&req)); !errors.Is(err, ErrPageInput) {
+			t.Fatalf("新建并发布 %q 返回 %v", content, err)
+		}
+		if _, err := svc.Update(base.ID, req); !errors.Is(err, ErrPageInput) {
+			t.Fatalf("整稿发布 %q 返回 %v", content, err)
+		}
+		if err := svc.UpdateStatus(base.ID, dto.UpdatePageStatusRequest{
+			BaseRevision: req.BaseRevision,
+			Status:       "published",
+		}); !errors.Is(err, ErrPageInput) {
+			t.Fatalf("状态发布 %q 返回 %v", content, err)
+		}
+		req.Status = "draft"
+		if _, err := svc.Update(base.ID, req); err != nil {
+			t.Fatalf("暂存草稿 %q 返回 %v", content, err)
+		}
+	}
+	for _, content := range []string{"<p>正文</p>", "<img src='/a.jpg'>", "<video><source src='/a.mp4'></video>", "<iframe src='https://example.com'></iframe>"} {
+		if _, err := svc.Create(&dto.CreatePageRequest{
+			Title:    base.Title,
+			Slug:     base.Slug,
+			Content:  content,
+			Template: "fullwidth",
+			Status:   "published",
+		}); err != nil {
+			t.Fatalf("有效正文 %q 发布失败 %v", content, err)
+		}
 	}
 }

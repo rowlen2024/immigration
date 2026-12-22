@@ -34,6 +34,10 @@ func aiReply(c *gin.Context, data any, err error) {
 		c.JSON(http.StatusOK, dto.Success(data))
 		return
 	}
+	if errors.Is(err, service.ErrPageInput) {
+		pageWriteReply(c, nil, err)
+		return
+	}
 	var safe *service.AIError
 	if errors.As(err, &safe) {
 		c.JSON(safe.Code, dto.Error(safe.Code, safe.Message))

@@ -131,6 +131,7 @@
         v-model:title="form.meta_title"
         v-model:description="form.meta_description"
         :offer="offer"
+        :draft="form"
         :saving="saving"
         :source="[form.title, form.slug, form.page_type, form.status, form.content, !!bodyEditor?.isSourceMode()]"
       />
@@ -138,6 +139,7 @@
         <WritingAssistant
           v-if="drawerVisible"
           ref="assistant"
+          :handoff-dirty="handoffPanel?.dirty"
           :key="editingId ?? 'new'"
           v-model:subject="form.title"
           v-model:content="form.content"

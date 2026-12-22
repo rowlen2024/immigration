@@ -1,6 +1,8 @@
 // 从生产构建启动独立 Nitro 服务，所有 API 请求只发往本机模拟后端。
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFile, spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { once } from 'node:events'
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
@@ -29,6 +31,10 @@ let articleVersion = 1
 // 只更新候选列表时，文章本身的版本保持不变。
 let projectVersion = 1
 let siteVersion = 'baseline-public:site-config'
+// homeVersion 代表与首页内容一同返回的版本。
+let homeVersion = 'baseline-public:home'
+// beforeVersionRead 在渲染结束时模拟另一位编辑刚刚完成保存。
+let beforeVersionRead
 let unavailable = ''
 let failureStatus = 503
 const fixtures = {
@@ -106,8 +112,12 @@ const backend = createServer((req, res) => {
     return
   }
   const keys = (url.searchParams.get('keys') || '').split(',')
+  if (name === 'public-versions' && beforeVersionRead) beforeVersionRead(keys)
+  if (name === 'home-config') res.setHeader('X-Public-Version', homeVersion)
+  if (name === 'site-config') res.setHeader('X-Public-Version', siteVersion)
   const data = name === 'public-versions'
     ? Object.fromEntries(keys.map(key => [key, key === 'public:site-config' ? siteVersion
+      : key === 'public:home' ? homeVersion
       : key === 'public:page:related' ? String(articleVersion)
       : key === 'public:projects:list' ? 'baseline-' + key + '-' + projectVersion : 'baseline-' + key]))
     : name === 'related-pages' && url.searchParams.get('slug') === 'related'
@@ -171,11 +181,60 @@ function sitemapPaths(xml) {
   return Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), ([, loc]) => new URL(loc).pathname).sort()
 }
 
+/** 域名动态变更和恢复后，页面、爬虫入口与每个 XML 地址都必须同步。 */
+async function checkCanonicalOrigin(base) {
+  const initial = fixtures['site-config']
+  try {
+    for (const [value, expected] of [
+      ['https://new.example.org/', 'https://new.example.org'],
+      ['', 'https://www.northstarvisa.com'],
+    ]) {
+      fixtures['site-config'] = { ...initial, canonical_base: value }
+      const page = await (await fetch(base + '/projects')).text()
+      assert.equal(page.match(/<link rel="canonical" href="([^"]+)"/)?.[1], expected + '/projects')
+      const xml = await (await fetch(base + '/sitemap.xml')).text()
+      const locations = Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), match => match[1])
+      assert(locations.length && locations.every(loc => new URL(loc).origin === expected), locations.join(','))
+      const robots = await (await fetch(base + '/robots.txt')).text()
+      assert.equal(robots.match(/^Sitemap: (.+)$/m)?.[1], expected + '/sitemap.xml')
+      assert.equal(robots.match(/^User-agent:/gm)?.length, 19)
+      assert.equal(robots.match(/^Disallow: \/compare\?$/gm)?.length, 19)
+    }
+  } finally {
+    fixtures['site-config'] = initial
+  }
+}
+
+/** 用真实 CLI 预演本机生产构建，确保 XML、首屏标签和推送解析器能配合使用。 */
+async function checkLocalSubmission(base) {
+  const original = fixtures['site-config']
+  const article = fixtures['pages/audit-news']
+  const cli = fileURLToPath(new URL('./baidu-push.mjs', import.meta.url))
+  // 只允许访问本地模拟站点，不继承用户配置的推送凭据或历史回执。
+  const preview = path => promisify(execFile)(process.execPath, [
+    cli, '--dry-run', '--site', base, '--state', join(work, 'preview.json'), '--url', path,
+  ], { windowsHide: true, env: { ...process.env, BAIDU_TOKEN: '' } })
+  try {
+    fixtures['site-config'] = { ...original, canonical_base: base }
+    for (const path of ['/', '/pages/audit-news', '/projects/category/demo', '/compare']) {
+      const { stdout } = await preview(path)
+      assert(stdout.includes('[预演] ' + base + path + ' '), stdout)
+    }
+    fixtures['pages/audit-news'] = { ...article, template: 'v2' }
+    await assert.rejects(preview('/pages/audit-news'), /HTTP 502/)
+    assert(!existsSync(join(work, 'preview.json')))
+    console.log('本地生产构建的首页、文章、类目、对比预演及异常正文阻断通过')
+  } finally {
+    fixtures['site-config'] = original
+    fixtures['pages/audit-news'] = article
+  }
+}
+
 async function checkSitemapSource(base) {
   calls.length = 0
   const source = () => fetch(base + '/sitemap-urls')
   const entries = await (await source()).json()
-  assert.deepEqual(calls.slice().sort(), ['project-categories', 'sitemap-resources'], '站点地图不应请求业务列表')
+  assert.deepEqual(calls.slice().sort(), ['project-categories', 'project-categories/demo', 'sitemap-resources'], '站点地图不应请求业务列表')
   assert.equal(entries.find(item => item.loc === '/pages/audit-news')?.lastmod, '2025-03-01T00:00:00Z')
   assert.equal(entries.find(item => item.loc === '/pages/nested/guide')?.lastmod, '2026-02-01T00:00:00Z')
   assert.equal(entries.filter(item => item.loc === '/about').length, 1)
@@ -186,6 +245,19 @@ async function checkSitemapSource(base) {
   assert.equal(legacy.headers.get('location'), '/about')
   await legacy.text()
   try {
+    // 公开列表仍有旧计数时，空详情必须从两种地图消失，恢复后重新收录。
+    const detail = fixtures['project-categories/demo']
+    try {
+      fixtures['project-categories/demo'] = { ...detail, projects: [] }
+      const path = '/projects/category/demo'
+      const page = await (await fetch(base + path)).text()
+      assert.match(page, /name="robots" content="noindex, follow"/)
+      assert(!(await (await source()).json()).some(item => item.loc === path))
+      assert(!sitemapPaths(await (await fetch(base + '/sitemap.xml')).text()).includes(path))
+    } finally {
+      fixtures['project-categories/demo'] = detail
+    }
+    assert.deepEqual(await (await source()).json(), entries)
     unavailable = 'project-categories'
     const partial = await (await source()).json()
     assert.deepEqual(partial, entries.filter(item => !item.loc.startsWith('/projects/category/')))
@@ -276,6 +348,25 @@ async function checkDetailErrors(base) {
     return { status: response.status, markup: (await response.text()).replace(/<script[\s\S]*?<\/script>/gi, '') }
   }
   try {
+    const article = fixtures['pages/audit-news']
+    try {
+      for (const broken of [
+        { template: 'v2' }, { content: '' }, { content: '<p>&nbsp;<br>&#160;</p>' },
+        { title: '  ' }, { content: '<img alt="无地址">' }, { content: null },
+        { content: '<img src=" " alt="无地址">' }, { content: '<source src="a.mp4">' },
+      ]) {
+        fixtures['pages/audit-news'] = { ...article, ...broken }
+        const { status, markup } = await html('/pages/audit-news')
+        assert.equal(status, 502, JSON.stringify(broken))
+        assert.match(markup, /<meta[^>]+name="robots"[^>]+content="noindex/)
+      }
+      fixtures['pages/audit-news'] = { ...article, content: '<img src="/uploads/valid.webp">' }
+      const image = await html('/pages/audit-news')
+      assert.equal(image.status, 200)
+      assert.match(image.markup, /<img [^>]*src="\/uploads\/valid.webp"/)
+    } finally {
+      fixtures['pages/audit-news'] = article
+    }
     for (const [path, endpoint, body] of [
       ['/pages/audit-news', 'pages/audit-news', 'Fixture article body'],
       ['/projects/recalled', 'projects/recalled', '项目概览'],
@@ -430,6 +521,43 @@ async function checkArticleFonts(page) {
   await session.detach()
 }
 
+/** 页面取数后、序列化前保存新配置，接管时必须能发现版本落后。 */
+async function checkSnapshotRace(browser, base) {
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  const site = fixtures['site-config']
+  const home = fixtures['home-config']
+  const initialSite = siteVersion
+  const initialHome = homeVersion
+  try {
+    await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
+    fixtures['home-config'] = { hero_trust: [{ number: '15', label: '更新前的内容' }] }
+    let requested
+    beforeVersionRead = keys => {
+      beforeVersionRead = undefined
+      requested = keys
+      siteVersion = 'updated-site'
+      homeVersion = 'updated-home'
+      fixtures['site-config'] = { ...site, site_name: '更新后的站名' }
+      fixtures['home-config'] = { hero_trust: [{ number: '16', label: '更新后的内容' }] }
+    }
+    const initial = await page.goto(base + '/', { waitUntil: 'networkidle' })
+    const html = await initial.text()
+    assert(html.includes('更新前的内容') && html.includes(site.site_name))
+    assert(html.includes(initialSite) && html.includes(initialHome))
+    assert(!requested.includes('public:site-config') && !requested.includes('public:home'), '配置响应已有快照版本，SSR 不应事后重查')
+    await page.locator('.trust-bar-label').filter({ hasText: '更新后的内容' }).first().waitFor({ state: 'attached', timeout: 8000 })
+    await page.locator('.footer-logo-text').filter({ hasText: '更新后的站名' }).first().waitFor({ state: 'attached', timeout: 8000 })
+    console.log('SSR 取数和版本查询之间并发保存后，首页和网站设置接管刷新通过')
+  } finally {
+    beforeVersionRead = undefined
+    fixtures['home-config'] = home
+    fixtures['site-config'] = site
+    homeVersion = initialHome
+    siteVersion = initialSite
+    await page.context().close()
+  }
+}
+
 async function checkSiteRefresh(browser, base) {
   const page = await browser.newPage({ reducedMotion: 'reduce' })
   const initial = fixtures['site-config']
@@ -487,6 +615,7 @@ async function checkArticleNavigation(base) {
   useProjectPages = true
   try {
     await checkDetailNavigation(browser, base)
+    await checkSnapshotRace(browser, base)
     await checkSiteRefresh(browser, base)
     await checkPreviewMetadata(browser, base)
     for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
@@ -679,6 +808,8 @@ try {
   }
   const base = 'http://127.0.0.1:' + port
   await checkSitemapSource(base)
+  await checkCanonicalOrigin(base)
+  await checkLocalSubmission(base)
   await checkWithdrawal(base)
   await checkDetailErrors(base)
   await checkSeoDisplay(base)

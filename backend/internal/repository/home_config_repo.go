@@ -3,6 +3,7 @@ package repository
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"maps"
 	"slices"
 	"time"
@@ -26,7 +27,7 @@ func (r *PublicVersionRepo) SiteConfigVersion() (PublicVersion, error) {
 // SiteSettings 读取迁移时创建的单例，丢行不能当作从未配置。
 func (r *HomeConfigRepo) SiteSettings() (*model.SiteSettings, error) {
 	var row model.SiteSettings
-	if err := r.db.Select("id", "config_value", "revision").Take(&row, 1).Error; err != nil {
+	if err := r.db.Select("id", "config_value", "revision", "updated_at").Take(&row, 1).Error; err != nil {
 		return nil, err
 	}
 	return &row, nil
@@ -68,13 +69,12 @@ func (r *PublicVersionRepo) FeaturedTestimonialsVersion(ids []uint64) (PublicVer
 	return r.publicAssociationVersion("testimonials", " AND c.id IN ?", ids)
 }
 
-func (r *HomeConfigRepo) FindByKey(key string) (*model.HomeConfig, error) {
-	var cfg model.HomeConfig
-	err := r.db.Select("id", "config_key", "config_value").Where("config_key = ?", key).First(&cfg).Error
-	if err != nil {
-		return nil, err
-	}
-	return &cfg, nil
+// FindHomeSections 同一条查询读取全部区块，避免跨越一次批量保存拼出新旧混合的表单。
+func (r *HomeConfigRepo) FindHomeSections(keys []string) ([]model.HomeConfig, error) {
+	var rows []model.HomeConfig
+	err := r.db.Select("config_key", "config_value", "updated_at").
+		Where("config_key IN ?", keys).Order("config_key").Find(&rows).Error
+	return rows, err
 }
 
 // FindAll 为图片扫描返回当前配置，排除仅供回退的旧记录。
@@ -97,14 +97,6 @@ func (r *HomeConfigRepo) FindAll() ([]model.HomeConfig, error) {
 	return configs, nil
 }
 
-func (r *HomeConfigRepo) Create(cfg *model.HomeConfig) error {
-	return r.db.Create(cfg).Error
-}
-
-func (r *HomeConfigRepo) Update(cfg *model.HomeConfig) error {
-	return r.db.Omit("created_at").Save(cfg).Error
-}
-
 // 依固定顺序取得行锁，避免交叉保存多个区块时反向加锁。唯一键同时处理首次创建竞争。
 func (r *HomeConfigRepo) SaveHomeSections(sections map[string]json.RawMessage) error {
 	keys := slices.Sorted(maps.Keys(sections))
@@ -115,6 +107,28 @@ func (r *HomeConfigRepo) SaveHomeSections(sections map[string]json.RawMessage) e
 				DoUpdates: clause.AssignmentColumns([]string{"config_value", "updated_at"}),
 			}).Create(&row).Error; err != nil {
 				return err
+			}
+		}
+		return nil
+	})
+}
+
+// RepairHomeSections 按原查询的键名顺序更新失效引用。期间有编辑保存新区块时回滚全部修复。
+func (r *HomeConfigRepo) RepairHomeSections(previous []model.HomeConfig, updates map[string]json.RawMessage) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		for _, row := range previous {
+			value, ok := updates[row.ConfigKey]
+			if !ok {
+				continue
+			}
+			result := tx.Model(&model.HomeConfig{}).
+				Where("config_key = ? AND config_value = CAST(? AS JSON)", row.ConfigKey, string(row.ConfigValue)).
+				Update("config_value", string(value))
+			if result.Error != nil {
+				return result.Error
+			}
+			if result.RowsAffected == 0 {
+				return errors.New("精选区块已变化，请重新读取首页配置")
 			}
 		}
 		return nil

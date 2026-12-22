@@ -35,7 +35,6 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		{"POST", "/ai-writing/skills/writing-review/publish", []string{"ai:skills", "ai:publish"}},
 		{"POST", "/ai-writing/skills/writing-review/rollback", []string{"ai:skills", "ai:publish"}},
 
-		{"POST", "/pages/fact-matches", []string{"pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/project-categories/seo-context", []string{"projects:read", "projects:write", "ai:seo"}},
 	} {
 		for _, missing := range tc.required {
@@ -68,6 +67,7 @@ func TestRetiredAIRoutes(t *testing.T) {
 	registerAdminAIRoutes(admin, h)
 	registerAdminPageRoutes(admin, h)
 	registerAdminProjectRoutes(admin, h)
+	registerAdminPolicyRoutes(admin, h)
 	for _, tc := range []struct{ method, path string }{
 		{"GET", "/ai-skills"}, {"GET", "/ai-skills/seo-common"},
 		{"GET", "/ai-skills/seo-page/versions"}, {"GET", "/ai-skills/seo-page/versions/1"},
@@ -75,6 +75,8 @@ func TestRetiredAIRoutes(t *testing.T) {
 		{"POST", "/ai-skills/seo-news/publish"}, {"POST", "/ai-skills/seo-news/rollback"},
 		{"POST", "/pages/seo-suggestions"}, {"POST", "/pages/body-suggestions"},
 		{"POST", "/project-categories/seo-suggestions"},
+		{"POST", "/pages/fact-matches"},
+		{"POST", "/ai-policy-matches"},
 	} {
 		w := httptest.NewRecorder()
 		r.ServeHTTP(w, httptest.NewRequest(tc.method, "/admin"+tc.path, nil))

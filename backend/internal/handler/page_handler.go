@@ -108,7 +108,7 @@ func (h *Handler) CreatePage(c *gin.Context) {
 	}
 
 	if req.AIAdoption != nil {
-		created, err := h.svc.SaveWritingPage(c.Request.Context(), c.GetUint64("user_id"), 0, dto.UpdatePageRequest(req))
+		created, err := h.svc.Writing.SaveWritingPage(c.Request.Context(), c.GetUint64("user_id"), 0, dto.UpdatePageRequest(req))
 		if err != nil {
 			aiReply(c, nil, err)
 			return
@@ -140,7 +140,7 @@ func (h *Handler) UpdatePage(c *gin.Context) {
 	}
 
 	if req.AIAdoption != nil {
-		updated, err := h.svc.SaveWritingPage(c.Request.Context(), c.GetUint64("user_id"), id, req)
+		updated, err := h.svc.Writing.SaveWritingPage(c.Request.Context(), c.GetUint64("user_id"), id, req)
 		aiReply(c, updated, err)
 		return
 	}

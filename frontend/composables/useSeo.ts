@@ -37,11 +37,7 @@ export const useSeo = (options: SeoOptions) => {
   // 站点名只从后台读取。代码里不内置品牌名兜底 ——
   // 后端 GetSiteConfig 在配置缺失时已返回 DefaultSiteConfig（含 site_name）。
   const siteName = computed(() => siteConfig.value?.site_name?.trim() || '')
-  const canonicalBase = computed(() => {
-    const configuredBase = siteConfig.value?.canonical_base?.trim()
-    const fallbackBase = String(runtimeConfig.public.siteUrl || '').trim()
-    return (configuredBase || fallbackBase).replace(/\/+$/, '')
-  })
+  const canonicalBase = computed(() => siteConfig.value?.canonical_base || runtimeConfig.public.siteUrl)
   const canonicalPath = computed(() => normalizePath(toValue(options.canonicalPath) || route.path))
   const canonicalUrl = computed(() => `${canonicalBase.value}${canonicalPath.value}`)
 

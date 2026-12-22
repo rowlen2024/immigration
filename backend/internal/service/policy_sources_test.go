@@ -14,6 +14,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
 const testPolicyURL = "https://www.immd.gov.hk/hks/"
@@ -25,7 +26,6 @@ func (f policyRoundTrip) RoundTrip(r *http.Request) (*http.Response, error) { re
 func TestPolicySourceAllowlist(t *testing.T) {
 	t.Setenv("AI_POLICY_SOURCE_URLS", "")
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "")
-	RunPolicyMonitor(t.Context(), nil)
 	if envPolicySettings().trustedURL(testPolicyURL) {
 		t.Fatal("未配置时应默认禁用")
 	}
@@ -61,7 +61,7 @@ func TestPolicySourceRead(t *testing.T) {
 		{200, "text/plain", "公开咨询 contact@example.org", "公开咨询 contact@example.org"},
 		{200, "text/plain", "办理须知 https://example.org", "办理须知 https://example.org"},
 		{200, "text/html", "<nav>菜单</nav>", ""}, {200, "text/html; charset=GBK", "测试", ""},
-		{200, "application/pdf", "PDF", ""}, {200, "text/plain", strings.Repeat("字", sourceCharacters+1), strings.Repeat("字", sourceCharacters+1)},
+		{200, "application/pdf", "PDF", ""}, {200, "text/plain", strings.Repeat("字", evidence.ModelCharacters+1), strings.Repeat("字", evidence.ModelCharacters+1)},
 		{200, "text/plain", strings.Repeat("A", policyfetch.HTMLBytes+1), ""}, {200, "text/plain", string([]byte{0xff}), ""},
 		{302, "text/html", "redirect", ""}, {404, "text/html", "错误页", ""},
 	} {
@@ -110,29 +110,50 @@ func TestPolicySourceChanges(t *testing.T) {
 	}
 }
 
-func TestPolicySourceProposal(t *testing.T) {
+// TestPolicySourceProposalInput 通过实际装配的草稿入口拒绝异常预算、材料和版本组合。
+func TestPolicySourceProposalInput(t *testing.T) {
+	// material 是已脱敏的合成原文。
 	const material = "资料说明 第一节 2025-01-01 申请人须提交证明。"
-	const raw = `{"title":"提交证明","conditions":"申请时","exceptions":"","conclusion":"申请人须提交证明。","example":"","counterexample":"","effective_on":"2025-01-01","valid_from":"2025-01-01","valid_until":"2027-01-01","source_title":"资料说明","authority":"测试机构","language":"中文","issued_on":"","section":"第一节","quote":"申请人须提交证明。","gap":"请补充例外。"}`
 	scope := examplePolicy().Scope
-	parse := func(input string) (dto.PolicyProposal, error) {
-		return parsePolicyProposal(input, material, testPolicyURL, scope, "2026-12-20")
-	}
-	out, err := parse(raw)
-	if err != nil || out.Draft.Scope != scope || out.Draft.Sources[0].URL != testPolicyURL || out.Draft.CheckedAt != "" || out.Draft.ReviewDueAt != "" || len(out.Gaps) < 2 || out.Draft.ValidUntil != "" || out.Draft.ValidFrom == "" || out.Calls != 1 {
-		t.Fatal(out, err)
-	}
-	for _, invalid := range []string{raw + "{}", strings.ReplaceAll(raw, "申请人须提交证明", "申请人无须提交证明"), strings.Replace(raw, `"quote"`, `"quote":"申请人","quote"`, 1), strings.Replace(raw, `"quote"`, `"Quote"`, 1), strings.Replace(raw, `"quote"`, `"url":"https://www.gov.hk/","quote"`, 1), strings.Replace(raw, `"gap"`, `"checked_at":"2026-12-20","gap"`, 1), strings.Replace(raw, `"title"`, `"title":null,"extra"`, 1)} {
-		if _, err := parse(invalid); err == nil {
-			t.Errorf("错误模型格式被接受 %s", invalid)
-		}
-	}
 	svc := New(dryRunServiceRepos(t), &config.Config{})
 	for _, in := range []dto.PolicyExtract{
-		{Scope: scope, Budget: 2, Material: material}, {Scope: scope, Budget: 1, Material: "姓名：张三"}, {Scope: scope, Budget: 1, Material: "<b>网页</b>"},
-		{Scope: scope, Budget: 1, SourceID: 8, SourceRevision: 4, Material: material}, {Scope: scope, Budget: 1, SourceID: 8},
-		{Scope: scope, Budget: 1}, {Budget: 1, Material: material},
+		{
+			Scope:    scope,
+			Budget:   2,
+			Material: material,
+		},
+		{
+			Scope:    scope,
+			Budget:   1,
+			Material: "姓名：张三",
+		},
+		{
+			Scope:    scope,
+			Budget:   1,
+			Material: "<b>网页</b>",
+		},
+		{
+			Scope:          scope,
+			Budget:         1,
+			SourceID:       8,
+			SourceRevision: 4,
+			Material:       material,
+		},
+		{
+			Scope:    scope,
+			Budget:   1,
+			SourceID: 8,
+		},
+		{
+			Scope:  scope,
+			Budget: 1,
+		},
+		{
+			Budget:   1,
+			Material: material,
+		},
 	} {
-		if _, err := svc.ExtractPolicyDraft(t.Context(), 1, in); err == nil {
+		if _, err := svc.PolicyDrafts.Extract(t.Context(), 1, in); err == nil {
 			t.Fatalf("无效输入进入模型 %+v", in)
 		}
 	}
@@ -154,7 +175,7 @@ func TestPolicyImpactSavedPages(t *testing.T) {
 	ordinary := model.PagePolicyRef{PageID: 4, SavedDigest: saved}
 	check := func(want string, refs ...model.PagePolicyRef) {
 		t.Helper()
-		items := classifyPolicyPages(repository.PolicyReviewsQuery{Today: "2026-12-20"}, []model.Page{page}, refs, versions)
+		items := evidence.ClassifyPages(repository.PolicyReviewsQuery{Today: "2026-12-20"}, []model.Page{page}, refs, versions)
 		if len(items) != 1 || items[0].Status != want || items[0].Reason == "" {
 			t.Fatalf("want %s got %+v", want, items)
 		}

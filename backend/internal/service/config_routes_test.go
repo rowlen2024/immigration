@@ -96,6 +96,25 @@ func TestConfigRoutesMySQL(t *testing.T) {
 		if w.Code != want {
 			t.Fatalf("%s %s got %d want %d, %s", method, path, w.Code, want, w.Body.String())
 		}
+		if want == 500 && w.Header().Get("X-Public-Version") != "" {
+			t.Fatal("错误响应仍返回了公开版本", path)
+		}
+		if want == 200 && (path == "home-config" || path == "site-config") {
+			key := "public:site-config"
+			if path == "home-config" {
+				key = "public:home"
+			}
+			versions := httptest.NewRecorder()
+			engine.ServeHTTP(versions, httptest.NewRequest("GET", "/api/v1/public-versions?keys="+key, nil))
+			var payload struct {
+				// Data 保存本次刷新查询返回的版本。
+				Data map[string]string `json:"data"`
+			}
+			version := w.Header().Get("X-Public-Version")
+			if json.Unmarshal(versions.Body.Bytes(), &payload) != nil || version == "" || payload.Data[key] != version {
+				t.Fatalf("%s 的内容快照和公开版本不一致 %s %s", key, version, versions.Body)
+			}
+		}
 		return w.Body.String()
 	}
 	const home, site, policy = "admin/home-config", "admin/site-config", "admin/ai-writing/knowledge/settings"
@@ -151,6 +170,9 @@ func TestConfigRoutesMySQL(t *testing.T) {
 	seo := user("seo", "seo:read", "seo:write")
 	request(notify, site, `{"revision":1,"notification_email":"private@example.com"}`, 200)
 	request(integration, site, `{"revision":2,"ga_tracking_id":"G-123ABC","baidu_tongji_id":"a12","custom_head_code":"demo-head","custom_body_code":"demo-body"}`, 200)
+	for _, invalid := range []string{"https://a.test/sub", "https://a.test:99999", "https://user@a.test", "https://a.test?x", "https://a.test#", "ftp://a.test", " https://a.test"} {
+		request(canonical, site, `{"revision":3,"canonical_base":"`+invalid+`"}`, 400)
+	}
 	request(canonical, site, `{"revision":3,"canonical_base":"https://example.com"}`, 200)
 	request(seo, site, `{"revision":4,"organization_name":"演示机构","same_as":["https://example.com/profile"]}`, 200)
 	request(seo, site, `{"revision":5,"seo_title":"标题"}`, 200)
@@ -287,13 +309,30 @@ func TestConfigRoutesMySQL(t *testing.T) {
 		t.Fatal("故障回滚或顺序异常", writes, body)
 	}
 	request(editor, home, advantages, 200)
+	homeReader := user("homereader", "homepage:read")
+	request(homeReader, home, "", 200)
+	if err := repos.HomeConfig.SaveHomeSections(map[string]json.RawMessage{
+		"project_showcase": json.RawMessage(`{"featured_project_ids":[9999999]}`),
+		"case_showcase":    json.RawMessage(`{"featured_case_ids":[9999999]}`),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	failedTable := ""
 	if err := db.Callback().Query().Before("gorm:query").Register("test:read_failure", func(q *gorm.DB) {
-		if q.Statement.Table == "site_settings" {
+		if q.Statement.Table == failedTable {
 			q.AddError(errors.New("injected storage error"))
 		}
 	}); err != nil {
 		t.Fatal(err)
 	}
+	for _, table := range []string{"home_configs", "projects", "cases"} {
+		failedTable = table
+		if body := request(homeReader, home, "", 500); strings.Contains(body, "injected") || strings.Contains(body, "advantage_section") {
+			t.Fatal("读取失败时返回了内部错误或部分首页表单", body)
+		}
+		request("", "home-config", "", 500)
+	}
+	failedTable = "site_settings"
 	request(reader, site, "", 500)
 	request("", "site-config", "", 500)
 	request(web, site, `{"revision":7,"site_name":"bad"}`, 500)

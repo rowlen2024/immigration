@@ -37,6 +37,14 @@ async function fixture(t) {
     }
     res.setHeader('Content-Type', 'application/json')
     if (url.pathname === '/sitemap-urls') return res.end(JSON.stringify(mock.entries))
+    if (req.method === 'GET') {
+      const page = mock.pages?.[url.pathname] ?? {}
+      res.setHeader('Content-Type', 'text/html')
+      if (page.robots) res.setHeader('X-Robots-Tag', page.robots)
+      const link = page.link ?? '<link href="' + url.href + '" rel="canonical">'
+      const noise = '<!--<meta name="robots" content="noindex">--><script>"<link rel=canonical>"</script>'
+      return res.writeHead(page.status ?? 200).end('<html><head>' + noise + link + (page.meta ?? '') + '</head></html>')
+    }
     if (!['/push', '/other'].includes(url.pathname) || req.method !== 'POST') return res.writeHead(404).end()
     let body = ''
     for await (const chunk of req) body += chunk
@@ -236,12 +244,14 @@ test('仅显式指定百度官方 HTTP 接口时使用明文，HTTPS 证书错�
   assert.match(failed.stderr, /证书/)
   assert(!existsSync(state))
   const result = await execute(process.execPath, [...args, '--api', 'http://data.zz.baidu.com/urls'], opts)
+  assert.match(result.stderr, /明文传输/)
+  assert(!result.stderr.includes(token))
   assert.match(result.stdout, /mock-post http:\/\/data\.zz\.baidu\.com \/urls/)
   assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')).sent, { [site + '/']: null })
   assert.equal(mock.batches.length, 0)
 })
 
-test('定时任务默认走 HTTPS，拒绝旧端点回执，核对迁移后只补发变化的页面', async t => {
+test('手工 CLI 默认 HTTPS，拒绝 HTTP 回执，核对迁移后只补发变化的页面', async t => {
   const { site, state, mock } = await fixture(t)
   const sent = Object.fromEntries(mock.entries.map(entry => [new URL(entry.loc, site).href, entry.lastmod ?? null]))
   const old = { site, target: 'http://data.zz.baidu.com/urls', sent, quota: { day: '2025-03-01', remain: 8 } }
@@ -278,4 +288,30 @@ test('定时任务默认走 HTTPS，拒绝旧端点回执，核对迁移后只�
   const result = await execute(process.execPath, args, opts)
   assert.deepEqual(result.stdout.match(/mock-https .+/g), ['mock-https ' + site + '/case/demo'])
   assert.doesNotMatch((await execute(process.execPath, args, opts)).stdout, /mock-https/)
+})
+
+// 模拟两份地图都还保留刚刚失去最后一个公开项目的类目。
+test('推送和预演逐页检查收录条件，异常候选不能生成任何回执', async t => {
+  const { mock, run, state } = await fixture(t)
+  const path = '/projects/category/hot'
+  mock.entries.push({ loc: path })
+  for (const [page, reason] of [
+    [{ meta: '<meta content="noindex,follow" name="robots">' }, /noindex/],
+    [{ meta: '<META NAME=Baiduspider CONTENT=none>' }, /noindex/],
+    [{ robots: 'noindex' }, /noindex/],
+    [{ link: '<link rel="canonical" href="https://other.example/">' }, /canonical/],
+    [{ link: '' }, /canonical/],
+    [{ meta: '<link rel=canonical href="/about">' }, /canonical/],
+    [{ status: 302 }, /HTTP 302/],
+    [{ status: 503 }, /HTTP 503/],
+  ]) {
+    mock.pages = { [path]: page }
+    assert.match(await run(['--batch-size', '1'], { code: 1 }), reason)
+    assert.match(await run(['--dry-run', '--url', path], { code: 1 }), reason)
+    assert.deepEqual(mock.batches, [])
+    assert(!existsSync(state))
+  }
+  mock.pages = {}
+  await run(['--url', path])
+  assert.equal(mock.batches.length, 1)
 })

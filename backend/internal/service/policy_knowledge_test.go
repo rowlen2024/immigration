@@ -11,43 +11,14 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
+	"mygo-immigration/backend/internal/service/policy/knowledge"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
-// TestPolicyExcerptContext 核对多字节字符边界、排版空白和敏感上下文的摘录规则。
-func TestPolicyExcerptContext(t *testing.T) {
-	quote := "费用 10.50 元"
-	body := strings.Repeat("前", 3000) + "费用\t　10.50\u00a0元" + strings.Repeat("𠮷", 3000)
-	want := strings.Repeat("前", 95) + quote + strings.Repeat("𠮷", 110)
-	if status, excerpt := evidenceExcerpt(body, quote); status != "ok" || excerpt != want {
-		t.Fatalf("截取窗口不符，状态 %s，摘录 %q", status, excerpt)
-	}
-	if status, excerpt := evidenceExcerpt("联系 contact@example.org，"+quote, quote); status != "ok" || excerpt != quote {
-		t.Fatalf("包含联系方式的上下文应仅保留短引，状态 %s，摘录 %q", status, excerpt)
-	}
-}
-
-func TestPolicyEvidenceBoundaries(t *testing.T) {
-	rule := examplePolicy()
-	raw := "请联系 contact@example.org\n" + strings.Repeat("官方联系方式 https://www.gov.hk\n", 500) + "第一章\n申请人年龄须满 18 岁。\n未成年人除外。"
-	part := policyModelExcerpt(raw, "申请人年龄", rule.Scope)
-	if !strings.Contains(part, "未成年人除外") || strings.Contains(part, "@") || !policyText(part, sourceCharacters) {
-		t.Fatalf("模型材料越界 %q", part)
-	}
-	if policyModelExcerpt(raw, "第二章", rule.Scope) != "" {
-		t.Fatal("未命中定位仍然入模")
-	}
-	for _, tc := range []struct{ document, quote, want string }{
-		{"表一\n18  岁", "18 岁", "ok"},
-		{"不低于 10.50 万元", "10.5 万元", "missing"},
-		{"表一免收；表二免收", "免收", "ambiguous"},
-		{"AAA", "AA", "ambiguous"},
-		{"文件未下载完成", "", "missing"},
-	} {
-		state, _ := evidenceExcerpt(tc.document, tc.quote)
-		if state != tc.want {
-			t.Fatal(state, tc)
-		}
-	}
+// TestPolicyDirectoryBoundaries 检查栏目授权不会扩展到未核准路径。
+func TestPolicyDirectoryBoundaries(t *testing.T) {
 	t.Setenv("AI_POLICY_SOURCE_URLS", "")
 	t.Setenv("AI_POLICY_SOURCE_PREFIXES", "https://www.immd.gov.hk/news/ https://www.gov.hk/")
 	cfg := envPolicySettings()
@@ -81,7 +52,7 @@ func TestPolicySourceDriftAndRetry(t *testing.T) {
 	row.ConfirmedDigest, row.ConfirmedAt, row.ConfirmedMaterial = row.Digest, &now, row.Material
 	noteSourceCheck(&row, 0, now, "第 1 条：已生效", nil)
 	noteSourceCheck(&row, 0, now, "第 1 条：已生效", nil)
-	if row.Difference == "" || sourceConfirmed(row) || row.SuccessCount != 2 {
+	if row.Difference == "" || source.Confirmed(row) || row.SuccessCount != 2 {
 		t.Fatal(row)
 	}
 	noteSourceCheck(&row, 0, now, "", errPolicyFetch)
@@ -89,7 +60,7 @@ func TestPolicySourceDriftAndRetry(t *testing.T) {
 		t.Fatal(row)
 	}
 	noteSourceCheck(&row, 0, now, "第 1 条：尚未生效", nil)
-	if sourceConfirmed(row) {
+	if source.Confirmed(row) {
 		t.Fatal("恢复旧内容时不应丢弃待审核事项")
 	}
 }
@@ -125,7 +96,7 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 		t.Fatal("重复基线")
 	}
 	d := examplePolicy()
-	d.CheckedAt, d.ReviewDueAt = policyDay(before), policyWindow(now, 3)
+	d.CheckedAt, d.ReviewDueAt = evidence.Day(before), policyWindow(now, 3)
 	d.Conditions = "须年满 18 岁，费用 100 元，申请期限 30 天"
 	d.ValidUntil = policyWindow(now, 85)
 	head := model.Policy{PolicyKey: "fictional-knowledge-check", State: "published", CurrentVersion: 1, BaseVersion: 1, DraftRevision: 1, OwnerID: 4, UpdatedAt: before}
@@ -219,11 +190,11 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 	if err = s.Maintenance(ctx, user.ID, head.ID, pause); err != nil {
 		t.Fatal(err)
 	}
-	noCall := func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error) {
+	noCall := func(context.Context, policySettings, *policy.Rule, []maintenance.Material, string) (maintenance.Decision, error) {
 		t.Fatal("原文未变不应调用模型")
-		return officialDecision{}, nil
+		return maintenance.Decision{}, nil
 	}
-	if err = s.maintainOne(ctx, time.Now(), noCall); err != nil {
+	if err = s.maintenance.MaintainOne(ctx, time.Now(), noCall); err != nil {
 		t.Fatal(err)
 	}
 	if read().Version != 1 {
@@ -241,7 +212,7 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 		t.Fatal("未及时拦截变更", err)
 	}
 	calls := 0
-	assessment := func(ctx context.Context, cfg policySettings, prev *policy.Rule, docs []officialMaterial, today string) (officialDecision, error) {
+	assessment := func(ctx context.Context, cfg policySettings, prev *policy.Rule, docs []maintenance.Material, today string) (maintenance.Decision, error) {
 		calls++
 		if prev == nil || len(docs) != 1 || docs[0].URL != testPolicyURL || !strings.Contains(docs[0].Text, "80 元") {
 			t.Fatal("材料未正确绑定")
@@ -251,9 +222,9 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 		next.Sources = append([]policy.Source(nil), prev.Sources...)
 		next.Sources[0].Quote = "新核验短引"
 		next.ValidFrom = today
-		return officialDecision{Action: "update", Rule: next}, nil
+		return maintenance.Decision{Action: "update", Rule: next}, nil
 	}
-	if err = s.maintainOne(ctx, time.Now(), assessment); err != nil {
+	if err = s.maintenance.MaintainOne(ctx, time.Now(), assessment); err != nil {
 		t.Fatal(err)
 	}
 	updated, err := r.Version(head.ID, 2)
@@ -268,7 +239,7 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 	if err = tx.First(&original, "policy_id=? AND version=1", head.ID).Error; err != nil || original.Snapshot.ReviewDueAt != d.ReviewDueAt || original.Snapshot.Sources[0].Quote != d.Sources[0].Quote {
 		t.Fatal("发布快照被修改", err)
 	}
-	if err = s.intakeOne(ctx, time.Now(), noCall); err != nil {
+	if err = s.maintenance.IntakeOne(ctx, time.Now(), noCall); err != nil {
 		t.Fatal(err)
 	}
 	// 当前版撤回后，不得重新展示原来的历史版本或沿用撤回前的核验凭证。
@@ -307,31 +278,22 @@ func TestPolicyKnowledgeMidnight(t *testing.T) {
 		AttemptedAt:   &now,
 	}
 	d := examplePolicy()
-	d.ValidFrom = policyDay(now.Add(time.Second))
+	d.ValidFrom = evidence.Day(now.Add(time.Second))
 	d.ValidUntil = policyWindow(now, 2)
 	d.ReviewDueAt = policyWindow(now, 3)
 	noteSourceCheck(&row, 4, now, d.Sources[0].Quote, nil)
 	row.ConfirmedDigest, row.ConfirmedAt = row.Digest, &now
-	lib := policyLibrary{
-		cfg: envPolicySettings(),
-		now: now,
-		byURL: map[string]*model.PolicySource{
-			testPolicyURL: &row,
-		},
-		byID: map[uint64]*model.PolicySource{
-			row.ID: &row,
-		},
-	}
+	lib := knowledge.Single(envPolicySettings().knowledgeAccess(), &row, now)
 	p := repository.KnowledgePolicy{
 		State:         "published",
 		PolicyVersion: writingVersion(1, d).PolicyVersion,
 	}
 	p.PublishedAt = now
-	if item, _ := lib.inspect(p); item.Status != "future" {
+	if item := lib.Check(p).Item; item.Status != "future" {
 		t.Fatalf("跨日前状态错误 %+v", item)
 	}
-	lib.now = now.Add(time.Second)
-	if item, _ := lib.inspect(p); item.Status != "normal" {
+	lib = knowledge.Single(envPolicySettings().knowledgeAccess(), &row, now.Add(time.Second))
+	if item := lib.Check(p).Item; item.Status != "normal" {
 		t.Fatalf("跨日后状态错误 %+v", item)
 	}
 }
@@ -345,23 +307,44 @@ func TestKnowledgeCoverageRequiresEverySource(t *testing.T) {
 		noteSourceCheck(&row, 0, now, "测试依据", nil)
 	}
 	row.ConfirmedDigest, row.ConfirmedAt = row.Digest, &now
-	lib := policyLibrary{cfg: envPolicySettings(), now: now, byURL: map[string]*model.PolicySource{testPolicyURL: &row}, byID: map[uint64]*model.PolicySource{1: &row}}
+	lib := knowledge.Single(envPolicySettings().knowledgeAccess(), &row, now)
 	d := examplePolicy()
 	d.Sources = []policy.Source{{URL: testPolicyURL, Quote: "测试依据"}, {URL: testPolicyURL + "other", Quote: "完整条件"}}
-	info, _ := lib.inspect(repository.KnowledgePolicy{PolicyVersion: model.PolicyVersion{Snapshot: d}})
+	info := lib.Check(repository.KnowledgePolicy{PolicyVersion: model.PolicyVersion{Snapshot: d}}).Item
 	if info.Eligible || info.Status != "attention" || info.Evidence[0].Status != "ok" {
 		t.Fatal(info)
 	}
 }
 
-func TestPolicyProposalPageFromLatestDocument(t *testing.T) {
-	body := "【第 1 页】\n指南目录\n【第 2 页】\n第二章\n【第 3 页】\n申请人须提交有效证件"
-	src := policy.Source{URL: testPolicyURL + "manual.pdf", Quote: "申请人须提交有效证件"}
-	if !locateProposalQuote(body, &src) || !strings.HasSuffix(src.URL, "#page=3") {
-		t.Fatal(src)
+// policyWindow 按政策业务日推算测试夹具的日期。
+func policyWindow(now time.Time, days int) string { return evidence.Day(now.AddDate(0, 0, days)) }
+
+// readPolicyLibrary 为回放和对照测试逐次读取未缓存的真实资料。
+func readPolicyLibrary(r *repository.PolicyRepo, now time.Time) (maintenance.Library, error) {
+	cfg, err := loadKnowledgeAccess(r, false)
+	if err != nil {
+		return maintenance.Library{}, err
 	}
-	src.URL = testPolicyURL + "manual.pdf"
-	if locateProposalQuote(body+"\n【第 4 页】\n"+src.Quote, &src) {
-		t.Fatal("重复短引不能推断页码")
+	return knowledge.Read(r, cfg, now, false, nil)
+}
+
+// replayKnowledge 测试逐个走实时版本读取，与线上列表投影和引文复用相互独立。
+func replayKnowledge(r *repository.PolicyRepo) ([]repository.KnowledgePolicy, error) {
+	positions, err := r.KnowledgePositions()
+	if err != nil {
+		return nil, err
 	}
+	rows := make([]repository.KnowledgePolicy, 0, len(positions))
+	for _, pos := range positions {
+		head, err := r.Get(pos.PolicyID, false)
+		if err != nil {
+			return nil, err
+		}
+		p, err := r.KnowledgeVersion(head.ID, head.CurrentVersion)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, p)
+	}
+	return rows, nil
 }

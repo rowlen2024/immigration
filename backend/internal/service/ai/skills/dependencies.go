@@ -8,15 +8,18 @@
 
 package skills
 
+// Common 为写作和政策场景共同依赖的通用技能键。
+const Common = "writing-common"
+
 // Writing 按已通过入口校验的任务模式绑定全流程需要的版本，包括尚未进入的修订和 SEO 阶段。
 func Writing(mode string) []string {
 	if mode == "seo" {
-		return []string{"writing-common", "writing-seo"}
+		return []string{Common, "writing-seo"}
 	}
-	return []string{"writing-common", "writing-" + mode, "writing-review", "writing-revise", "writing-seo"}
+	return []string{Common, "writing-" + mode, "writing-review", "writing-revise", "writing-seo"}
 }
 
 // Policy 的两项版本用于检查规则可用性和记录用量，政策提示词由提取及独立核验流程固定提供。
 func Policy() []string {
-	return []string{"writing-common", "writing-review"}
+	return []string{Common, "writing-review"}
 }

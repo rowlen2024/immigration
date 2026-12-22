@@ -12,7 +12,7 @@
 | 首页首屏 | `hero_title` | 作为首页 H1。留空时依次尝试 SEO 标题中的业务描述和站点名 |
 | 页面摘要 | `seo_description` | 优先使用页面自身描述，缺失时取站点默认值。两者都为空时不输出描述 |
 | 分享图 | `og_image` | 页面图片优先。检查实际图片可访问、裁剪和替代文本，单看宽高声明无法验证图片 |
-| 首选域名 | `canonical_base` | 留空时用前端配置的站点域名。修改域名时一并检查 sitemap 和 robots.txt |
+| 首选域名 | `canonical_base` | 填写 HTTP 或 HTTPS 根地址，留空使用部署域名。规范链接、XML 和 robots.txt 动态共用。巡检与推送的目标站点须同时核对，域名不一致会阻止提交 |
 | 项目类目 | `intro`、`guide_questions` | 在类目编辑页维护。核对已发布的关联项目及问答展示 |
 
 文章和案例由模板提供页面主标题。[正文编辑器](../frontend/components/RichEditor.vue)提供 H2 和 H3，粘贴的 H1 自动转成 H2，应用源码时会阻止增加 H1 数量。历史正文中的 H1 保留并提示，保存时需要确认。源码修改先应用或取消，再保存表单。此限制仅在编辑器生效，不会批量修改历史内容。
@@ -49,6 +49,8 @@
 
 勾选最多 20 条预览 SEO 材料，或仅选择可编辑的文章和新闻预览全文优化。在「待复查文章」按需筛选需修订、依据待核或尚未建立引用的存量文章。可从政策版本的影响清单定位文章。任务按预算依次执行，返回编辑器后再采用并保存。任务空闲 30 分钟、最长 2 小时后失效。刷新页面或重启服务可能失去未保存内容。
 
+仅 SEO 待核时，可核对标题和描述再单独确认。若原文或政策变化，重新读取待复查文章。工作台建议交接后失去 AI 权限时须撤去建议，保留手改，有编辑权限才可手工保存。
+
 在「搜索表现」导入有权使用的 CSV，按页面和搜索词查看选题与同平台等长窗口对比。排除采用当日。咨询量需独立授权并提供相应日期的记录。缺少记录时不推算转化。CSV、搜索词和指标只在当前浏览器处理，变化不能单独归因于改稿。
 
 参见[API 和权限](api-contracts.md#后台文案助手)和[后续优化方向](plans/seo-copy-assistant.md#后续优化方向)。
@@ -57,12 +59,12 @@
 
 - [useSeo](../frontend/composables/useSeo.ts) 生成标题、描述、分享标签和 canonical。首页、项目、类目、普通页和新闻与工作台共用[文案组合及回退规则](../frontend/utils/seo-display.ts)。文章预览在加载原稿后更新文案，仍为 `noindex, nofollow`。默认使用当前路径，去掉非根路径末尾的斜杠，页面可以显式指定规范路径。检查服务端返回的 HTML，尤其注意带查询参数的地址。
 - [结构化数据](../frontend/utils/jsonld.ts) 需要与可见内容一致。文章核对 `BlogPosting`、`WebPage` 和面包屑，机构数据核对 `organization_name`。搜索平台的收录、排名、点击和流量需另行查看平台数据。
-- [站点地图数据源](../frontend/server/routes/sitemap-urls.ts) 合并七个静态入口、`/api/v1/sitemap-resources` 中的公开项目、内容页和案例，以及 `/api/v1/project-categories` 中的类目。日期优先取 `updated_at`，缺失时用 `created_at`。首次切换时先确认新版后端资源接口可用，再发布前端。
+- [站点地图数据源](../frontend/server/routes/sitemap-urls.ts) 合并七个静态入口、`/api/v1/sitemap-resources` 中的公开项目、内容页和案例，以及 `/api/v1/project-categories` 中的类目。逐个核对类目详情，汇总尚未更新而详情已空时一并排除。日期优先取 `updated_at`，缺失时用 `created_at`。首次切换时先确认新版后端资源接口可用，再发布前端。
 - [Nuxt 配置](../frontend/nuxt.config.ts) 读取 `/sitemap-urls` 的 JSON，最终 `/sitemap.xml` 不应列出数据接口、后台、预览或重定向地址。资源接口仍可返回旧记录 `slug=about`。[旧页](../frontend/utils/seo-indexing.ts) `/pages/about` 跳转至 `/about`，两张地图只列一次静态 `/about`，不继承旧内容页时间。嵌套路径如 `/pages/nested/about` 仍按独立内容页处理。
 - 已发布的空类目可访问详情，使用 `noindex, follow`，不进入公开列表或 sitemap。下架项目要检查详情 404、关联页面和 sitemap 同步消失，重发后重新出现。详见[类目与导航](project-region-navigation.md)。
 - 在页面管理中发布或下架只提交目标状态和列表底稿版本。遇到版本冲突时，核对最新稿件后再决定是否发布。编辑中若收到冲突或页面已删除的提示，表单仍会保留。请先复制未保存的修改，重新打开最新稿再合并。
 - 网站设置五组字段共用一个修订号。保存遇到冲突时，点击「核对最新设置」，逐项选择双方都改过的字段，点击「合并到表单」后再保存。政策监测独立保存，遇到冲突时先复制要保留的修改，再点击「重新加载监测配置」。
-- 分类请求失败时数据源可能省略整个分类集合。即使 XML 与数据源相符，也要按当次公开内容核对各类数量和代表性页面。检查 [robots.txt](../frontend/public/robots.txt) 的站点地图地址和页面 robots 指令。按[站点地图指南](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)核实规范 URL 和有效更新时间，不按历史总数验收。
+- 分类请求失败时数据源可能省略整个分类集合。即使 XML 与数据源相符，也要按当次公开内容核对各类数量和代表性页面。检查 [robots.txt](../frontend/server/routes/robots.txt.ts) 的站点地图地址和页面 robots 指令。按[站点地图指南](https://developers.google.com/search/docs/crawling-indexing/sitemaps/build-sitemap)核实规范 URL 和有效更新时间，不按历史总数验收。
 
 ## 本地回归
 
@@ -106,22 +108,22 @@ python3 scripts/check-seo.py https://www.northstarvisa.com --baseline .seo/sitem
 
 - `--baseline` 首次通过时建档，以后与上一次通过时各类数量比较。任一类下降达到 `--drop-percent`（默认 20%）、接口失败、重复、漏项、多出、时间不符或抽查未直接返回 200，均以非零码退出并保留旧基线。确认是计划内批量下架后，可指定新文件重新建档。
 - `--sample` 默认每类 1 页。`0` 只查首页和四个数据源，`all` 逐页请求全部公开地址，宜在低峰期使用。抽查范围不影响全量地址比对。
-- 抽到文章、案例或项目详情时，脚本同时检查首屏 H1、文章或案例正文（含媒体）或项目概览，以及 robots 中是否出现 `noindex`。主请求故障应返回 5xx。若只收到空壳或错误页，即便状态为 200 也不推进基线。若改动正文容器或项目概览标记，同步更新[巡检规则](../scripts/check-seo.py)和[测试](../scripts/test-check-seo.py)。
+- 首页和每个抽样页面都核对唯一 canonical、robots 及 X-Robots-Tag。抽到文章、案例或项目详情时，脚本同时检查首屏 H1、文章或案例正文（含媒体）或项目概览，以及 robots 中是否出现 `noindex`。主请求故障应返回 5xx。若只收到空壳或错误页，即便状态为 200 也不推进基线。若改动正文容器或项目概览标记，同步更新[巡检规则](../scripts/check-seo.py)和[测试](../scripts/test-check-seo.py)。
 - 另按发布清单检查变更页面的首屏标题、canonical、robots、结构化数据和下架地址的 404。若发布期间内容仍在变化，待更新完成后重查。保留失败路径与镜像版本，按[部署指南](../DEPLOY.md)排障或回滚。
 
 ### 百度增量推送
 
-先通过站点地图监测，再用 Node.js 预演。[推送脚本](../scripts/baidu-push.mjs)核对本站 Nuxt XML 与 JSON 中的地址，统一中文路径编码和尾斜杠，去重后跳过成功版本。即使两张地图都误列 `/pages/about`，本次推送也会停止，旧回执仍可读取。切换地图规则时先暂停真实推送，同步升级前端、巡检和推送脚本，待巡检与预演通过后再恢复。预演不需要令牌，不联系百度，也不写入状态。
+先通过站点地图监测，再用 Node.js 预演。[推送脚本](../scripts/baidu-push.mjs)核对本站 Nuxt XML 与 JSON 中的地址，统一中文路径编码和尾斜杠，去重后跳过成功版本。即使两张地图都误列 `/pages/about`，本次推送也会停止，旧回执仍可读取。切换地图规则时先暂停真实推送，同步升级前端、巡检和推送脚本，待巡检与预演通过后再恢复。预演与真实提交都逐页复查所选地址的直接 200、唯一 canonical 与禁止收录指令。任一失败停止整批。预演不需要令牌，不联系百度，也不写入状态。
 
 ```bash
 node scripts/baidu-push.mjs --dry-run --limit 10
 node scripts/baidu-push.mjs --dry-run --url /projects
 ```
 
-**首次运行没有历史回执，所有当前地址都视为待提交。** 核对目标站点、预演列表及平台当日剩余配额后，在可信环境注入 `BAIDU_TOKEN`。下例会实际提交最多 10 条。兼容旧的位置参数令牌，避免在命令行或日志中暴露令牌。
+**首次运行没有历史回执，所有当前地址都视为待提交。** 核对目标站点、预演列表及平台当日剩余配额后，在可信环境注入 `BAIDU_TOKEN`。下例会通过官方 HTTP 明文发送令牌和最多 10 个地址。兼容旧的位置参数令牌，避免在命令行或日志中暴露令牌。
 
 ```bash
-node scripts/baidu-push.mjs --limit 10 --batch-size 5
+node scripts/baidu-push.mjs --api http://data.zz.baidu.com/urls --limit 10 --batch-size 5
 ```
 
 | 设置 | 行为 |
@@ -141,14 +143,11 @@ node scripts/baidu-push.mjs --limit 10 --batch-size 5
 
 令牌取自[百度搜索资源平台](https://ziyuan.baidu.com/linksubmit/index)对应站点的「普通收录 → API 提交」。只在生产 `/root/workspace/immigration/.env` 中配置 `BAIDU_API_TOKEN`，更新后下次运行自动读取。未配置时仅预演。不要把令牌或完整调用地址写入仓库、命令行或日志。
 
-**HTTPS 切换**　仓库的定时启动器使用 CLI 默认 HTTPS 端点，不再指定明文地址。2026-12-19 的生产检查曾发现证书与域名不匹配，当时采用过 HTTP，令牌和回执存在传输风险。仓库修改不代表生产已切换。上线前按以下顺序核对。
+**传输风险**　[百度官方公告](https://ziyuan.baidu.com/college/articleinfo?id=3019)提供 `http://data.zz.baidu.com/urls`。本次无令牌检查中，该地址返回缺少令牌，HTTPS 返回证书主机名不匹配。定时器和首页验证显式指定官方 HTTP。**令牌、地址和回执均以明文传输，存在泄露和篡改风险。** 手工 CLI 未指定端点时仍使用 HTTPS，证书错误不会自动降级。仅预演不会请求百度。
 
-1. 在获准的执行环境使用相同容器镜像与网络检查 `data.zz.baidu.com` 的证书链、域名和 HTTPS 可达性，不携带令牌。失败时保留地图巡检，暂停真实提交，不关闭证书校验或回退到 HTTP。
-2. 暂停调度并确认没有在途推送，备份 `state/baidu.json`。若其 `target` 仍为 `http://data.zz.baidu.com/urls`，新脚本会拒绝使用，预演也会拒绝。不得删掉状态重新开始。核准站点归属、接口路径、原回执中的成功 URL 与版本、剩余配额和日期。核对不清时暂停切换。
-3. 核准后在副本中只把该 `target` 改为 `https://data.zz.baidu.com/urls`。逐项对照 `site`、`sent`、`quota` 不变，保留文件属主与权限，原子替换后运行 `./run-baidu --dry-run`。确认无重复提交或异常增长。新站无旧回执时按首次运行核对。
-4. 轮换历史令牌，在明确批准的真实提交范围内小批验证并核对回执，再恢复定时任务。若失败，保留最新已确认的成功版本并暂停推送，不能直接覆盖为旧状态或恢复旧凭据。仅有预演记录不能证明真实提交或收录成功。
-
-在生产机可执行以下只读检查和预演。
+1. 暂停调度并检查有无在途推送，备份 `state/baidu.json`，核对 `site`、`target`、`sent`、`quota`、文件属主与权限。同一站点的官方 HTTP 历史回执可沿用。预演和提交均拒绝其他站点、HTTPS 或模拟接口的回执。不要删除记录或只改端点后复用。
+2. 在生产目录执行 `./run-baidu --dry-run`。核对待提交范围，若回执不匹配，先在独立副本逐条核实历史成功版本和当日剩余配额，再为实际端点建立去重基线。核对不清时保留巡检，暂停真实提交。
+3. 真实提交后仅按平台回执核对成功项和配额。预演和接口可达性不能证明已提交或已收录。未来切换 HTTPS 前，在执行环境复测域名及证书链，不关闭证书校验。
 
 ```bash
 cd /root/workspace/immigration/seo

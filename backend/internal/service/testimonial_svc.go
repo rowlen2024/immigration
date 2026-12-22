@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"mygo-immigration/backend/internal/dto"
+	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 )
@@ -56,13 +57,14 @@ func (s *TestimonialService) Delete(id uint64) error {
 	if id == 0 {
 		return errors.New("testimonial id is required")
 	}
-	if s.homeConfigSvc != nil {
-		if err := s.homeConfigSvc.RemoveFeaturedTestimonialID(id); err != nil {
-			return fmt.Errorf("failed to clean up featured testimonial ref: %w", err)
-		}
-	}
 	if err := s.repo.Delete(id); err != nil {
 		return fmt.Errorf("failed to delete testimonial: %w", err)
+	}
+	// 与项目、案例保持一致，删除失败时保留精选引用。删除已成功时，清理故障不改变删除结果。
+	if err := s.homeConfigSvc.cleanupFeaturedRefs(deletedFeaturedRefs{
+		testimonialIDs: []uint64{id},
+	}); err != nil {
+		logging.Logger.Warn("评价已删除，首页精选引用清理失败", "testimonial_id", id, "error", err)
 	}
 	return nil
 }

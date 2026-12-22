@@ -14,6 +14,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
+	sources "mygo-immigration/backend/internal/service/policy/source"
 )
 
 // 使用隔离库和合成数据，外层事务回滚。清单的时效测试与这里的事务测试独立。
@@ -159,7 +161,7 @@ func TestPolicyRebuildMySQL(t *testing.T) {
 	}
 	var resource model.PolicySource
 	must(tx.Where("url=?", source.URL).Take(&resource).Error)
-	if resource.ID <= source.ID || !resource.Enabled || !sourceConfirmed(resource) || resource.Material != body || resource.SuccessCount != 1 || resource.ConfirmedMaterial != body {
+	if resource.ID <= source.ID || !resource.Enabled || !sources.Confirmed(resource) || resource.Material != body || resource.SuccessCount != 1 || resource.ConfirmedMaterial != body {
 		t.Fatal("核验基线不完整")
 	}
 	var check model.PolicySourceCheck
@@ -183,7 +185,7 @@ func TestPolicyRebuildMySQL(t *testing.T) {
 	if err != nil || len(refs) != 1 || refs[0].PolicyID != 0 || refs[0].Version != 0 || refs[0].Quote != "" || refs[0].SavedDigest != "" || !refs[0].Stale {
 		t.Fatal(refs, err)
 	}
-	if items := classifyPolicyPages(repository.PolicyReviewsQuery{Today: policyDay(now)}, []model.Page{saved}, refs, nil); len(items) != 1 || items[0].Status != "review" {
+	if items := evidence.ClassifyPages(repository.PolicyReviewsQuery{Today: evidence.Day(now)}, []model.Page{saved}, refs, nil); len(items) != 1 || items[0].Status != "review" {
 		t.Fatal(items)
 	}
 	refs, err = repo.ReviewRefs([]uint64{clear.ID}, 0, 0)

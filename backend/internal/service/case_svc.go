@@ -202,7 +202,9 @@ func (s *CaseService) Delete(id uint64) error {
 		return fmt.Errorf("failed to delete case: %w", err)
 	}
 	if s.homeConfigSvc != nil {
-		if err := s.homeConfigSvc.RemoveFeaturedCaseID(id); err != nil {
+		if err := s.homeConfigSvc.cleanupFeaturedRefs(deletedFeaturedRefs{
+			caseIDs: []uint64{id},
+		}); err != nil {
 			logging.Logger.Warn("home_config: failed to clean up featured case ref after delete",
 				"case_id", id, "error", err)
 		}

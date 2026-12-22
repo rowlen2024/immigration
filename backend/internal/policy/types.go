@@ -2,8 +2,6 @@
 // It contains no database, gateway or editor dependencies.
 package policy
 
-import "time"
-
 type Source struct {
 	Authority string `json:"authority"`
 	Title     string `json:"title"`
@@ -20,15 +18,6 @@ type Scope struct {
 	Topic        string `json:"topic"`
 	SubjectType  string `json:"subject_type"`
 	EventType    string `json:"event_type"`
-}
-
-type MatchRequest struct {
-	Scope
-	Scene         string `json:"scene"`
-	Text          string `json:"text"`
-	EventDate     string `json:"event_date"`
-	Historical    bool   `json:"historical"`
-	MatchRevision string `json:"match_revision"`
 }
 
 type Check struct {
@@ -48,12 +37,4 @@ type Check struct {
 	Exceptions   string   `json:"exceptions"`
 	CheckedAt    string   `json:"checked_at"`
 	Sources      []Source `json:"sources"`
-}
-
-type MatchResult struct {
-	Status        string     `json:"status"`
-	Reason        string     `json:"reason"`
-	MatchRevision string     `json:"match_revision,omitempty"`
-	Checks        []Check    `json:"checks"`
-	ExpiresAt     *time.Time `json:"expires_at,omitempty"`
 }

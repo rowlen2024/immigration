@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/go-sql-driver/mysql"
@@ -14,16 +13,25 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
+	"mygo-immigration/backend/internal/service/policy/knowledge"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
 )
 
 type PolicyService struct {
-	repo    *repository.PolicyRepo
-	mu      sync.Mutex
-	matches map[string]policyReceipt
+	// knowledge 仅共享当前数据库的只读列表，不参与核验写入。
+	knowledge *knowledge.List
+	// maintenance 编排事务内的政策复核以及事务外的模型评估。
+	maintenance maintenance.Workflow[policySettings]
+	repo        *repository.PolicyRepo
 }
 
 func NewPolicyService(repo *repository.PolicyRepo) *PolicyService {
-	return &PolicyService{repo: repo, matches: map[string]policyReceipt{}}
+	return &PolicyService{
+		knowledge:   knowledge.New(repo, loadKnowledgeAccess),
+		maintenance: newMaintenance(repo),
+		repo:        repo,
+	}
 }
 
 func policyError(err error) error {
@@ -61,9 +69,9 @@ func policyVersion(v repository.VersionState, today string) dto.PolicyHistory {
 	switch {
 	case v.Withdrawn:
 		state = "withdrawn"
-	case !policyApproved(v.PolicyVersion):
+	case !evidence.Approved(v.PolicyVersion):
 		state = "expired"
-	case policyArchived(v.PolicyVersion, today):
+	case evidence.Archived(v.PolicyVersion, today):
 		state = "historical"
 	case v.ReviewDueAt <= today:
 		state = "expired"
@@ -75,7 +83,7 @@ func policyVersion(v repository.VersionState, today string) dto.PolicyHistory {
 
 func (s *PolicyService) List(ctx context.Context, q dto.PolicyQuery) (dto.PolicyList[dto.PolicySummary], error) {
 	out := dto.PolicyList[dto.PolicySummary]{Items: []dto.PolicySummary{}}
-	if !slices.Contains([]string{"", "draft", "review", "published", "withdrawn", "empty"}, q.State) || !policyText(q.Keyword, 120) || !policyText(q.Jurisdiction, 40) || !policyText(q.Program, 80) || !policyText(q.Topic, 80) || q.ReviewBy != "" && !policyDate(q.ReviewBy) {
+	if !slices.Contains([]string{"", "draft", "review", "published", "withdrawn", "empty"}, q.State) || !evidence.Text(q.Keyword, 120) || !evidence.Text(q.Jurisdiction, 40) || !evidence.Text(q.Program, 80) || !evidence.Text(q.Topic, 80) || q.ReviewBy != "" && !evidence.Date(q.ReviewBy) {
 		return out, aiBadRequest
 	}
 	rows, total, err := s.repo.ForRequest(ctx).List(q)
@@ -100,7 +108,7 @@ func (s *PolicyService) History(ctx context.Context, id uint64, page, size int) 
 		return out, err
 	}
 	out.Total = total
-	today := policyDay(time.Now())
+	today := evidence.Day(time.Now())
 	for _, v := range rows {
 		out.Items = append(out.Items, policyVersion(v, today))
 	}
@@ -114,7 +122,7 @@ func (s *PolicyService) Version(ctx context.Context, id, version uint64) (dto.Po
 		return dto.PolicyHistory{}, policyError(err)
 	}
 	events, err := r.Events(id, version)
-	out := policyVersion(v, policyDay(time.Now()))
+	out := policyVersion(v, evidence.Day(time.Now()))
 	out.Snapshot = &v.Snapshot
 	out.Events = policyEvents(events)
 	return out, err
@@ -127,13 +135,13 @@ func policyDetail(r *repository.PolicyRepo, row model.Policy) (dto.PolicyDetail,
 		if err != nil {
 			return out, err
 		}
-		summary := policyVersion(v, policyDay(time.Now()))
+		summary := policyVersion(v, evidence.Day(time.Now()))
 		summary.Snapshot = &v.Snapshot
 		out.Current = &summary
 	}
-	if d := row.Draft; d != nil && policyScopeOK(d.Scope, true) && d.ValidFrom != "" {
+	if d := row.Draft; d != nil && evidence.ScopeOK(d.Scope, true) && d.ValidFrom != "" {
 		indexed := *d
-		indexed.Scope = policyScopeIndex(d.Scope)
+		indexed.Scope = evidence.ScopeIndex(d.Scope)
 		keys, err := r.Conflicts(row.ID, indexed)
 		if err != nil {
 			return out, err
@@ -169,10 +177,10 @@ func indexPolicy(row *model.Policy, d *policy.Rule) {
 
 func (s *PolicyService) Create(ctx context.Context, uid uint64, in dto.PolicyCreate) (dto.PolicyDetail, error) {
 	var out dto.PolicyDetail
-	if !policyKeyPattern.MatchString(in.Key) {
-		return out, policyInvalid("编号须以英文小写字母开头，共 2–64 位，可用数字、短横线或下划线")
+	if !evidence.ValidKey(in.Key) {
+		return out, evidence.Invalid("编号须以英文小写字母开头，共 2–64 位，可用数字、短横线或下划线")
 	}
-	if err := validatePolicy(in.Draft, false, policyDay(time.Now())); err != nil {
+	if err := evidence.Validate(in.Draft, false, evidence.Day(time.Now())); err != nil {
 		return out, err
 	}
 	row := model.Policy{PolicyKey: in.Key, Draft: in.Draft, DraftRevision: 1, State: "draft", OwnerID: uid}
@@ -196,11 +204,11 @@ func (s *PolicyService) Create(ctx context.Context, uid uint64, in dto.PolicyCre
 func (s *PolicyService) Edit(ctx context.Context, uid, id uint64, operation string, in dto.PolicyEdit) (dto.PolicyDetail, error) {
 	var out dto.PolicyDetail
 	in.Reason = strings.TrimSpace(in.Reason)
-	if !policyText(in.Reason, 400) {
-		return out, policyInvalid("操作说明包含敏感信息或超过 400 字")
+	if !evidence.Text(in.Reason, 400) {
+		return out, evidence.Invalid("操作说明包含敏感信息或超过 400 字")
 	}
 	if operation != "save" && operation != "discard" && operation != "submit" && in.Reason == "" {
-		return out, policyInvalid("请填写操作说明")
+		return out, evidence.Invalid("请填写操作说明")
 	}
 	if (operation == "save") != (in.Draft != nil) || (operation == "withdraw" || operation == "rollback") != (in.TargetVersion > 0) {
 		return out, aiBadRequest
@@ -219,7 +227,7 @@ func (s *PolicyService) Edit(ctx context.Context, uid, id uint64, operation stri
 			return aiConflict
 		}
 		now := time.Now()
-		today := policyDay(now)
+		today := evidence.Day(now)
 		target := row.CurrentVersion
 		switch operation {
 		case "save":
@@ -236,7 +244,7 @@ func (s *PolicyService) Edit(ctx context.Context, uid, id uint64, operation stri
 					in.Draft.EffectiveOn = v.Snapshot.EffectiveOn
 				}
 			}
-			if err := validatePolicy(in.Draft, false, today); err != nil {
+			if err := evidence.Validate(in.Draft, false, today); err != nil {
 				return err
 			}
 			row.Draft, row.State, row.OwnerID = in.Draft, "draft", uid
@@ -264,7 +272,7 @@ func (s *PolicyService) Edit(ctx context.Context, uid, id uint64, operation stri
 			if row.State != "draft" {
 				return aiConflict
 			}
-			if err := validatePolicy(row.Draft, true, today); err != nil {
+			if err := evidence.Validate(row.Draft, true, today); err != nil {
 				return err
 			}
 			row.State = "review"
@@ -275,20 +283,20 @@ func (s *PolicyService) Edit(ctx context.Context, uid, id uint64, operation stri
 			row.State = "draft"
 		case "publish":
 			if row.State != "review" || !in.Reviewed {
-				return policyInvalid("请提交审核并确认已核实来源与适用条件")
+				return evidence.Invalid("请提交审核并确认已核实来源与适用条件")
 			}
-			if err := validatePolicy(row.Draft, true, today); err != nil {
+			if err := evidence.Validate(row.Draft, true, today); err != nil {
 				return err
 			}
 			d := *row.Draft
 			indexed := d
-			indexed.Scope = policyScopeIndex(d.Scope)
+			indexed.Scope = evidence.ScopeIndex(d.Scope)
 			conflicts, err := r.Conflicts(id, indexed)
 			if err != nil {
 				return err
 			}
 			if len(conflicts) > 0 {
-				return policyInvalid("存在相同适用范围与区间的有效政策，请先核对冲突")
+				return evidence.Invalid("存在相同适用范围与区间的有效政策，请先核对冲突")
 			}
 			target++
 			v := model.PolicyVersion{PolicyID: id, Version: target, Jurisdiction: indexed.Jurisdiction, Program: indexed.Program, Topic: indexed.Topic, SubjectType: indexed.SubjectType, EventType: d.EventType,
@@ -316,7 +324,7 @@ func (s *PolicyService) Edit(ctx context.Context, uid, id uint64, operation stri
 				}
 			} else {
 				if row.Draft != nil {
-					return policyInvalid("已有团队草稿，请先处理后再恢复")
+					return evidence.Invalid("已有团队草稿，请先处理后再恢复")
 				}
 				d := v.Snapshot
 				d.CheckedAt, d.ReviewDueAt = "", ""

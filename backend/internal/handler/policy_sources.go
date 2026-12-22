@@ -57,7 +57,7 @@ func (h *Handler) ExtractPolicyDraft(c *gin.Context) {
 		return
 	}
 	extendAIWriteDeadline(c)
-	data, err := h.svc.ExtractPolicyDraft(c.Request.Context(), c.GetUint64("user_id"), in)
+	data, err := h.svc.PolicyDrafts.Extract(c.Request.Context(), c.GetUint64("user_id"), in)
 	aiReply(c, data, err)
 }
 
@@ -90,4 +90,22 @@ func (h *Handler) PolicyReviews(c *gin.Context) {
 	}
 	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), 0, 0, c.Query("status"), page, size)
 	aiReply(c, data, err)
+}
+
+// ConfirmPageSEOReview 只接收复核清单中的页面版本，不允许客户端提交新的 SEO 内容或审核结论。
+func (h *Handler) ConfirmPageSEOReview(c *gin.Context) {
+	id := policyNumber(c, "id")
+	var in struct {
+		// BaseRevision 是审核人核对的完整页面版本。
+		BaseRevision string `json:"base_revision"`
+	}
+	if id == 0 || !aiRead(c, &in, "base_revision") {
+		return
+	}
+	if in.BaseRevision == "" {
+		invalidAIRequest(c)
+		return
+	}
+	err := h.svc.Policies.ConfirmPageSEOReview(c.Request.Context(), c.GetUint64("user_id"), id, in.BaseRevision)
+	aiReply(c, nil, err)
 }

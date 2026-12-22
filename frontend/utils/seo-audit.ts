@@ -1,7 +1,7 @@
 import type { useApi } from '../composables/useApi';
 import { categoryMetadata, formatSeoDescription, formatSeoTitle, homeMetadata, pageMetadata, projectMetadata, type SeoDisplayConfig } from './seo-display';
 import type { SeoDraft } from './seo-input';
-import { ABOUT_PATH, LEGACY_ABOUT_PATH } from './seo-indexing';
+import { ABOUT_PATH, LEGACY_ABOUT_PATH, canonicalOrigin, categoryIndexStatus, type CategoryDetail } from './seo-indexing';
 
 export interface AuditRow {
   key: string;
@@ -68,16 +68,6 @@ export function auditRevision(kind: Kind, raw: object): string {
   return kind + '-' + (hash >>> 0).toString(36);
 }
 
-function originOf(base?: string) {
-  const value = base?.trim() || '';
-  if (!/^https?:\/\/[^/?#@\\\s%]+\/?$/i.test(value)) return '';
-  try {
-    return new URL(value).origin;
-  } catch {
-    return '';
-  }
-}
-
 // 后台类目数量包含未发布项目。官网汇总只列出仍有关联公开项目的类目。
 async function publicCounts(api: Api, signal: AbortSignal): Promise<PublicCounts> {
   signal.throwIfAborted();
@@ -102,11 +92,24 @@ async function publicCounts(api: Api, signal: AbortSignal): Promise<PublicCounts
   }
 }
 
-function categoryIndexable(source: Source, counts: PublicCounts) {
+/** 只有汇总和公开详情都能证明当前类目有公开项目时，才允许批量建议与交接。 */
+async function categoryIndexable(api: Api, source: Source, counts: PublicCounts, signal: AbortSignal) {
   if (!counts) return null;
   const entry = counts.get(Number(source.id));
   if (!entry) return false;
-  return entry.slug === source.slug ? entry.project_count > 0 : null;
+  if (entry.slug !== source.slug) return null;
+  try {
+    const detail = await api<CategoryDetail>('/project-categories/' + encodeURIComponent(entry.slug), {
+      signal, retry: 0, cache: 'no-store',
+    });
+    signal.throwIfAborted();
+    return categoryIndexStatus(Number(source.id), entry.slug, detail);
+  } catch (error) {
+    signal.throwIfAborted();
+    const status = (error as { status?: number })?.status;
+    if (status === 401 || status === 403) throw error;
+    return null;
+  }
 }
 
 async function readPage(api: Api, resource: Resource, page: number, signal: AbortSignal) {
@@ -306,7 +309,7 @@ export async function scanSeoAudit(
         seen.add(id);
         const kind = resource === 'page' && source.page_type === 'news' ? 'news' : resource;
         const path = resourcePath(resource, source.slug);
-        const indexable = resource === 'category' ? categoryIndexable(source, counts) : true;
+        const indexable = resource === 'category' ? await categoryIndexable(api, source, counts, signal) : true;
         rows.push(renderRow(site, {
           kind, id, path, page, indexable, ...metadata(resource, source), revision: auditRevision(kind, source),
           ...(resource === 'page' ? { baseRevision: source.base_revision } : {}),
@@ -318,7 +321,7 @@ export async function scanSeoAudit(
   }
   await findConflicts(rows, site, signal);
   checkAccess();
-  return { rows, siteUrl: originOf(site.canonical_base) };
+  return { rows, siteUrl: canonicalOrigin(site.canonical_base) };
 }
 
 // 仅在预览或逐条生成时重取原始编辑字段，不用官网回退后的文字填充 SEO 原稿。
@@ -333,7 +336,7 @@ export async function loadAuditSource(api: Api, row: AuditRow, signal: AbortSign
   if (!source || (source.page_type === 'news') !== (row.kind === 'news')
     || resourcePath(resource, source.slug) !== row.path || auditRevision(row.kind, source) !== row.revision) throw new Error(changed);
   if (resource === 'category') {
-    const current = categoryIndexable(source, await publicCounts(api, signal));
+    const current = await categoryIndexable(api, source, await publicCounts(api, signal), signal);
     if (current === null) throw new Error('无法核实类目是否还有已发布项目。');
     if (!current) throw new Error(changed);
   }

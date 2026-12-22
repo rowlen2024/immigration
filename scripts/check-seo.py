@@ -50,12 +50,13 @@ def read(url):
         raise ValueError(f"HTTP {exc.code}") from exc
 
 
-class DetailHTML(HTMLParser):
-    """只核对抽中的详情首屏，忽略导航、页脚与脚本内的 Nuxt 数据。"""
+class IndexHTML(HTMLParser):
+    """核对首页和抽样页面的收录标记，三类详情另查首屏标题和正文。"""
 
     def __init__(self, kind):
         super().__init__()
         self.kind = kind
+        self.canonicals = []
         self.in_title = False
         self.has_title = False
         self.has_body = False
@@ -63,9 +64,10 @@ class DetailHTML(HTMLParser):
 
     def handle_starttag(self, tag, attrs):
         attrs = dict(attrs)
-        if tag == "meta" and (attrs.get("name") or "").lower() == "robots":
-            if "noindex" in (attrs.get("content") or "").lower():
-                raise ValueError("详情页标记了 noindex")
+        if tag == "link" and "canonical" in (attrs.get("rel") or "").lower().split():
+            self.canonicals.append(attrs.get("href"))
+        if tag == "meta" and (attrs.get("name") or "").lower() in ("robots", "baiduspider", "googlebot", "bingbot"):
+            self.check_robots(attrs.get("content") or "")
         if tag == "h1":
             self.in_title = True
         if self.kind == "projects":
@@ -90,10 +92,27 @@ class DetailHTML(HTMLParser):
             self.has_title |= self.in_title
             self.has_body |= self.body_depth > 0
 
-    def check(self, body):
+    @staticmethod
+    def check_robots(value):
+        """同时检查通用指令、爬虫专用指令和响应头。"""
+        if re.search(r"\b(noindex|none)\b", value, re.I):
+            raise ValueError("页面标记了 noindex")
+
+    def check(self, site, path, headers, body):
+        """仅允许与请求地址一致的唯一绝对规范地址。"""
+        for value in headers.get_all("X-Robots-Tag", []):
+            self.check_robots(value)
         self.feed(body.decode("utf-8"))
         self.close()
-        if not self.has_title or not self.has_body:
+        if len(self.canonicals) != 1:
+            raise ValueError("canonical 缺失或重复")
+        try:
+            actual = canonical_path(self.canonicals[0], site)
+        except ValueError as exc:
+            raise ValueError("canonical 非本站规范地址") from exc
+        if actual != path:
+            raise ValueError("canonical 与页面地址不一致")
+        if self.kind in ("projects", "pages", "cases") and (not self.has_title or not self.has_body):
             raise ValueError("详情页缺少标题或正文")
 
 
@@ -235,11 +254,12 @@ def update_baseline(file, site, counts, drop_percent):
 def check(site, baseline=None, drop_percent=20, sample=1):
     errors = []
     try:
-        headers, _ = read(site + "/")
+        headers, body = read(site + "/")
         for name in HEADERS:
             values = headers.get_all(name, [])
             if len(values) != 1 or not values[0].strip():
                 errors.append(f"{name} 应有一个非空值，实际收到 {len(values)} 个")
+        IndexHTML("static").check(site, "/", headers, body)
     except ERRORS as exc:
         errors.append(f"首页 {site}/ 失败 {exc}")
 
@@ -270,9 +290,8 @@ def check(site, baseline=None, drop_percent=20, sample=1):
         passed = 0
         for path in paths:
             try:
-                _, body = read(site + quote(path, safe="/:@!$&'()*+,;=-._~"))
-                if kind in ("projects", "pages", "cases"):
-                    DetailHTML(kind).check(body)
+                headers, body = read(site + quote(path, safe="/:@!$&'()*+,;=-._~"))
+                IndexHTML(kind).check(site, path, headers, body)
                 passed += 1
             except ERRORS as exc:
                 errors.append(f"{label} {path} 失败 {exc}")

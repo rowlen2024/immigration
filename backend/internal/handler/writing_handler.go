@@ -14,7 +14,7 @@ func (h *Handler) WritingRevision(c *gin.Context) {
 		invalidAIRequest(c)
 		return
 	}
-	out, err := h.svc.WritingPageRevision(c.Request.Context(), c.GetUint64("user_id"), id)
+	out, err := h.svc.Writing.WritingPageRevision(c.Request.Context(), c.GetUint64("user_id"), id)
 	aiReply(c, out, err)
 }
 func (h *Handler) StartWriting(c *gin.Context) {
@@ -28,11 +28,11 @@ func (h *Handler) StartWriting(c *gin.Context) {
 		c.AbortWithStatusJSON(403, dto.Error(403, "当前账号未获此项授权"))
 		return
 	}
-	out, err := h.svc.StartWriting(c.Request.Context(), c.GetUint64("user_id"), in)
+	out, err := h.svc.Writing.StartWriting(c.Request.Context(), c.GetUint64("user_id"), in)
 	aiReply(c, out, err)
 }
 func (h *Handler) GetWriting(c *gin.Context) {
-	out, err := h.svc.GetWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"))
+	out, err := h.svc.Writing.GetWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"))
 	aiReply(c, out, err)
 }
 
@@ -61,7 +61,7 @@ func (h *Handler) AddWritingPart(c *gin.Context) {
 	if rev == 0 {
 		return
 	}
-	out, err := h.svc.AddWritingPart(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev, in.Part, in.Blocks)
+	out, err := h.svc.Writing.AddWritingPart(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev, in.Part, in.Blocks)
 	aiReply(c, out, err)
 }
 func (h *Handler) StepWriting(c *gin.Context) {
@@ -75,7 +75,7 @@ func (h *Handler) StepWriting(c *gin.Context) {
 		return
 	}
 	extendAIWriteDeadline(c)
-	out, err := h.svc.StepWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev, in.Action, in.Extra)
+	out, err := h.svc.Writing.StepWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev, in.Action, in.Extra)
 	aiReply(c, out, err)
 }
 func (h *Handler) CancelWriting(c *gin.Context) {
@@ -84,7 +84,7 @@ func (h *Handler) CancelWriting(c *gin.Context) {
 	if rev == 0 {
 		return
 	}
-	out, err := h.svc.CancelWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev)
+	out, err := h.svc.Writing.CancelWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev)
 	aiReply(c, out, err)
 }
 func (h *Handler) VerifyWriting(c *gin.Context) {
@@ -96,6 +96,6 @@ func (h *Handler) VerifyWriting(c *gin.Context) {
 	if rev == 0 {
 		return
 	}
-	out, err := h.svc.VerifyWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev, in.Fields)
+	out, err := h.svc.Writing.VerifyWriting(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev, in.Fields)
 	aiReply(c, out, err)
 }

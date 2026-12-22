@@ -47,6 +47,7 @@ function fixture() {
     [pages]: [{ ...page }], [categories]: [{ ...category }], [projects]: [{ ...project }],
     [site]: { ...displaySite, canonical_base: displaySite.canonical_base + '/' },
     [published]: [{ id: 1, slug: 'current', project_count: 1 }],
+    [published + '/current']: { id: 1, slug: 'current', projects: [{ id: 9 }] },
   }
   async function api(url, options) {
     const { signal, retry, query } = options
@@ -56,7 +57,7 @@ function fixture() {
     assert.equal(options.cache, 'no-store')
     assert.ok(Object.hasOwn(data, url))
     calls.push(url)
-    if (url === published || url === site) return data[url]
+    if (url === published || url.startsWith(published + '/') || url === site) return data[url]
     assert.deepEqual(query, { page: query.page, per_page: 20, status: url === projects ? '1' : 'published' })
     const start = (query.page - 1) * 20
     return { items: data[url].slice(start, start + 20), total: data[url].length, page: query.page, perPage: 20 }
@@ -159,6 +160,12 @@ test('跨页归一、保留数字和地名、近似标题与描述冲突、按�
 test('区分空类目、未核实、默认回退、真实缺失和重定向', async () => {
   const { api, data, scan } = fixture()
   const initial = (await scan()).rows[2]
+  // 汇总早于项目下架，当前详情已不再可收录。
+  data[published + '/current'].projects = []
+  assert.equal((await scan()).rows[2].indexable, false)
+  await assert.rejects(loadAuditSource(api, initial, signal()), /变更/)
+  data[published + '/current'] = undefined
+  assert.equal((await scan()).rows[2].indexable, null)
   data[published] = []
   data[pages][0].content = '<script>skip</script>'
   data[pages].push({ ...page, id: 2, slug: 'about', meta_title: '首页' })

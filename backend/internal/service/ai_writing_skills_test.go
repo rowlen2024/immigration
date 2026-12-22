@@ -6,10 +6,12 @@ import (
 	"strings"
 	"testing"
 
+	"fmt"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 func TestWritingSkillSeeds(t *testing.T) {
@@ -59,7 +61,7 @@ func TestWritingSkillChecks(t *testing.T) {
 				t.Fatalf("invalid or duplicate writing sample %q", c.id)
 			}
 			seen[c.id] = true
-			if err := validateAIInput(c.input, c.scene); err != nil || seo.Empty(c.input) {
+			if err := ai.ValidateInput(c.input, c.scene); err != nil || seo.Empty(c.input) {
 				t.Fatalf("invalid %s input: %v", c.id, err)
 			}
 			got = append(got, c.stage+"/"+c.scene)
@@ -225,19 +227,42 @@ func sampleWritingReply(t *testing.T, f dto.AISample) string {
 	var reply any
 	switch f.Stage {
 	case "plan":
-		reply = writingPlan{Question: f.Input.Subject, Outline: []string{f.Input.Excerpt}, References: []writingReference{}}
-	case "review", "recheck":
-		work := trialWork(f.Stage, f.Scene, f.Input)
-		report := writingReport{Issues: []string{}}
-		for _, u := range coverageUnits(work.body(1)) {
-			c := writingAssessment{Ref: u.ref, Text: u.text, Verdict: "context", Reason: "整理建议", EvidenceIDs: []string{}}
-			if strings.Contains(u.text, "获批") || strings.Contains(u.text, "所有家庭") {
-				c.Verdict, c.Reason = "unverified", "缺乏适用依据"
-				report.Issues = append(report.Issues, c.Reason)
-			}
-			report.Checks = append(report.Checks, c)
+		reply = map[string]any{
+			"question":   f.Input.Subject,
+			"outline":    []string{f.Input.Excerpt},
+			"references": []any{},
 		}
-		reply = report
+	case "review", "recheck":
+		// 按样例原文独立模拟模型回复，避免使用待测解析器的内部结构生成答案。
+		checks := []map[string]any{{
+			"ref":          "H1",
+			"text":         f.Input.Subject,
+			"verdict":      "context",
+			"reason":       "整理建议",
+			"evidence_ids": []string{},
+		}}
+		issues := []string{}
+		for i, text := range strings.SplitAfter(strings.TrimSuffix(f.Input.Excerpt, "。"), "。") {
+			if !strings.HasSuffix(text, "。") {
+				text += "。"
+			}
+			verdict, reason := "context", "整理建议"
+			if strings.Contains(text, "获批") || strings.Contains(text, "所有家庭") {
+				verdict, reason = "unverified", "缺乏适用依据"
+				issues = append(issues, reason)
+			}
+			checks = append(checks, map[string]any{
+				"ref":          fmt.Sprintf("B1.S%d", i+1),
+				"text":         text,
+				"verdict":      verdict,
+				"reason":       reason,
+				"evidence_ids": []string{},
+			})
+		}
+		reply = map[string]any{
+			"checks": checks,
+			"issues": issues,
+		}
 	default:
 		text := "按任职时间核对简历和工作证明，标明单位名称差异。"
 		var issues []string
@@ -247,7 +272,16 @@ func sampleWritingReply(t *testing.T, f dto.AISample) string {
 				text, issues = "正式递交能否提前仍待核实。", []string{"缺少适用的正式递交安排。"}
 			}
 		}
-		reply = writingDraft{ArticleTitle: f.Input.Subject, Blocks: []dto.WritingBlock{{ID: "B1", Kind: "paragraph", Text: text}}, Changes: []string{"明确办理步骤。"}, Issues: append([]string{}, issues...)}
+		reply = map[string]any{
+			"article_title": f.Input.Subject,
+			"blocks": []dto.WritingBlock{{
+				ID:   "B1",
+				Kind: "paragraph",
+				Text: text,
+			}},
+			"changes": []string{"明确办理步骤。"},
+			"issues":  append([]string{}, issues...),
+		}
 	}
 	data, err := json.Marshal(reply)
 	if err != nil {
@@ -268,7 +302,7 @@ func TestWritingSkillModelSamples(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
-				} else if preview, err := parseWritingTrial(f.Stage, f.Scene, f.Input, raw); err != nil || preview == "" {
+				} else if preview, err := writing.ParseTrial(f.Stage, f.Scene, f.Input, raw); err != nil || preview == "" {
 					t.Fatalf("解析预览失败 %v", err)
 				}
 				if ok, reason := checkWritingTrial(f.Stage, f.Scene, result, raw); !ok {

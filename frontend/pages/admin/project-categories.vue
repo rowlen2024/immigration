@@ -111,6 +111,7 @@
         v-model:title="form.seo_title"
         v-model:description="form.seo_description"
         :offer="offer"
+        :draft="form"
         :saving="saving"
         :source="[form.name, form.slug, form.status, form.intro]"
       />
@@ -141,6 +142,7 @@
         <WritingAssistant
           v-if="editorVisible"
           ref="assistant"
+          :handoff-dirty="handoffPanel?.dirty"
           :category-id="editingId"
           :key="editingId ?? 'new'"
           v-model:title="form.seo_title"

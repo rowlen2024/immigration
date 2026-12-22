@@ -13,6 +13,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
 	"mygo-immigration/backend/internal/service/policy/source"
 )
 
@@ -20,7 +22,7 @@ func (cfg policySettings) sourceView(row model.PolicySource) dto.PolicySourceIte
 	trusted := cfg.trustedURL(row.URL)
 	return dto.PolicySourceItem{ID: row.ID, Status: row.Status, Trusted: trusted, Monitoring: trusted && row.Enabled && cfg.MonitorEnabled,
 		Difference: row.Difference, AttemptedAt: row.AttemptedAt, CheckedAt: row.CheckedAt, ChangedAt: row.ChangedAt, NextCheckAt: row.NextCheckAt,
-		Confirmed: sourceConfirmed(row), Pending: row.Digest != "" && !sourceConfirmed(row), ConfirmedAt: row.ConfirmedAt,
+		Confirmed: source.Confirmed(row), Pending: row.Digest != "" && !source.Confirmed(row), ConfirmedAt: row.ConfirmedAt,
 		LastError: row.LastError, FailureCount: row.FailureCount, SuccessCount: row.SuccessCount, ParentID: row.ParentID,
 		PolicySourceEdit: dto.PolicySourceEdit{Title: row.Title, URL: row.URL, IntervalHours: row.IntervalHours, Enabled: row.Enabled, Directory: row.Directory, Intake: row.Intake, Revision: row.Revision}}
 }
@@ -63,7 +65,7 @@ func (s *PolicyService) Sources(ctx context.Context, page, size int) (dto.Policy
 
 func (s *PolicyService) SaveSource(ctx context.Context, uid, id uint64, in dto.PolicySourceEdit) (dto.PolicySourceItem, error) {
 	var out dto.PolicySourceItem
-	if in.Directory && in.Intake || uid == 0 || in.IntervalHours < 24 || in.IntervalHours > 720 || strings.TrimSpace(in.Title) == "" || !policyText(in.Title, 180) || (id == 0) != (in.Revision == 0) {
+	if in.Directory && in.Intake || uid == 0 || in.IntervalHours < 24 || in.IntervalHours > 720 || strings.TrimSpace(in.Title) == "" || !evidence.Text(in.Title, 180) || (id == 0) != (in.Revision == 0) {
 		return out, aiBadRequest
 	}
 	err := s.repo.ForRequest(ctx).Transaction(func(r *repository.PolicyRepo) error {
@@ -80,7 +82,7 @@ func (s *PolicyService) SaveSource(ctx context.Context, uid, id uint64, in dto.P
 func (cfg policySettings) saveSource(r *repository.PolicyRepo, uid, id uint64, in dto.PolicySourceEdit) (dto.PolicySourceItem, error) {
 	var empty dto.PolicySourceItem
 	if !cfg.trustedURL(in.URL) && (id == 0 || in.Enabled) {
-		return empty, policyInvalid("请先在「AI 政策监测」中核准该官方 HTTPS 地址或所属栏目")
+		return empty, evidence.Invalid("请先在「AI 政策监测」中核准该官方 HTTPS 地址或所属栏目")
 	}
 	if id == 0 {
 		in.URL = policyResourceURL(in.URL)
@@ -112,7 +114,7 @@ func (cfg policySettings) saveSource(r *repository.PolicyRepo, uid, id uint64, i
 		return empty, aiConflict
 	}
 	if row.URL != in.URL {
-		return empty, policyInvalid("登记后不能更换来源地址，请停用后另行登记")
+		return empty, evidence.Invalid("登记后不能更换来源地址，请停用后另行登记")
 	}
 	reschedule := (!row.Enabled && in.Enabled) || row.IntervalHours != in.IntervalHours
 	row.Title, row.Enabled, row.IntervalHours, row.OwnerID = in.Title, in.Enabled, in.IntervalHours, uid
@@ -156,7 +158,7 @@ func policyChangedClause(text, other, shown string) string {
 		}
 		prefix, rest := []rune(line[:hit[0]]), []rune(line[hit[0]:])
 		clause := string(prefix[max(0, len(prefix)-32):]) + string(rest[:min(78, len(rest))])
-		if clause != "" && !strings.Contains(shown, clause) && policyText(clause, 110) {
+		if clause != "" && !strings.Contains(shown, clause) && evidence.Text(clause, 110) {
 			return clause
 		}
 	}
@@ -171,7 +173,7 @@ func policyDifference(before, after string) string {
 	}
 	start := max(0, i-24)
 	beforeText, afterText := string(a[start:min(len(a), i+120)]), string(b[start:min(len(b), i+120)])
-	if !policyText(beforeText, 160) || !policyText(afterText, 160) {
+	if !evidence.Text(beforeText, 160) || !evidence.Text(afterText, 160) {
 		return "正文已变化。涉及联系方式或特殊格式，请打开官方原文核对。"
 	}
 	diff := "原文：" + beforeText + "\n现文：" + afterText
@@ -257,7 +259,7 @@ func (s *PolicyService) checkSource(ctx context.Context, uid, id, revision uint6
 	}
 	trusted := cfg.trustedURL(row.URL)
 	if !trusted && uid != 0 {
-		return empty, policyInvalid("该来源尚未在「AI 政策监测」中核准，禁止检查")
+		return empty, evidence.Invalid("该来源尚未在「AI 政策监测」中核准，禁止检查")
 	}
 	if row.AttemptedAt != nil && now.Sub(*row.AttemptedAt) < 5*time.Minute {
 		return empty, &AIError{
@@ -323,7 +325,7 @@ func (s *PolicyService) checkSource(ctx context.Context, uid, id, revision uint6
 			}
 		}
 		if cfg.autoEnabled() || event.Status == "changed" {
-			if err := tx.WakeSource(row.URL, policyDay(event.CheckedAt), event.CheckedAt, event.Status == "changed"); err != nil {
+			if err := tx.WakeSource(row.URL, evidence.Day(event.CheckedAt), event.CheckedAt, event.Status == "changed"); err != nil {
 				return err
 			}
 		}
@@ -336,14 +338,6 @@ func (s *PolicyService) checkSource(ctx context.Context, uid, id, revision uint6
 		return empty, aiConflict
 	}
 	return cfg.sourceView(row), nil
-}
-
-// RunPolicyMonitor 兼容单独启动监测的调用。服务进程复用启动时组装的服务。
-func RunPolicyMonitor(ctx context.Context, repo *repository.PolicyRepo) {
-	if repo == nil {
-		return
-	}
-	NewPolicyService(repo).RunMonitor(ctx, NewAIService(repo.AutomationAI()))
 }
 
 func (s *PolicyService) RunMonitor(ctx context.Context, ai *AIService) {
@@ -359,7 +353,7 @@ func (s *PolicyService) RunMonitor(ctx context.Context, ai *AIService) {
 	}
 }
 
-func (s *PolicyService) monitorOnce(ctx context.Context, assess officialAssessor) {
+func (s *PolicyService) monitorOnce(ctx context.Context, assess maintenance.Assess[policySettings]) {
 	r := s.repo.ForRequest(ctx)
 	cfg, err := loadPolicySettings(r, false)
 	if err != nil && ctx.Err() == nil {
@@ -378,7 +372,7 @@ func (s *PolicyService) monitorOnce(ctx context.Context, assess officialAssessor
 		}
 	}
 	if cfg.autoEnabled() && ctx.Err() == nil {
-		for _, work := range []func(context.Context, time.Time, officialAssessor) error{s.maintainOne, s.intakeOne} {
+		for _, work := range []func(context.Context, time.Time, maintenance.Assess[policySettings]) error{s.maintenance.MaintainOne, s.maintenance.IntakeOne} {
 			task, cancel := context.WithTimeout(ctx, 10*time.Minute)
 			err := work(task, time.Now(), assess)
 			cancel()

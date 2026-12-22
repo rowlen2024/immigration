@@ -65,4 +65,16 @@ type PolicyPageReview struct {
 	EventDate  string    `json:"event_date,omitempty"`
 	Version    uint64    `json:"version,omitempty"`
 	UpdatedAt  time.Time `json:"updated_at"`
+	// SEOReview 仅在整页所有引用均可沿用、唯一待核项为 SEO 时提供。
+	SEOReview *PolicySEOReview `json:"seo_review,omitempty"`
+}
+
+// PolicySEOReview 记录人工核对时看到的原始 SEO 字段和页面版本。
+type PolicySEOReview struct {
+	// BaseRevision 绑定整份编辑底稿，确认时拒绝过期版本。
+	BaseRevision string `json:"base_revision"`
+	// Title 是已保存的 SEO 标题，未填写时为空。
+	Title string `json:"title"`
+	// Description 是已保存的 SEO 描述，未填写时为空。
+	Description string `json:"description"`
 }

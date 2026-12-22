@@ -11,10 +11,16 @@ import (
 type PublicVersion struct {
 	UpdatedAt time.Time
 	Count     int64
+	// Digest 为同一时间戳下仍需区分内容的资源提供摘要。
+	Digest string
 }
 
 func (v PublicVersion) String() string {
-	return v.UpdatedAt.UTC().Format(time.RFC3339Nano) + ":" + strconv.FormatInt(v.Count, 10)
+	version := v.UpdatedAt.UTC().Format(time.RFC3339Nano) + ":" + strconv.FormatInt(v.Count, 10)
+	if v.Digest != "" {
+		version += ":" + v.Digest
+	}
+	return version
 }
 
 func MergePublicVersions(versions ...PublicVersion) PublicVersion {
@@ -24,6 +30,7 @@ func MergePublicVersions(versions ...PublicVersion) PublicVersion {
 			merged.UpdatedAt = v.UpdatedAt
 		}
 		merged.Count += v.Count
+		merged.Digest += v.Digest
 	}
 	return merged
 }

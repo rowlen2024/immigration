@@ -17,18 +17,7 @@ export interface SeoInput {
 
 export type SeoFields = Pick<SeoInput, 'title' | 'description'>;
 export type SeoAction = keyof SeoFields | 'both';
-export interface SeoDiagnostic {
-  stage: 'source' | 'primary' | 'guide' | 'apply_title' | 'apply_description';
-  field: 'title' | 'description' | 'pair' | 'excerpt';
-  code: string;
-  marker?: string;
-  fact_refs?: string[];
-  reason: string;
-}
 export interface SeoResult {
-  review_mode?: 'guided' | 'clause';
-  variant?: 'primary' | 'guide';
-  diagnostics?: SeoDiagnostic[];
   request_id: string;
   status: 'suggested' | 'keep' | 'needs_input' | 'needs_review';
   focus: string;
@@ -37,7 +26,6 @@ export interface SeoResult {
   basis: { source: keyof Omit<SeoInput, 'page_type'>; quote: string }[];
   issues?: { code: string; field: string; segment: string; quote: string; reason: string; blocking: boolean }[];
   context_basis?: { ref: string; quote: string }[];
-  fact_refs?: { title: string[]; description: string[] };
   suggestion?: SeoFields;
   apply?: Record<SeoAction, { allowed: boolean; reason: string }>;
 }

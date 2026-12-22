@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service"
 )
 
 func TestAIWriteDeadline(t *testing.T) {
@@ -108,5 +110,16 @@ func TestWritingEditorOptionalPermissions(t *testing.T) {
 		if w.Code != http.StatusForbidden || !c.IsAborted() {
 			t.Errorf("expected denied before query, got %d", w.Code)
 		}
+	}
+}
+
+// TestAIReplyPageInput 验证写作保存和普通页面编辑返回相同的输入错误。
+func TestAIReplyPageInput(t *testing.T) {
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	err := fmt.Errorf("%w，缺少底稿版本，请刷新页面后重新编辑", service.ErrPageInput)
+	aiReply(c, nil, err)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), err.Error()) {
+		t.Fatalf("页面错误未返回给编辑器 %d %s", w.Code, w.Body.String())
 	}
 }

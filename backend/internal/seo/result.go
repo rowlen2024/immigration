@@ -3,15 +3,9 @@ package seo
 import (
 	"encoding/json"
 	"strings"
-
-	"mygo-immigration/backend/internal/policy"
 )
 
 type Result struct {
-	ReviewMode   string         `json:"review_mode,omitempty"`
-	Variant      string         `json:"variant,omitempty"`
-	Diagnostics  []Diagnostic   `json:"diagnostics,omitempty"`
-	FactRefs     *FieldFacts    `json:"fact_refs,omitempty"`
 	RequestID    string         `json:"request_id"`
 	Status       string         `json:"status"`
 	Reason       string         `json:"reason"`
@@ -34,7 +28,6 @@ type Basis struct {
 	Quote  string `json:"quote"`
 	// 段号仅供服务端回查原句，不能让另一段的同名数字替换本段证据。
 	segment string
-	field   string
 }
 
 type Apply struct {
@@ -59,19 +52,8 @@ func verifyBasis(in Input, raw json.RawMessage) (Basis, bool, error) {
 	fields := map[string]any{
 		"source": &b.Source, "quote": &b.Quote, "segment": &segment, "supports": &supports,
 	}
-	if in.Extra != nil && policy.IsGuided(in.Extra.ReviewMode) {
-		fields["field"] = &b.field
-	}
 	if decodeObject(raw, fields) != nil || !validText(b.Quote, 120) || !plain(supports, 200) || Sensitive(supports) {
 		return Basis{}, false, errFormat
-	}
-	if in.Extra != nil && policy.IsGuided(in.Extra.ReviewMode) {
-		if b.field != "title" && b.field != "description" && b.field != "both" {
-			return Basis{}, false, errFormat
-		}
-		if b.Source != "excerpt" || segment == "" {
-			return Basis{}, false, nil
-		}
 	}
 	b.Quote = strings.TrimSpace(b.Quote)
 	if b.Source == "project" && in.Extra != nil {
@@ -105,16 +87,13 @@ func verifyBasis(in Input, raw json.RawMessage) (Basis, bool, error) {
 }
 
 // checkResult 不采纳模型的 request_id、apply 及任何额外字段。
-func checkResult(in Input, raw string, guide *json.RawMessage) (Result, error) {
+func checkResult(in Input, raw string) (Result, error) {
 	var r Result
 	var refs []json.RawMessage
 	var recommendation json.RawMessage
 	fields := map[string]any{
 		"status": &r.Status, "focus": &r.Focus, "reason": &r.Reason, "warnings": &r.Warnings,
 		"basis": &refs, "suggestion": &recommendation,
-	}
-	if guide != nil {
-		fields["guide"] = guide
 	}
 	if len(raw) > 32<<10 || decodeObject([]byte(raw), fields) != nil ||
 		fields["focus"] != nil || !plain(r.Focus, 200) || Sensitive(r.Focus) || !validText(r.Reason, 200) ||
@@ -136,7 +115,7 @@ func checkResult(in Input, raw string, guide *json.RawMessage) (Result, error) {
 		s.Title, s.Description = strings.TrimSpace(s.Title), strings.TrimSpace(s.Description)
 		r.Suggestion = &s
 	case "keep", "needs_input", "needs_review":
-		if recommendation != nil || guide != nil && *guide != nil {
+		if recommendation != nil {
 			return Result{}, errFormat
 		}
 	default:
@@ -150,9 +129,6 @@ func checkResult(in Input, raw string, guide *json.RawMessage) (Result, error) {
 		}
 		if !verified {
 			r = review(r.Basis, "建议中的依据无法在当前材料中找到，请核实原文。")
-			if guide != nil {
-				r.Diagnostics = []Diagnostic{diagnose("primary", "pair", "basis_mismatch")}
-			}
 			return r, nil
 		}
 		if strings.HasPrefix(b.Source, "P") {
@@ -178,10 +154,7 @@ func decision(changed bool, issue string) Decision {
 
 // Parse 先严格解析一份模型响应，再独立核对整组和两种单项采用后的最终文案。
 func Parse(in Input, raw string) (Result, error) {
-	if in.Extra != nil && in.Extra.ReviewMode != "" {
-		return parseGuided(in, raw)
-	}
-	r, err := checkResult(in, raw, nil)
+	r, err := checkResult(in, raw)
 	if err != nil {
 		return Result{}, err
 	}
@@ -191,9 +164,6 @@ func Parse(in Input, raw string) (Result, error) {
 		return r, nil
 	}
 	out := validateResult(in, r)
-	if in.Extra != nil && in.Extra.ReviewRevision != "" && out.Suggestion != nil {
-		out.FactRefs = fieldFacts(out, in.Excerpt, in.Extra.Facts)
-	}
 	if out.Status == "needs_review" && len(out.Issues) == 0 {
 		item := Issue{Code: "verify", Reason: out.Reason, Blocking: true}
 		if len(out.Basis) > 0 {
@@ -210,38 +180,17 @@ func validateResult(in Input, r Result) Result {
 	if r.Status == "needs_review" || r.Status == "needs_input" {
 		return r
 	}
-	currentFields := in
-	currentFields.Title, currentFields.Description = reviewedCodes(in, in.Title), reviewedCodes(in, in.Description)
-	if issue := originalConflict(currentFields); issue != "" && (in.Extra == nil || !in.Extra.Rebuild || r.Status == "keep") {
+	if issue := originalConflict(in); issue != "" {
 		return review(r.Basis, issue)
 	}
 	if r.Status == "keep" {
 		if issue := checkOutput(in, in.Title, in.Description); issue != "" {
 			return review(r.Basis, issue)
 		}
-		if in.Extra != nil && in.Extra.Rebuild {
-			original := in
-			original.Extra = nil
-			if found := draftIssues(original); len(found) != 0 {
-				return review(r.Basis, found[0].Reason)
-			}
-		}
 		return r
 	}
 
 	s := r.Suggestion
-	if in.Extra != nil && in.Extra.Rebuild {
-		hasExcerpt := false
-		for _, b := range r.Basis {
-			if b.Source == "excerpt" {
-				hasExcerpt = true
-				break
-			}
-		}
-		if !hasExcerpt {
-			return review(r.Basis, "重写 SEO 必须引用当前正文，不能只依据原有标题或描述。")
-		}
-	}
 	if len(r.Basis)+len(r.ContextBasis) == 0 {
 		return review(r.Basis, "文案缺少可以核实的原文依据。")
 	}
@@ -249,15 +198,7 @@ func validateResult(in Input, r Result) Result {
 		if issue := checkOutput(in, title, description); issue != "" {
 			return issue
 		}
-		title, description = reviewedCodes(in, title), reviewedCodes(in, description)
 		current := in
-		if in.Extra != nil && in.Extra.Rebuild {
-			pair := in
-			pair.Title, pair.Description = title, description
-			if issue := originalConflict(pair); issue != "" {
-				return issue
-			}
-		}
 		if in.Extra != nil && len(r.ContextBasis) > 0 {
 			for _, b := range r.ContextBasis {
 				// 类目补充资料仅支持举例，不能证明金额、期限或门槛。

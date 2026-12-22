@@ -45,7 +45,7 @@
 - [Nginx 配置](nginx/nginx.conf)在容器内读取 `/etc/ssl/cert/northstarvisa.com.pem` 和 `/etc/ssl/cert/northstarvisa.com.key`。生产机使用宿主机同名目录，本地源码版使用 `./cert:/etc/ssl/cert:ro`。
 - Nginx 将页面转发至 `frontend:3000`，将 `/api/` 与 `/uploads/` 转发至 `backend:8080`。官网 HTTPS 上的 `/admin` 和 `/admin/*` 返回 410。
 - 独立后台主机的 `/` 跳转到 `/admin`，仓库配置只为该主机监听 HTTP 80。登录响应的刷新 Cookie 带 `Secure` 标记。检查登录和刷新时注意实际访问协议及代理传入的 `Host`。
-- 更换域名时同步检查 Nginx 的主机名、跳转和证书，以及 [Nuxt 站点地址](frontend/nuxt.config.ts) 和 [robots.txt](frontend/public/robots.txt)。
+- 更换域名时同步检查 Nginx 的主机名、跳转和证书，以及 [Nuxt 站点地址](frontend/nuxt.config.ts) 和 [robots.txt](frontend/server/routes/robots.txt.ts)。
 - 升级项目可见范围规则时，先更新后端，再替换所有前端实例。清除旧版本在 CDN 或反向代理中的公开 HTML、项目相关接口和站点地图缓存，确认代理遵守 `Cache-Control`。项目下架后核对详情 404、首页、列表、导航、对比和站点地图。动态 HTML 逐次渲染，发布后观察后端负载和首屏耗时。上传文件仍使用独立的缓存策略。
 
 ### 文案助手的部署与恢复

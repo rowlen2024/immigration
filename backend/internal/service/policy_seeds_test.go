@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
 // 以资料快照的核验日校验结构。复核期限仍由实际导入和提交审核时的时钟控制。
@@ -18,7 +18,7 @@ func readPolicySeeds(t testing.TB) []dto.PolicyCreate {
 	if _, err := os.Stat(filepath.Join("..", "..", "..", "docs")); os.IsNotExist(err) {
 		t.Skip("backend-only checkout")
 	}
-	rows, err := readPolicyManifest(filepath.Join(dir, "current.json"), "")
+	rows, err := evidence.ReadManifest(filepath.Join(dir, "current.json"), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestPolicySeedWorkflowMySQL(t *testing.T) {
 	defer repository.SetDefaultDB(nil)
 	svc := NewPolicyService(repository.New(tx).Policies)
 	ctx := t.Context()
-	today := policyDay(time.Now())
+	today := evidence.Day(time.Now())
 	rows := readPolicySeeds(t)
 	const uid = uint64(67001)
 	ids := make(map[string]uint64)
@@ -77,14 +77,17 @@ func TestPolicySeedWorkflowMySQL(t *testing.T) {
 			continue
 		}
 		r := item.Draft
-		req := policy.MatchRequest{Scope: r.Scope, Scene: "body", Text: r.Jurisdiction + r.Program + " " + r.Example}
+		req := evidence.Query{
+			Scope: r.Scope,
+			Text:  r.Jurisdiction + r.Program + " " + r.Example,
+		}
 		if r.EventType != "当前" || r.ValidFrom > today || (r.ValidUntil != "" && r.ValidUntil <= today) {
 			req.EventDate = r.ValidFrom
 			req.Historical = req.EventDate < today
 		}
-		result, err := svc.Match(ctx, ids[item.Key], req)
-		if err != nil || result.Status != "matched" || len(result.Checks) != 1 || result.Checks[0].Title != r.Title {
-			t.Errorf("%s match: %s %v", item.Key, result.Reason, err)
+		result := matchPublishedPolicy(t, svc.repo, ids[item.Key], req)
+		if result.Status != "matched" || result.Check.Title != r.Title {
+			t.Errorf("%s 匹配失败 %s", item.Key, result.Reason)
 		}
 	}
 	t.Logf("%d draft payloads, %d within review period", len(rows), count)

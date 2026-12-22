@@ -17,10 +17,8 @@ import (
 
 // projectFeaturedCleanup 限定项目删除事务提交后可清理的首页引用。
 type projectFeaturedCleanup interface {
-	// CleanupFeaturedRefs 移除一同删除的案例和评价编号。
-	CleanupFeaturedRefs(caseIDs, testimonialIDs []uint64) error
-	// RemoveFeaturedProjectID 移除已删除项目编号。
-	RemoveFeaturedProjectID(projectID uint64) error
+	// cleanupFeaturedRefs 一次移除已删除项目和一同删除的案例、评价编号。
+	cleanupFeaturedRefs(deleted deletedFeaturedRefs) error
 }
 
 // ProjectService handles business logic for immigration projects.
@@ -541,14 +539,12 @@ func (s *ProjectService) postDeleteHomeConfigCleanup(id uint64, caseIDs, testimo
 	if s.homeConfigSvc == nil {
 		return
 	}
-	if len(caseIDs) > 0 || len(testimonialIDs) > 0 {
-		if err := s.homeConfigSvc.CleanupFeaturedRefs(caseIDs, testimonialIDs); err != nil {
-			logging.Logger.Warn("home_config: failed to clean up featured refs after cascade delete",
-				"project_id", id, "case_ids", caseIDs, "testimonial_ids", testimonialIDs, "error", err)
-		}
-	}
-	if err := s.homeConfigSvc.RemoveFeaturedProjectID(id); err != nil {
-		logging.Logger.Warn("home_config: failed to clean up featured project ref after delete",
-			"project_id", id, "error", err)
+	if err := s.homeConfigSvc.cleanupFeaturedRefs(deletedFeaturedRefs{
+		projectID:      id,
+		caseIDs:        caseIDs,
+		testimonialIDs: testimonialIDs,
+	}); err != nil {
+		logging.Logger.Warn("项目已删除，首页精选引用清理失败",
+			"project_id", id, "case_ids", caseIDs, "testimonial_ids", testimonialIDs, "error", err)
 	}
 }

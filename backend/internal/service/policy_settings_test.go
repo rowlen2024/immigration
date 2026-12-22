@@ -14,6 +14,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
 	policysource "mygo-immigration/backend/internal/service/policy/source"
 )
 
@@ -111,7 +112,8 @@ func TestPolicySettingsMySQL(t *testing.T) {
 			t.Fatal("监测配置不能通过站点或首页设置返回", err, marshalErr)
 		}
 	}
-	assertPrivate(svc.HomeConfig.GetPublicSiteConfig())
+	public, _, err := svc.HomeConfig.GetPublicSiteConfig()
+	assertPrivate(public, err)
 	assertPrivate(svc.HomeConfig.GetSiteConfig())
 	assertPrivate(svc.HomeConfig.Get())
 	assertPrivate(svc.HomeConfig.GetAdmin())
@@ -202,9 +204,9 @@ func TestPolicyMonitorReloadMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	s.monitorOnce(ctx, func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error) {
+	s.monitorOnce(ctx, func(context.Context, policySettings, *policy.Rule, []maintenance.Material, string) (maintenance.Decision, error) {
 		calls++
-		return officialDecision{Action: "irrelevant"}, nil
+		return maintenance.Decision{Action: "irrelevant"}, nil
 	})
 	if calls != 1 {
 		t.Fatal("未在下一轮启用监测", calls)

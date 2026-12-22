@@ -11,13 +11,9 @@ import (
 )
 
 type Materials struct {
-	Rebuild        bool
-	Partial        bool
-	Projects       []ProjectMaterial
-	Policies       []policy.Check
-	Facts          []policy.Fact
-	ReviewRevision string `json:"-"`
-	ReviewMode     string `json:"-"`
+	Partial  bool
+	Projects []ProjectMaterial
+	Policies []policy.Check
 }
 
 type ProjectMaterial struct {
@@ -176,10 +172,8 @@ func draftIssues(in Input) []Issue {
 	for _, f := range fragments(in.Excerpt) {
 		out = append(out, auditText(scope, "excerpt", f.ID, f.Text)...)
 	}
-	if in.Extra == nil || !in.Extra.Rebuild {
-		for _, f := range []struct{ k, v string }{{"title", in.Title}, {"description", in.Description}} {
-			out = append(out, auditText(scope, f.k, "", f.v)...)
-		}
+	for _, f := range []struct{ k, v string }{{"title", in.Title}, {"description", in.Description}} {
+		out = append(out, auditText(scope, f.k, "", f.v)...)
 	}
 	if len(out) > 12 {
 		out = out[:12]
@@ -192,17 +186,7 @@ func checkOutput(in Input, t, d string) string {
 	if found := auditText(scope, "", "", t+"。"+d); len(found) > 0 {
 		return found[0].Reason
 	}
-	if in.Extra != nil && in.Extra.ReviewRevision != "" {
-		if len(additionalRisks(t+"。"+d)) > 0 {
-			return "标题或描述含未获支持的结果或承诺。"
-		}
-		evidence := boundChecks(in.Excerpt, in.Extra.Facts)
-		for _, field := range []string{t, d} {
-			if reason := checkFieldClaims(in, field, evidence); reason != "" {
-				return reason
-			}
-		}
-	} else if in.Extra != nil && len(in.Extra.Policies) > 0 {
+	if in.Extra != nil && len(in.Extra.Policies) > 0 {
 		for _, field := range []string{t, d} {
 			if reason := checkPolicyClaims(in.Excerpt, field, in.Extra.Policies); reason != "" {
 				return reason
@@ -278,35 +262,28 @@ func openPolicyQuestion(part string) bool {
 }
 
 func checkPolicyClaims(excerpt, text string, checks []policy.Check) string {
-	return checkFieldClaims(Input{Excerpt: excerpt}, text, checks)
-}
-
-func checkFieldClaims(in Input, text string, checks []policy.Check) string {
-	if unboundClaim(in, text, checks) != "" {
-		return "政策断言未能在正文及审核结论中完整定位，请保留条件和例外，或只概括本页要解答的问题。"
-	}
-	return ""
-}
-
-// Unverified material is only used inside this package, never echoed in diagnostics.
-func unboundClaim(in Input, text string, checks []policy.Check) string {
-	source, output := policyStatements(in.Excerpt), policyStatements(reviewedCodes(in, text))
+	source, output := policyStatements(excerpt), policyStatements(text)
 	for _, p := range checks {
 		rule := policyStatements(p.Conclusion)
 		if rule == "。" || !coversPolicyTerms(p) || !mentionsRule(p.Conclusion, p) || !strings.Contains(source, rule) {
 			continue
 		}
-		output = strings.ReplaceAll(output, policyStatements(reviewedCodes(in, p.Conclusion)), "。")
+		output = strings.ReplaceAll(output, rule, "。")
 	}
 	for _, part := range strings.Split(output, "。") {
-		if in.Extra != nil && policy.IsGuided(in.Extra.ReviewMode) {
-			if hasClaim(checklistValidity.ReplaceAllString(part, "")) || implicitClaim.MatchString(part) || guideOutcome.MatchString(part) ||
-				in.Extra.ReviewMode == policy.Clause && seoLegalClaim.MatchString(part) {
-				return part
-			}
-		} else if hasClaim(part) && !openPolicyQuestion(part) {
-			return part
+		if hasClaim(part) && !openPolicyQuestion(part) {
+			return "政策断言未能在正文及审核结论中完整定位，请保留条件和例外，或只概括本页要解答的问题。"
 		}
 	}
 	return ""
+}
+
+// coversPolicyTerms 确认结论逐字包含所有适用条件和例外。
+func coversPolicyTerms(p policy.Check) bool {
+	for _, term := range []string{p.Conditions, p.Exceptions} {
+		if term != "" && term != "无" && !strings.Contains(compact(p.Conclusion), strings.TrimRight(compact(term), "。")) {
+			return false
+		}
+	}
+	return true
 }

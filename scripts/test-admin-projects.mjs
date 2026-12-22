@@ -391,6 +391,8 @@ async function checkHomepage() {
   await page.reload()
   await page.getByRole('button', { name: '重新加载首页配置' }).waitFor()
   assert.equal(await page.locator('.homepage-tabs').count(), 0)
+  assert.equal(await page.getByRole('button', { name: /保存/ }).count(), 0)
+  assert.equal(await page.getByRole('dialog').count(), 0)
   await page.unroute('**/admin/home-config')
   await page.getByRole('button', { name: '重新加载首页配置' }).click()
   for (const [label, key, save] of [

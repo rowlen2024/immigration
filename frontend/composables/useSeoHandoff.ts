@@ -21,6 +21,8 @@ interface Transfer {
 export interface SeoOffer {
   suggestion: SeoFields;
   verify: () => Promise<boolean>;
+  /** 本次交接已失去 AI 权限，不能重新启用。 */
+  disabled: boolean;
 }
 
 function required(kind: Kind, suggested: boolean) {
@@ -42,7 +44,7 @@ function allowed(row: AuditRow, suggestion?: SeoFields) {
 export function useSeoHandoff() {
   const router = useRouter();
   const { loaded, hasPermission } = usePermissions();
-  const { session, valid } = useAdminSeoSession();
+  const { session, valid, discardWorkbench } = useAdminSeoSession();
   const pending = useState<Transfer | null>('seo-handoff', () => null);
   const permitted = (t: Transfer) => loaded.value && required(t.row.kind, !!t.suggestion).every(hasPermission);
 
@@ -94,7 +96,7 @@ export function useSeoHandoff() {
     }
     return entry;
   }
-  return { open, take, permitted, session, valid };
+  return { open, take, permitted, session, valid, discardWorkbench };
 }
 
 interface ListedRecord {
@@ -108,14 +110,15 @@ interface ListedRecord {
 export function useSeoEditorHandoff<T extends ListedRecord>(
   destination: Destination, visible: Ref<boolean>, editingId: Ref<string | number | null>,
 ) {
-  const { take, permitted, session, valid } = useSeoHandoff();
+  const { take, permitted, session, valid, discardWorkbench } = useSeoHandoff();
   const entry = take(destination);
   const fromWorkbench = ref(!!entry);
-  const offer = shallowRef<SeoOffer>();
+  const offer = ref<SeoOffer>();
   let first = true;
   if (!entry) return { fromWorkbench, offer, page: undefined, takeRequest: () => undefined };
 
   const { row, suggestion, expires } = entry;
+  const { permissions, hasPermission, loaded } = usePermissions();
   const api = useApi();
   const router = useRouter();
   const controller = new AbortController();
@@ -128,9 +131,22 @@ export function useSeoEditorHandoff<T extends ListedRecord>(
     attached = false;
   };
   watch(visible, value => { if (attached && !value) close(); }, { flush: 'sync' });
-  watch(() => session.value === entry.session && permitted(entry), ok => {
-    if (ok) return;
-    if (attached) visible.value = false;
+  // 登录会话或资源权限变化时仍要关闭；单独失去 AI 权限只撤回建议，避免丢弃人工编辑。
+  watch([session, () => loaded.value && required(row.kind, false).every(hasPermission), () => permitted(entry)], ([id, editable, ok]) => {
+    // 工作台路由已卸载，失权时须同时清空队列，防止重新授权后旧建议再次出现。
+    if (id === entry.session && !ok) discardWorkbench();
+    if (id === entry.session && editable) {
+      if (ok) return;
+      if (attached && offer.value) {
+        controller.abort();
+        offer.value.disabled = true;
+        return;
+      }
+    }
+    if (attached) {
+      visible.value = false;
+      if (id === entry.session) ElMessage.warning('编辑权限已变化，已关闭工作台交接的表单。');
+    }
     close();
     fromWorkbench.value = false;
   }, { flush: 'sync' });
@@ -142,12 +158,9 @@ export function useSeoEditorHandoff<T extends ListedRecord>(
       signal: controller.signal, retry: 0, cache: 'no-store',
     });
     if (!active()) return false;
-    if (required(row.kind, !!suggestion).every(p => data.permissions.includes(p))) return true;
-    if (attached) {
-      visible.value = false;
-      ElMessage.warning('权限已变化，工作台建议已停用。');
-    }
-    return false;
+    // 与编辑器其他 AI 入口同步权限，由上面的同步监听统一处理撤权。
+    if (!required(row.kind, !!suggestion).every(p => data.permissions.includes(p))) permissions.value = data.permissions;
+    return active();
   }
 
   async function verify() {
@@ -176,7 +189,11 @@ export function useSeoEditorHandoff<T extends ListedRecord>(
       }
       edit(record);
       attached = true;
-      if (suggestion) offer.value = { suggestion, verify };
+      if (suggestion) offer.value = {
+        suggestion,
+        verify,
+        disabled: false,
+      };
     };
   }
 

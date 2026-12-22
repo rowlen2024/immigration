@@ -6,8 +6,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/policy"
-	"mygo-immigration/backend/internal/service"
 )
 
 func policyNumber(c *gin.Context, key string) uint64 {
@@ -36,45 +34,6 @@ func requirePolicyPermission(c *gin.Context, permissions ...string) bool {
 		}
 	}
 	return true
-}
-
-func (h *Handler) FactMatches(c *gin.Context) {
-	var in service.FactRequest
-	if !aiRead(c, &in, "page_type", "subject", "blocks", "partial") {
-		return
-	}
-	if !in.ReviewOptions.Valid() {
-		invalidAIRequest(c)
-		return
-	}
-	data, err := h.svc.Policies.MatchFacts(c.Request.Context(), c.GetUint64("user_id"), in)
-	aiReply(c, data, err)
-}
-
-func (h *Handler) PolicyMatches(c *gin.Context) {
-	var in policy.MatchRequest
-	if !aiRead(c, &in, "scene", "text") {
-		return
-	}
-	switch in.Scene {
-	case "seo-page", "seo-news":
-		if !requirePolicyPermission(c, "pages:write") {
-			return
-		}
-	case "body":
-		if !requirePolicyPermission(c, "pages:write", "ai:body") {
-			return
-		}
-	case "seo-category":
-		if !requirePolicyPermission(c, "projects:write") {
-			return
-		}
-	default:
-		invalidAIRequest(c)
-		return
-	}
-	data, err := h.svc.Policies.Match(c.Request.Context(), c.GetUint64("user_id"), in)
-	aiReply(c, data, err)
 }
 
 func (h *Handler) Policies(c *gin.Context) {

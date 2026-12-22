@@ -10,6 +10,9 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 // TestPolicyAutomaticSwitch 核对零模型预算与停用自动维护的区别。
@@ -70,11 +73,11 @@ func TestPolicyAutomationRevisionMySQL(t *testing.T) {
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "false")
 	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "0")
 	first := addAutomationSource(t, r, now, "", "合成测试短引", false)
-	if err := s.intakeOne(ctx, now, func(_ context.Context, cfg policySettings, _ *policy.Rule, _ []officialMaterial, _ string) (officialDecision, error) {
+	if err := s.maintenance.IntakeOne(ctx, now, func(_ context.Context, cfg policySettings, _ *policy.Rule, _ []maintenance.Material, _ string) (maintenance.Decision, error) {
 		if cfg.Revision != settings.Revision || cfg.ModelDailyLimit != 4 {
 			t.Fatal("任务没有读取后台配置")
 		}
-		return officialDecision{Action: "create", Rule: examplePolicy()}, nil
+		return maintenance.Decision{Action: "create", Rule: examplePolicy()}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -90,14 +93,14 @@ func TestPolicyAutomationRevisionMySQL(t *testing.T) {
 		settings = save(settings)
 	}
 	second := addAutomationSource(t, r, now, "news/pending.html", "另一份公告", false)
-	err = s.intakeOne(ctx, now, func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error) {
+	err = s.maintenance.IntakeOne(ctx, now, func(context.Context, policySettings, *policy.Rule, []maintenance.Material, string) (maintenance.Decision, error) {
 		toggle()
-		return officialDecision{Action: "irrelevant"}, nil
+		return maintenance.Decision{Action: "irrelevant"}, nil
 	})
 	if !errors.Is(err, aiConflict) {
 		t.Fatal("独立入库接受了旧配置的结果", err)
 	}
-	if row, err := r.Source(second.ID); err != nil || sourceConfirmed(row) {
+	if row, err := r.Source(second.ID); err != nil || source.Confirmed(row) {
 		t.Fatal("已撤销的任务仍确认了来源基线", err)
 	}
 	first, err = r.Source(first.ID)
@@ -109,9 +112,9 @@ func TestPolicyAutomationRevisionMySQL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	err = s.maintainOne(ctx, time.Now(), func(_ context.Context, _ policySettings, old *policy.Rule, _ []officialMaterial, _ string) (officialDecision, error) {
+	err = s.maintenance.MaintainOne(ctx, time.Now(), func(_ context.Context, _ policySettings, old *policy.Rule, _ []maintenance.Material, _ string) (maintenance.Decision, error) {
 		toggle()
-		return officialDecision{Action: "unchanged", Rule: *old}, nil
+		return maintenance.Decision{Action: "unchanged", Rule: *old}, nil
 	})
 	if !errors.Is(err, aiConflict) {
 		t.Fatal("自动维护接受了旧配置的结果", err)
@@ -139,7 +142,7 @@ func TestPolicyIntakeMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := 0
-	create := func(ctx context.Context, cfg policySettings, prior *policy.Rule, material []officialMaterial, today string) (officialDecision, error) {
+	create := func(ctx context.Context, cfg policySettings, prior *policy.Rule, material []maintenance.Material, today string) (maintenance.Decision, error) {
 		calls++
 		if len(material) != 1 || prior != nil {
 			t.Fatal("评估错位")
@@ -147,12 +150,12 @@ func TestPolicyIntakeMySQL(t *testing.T) {
 		d := examplePolicy()
 		d.Sources[0].URL = material[0].URL
 		d.Conditions = "申请人须满 18 岁"
-		return officialDecision{Action: "create", Rule: d}, nil
+		return maintenance.Decision{Action: "create", Rule: d}, nil
 	}
-	if err = s.intakeOne(ctx, time.Now(), create); err != nil {
+	if err = s.maintenance.IntakeOne(ctx, time.Now(), create); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.intakeOne(ctx, time.Now(), create); err != nil || calls != 1 {
+	if err = s.maintenance.IntakeOne(ctx, time.Now(), create); err != nil || calls != 1 {
 		t.Fatal("重复调用", calls, err)
 	}
 	board, err := s.Knowledge(ctx, "updated", 1, 20)
@@ -166,30 +169,30 @@ func TestPolicyIntakeMySQL(t *testing.T) {
 	// 同范围新文件只有独立证实替代关系才允许沿用原政策编号。预算不足后从目标版本恢复。
 	next := addAutomationSource(t, r, now, "news/second.html", "新的申请安排", false)
 	checks := 0
-	replace := func(ctx context.Context, cfg policySettings, prior *policy.Rule, documents []officialMaterial, today string) (officialDecision, error) {
+	replace := func(ctx context.Context, cfg policySettings, prior *policy.Rule, documents []maintenance.Material, today string) (maintenance.Decision, error) {
 		checks++
 		d := examplePolicy()
 		d.Sources[0].URL, d.Sources[0].Quote = next.URL, "新的申请安排"
 		d.ValidFrom = policyWindow(now, 3)
 		if prior == nil {
-			return officialDecision{Action: "create", Rule: d}, nil
+			return maintenance.Decision{Action: "create", Rule: d}, nil
 		}
 		if checks == 2 {
-			return officialDecision{}, aiRateLimited
+			return maintenance.Decision{}, aiRateLimited
 		}
 		if prior.Sources[0].URL != link {
 			t.Fatal("替代目标变化")
 		}
-		return officialDecision{Action: "update", Rule: d}, nil
+		return maintenance.Decision{Action: "update", Rule: d}, nil
 	}
-	if err = s.intakeOne(ctx, time.Now(), replace); err != nil || checks != 2 {
+	if err = s.maintenance.IntakeOne(ctx, time.Now(), replace); err != nil || checks != 2 {
 		t.Fatal(err, checks)
 	}
 	run, err := r.Intake(next.ID)
 	if err != nil || run.CandidateID == 0 || run.Attempts > 0 {
 		t.Fatal(run, err)
 	}
-	if err = s.intakeOne(ctx, now.Add(2*time.Hour), replace); err != nil || checks != 3 {
+	if err = s.maintenance.IntakeOne(ctx, now.Add(2*time.Hour), replace); err != nil || checks != 3 {
 		t.Fatal(err, checks)
 	}
 	head, err := r.Get(board.Items[0].PolicyID, false)
@@ -202,7 +205,7 @@ func TestPolicyIntakeMySQL(t *testing.T) {
 	}
 	// 输入变动时丢弃迟到的模型结果，禁用后也不能再发布。
 	delayed := addAutomationSource(t, r, now, "news/cancel.html", "合成测试短引", false)
-	err = s.intakeOne(ctx, now.Add(3*time.Hour), func(ctx context.Context, cfg policySettings, prior *policy.Rule, material []officialMaterial, today string) (officialDecision, error) {
+	err = s.maintenance.IntakeOne(ctx, now.Add(3*time.Hour), func(ctx context.Context, cfg policySettings, prior *policy.Rule, material []maintenance.Material, today string) (maintenance.Decision, error) {
 		delayed.Enabled = false
 		delayed.Revision++
 		if ok, err := r.UpdateSource(&delayed, "enabled"); err != nil || !ok {
@@ -239,12 +242,12 @@ func TestPolicyMaintenanceSharedMySQL(t *testing.T) {
 		ids = append(ids, head.ID)
 	}
 	calls := 0
-	check := func(_ context.Context, _ policySettings, old *policy.Rule, docs []officialMaterial, _ string) (officialDecision, error) {
+	check := func(_ context.Context, _ policySettings, old *policy.Rule, docs []maintenance.Material, _ string) (maintenance.Decision, error) {
 		calls++
-		return officialDecision{Action: "unchanged", Rule: *old}, nil
+		return maintenance.Decision{Action: "unchanged", Rule: *old}, nil
 	}
 	for range ids {
-		if err := s.maintainOne(ctx, time.Now(), check); err != nil {
+		if err := s.maintenance.MaintainOne(ctx, time.Now(), check); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -261,18 +264,18 @@ func TestPolicyMaintenanceSharedMySQL(t *testing.T) {
 	}
 	for _, id := range ids {
 		v, err := r.Version(id, 1)
-		if err != nil || !v.Blocked || v.ReviewDueAt <= policyDay(now) {
+		if err != nil || !v.Blocked || v.ReviewDueAt <= evidence.Day(now) {
 			t.Fatal(id, err, v)
 		}
 	}
-	if err = s.maintainOne(ctx, time.Now(), check); err != nil {
+	if err = s.maintenance.MaintainOne(ctx, time.Now(), check); err != nil {
 		t.Fatal(err)
 	}
 	v, err := r.Version(ids[1], 1)
 	if err != nil || !v.Blocked {
 		t.Fatal("首条通过不得解锁其他事实", err)
 	}
-	err = s.maintainOne(ctx, time.Now(), func(ctx context.Context, cfg policySettings, old *policy.Rule, docs []officialMaterial, today string) (officialDecision, error) {
+	err = s.maintenance.MaintainOne(ctx, time.Now(), func(ctx context.Context, cfg policySettings, old *policy.Rule, docs []maintenance.Material, today string) (maintenance.Decision, error) {
 		if err := s.Maintenance(ctx, 8, ids[1], dto.PolicyMaintenanceInput{Version: 1, Revision: 1, Paused: true}); err != nil {
 			t.Fatal(err)
 		}
@@ -284,10 +287,10 @@ func TestPolicyMaintenanceSharedMySQL(t *testing.T) {
 	if err = s.Maintenance(ctx, 8, ids[1], dto.PolicyMaintenanceInput{Version: 1, Revision: 2}); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.maintainOne(ctx, time.Now(), check); err != nil || calls != 5 {
+	if err = s.maintenance.MaintainOne(ctx, time.Now(), check); err != nil || calls != 5 {
 		t.Fatal(calls, err)
 	}
-	if err = s.maintainOne(ctx, time.Now(), check); err != nil || calls != 5 {
+	if err = s.maintenance.MaintainOne(ctx, time.Now(), check); err != nil || calls != 5 {
 		t.Fatal("重复评估", err)
 	}
 }
@@ -300,8 +303,8 @@ func TestPolicyMaintenanceFutureMySQL(t *testing.T) {
 	rule := examplePolicy()
 	rule.ValidFrom = policyWindow(now, -14)
 	rule.ValidUntil = policyWindow(now, 60)
-	if err := s.intakeOne(ctx, now, func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error) {
-		return officialDecision{Action: "create", Rule: rule}, nil
+	if err := s.maintenance.IntakeOne(ctx, now, func(context.Context, policySettings, *policy.Rule, []maintenance.Material, string) (maintenance.Decision, error) {
+		return maintenance.Decision{Action: "create", Rule: rule}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -317,52 +320,31 @@ func TestPolicyMaintenanceFutureMySQL(t *testing.T) {
 	if _, err = s.checkSource(ctx, 8, row.ID, row.Revision, func(context.Context, string) (string, error) { return "新的未来收费规则", nil }); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.maintainOne(ctx, time.Now(), func(_ context.Context, _ policySettings, prior *policy.Rule, docs []officialMaterial, today string) (officialDecision, error) {
+	if err = s.maintenance.MaintainOne(ctx, time.Now(), func(_ context.Context, _ policySettings, prior *policy.Rule, docs []maintenance.Material, today string) (maintenance.Decision, error) {
 		d := *prior
 		d.Sources = append([]policy.Source(nil), d.Sources...)
 		d.ValidFrom, d.Conditions, d.Sources[0].Quote = policyWindow(now, 5), "申请费用发生变化", "新的未来收费规则"
-		return officialDecision{Action: "update", Rule: d}, nil
+		return maintenance.Decision{Action: "update", Rule: d}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err = s.maintainOne(ctx, now.Add(25*time.Hour), func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error) {
+		if err = s.maintenance.MaintainOne(ctx, now.Add(25*time.Hour), func(context.Context, policySettings, *policy.Rule, []maintenance.Material, string) (maintenance.Decision, error) {
 			t.Fatal("已验证的后继公告不应为旧版重复执行付费任务")
-			return officialDecision{}, nil
+			return maintenance.Decision{}, nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for i, offset := range []int{1, 5} {
-		selected, err := r.Candidates(policyWindow(now, offset), policyScopeIndex(rule.Scope), "")
-		if err != nil || len(selected) != 1 || selected[0].PolicyID != id || selected[0].Version != uint64(i+1) || !policyApproved(selected[0]) {
-			t.Fatal(i, selected, err)
+		result := matchPublishedPolicy(t, r, id, evidence.Query{
+			Scope:     rule.Scope,
+			Text:      rule.Title,
+			EventDate: policyWindow(now, offset),
+		})
+		if result.Status != "matched" || result.Check.Version != uint64(i+1) {
+			t.Fatal(i, result)
 		}
-	}
-}
-
-func TestPolicyMaintenanceDatesAndIdentity(t *testing.T) {
-	now := time.Now()
-	d := examplePolicy()
-	r := &model.PolicySource{CheckedAt: &now, IntervalHours: 720}
-	lib := policyLibrary{cfg: envPolicySettings(), byURL: map[string]*model.PolicySource{testPolicyURL: r}}
-	evidenceDates(&d, now, lib)
-	if d.ReviewDueAt <= policyDay(now.Add(720*time.Hour)) {
-		t.Fatal("月检日期出现空窗")
-	}
-	d.ValidUntil = policyWindow(now, 6)
-	evidenceDates(&d, now, lib)
-	if d.ReviewDueAt != d.ValidUntil {
-		t.Fatal("核验越过法定时限")
-	}
-	b := d
-	b.CheckedAt, b.ReviewDueAt, b.Example = "", "", "换一种写法"
-	if !sameOfficialFacts(d, b) || !policyKeyPattern.MatchString(officialPolicyKey(d)) || !policyText(officialPolicyKey(d), 64) {
-		t.Fatal("编号或事实判定错误")
-	}
-	b.Exceptions = "只适用于获批申请人"
-	if sameOfficialFacts(d, b) {
-		t.Fatal("例外发生变化")
 	}
 }
 
@@ -372,17 +354,17 @@ func TestPolicyIntakeAfterWithdrawalMySQL(t *testing.T) {
 	s := NewPolicyService(r)
 	register := func(path string) model.PolicySource {
 		row := addAutomationSource(t, r, now, path, "合成测试短引", false)
-		if err := s.intakeOne(ctx, now, func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error) {
+		if err := s.maintenance.IntakeOne(ctx, now, func(context.Context, policySettings, *policy.Rule, []maintenance.Material, string) (maintenance.Decision, error) {
 			d := examplePolicy()
 			d.Sources[0].URL = row.URL
-			return officialDecision{Action: "create", Rule: d}, nil
+			return maintenance.Decision{Action: "create", Rule: d}, nil
 		}); err != nil {
 			t.Fatal(err)
 		}
 		return row
 	}
 	register("news/earlier.html")
-	published, err := r.KnowledgePolicies(0)
+	published, err := replayKnowledge(r)
 	if err != nil || len(published) != 1 {
 		t.Fatal(err)
 	}
@@ -395,7 +377,7 @@ func TestPolicyIntakeAfterWithdrawalMySQL(t *testing.T) {
 	if err != nil || run.Status != "attention" {
 		t.Fatal(run, err)
 	}
-	if rows, err := r.KnowledgePolicies(0); err != nil || len(rows) != 0 {
+	if rows, err := replayKnowledge(r); err != nil || len(rows) != 0 {
 		t.Fatal("自动恢复了同范围的撤回资料", rows, err)
 	}
 }

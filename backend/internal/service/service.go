@@ -9,14 +9,18 @@ import (
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/mailer"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/extraction"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 type Service struct {
-	// writingService 保留现有处理器的方法入口，写作流程不持有整个服务容器。
-	writingService
-	repo            *repository.Repository
-	AI              *AIService
-	Policies        *PolicyService
+	// Writing 负责写作任务、审核与采用保存。
+	Writing  *writing.Service
+	repo     *repository.Repository
+	AI       *AIService
+	Policies *PolicyService
+	// PolicyDrafts 仅处理人工发起的政策草稿提取。
+	PolicyDrafts    *extraction.Service
 	Project         *ProjectService
 	ProjectCategory *ProjectCategoryService
 	Auth            *AuthService
@@ -76,17 +80,9 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		PublicVersion: NewPublicVersionService(),
 	}
 
-	svc.writingService = writingService{
-		models:      svc.AI,
-		permissions: svc.RBAC.EffectivePermissions,
-		page:        repo.Page.WritingPage,
-		policies:    repo.Policies.ForRequest,
-		transaction: func(save writingSave) error {
-			return repo.Tx(func(tx *repository.Repository) error {
-				return save(tx.Page, tx.Nav, tx.Policies)
-			})
-		},
-	}
+	svc.Writing = writing.New(writingDependencies(repo, svc.AI, svc.RBAC.EffectivePermissions, time.Now))
+
+	svc.PolicyDrafts = extraction.New(svc.AI, svc.RBAC.HasPermission, svc.Policies.draftSource)
 
 	// 网站设置服务构造完成后，注入联系咨询的邮件通知依赖。
 	svc.Lead = NewLeadService(repo.Lead, NewLeadEmailNotifier(svc.HomeConfig.siteService, repo.Project, mailer.NewSMTPClient(cfg.SMTP)))

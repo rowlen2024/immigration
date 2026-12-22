@@ -32,6 +32,22 @@ func TestProjectDeleteRollbackAndRetryMySQL(t *testing.T) {
 		t.Cleanup(func() { db.Unscoped().Delete(&model.Project{}, p.ID) })
 	}
 	id := projects[0].ID
+	linkedCase := model.Case{
+		ProjectID: &id,
+		Slug:      fmt.Sprintf("delete-case-%d", time.Now().UnixNano()),
+	}
+	if err := db.Create(&linkedCase).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Unscoped().Delete(&linkedCase) })
+	linkedTestimonial := model.Testimonial{
+		ProjectID: &id,
+		Content:   "项目删除回归评价",
+	}
+	if err := db.Create(&linkedTestimonial).Error; err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Unscoped().Delete(&linkedTestimonial) })
 	// 项目删除走真实事务，首页配置使用当前测试独占的仓储。
 	featured, err := json.Marshal(ProjectShowcaseConfig{FeaturedProjectIDs: []uint64{id, projects[1].ID}})
 	if err != nil {
@@ -39,13 +55,24 @@ func TestProjectDeleteRollbackAndRetryMySQL(t *testing.T) {
 	}
 	services.HomeConfig.repo = &mockHomeConfigRepo{
 		configs: map[string]json.RawMessage{
-			"project_showcase": featured,
+			"project_showcase":     featured,
+			"case_showcase":        json.RawMessage(fmt.Sprintf(`{"featured_case_ids":[%d]}`, linkedCase.ID)),
+			"testimonial_showcase": json.RawMessage(fmt.Sprintf(`{"featured_testimonial_ids":[%d]}`, linkedTestimonial.ID)),
 		},
 	}
 	assertFeatured := func(ids ...uint64) {
 		t.Helper()
-		if got := services.HomeConfig.featuredProjectIDs(); !slices.Equal(got, ids) {
+		data, _, err := services.HomeConfig.readHomeSections()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := data.ProjectShowcase.FeaturedProjectIDs; !slices.Equal(got, ids) {
 			t.Fatalf("featured IDs: got %v, want %v", got, ids)
+		}
+		linked := slices.Contains(ids, id)
+		if slices.Contains(data.CaseShowcase.FeaturedCaseIDs, linkedCase.ID) != linked ||
+			slices.Contains(data.TestimonialShowcase.FeaturedTestimonialIDs, linkedTestimonial.ID) != linked {
+			t.Fatal("项目与级联删除的精选引用状态不一致", data)
 		}
 	}
 	req := model.Requirement{ProjectID: id, Label: "事务回归条件"}

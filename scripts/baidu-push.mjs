@@ -34,6 +34,7 @@ function options() {
   const api = new URL(values.api ?? baidu)
   // 仅在明确指定百度官方 HTTP 端点时使用明文。证书错误不触发自动降级。
   const explicitHttp = values.api === baiduHttp
+  if (explicitHttp && !dryRun) console.warn('风险提示：百度官方 HTTP 端点会明文传输令牌和网址。')
   const homepage = new URL(site)
   if (homepage.origin !== site) throw new Error('--site 应为无路径和参数的站点根地址')
   if (values.state === '') throw new Error('--state 不能为空')
@@ -136,6 +137,42 @@ function nuxtLocations(xml, site) {
   return published
 }
 
+// 生产任务仅挂载此脚本。在 Nuxt 首屏的 head 中逐标签读属性，排除注释和脚本里的示例字符串。
+function indexMetadata(html) {
+  // 指令按单词匹配，防止将 noindex 误当作 index。
+  const head = html.match(/<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)?.[1] ?? ''
+  const canonicalLinks = []
+  const tags = /<!--[\s\S]*?-->|<(script|style|title)\b[^>]*>[\s\S]*?<\/\1\s*>|<([a-z][\w:-]*)\b((?:[^>"']|"[^"]*"|'[^']*')*)>/gi
+  for (const [, , name, raw] of head.matchAll(tags)) {
+    if (!name || !/^(meta|link)$/i.test(name)) continue
+    const attrs = Object.create(null)
+    for (const [, key, double, single, bare] of raw.matchAll(/([^\s=/>]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+      attrs[key.toLowerCase()] = double ?? single ?? bare
+    }
+    if (name.toLowerCase() === 'link' && attrs.rel?.toLowerCase().split(/\s+/).includes('canonical')) {
+      canonicalLinks.push(attrs.href?.replaceAll('&amp;', '&'))
+    }
+    if (name.toLowerCase() === 'meta' && /^(robots|baiduspider|googlebot|bingbot)$/i.test(attrs.name)
+        && /\b(noindex|none)\b/i.test(attrs.content)) return { noindex: true }
+  }
+  return { canonicalLinks }
+}
+
+// 地图快照与页面可能跨越一次下架。预演和提交都检查最终页面，不跟随跳转，也不改写回执。
+async function checkCandidate(url, site) {
+  const response = await fetch(url, {
+    signal: AbortSignal.timeout(15000), redirect: 'manual', headers: { 'Cache-Control': 'no-cache' },
+  })
+  if (response.status !== 200) throw new Error(url + ' HTTP ' + response.status)
+  const { noindex, canonicalLinks } = indexMetadata(await response.text())
+  if (noindex || /\b(noindex|none)\b/i.test(response.headers.get('x-robots-tag'))) {
+    throw new Error(url + ' 标记了 noindex')
+  }
+  const loc = canonicalLinks[0]
+  if (canonicalLinks.length !== 1 || !loc?.startsWith(site + '/') || (loc !== site + '/' && loc.endsWith('/'))
+      || canonical(loc, site) !== url) throw new Error(url + ' 的 canonical 缺失、重复或与页面地址不一致')
+}
+
 async function loadState({ file, site, target }) {
   let raw
   try {
@@ -231,6 +268,10 @@ async function run(config) {
     !Object.hasOwn(state.sent, url) || (urls.get(url) !== null && state.sent[url] !== urls.get(url)))
   const remain = state.quota?.day === day() ? state.quota.remain : Infinity
   const selected = pending.slice(0, Math.min(limit, remain))
+  // 先完成整个选中集合的核对，任一页面异常时不发送首批，限制并发避免压满官网。
+  for (let i = 0; i < selected.length; i += 3) {
+    await Promise.all(selected.slice(i, i + 3).map(url => checkCandidate(url, site)))
+  }
   console.log(`站点地图 ${urls.size} 条，新增或变更 ${pending.length} 条，本次计划 ${selected.length} 条`)
   if (remain === 0 && pending.length) console.log('当天百度剩余配额为 0，保留待提交地址')
   if (dryRun) {

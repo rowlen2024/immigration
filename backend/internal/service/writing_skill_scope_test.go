@@ -17,6 +17,8 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/internal/policytest"
+	"mygo-immigration/backend/internal/service/policy/extraction"
 )
 
 // TestWritingSkillScopeMySQL 逐一切换生效技能，核对在途任务和采用前复验的依赖。
@@ -61,7 +63,7 @@ func TestWritingSkillScopeMySQL(t *testing.T) {
 				Text: "文件按日期归档。",
 			}}
 		}
-		start, err := svc.StartWriting(ctx, uid, in)
+		start, err := svc.Writing.StartWriting(ctx, uid, in)
 		if err != nil {
 			t.Fatal(mode, err)
 		}
@@ -78,7 +80,7 @@ func TestWritingSkillScopeMySQL(t *testing.T) {
 			if err := tx.Exec("UPDATE ai_skills SET active_version=2 WHERE skill_key=?", key).Error; err != nil {
 				t.Fatal(err)
 			}
-			_, err = svc.GetWriting(ctx, uid, start.TaskID)
+			_, err = svc.Writing.GetWriting(ctx, uid, start.TaskID)
 			if slices.Contains(expected, key) && err != aiConflict || !slices.Contains(expected, key) && err != nil {
 				t.Errorf("%s 切换 %s 后结果错误 %v", mode, key, err)
 			}
@@ -113,11 +115,11 @@ func TestPolicySkillScopeMySQL(t *testing.T) {
 	}
 	// accept 代表提取结果解析成功，验证调用链不依赖其他写作技能。
 	accept := func(string) (string, error) { return "proposal", nil }
-	if _, err := s.ExtractPolicy(ctx, editor, policyExtractInstruction, "材料", accept); err != nil {
+	if _, err := s.ExtractPolicy(ctx, editor, extraction.Instruction, "材料", accept); err != nil {
 		t.Fatal(err)
 	}
 	settings := envPolicySettings()
-	if out, err := s.assessOfficial(ctx, settings, nil, sources, officialTestDay); err != nil || out.Action != "create" {
+	if out, err := s.assessOfficial(ctx, settings, nil, sources, policytest.OfficialDay); err != nil || out.Action != "create" {
 		t.Fatal(out, err)
 	}
 	// 第一轮已产生调用，第二轮前停用审核技能，不得发送第二次请求。
@@ -126,17 +128,17 @@ func TestPolicySkillScopeMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if out, err := s.assessOfficial(ctx, settings, nil, sources, officialTestDay); err != aiDisabled || out.Action != "" || len(g.requests) != 4 {
+	if out, err := s.assessOfficial(ctx, settings, nil, sources, policytest.OfficialDay); err != aiDisabled || out.Action != "" || len(g.requests) != 4 {
 		t.Fatal("停用审核后仍核验或采纳", out, err, len(g.requests))
 	}
-	if _, err := s.ExtractPolicy(ctx, editor, policyExtractInstruction, "材料", accept); err != aiDisabled {
+	if _, err := s.ExtractPolicy(ctx, editor, extraction.Instruction, "材料", accept); err != aiDisabled {
 		t.Fatal("停用审核后仍提取", err)
 	}
 	if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key='writing-review'").Error; err != nil {
 		t.Fatal(err)
 	}
 	// 模型响应在途时替换通用规则版本，已付费的旧结果不能返回给编辑。
-	_, err := s.ExtractPolicy(ctx, editor, policyExtractInstruction, "材料", func(string) (string, error) {
+	_, err := s.ExtractPolicy(ctx, editor, extraction.Instruction, "材料", func(string) (string, error) {
 		var row model.AISkillVersion
 		if err := tx.Where("skill_key=? AND version=1", writingCommonSkill).Take(&row).Error; err != nil {
 			t.Fatal(err)

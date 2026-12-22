@@ -128,7 +128,7 @@ func TestPolicyMonitorRouteSettings(t *testing.T) {
 	t.Setenv("AI_SUB2API_INTERNAL_BASE_URL", internal+"/")
 	repos := dryRunServiceRepos(t)
 	web := New(repos, config.Load()).AI
-	// 独立运行监测的兼容入口也必须遵循同一套服务端预设。
+	// 生产监测与后台复用应用实例，测试独立构造的模型服务也应读取同一套环境预设。
 	monitor := NewAIService(repos.Policies.AutomationAI())
 	for _, tc := range []struct {
 		provider, base string

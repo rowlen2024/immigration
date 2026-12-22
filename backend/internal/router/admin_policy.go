@@ -7,7 +7,6 @@ import (
 )
 
 func registerAdminPolicyRoutes(admin *gin.RouterGroup, h *handler.Handler) {
-	admin.POST("/ai-policy-matches", middleware.RBAC("ai:seo"), middleware.RBACAny("pages:write", "projects:write"), h.RequireActiveAIUser, h.PolicyMatches)
 	policies := admin.Group("/ai-policies", middleware.RBAC("ai:policy"))
 	active := h.RequireActiveAIUser
 	publish := middleware.RBAC("ai:policy-publish")
@@ -24,7 +23,10 @@ func registerAdminPolicyRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	policies.GET("/:id/impact", middleware.RBAC("pages:read"), active, h.PolicyImpact)
 
 	writing := admin.Group("/ai-writing")
-	writing.GET("/reviews", middleware.RBAC("pages:read"), middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), active, h.PolicyReviews)
+	// 复核清单和人工确认共享阅读及复核权限，写入审核结果还要求页面写权限。
+	reviews := writing.Group("/reviews", middleware.RBAC("pages:read"), middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"))
+	reviews.GET("", active, h.PolicyReviews)
+	reviews.POST("/:id/confirm-seo", middleware.RBAC("pages:write"), active, h.ConfirmPageSEOReview)
 	writing.POST("/policy-drafts/extract", middleware.RBAC("ai:policy"), active, h.ExtractPolicyDraft)
 	sources := writing.Group("/sources", middleware.RBAC("ai:policy"))
 	manage := middleware.RBAC("ai:manage")

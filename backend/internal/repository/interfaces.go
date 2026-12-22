@@ -321,11 +321,12 @@ type TestimonialRepository interface {
 
 // HomeConfigRepository defines the interface for home config data access.
 type HomeConfigRepository interface {
-	FindByKey(key string) (*model.HomeConfig, error)
+	// FindHomeSections 在同一查询中按键名顺序读取指定首页区块，缺失的区块不返回。
+	FindHomeSections(keys []string) ([]model.HomeConfig, error)
 	FindAll() ([]model.HomeConfig, error)
-	Create(cfg *model.HomeConfig) error
-	Update(cfg *model.HomeConfig) error
 	SaveHomeSections(sections map[string]json.RawMessage) error
+	// RepairHomeSections 仅当待修复的区块仍匹配读取快照时才整批更新。
+	RepairHomeSections(previous []model.HomeConfig, updates map[string]json.RawMessage) error
 	// SiteSettings 读取网站设置单例，未保存时快照内容为空。
 	SiteSettings() (*model.SiteSettings, error)
 	// ReplaceSite 在同一事务中比较旧快照、更新网站设置并记录变更范围。

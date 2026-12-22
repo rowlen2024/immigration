@@ -78,6 +78,8 @@ export default defineNuxtConfig({
       '/compare': publicPage,
       '/compare/**': publicPage,
       '/sitemap-urls': publicPage,
+      '/sitemap.xml': publicPage,
+      '/robots.txt': publicPage,
 
       // Admin — never SSR
       '/admin/**': { ssr: false },

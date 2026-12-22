@@ -72,5 +72,15 @@ func RecentForMaintenance(row model.PolicySource, now time.Time) bool {
 	if row.CheckedAt == nil || row.CheckedAt.After(now) || row.AttemptedAt == nil || row.AttemptedAt.After(*row.CheckedAt) || row.Status == "failed" || row.Status == "unchecked" {
 		return false
 	}
-	return now.Sub(*row.CheckedAt) <= Interval(row.IntervalHours)+CheckGap+15*time.Minute
+	return !now.After(MaintenanceUntil(row))
+}
+
+// MaintenanceUntil 返回已检查来源用于维护的最后有效时刻，包含错峰及调度宽限。
+func MaintenanceUntil(row model.PolicySource) time.Time {
+	return row.CheckedAt.Add(Interval(row.IntervalHours) + CheckGap + 15*time.Minute)
+}
+
+// Confirmed 判断当前原件是否与人工或自动确认的基线一致。
+func Confirmed(row model.PolicySource) bool {
+	return row.ConfirmedAt != nil && row.Digest != "" && row.ConfirmedDigest == row.Digest && row.Difference == ""
 }

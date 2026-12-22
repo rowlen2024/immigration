@@ -12,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 	policysource "mygo-immigration/backend/internal/service/policy/source"
 )
 
@@ -28,7 +29,7 @@ type PolicyRebuild struct {
 
 func PreparePolicyRebuild(manifest, snapshots string) (*PolicyRebuild, error) {
 	now := time.Now()
-	rows, err := readPolicyManifest(manifest, policyDay(now))
+	rows, err := evidence.ReadManifest(manifest, evidence.Day(now))
 	if err != nil {
 		return nil, err
 	}
@@ -36,7 +37,7 @@ func PreparePolicyRebuild(manifest, snapshots string) (*PolicyRebuild, error) {
 	for _, item := range rows {
 		for _, s := range item.Draft.Sources {
 			raw := policyResourceURL(s.URL)
-			if raw == "" || !officialSource(raw) {
+			if raw == "" || !evidence.OfficialSource(raw) {
 				return nil, fmt.Errorf("%s 来源地址无效", item.Key)
 			}
 			if len(plan.citations[raw]) == 0 {
@@ -47,7 +48,7 @@ func PreparePolicyRebuild(manifest, snapshots string) (*PolicyRebuild, error) {
 	}
 	slices.Sort(plan.resources)
 	h := sha256.New()
-	fmt.Fprintln(h, policySeedSHA256)
+	fmt.Fprintln(h, evidence.ManifestSHA256)
 	if snapshots != "" {
 		plan.baselines, err = readPolicySnapshots(snapshots, plan.citations, now, h)
 		if err != nil {
@@ -90,7 +91,7 @@ func (p *PolicyRebuild) Apply(ctx context.Context, repo *repository.PolicyRepo, 
 	}
 	return repo.ForRequest(ctx).ReplacePolicies(reviewer, func(r *repository.PolicyRepo) error {
 		now := time.Now()
-		if err := validatePolicyManifest(p.rows, policyDay(now)); err != nil {
+		if err := evidence.ValidateManifest(p.rows, evidence.Day(now)); err != nil {
 			return err
 		}
 		cfg, err := loadPolicySettings(r, true)
@@ -141,7 +142,7 @@ func (p *PolicyRebuild) Apply(ctx context.Context, repo *repository.PolicyRepo, 
 				return err
 			}
 			indexed := *d
-			indexed.Scope = policyScopeIndex(d.Scope)
+			indexed.Scope = evidence.ScopeIndex(d.Scope)
 			conflicts, err := r.Conflicts(row.ID, indexed)
 			if err != nil {
 				return err

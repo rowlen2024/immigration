@@ -13,6 +13,7 @@ import (
 	"mygo-immigration/backend/internal/repository"
 
 	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 func TestPageEditAndStatusMySQL(t *testing.T) {
@@ -48,7 +49,7 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 		if err != nil || total != 1 || len(all) != 1 {
 			t.Fatal(total, err)
 		}
-		base, err := svc.WritingPageRevision(t.Context(), editor.ID, row.ID)
+		base, err := svc.Writing.WritingPageRevision(t.Context(), editor.ID, row.ID)
 		if err != nil || all[0].BaseRevision == "" || all[0].BaseRevision != base["base_revision"] {
 			t.Fatal("后台列表与 AI 底稿版本不一致", err)
 		}
@@ -144,6 +145,8 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 	if _, err := svc.Page.Update(row.ID, draft); err != nil {
 		t.Fatal(err)
 	}
+	// 首次改动有效旧稿时补录修改前的正文摘要，避免恢复原稿后仍被列为待复核。
+	ref.BodyDigest = fmt.Sprintf("%x", current.BodyDigest())
 	current.Content, current.UpdatedAt = draft.Content, read().UpdatedAt
 	check(current, true)
 	last := revision()
@@ -163,7 +166,12 @@ func TestPageEditConcurrentMySQL(t *testing.T) {
 	repos := repository.New(db)
 	defer repository.SetDefaultDB(nil)
 	svc := NewPageService(repos.Page, repos.Nav)
-	row := model.Page{Slug: fmt.Sprintf("concurrent-page-%d", time.Now().UnixNano()), Title: "原稿", Status: "draft"}
+	row := model.Page{
+		Slug:    fmt.Sprintf("concurrent-page-%d", time.Now().UnixNano()),
+		Title:   "原稿",
+		Content: "<p>原稿正文</p>",
+		Status:  "draft",
+	}
 	if err := repos.Page.Create(&row); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +184,7 @@ func TestPageEditConcurrentMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base := writingRevision(*saved)
+	base := snapshot.Page(*saved)
 	start := make(chan struct{})
 	results := make(chan error, 3)
 	for _, title := range []string{"编辑甲", "编辑乙"} {
@@ -208,7 +216,7 @@ func TestPageEditConcurrentMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !(last.Status == "published" && last.Title == row.Title && last.Content == "") &&
+	if !(last.Status == "published" && last.Title == row.Title && last.Content == row.Content) &&
 		!(last.Status == "draft" && last.Title != row.Title && last.Content == last.Title) {
 		t.Fatalf("混入了另一份写入: %+v", last)
 	}

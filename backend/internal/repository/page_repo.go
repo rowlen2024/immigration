@@ -198,19 +198,16 @@ func (r *PageRepo) Edit(id uint64, change PageChange) (*model.Page, error) {
 			return err
 		}
 		saved = page
-		if prior.Title == page.Title && prior.PageType == page.PageType && prior.Content == page.Content {
-			if prior.MetaTitle == page.MetaTitle && prior.MetaDescription == page.MetaDescription {
-				return nil
-			}
-			// 旧稿只有整稿摘要。仅在行锁内确认原稿与审核记录精确一致时补录正文摘要。
-			// 已失效的旧记录不能借修改 SEO 恢复正文审核资格。
-			return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).
-				Updates(map[string]any{
-					"body_digest": gorm.Expr("CASE WHEN stale=0 AND body_digest='' AND CAST(saved_digest AS BINARY)=? THEN ? ELSE body_digest END", fmt.Sprintf("%x", prior.ReviewDigest()), fmt.Sprintf("%x", prior.BodyDigest())),
-					"stale":       true,
-				}).Error
+		sameBody := prior.Title == page.Title && prior.PageType == page.PageType && prior.Content == page.Content
+		if sameBody && prior.MetaTitle == page.MetaTitle && prior.MetaDescription == page.MetaDescription {
+			return nil
 		}
-		return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).Update("stale", true).Error
+		// 有效旧稿的第一次改动可能是正文或 SEO。仅在锁内确认原稿仍与审核记录精确一致时补录原正文摘要。
+		// 恢复已审原稿时清除变动标记。缺少正文依据的已失效旧记录及重建标记仍待复核。
+		return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).Updates(map[string]any{
+			"body_digest": gorm.Expr("CASE WHEN stale=0 AND body_digest='' AND CAST(saved_digest AS BINARY)=? THEN ? ELSE body_digest END", fmt.Sprintf("%x", prior.ReviewDigest()), fmt.Sprintf("%x", prior.BodyDigest())),
+			"stale":       gorm.Expr("CAST(saved_digest AS BINARY)<>? OR CAST(body_digest AS BINARY)<>?", fmt.Sprintf("%x", page.ReviewDigest()), fmt.Sprintf("%x", page.BodyDigest())),
+		}).Error
 	})
 	if err != nil {
 		return nil, err

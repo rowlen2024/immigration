@@ -123,21 +123,44 @@ func decodeSection(raw json.RawMessage, out any) error {
 	return nil
 }
 
-// 允许清空数组。null 元素不能被静默转成空白卡片。
-func homeItems[T any](raw json.RawMessage, prepare func(*T)) (json.RawMessage, error) {
-	var items []*T
-	if err := decodeSection(raw, &items); err != nil {
+// DecodeItems 解析提交或已存的首页数组。允许清空，拒绝将 null 元素静默转成空白卡片。
+func DecodeItems[T any](raw json.RawMessage) ([]T, error) {
+	var entries []*T
+	if err := decodeSection(raw, &entries); err != nil {
 		return nil, err
 	}
-	for _, item := range items {
+	items := make([]T, len(entries))
+	for i, item := range entries {
 		if item == nil {
 			return nil, ErrInvalidHomeSection
 		}
-		if prepare != nil {
-			prepare(item)
+		items[i] = *item
+	}
+	return items, nil
+}
+
+// homeItems 保存已通过数组结构校验的卡片，并剔除只供展示的字段。
+func homeItems[T any](raw json.RawMessage, prepare func(*T)) (json.RawMessage, error) {
+	items, err := DecodeItems[T](raw)
+	if err != nil {
+		return nil, err
+	}
+	if prepare != nil {
+		for i := range items {
+			prepare(&items[i])
 		}
 	}
 	return json.Marshal(items)
+}
+
+// DecodeAdvantageSection 读取优势区的可编辑字段，展示图片变体在读取时按当前图片派生。
+func DecodeAdvantageSection(raw json.RawMessage) (*AdvantageSectionConfig, error) {
+	var section AdvantageSectionConfig
+	if err := decodeSection(raw, &section); err != nil {
+		return nil, err
+	}
+	section.ImageVariants = nil
+	return &section, nil
 }
 
 // homeSection 按已确认的键选择对应的输入类型。
@@ -150,11 +173,10 @@ func homeSection(key string, raw json.RawMessage, check CheckFeatured) (json.Raw
 	case "hero_trust":
 		return homeItems[TrustItem](raw, nil)
 	case "advantage_section":
-		var section AdvantageSectionConfig
-		if err := decodeSection(raw, &section); err != nil {
+		section, err := DecodeAdvantageSection(raw)
+		if err != nil {
 			return nil, err
 		}
-		section.ImageVariants = nil
 		return json.Marshal(section)
 	case "project_showcase":
 		return showcase(check, raw, "project")
@@ -179,8 +201,8 @@ func showcase(check CheckFeatured, raw json.RawMessage, kind string) (json.RawMe
 		delete(fields, "featured_slugs")
 	}
 	var ids []uint64
-	if err := decodeSection(fields[idKey], &ids); err != nil {
-		return nil, err
+	if err := json.Unmarshal(fields[idKey], &ids); err != nil {
+		return nil, ErrInvalidHomeSection
 	}
 	for key, value := range fields {
 		if key == idKey {
@@ -191,12 +213,8 @@ func showcase(check CheckFeatured, raw json.RawMessage, kind string) (json.RawMe
 			return nil, ErrInvalidHomeSection
 		}
 	}
-	seen := make(map[uint64]bool, len(ids))
-	for _, id := range ids {
-		if id == 0 || seen[id] {
-			return nil, ErrInvalidHomeSection
-		}
-		seen[id] = true
+	if err := ValidateFeaturedIDs(ids); err != nil {
+		return nil, err
 	}
 	if len(ids) > 0 {
 		if err := check(kind, ids); err != nil {
@@ -204,4 +222,19 @@ func showcase(check CheckFeatured, raw json.RawMessage, kind string) (json.RawMe
 		}
 	}
 	return json.Marshal(fields)
+}
+
+// ValidateFeaturedIDs 按精选区块的存储格式检查有序 ID，区分明确清空的空数组和缺失或为空值的字段。
+func ValidateFeaturedIDs(ids []uint64) error {
+	if ids == nil {
+		return ErrInvalidHomeSection
+	}
+	seen := make(map[uint64]bool, len(ids))
+	for _, id := range ids {
+		if id == 0 || seen[id] {
+			return ErrInvalidHomeSection
+		}
+		seen[id] = true
+	}
+	return nil
 }

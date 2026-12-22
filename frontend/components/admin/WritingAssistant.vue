@@ -145,7 +145,11 @@ import type { SeoAction } from '~/utils/seo-input';
 import PaginatedMultiSelect from './PaginatedMultiSelect.vue';
 import WritingPreview from './WritingPreview.vue';
 
-const props = defineProps<WritingProps & { offer?: ReturnType<typeof takeWritingHandoff> }>();
+const props = defineProps<WritingProps & {
+  offer?: ReturnType<typeof takeWritingHandoff>;
+  /** 工作台交接后编辑器仍有未保存的修改，与助手共用一次离开确认。 */
+  handoffDirty?: boolean;
+}>();
 const subject = defineModel<string>('subject', { required: true });
 const content = defineModel<string>('content', { required: true });
 const title = defineModel<string>('title', { required: true });
@@ -409,7 +413,7 @@ function confirmDiscardCandidate() {
   return !pendingCandidate.value || confirm('未采用的候选稿只在本次编辑中保留。确定离开并停止后续步骤吗？');
 }
 async function confirmClose() {
-  if (applied.value || retained) return confirm('已填入的文案尚未保存。确定离开并丢弃本次修改吗？');
+  if (applied.value || retained || props.handoffDirty) return confirm('已填入的文案尚未保存。确定离开并丢弃本次修改吗？');
   return confirmDiscardCandidate();
 }
 function keepManualDraft() {
@@ -479,7 +483,7 @@ function proof() {
   return !invalidated.value && !props.category && applied.value?.signature === signature() ? applied.value.proof : undefined;
 }
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!applied.value && !retained && !pendingCandidate.value) return;
+  if (!applied.value && !retained && !pendingCandidate.value && !props.handoffDirty) return;
   event.preventDefault();
   event.returnValue = true;
 }

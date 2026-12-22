@@ -1,16 +1,22 @@
 <template>
   <section class="handoff" aria-label="SEO 工作台建议">
     <strong>SEO 工作台建议</strong>
-    <p>仅填入 SEO 标题和描述，按手工编辑保存。此建议未经全文审核，请核对后再保存。</p>
-    <dl>
-      <dt>建议标题</dt><dd>{{ offer.suggestion.title }}</dd>
-      <dt>建议描述</dt><dd>{{ offer.suggestion.description }}</dd>
-    </dl>
-    <div>
-      <el-button v-if="applied" :disabled="saving || changed" @click="undo">撤销填入</el-button>
-      <el-button v-else type="primary" :loading="checking" :disabled="saving || !!blocked" @click="apply">填入建议</el-button>
-      <span role="status">{{ status }}</span>
-    </div>
+    <template v-if="offer.disabled">
+      <p role="alert">权限已变化，工作台建议已停用。已保留手动修改。{{ applied ? '请先撤除建议，再按手工稿保存。' : '可按手工稿保存。' }}</p>
+      <el-button v-if="applied" :disabled="saving" @click="discardSuggestion">撤除建议，保留手改</el-button>
+    </template>
+    <template v-else>
+      <p>仅填入 SEO 标题和描述，按手工编辑保存。此建议未经全文审核，请核对后再保存。</p>
+      <dl>
+        <dt>建议标题</dt><dd>{{ offer.suggestion.title }}</dd>
+        <dt>建议描述</dt><dd>{{ offer.suggestion.description }}</dd>
+      </dl>
+      <div>
+        <el-button v-if="applied" :disabled="saving || changed" @click="undo">撤销填入</el-button>
+        <el-button v-else type="primary" :loading="checking" :disabled="saving || !!blocked" @click="apply">填入建议</el-button>
+        <span role="status">{{ status }}</span>
+      </div>
+    </template>
   </section>
 </template>
 
@@ -19,12 +25,22 @@ import type { SeoOffer } from '~/composables/useSeoHandoff';
 import type { SeoFields } from '~/utils/seo-input';
 import { useNotify } from '~/composables/useNotify';
 
-const props = defineProps<{ offer: SeoOffer; saving: boolean; source: unknown[] }>();
+const props = defineProps<{
+  offer: SeoOffer;
+  saving: boolean;
+  source: unknown[];
+  /** 编辑器整份表单，包含未用于生成建议的手改字段。 */
+  draft: object;
+}>();
 const title = defineModel<string>('title', { required: true });
 const description = defineModel<string>('description', { required: true });
 const notify = useNotify();
 const original = { title: title.value, description: description.value };
 const source = JSON.stringify(props.source);
+// 离开时保护交接期间的全部修改，包括标签和类目问答。
+const originalDraft = JSON.stringify(props.draft);
+// 应用和撤销建议也会修改表单，按最终值判断是否仍需提示。
+const dirty = computed(() => originalDraft !== JSON.stringify(props.draft));
 const checking = ref(false);
 const applied = ref(false);
 const expired = ref(false);
@@ -61,7 +77,7 @@ async function apply() {
       expired.value = true;
       return;
     }
-    if (disposed || props.saving || blocked.value) return;
+    if (disposed || props.saving || props.offer.disabled || blocked.value) return;
     setFields(props.offer.suggestion);
     applied.value = true;
   } finally {
@@ -74,24 +90,35 @@ function undo() {
   applied.value = false;
 }
 
+// 撤权后逐字段移除仍与建议相同的内容，手动改写过的字段保持原样。
+function discardSuggestion() {
+  if (title.value === props.offer.suggestion.title) title.value = original.title;
+  if (description.value === props.offer.suggestion.description) description.value = original.description;
+  applied.value = false;
+}
+
 async function confirmSave() {
   if (checking.value) return false;
   if (!applied.value) return true;
+  if (props.offer.disabled) {
+    notify.error(null, '请先撤除已停用的建议，再按手工稿保存。');
+    return false;
+  }
   const snapshot = () => JSON.stringify([props.source, title.value, description.value]);
   const before = snapshot();
   if (!await props.offer.verify()) {
-    if (!disposed) notify.error(null, '原记录或权限无法核实，请返回工作台重新检查后再保存。');
+    if (!disposed) notify.error(null, props.offer.disabled ? '工作台建议已停用，未保存。' : '原记录或权限无法核实，请返回工作台重新检查后再保存。');
     return false;
   }
   if (sourceChanged.value && !await notify.confirm('内容已变更，确认 SEO 标题和描述仍与原文一致并继续保存吗？', '保存前复核')
     .then(() => true, () => false)) return false;
-  if (disposed || snapshot() !== before) {
+  if (disposed || props.offer.disabled || snapshot() !== before) {
     if (!disposed) notify.error(null, '表单已变动，请确认后重新保存。');
     return false;
   }
   return true;
 }
-defineExpose({ confirmSave });
+defineExpose({ confirmSave, dirty });
 </script>
 
 <style scoped>

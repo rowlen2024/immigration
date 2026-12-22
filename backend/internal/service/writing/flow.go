@@ -98,17 +98,19 @@ func (f *Flow) AddPart(rev uint64, part int) error {
 	return nil
 }
 
-// Begin 领取当前步骤，失败后须由用户显式重试。
-func (f *Flow) Begin(rev uint64, retry bool, now time.Time) (Step, error) {
+// Begin 一次性领取当前步骤和本次重试授权的追加预算，失败不扣预算、不推进版本。
+func (f *Flow) Begin(rev uint64, retry bool, extra int, now time.Time) (Step, error) {
 	if f.Revision != rev || f.State != "ready" && f.State != "failed" && f.State != "waiting" {
 		return Step{}, ai.ErrConflict
 	}
-	if (f.State == "failed") != retry {
+	if (f.State == "failed") != retry || extra < 0 || extra > 6 || extra > 0 && (!retry || f.Budget > 128-extra) {
 		return Step{}, ai.ErrBadRequest
 	}
-	if f.ResumeAt.After(now) || f.Calls >= f.Budget {
+	if f.ResumeAt.After(now) || f.Calls >= f.Budget+extra {
 		return Step{}, ai.ErrRateLimited
 	}
+	// 追加与领取只产生一个在途版本，客户端仍可凭此次请求携带的版本取消。
+	f.Budget += extra
 	f.State, f.Charged = "running", false
 	f.Revision++
 	return f.step(), nil
@@ -228,19 +230,5 @@ func (f *Flow) Finish(s Step, result Outcome) error {
 	case "seo":
 		f.State = "done"
 	}
-	return nil
-}
-
-// 预算用尽后只有用户明确增补才允许额外请求。限额、权限和凭证仍须由
-// 实际调用方重查。仅扩展当前任务，不改变账号或其他任务的限制。
-func (f *Flow) Extend(rev uint64, extra int) error {
-	if f.Revision != rev || f.State != "ready" && f.State != "failed" {
-		return ai.ErrConflict
-	}
-	if extra < 1 || extra > int(^uint(0)>>1)-f.Budget {
-		return ai.ErrBadRequest
-	}
-	f.Budget += extra
-	f.Revision++
 	return nil
 }

@@ -7,72 +7,67 @@ import (
 	"strings"
 	"testing"
 
-	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/homepage"
 )
 
-// unexpectedHomeVersions 使配置单测中的意外版本查询直接失败，不接触包级事务连接。
-type unexpectedHomeVersions struct{}
-
-// VersionFromQuery 禁止额外读取首页区块版本。
-func (unexpectedHomeVersions) VersionFromQuery(string, ...any) (repository.PublicVersion, error) {
-	panic("配置读写不应查询首页区块版本")
-}
+// testHomeVersions 提供与空关联数据对应的稳定版本，不访问包级事务连接。
+type testHomeVersions struct{}
 
 // SiteConfigVersion 禁止额外读取网站版本。
-func (unexpectedHomeVersions) SiteConfigVersion() (repository.PublicVersion, error) {
+func (testHomeVersions) SiteConfigVersion() (repository.PublicVersion, error) {
 	panic("配置读写不应查询网站版本")
 }
 
-// PublishedProjectsVersion 禁止额外读取项目版本。
-func (unexpectedHomeVersions) PublishedProjectsVersion() (repository.PublicVersion, error) {
-	panic("配置读写不应查询项目版本")
+// PublishedProjectsVersion 返回模拟的项目版本。
+func (testHomeVersions) PublishedProjectsVersion() (repository.PublicVersion, error) {
+	return repository.PublicVersion{}, nil
 }
 
-// FeaturedCasesVersion 禁止额外读取案例版本。
-func (unexpectedHomeVersions) FeaturedCasesVersion([]uint64) (repository.PublicVersion, error) {
-	panic("配置读写不应查询精选案例版本")
+// FeaturedCasesVersion 返回模拟的案例版本。
+func (testHomeVersions) FeaturedCasesVersion([]uint64) (repository.PublicVersion, error) {
+	return repository.PublicVersion{}, nil
 }
 
-// FeaturedTestimonialsVersion 禁止额外读取评价版本。
-func (unexpectedHomeVersions) FeaturedTestimonialsVersion([]uint64) (repository.PublicVersion, error) {
-	panic("配置读写不应查询精选评价版本")
+// FeaturedTestimonialsVersion 返回模拟的评价版本。
+func (testHomeVersions) FeaturedTestimonialsVersion([]uint64) (repository.PublicVersion, error) {
+	return repository.PublicVersion{}, nil
 }
 
 // newHomeConfigForTest 按生产构造器装配首页和网站设置，共用传入的配置仓储。
 func newHomeConfigForTest(repo repository.HomeConfigRepository) *HomeConfigService {
-	return newHomeConfigService(repo, &mockProjectRepo{}, &mockCaseRepo{}, &mockTestimonialRepo{}, unexpectedHomeVersions{})
+	return newHomeConfigService(repo, &mockProjectRepo{}, &mockCaseRepo{}, &mockTestimonialRepo{}, testHomeVersions{})
 }
 
 type mockHomeConfigRepo struct {
 	configs     map[string]json.RawMessage
-	createCalls int
 	updateCalls int
+	// readErr 模拟读取整批首页配置失败。
+	readErr error
 }
 
-func (m *mockHomeConfigRepo) FindByKey(key string) (*model.HomeConfig, error) {
-	if value, ok := m.configs[key]; ok {
-		return &model.HomeConfig{ConfigKey: key, ConfigValue: value}, nil
+// FindHomeSections 只返回已保存的指定区块，按键名排序。
+func (m *mockHomeConfigRepo) FindHomeSections(keys []string) ([]model.HomeConfig, error) {
+	if m.readErr != nil {
+		return nil, m.readErr
 	}
-	return nil, gorm.ErrRecordNotFound
+	var rows []model.HomeConfig
+	slices.Sort(keys)
+	for _, key := range keys {
+		if value, ok := m.configs[key]; ok {
+			rows = append(rows, model.HomeConfig{
+				ConfigKey:   key,
+				ConfigValue: value,
+			})
+		}
+	}
+	return rows, nil
 }
 
 func (m *mockHomeConfigRepo) FindAll() ([]model.HomeConfig, error) {
 	return nil, nil
-}
-
-func (m *mockHomeConfigRepo) Create(cfg *model.HomeConfig) error {
-	m.createCalls++
-	m.configs[cfg.ConfigKey] = append(json.RawMessage(nil), cfg.ConfigValue...)
-	return nil
-}
-
-func (m *mockHomeConfigRepo) Update(cfg *model.HomeConfig) error {
-	m.updateCalls++
-	m.configs[cfg.ConfigKey] = append(json.RawMessage(nil), cfg.ConfigValue...)
-	return nil
 }
 
 func (m *mockHomeConfigRepo) FindAllConfigValues() ([]json.RawMessage, error) {
@@ -85,6 +80,16 @@ func (m *mockHomeConfigRepo) SaveHomeSections(sections map[string]json.RawMessag
 		m.updateCalls++
 	}
 	return nil
+}
+
+// RepairHomeSections 模拟原始快照条件更新，任一区块已变则不写入。
+func (m *mockHomeConfigRepo) RepairHomeSections(previous []model.HomeConfig, updates map[string]json.RawMessage) error {
+	for _, row := range previous {
+		if _, ok := updates[row.ConfigKey]; ok && !slices.Equal(m.configs[row.ConfigKey], row.ConfigValue) {
+			return errors.New("首页区块已变化")
+		}
+	}
+	return m.SaveHomeSections(updates)
 }
 
 // SiteSettings 使用测试中的站点快照模拟已迁移的单例。
@@ -110,6 +115,115 @@ func (m *mockHomeConfigRepo) ReplaceSite(previous *model.SiteSettings, value jso
 	}
 	m.configs["site"] = slices.Clone(value)
 	return true, nil
+}
+
+// TestHomeReadSections 区分从未配置和读取失败，七区块任一损坏都不能交给编辑保存。
+func TestHomeReadSections(t *testing.T) {
+	repo := &mockHomeConfigRepo{
+		configs: make(map[string]json.RawMessage),
+	}
+	svc := newHomeConfigForTest(repo)
+	if data, err := svc.GetAdmin(); err != nil || data == nil || data.AdvantageSection != nil {
+		t.Fatal("未保存的区块应允许缺失", data, err)
+	}
+	repo.readErr = errors.New("读取失败")
+	if data, err := svc.GetAdmin(); !errors.Is(err, repo.readErr) || data != nil {
+		t.Fatal("读取失败仍返回了表单", data, err)
+	}
+	if _, err := svc.publicHomeVersion(""); !errors.Is(err, repo.readErr) {
+		t.Fatal("读取失败仍生成了版本", err)
+	}
+	repo.readErr = nil
+	for _, key := range homepage.Keys() {
+		invalid := []string{"null", "42", "[{", "[null]"}
+		if strings.HasSuffix(key, "_showcase") {
+			kind := strings.TrimSuffix(key, "_showcase")
+			if kind == "project" {
+				invalid = append(invalid, "{}")
+			}
+			for _, ids := range []string{"null", "[null]", "[1,1]"} {
+				invalid = append(invalid, `{"featured_`+kind+`_ids":`+ids+`}`)
+			}
+		}
+		for _, raw := range invalid {
+			repo.configs[key] = json.RawMessage(raw)
+			if data, err := svc.GetAdmin(); err == nil || data != nil || !strings.Contains(err.Error(), key) {
+				t.Fatalf("解析 %s 的 %s 失败仍返回表单 %#v，错误 %v", key, raw, data, err)
+			}
+			if _, err := svc.publicHomeVersion(""); err == nil {
+				t.Fatalf("损坏的 %s 仍生成了版本", key)
+			}
+		}
+		delete(repo.configs, key)
+	}
+	if repo.updateCalls != 0 {
+		t.Fatal("读取失败时写入了配置")
+	}
+}
+
+// TestHomeDependencyErrors 关联查询失败时，后台不能拿到可保存的表单，官网不能拿到标记为最新的部分内容。
+func TestHomeDependencyErrors(t *testing.T) {
+	readErr := errors.New("回显失败")
+	for _, kind := range []string{"project", "case", "testimonial", "testimonial_project"} {
+		key := kind
+		if kind == "testimonial_project" {
+			key = "testimonial"
+		}
+		repo := &mockHomeConfigRepo{
+			configs: map[string]json.RawMessage{
+				key + "_showcase": json.RawMessage(`{"featured_` + key + `_ids":[1]}`),
+			},
+		}
+		svc := newHomeConfigForTest(repo)
+		svc.projectRepo = &mockProjectRepo{
+			findByIDsLightFn: func([]uint64) ([]model.Project, error) {
+				return nil, readErr
+			},
+		}
+		svc.caseRepo = &mockCaseRepo{
+			findByIDsFn: func([]uint64) ([]model.Case, error) {
+				return nil, readErr
+			},
+		}
+		svc.testimonialRepo = &mockTestimonialRepo{
+			findByIDsFn: func([]uint64) ([]model.Testimonial, error) {
+				if kind == "testimonial_project" {
+					projectID := uint64(2)
+					return []model.Testimonial{{
+						ID:        1,
+						ProjectID: &projectID,
+					}}, nil
+				}
+				return nil, readErr
+			},
+		}
+		if data, err := svc.GetAdmin(); !errors.Is(err, readErr) || data != nil || repo.updateCalls != 0 {
+			t.Fatal(kind, data, err, repo.updateCalls)
+		}
+		if data, err := svc.Get(); !errors.Is(err, readErr) || data != nil || repo.updateCalls != 0 {
+			t.Fatal("官网收到不完整的快照", kind, data, err, repo.updateCalls)
+		}
+	}
+}
+
+// TestHomeAdminFailedReadLeavesStaleReferences 确保后续区块回显失败时不会先改写前一个区块。
+func TestHomeAdminFailedReadLeavesStaleReferences(t *testing.T) {
+	repo := &mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"project_showcase": json.RawMessage(`{"featured_project_ids":[10]}`),
+			"case_showcase":    json.RawMessage(`{"featured_case_ids":[12]}`),
+		},
+	}
+	svc := newHomeConfigForTest(repo)
+	readErr := errors.New("精选案例回显失败")
+	svc.caseRepo = &mockCaseRepo{
+		findByIDsFn: func([]uint64) ([]model.Case, error) {
+			return nil, readErr
+		},
+	}
+	if data, err := svc.GetAdmin(); !errors.Is(err, readErr) || data != nil || repo.updateCalls != 0 {
+		t.Fatal("读取未完成已经写入失效项目修复", data, err, repo.updateCalls)
+	}
 }
 
 // TestHomeConfigServiceGetAdminLoadsSelectedItems 验证后台按配置顺序补齐已选项目、案例及评价明细。
@@ -209,9 +323,7 @@ func TestHomeConfigServiceGetAdminLoadsSelectedItems(t *testing.T) {
 
 func TestHomeConfigServiceGetPreservesFeaturedProjectIDOrder(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
-		"project_showcase":     json.RawMessage(`{"featured_project_ids":[3,1,2]}`),
-		"case_showcase":        json.RawMessage(`{}`),
-		"testimonial_showcase": json.RawMessage(`{}`),
+		"project_showcase": json.RawMessage(`{"featured_project_ids":[3,1,2]}`),
 	}}
 	svc := newHomeConfigForTest(repo)
 	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
@@ -249,9 +361,7 @@ func TestHomeConfigServiceGetPreservesFeaturedProjectIDOrder(t *testing.T) {
 
 func TestHomeConfigServiceGetUsesLatestSlugForFeaturedProjectID(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
-		"project_showcase":     json.RawMessage(`{"featured_project_ids":[7]}`),
-		"case_showcase":        json.RawMessage(`{}`),
-		"testimonial_showcase": json.RawMessage(`{}`),
+		"project_showcase": json.RawMessage(`{"featured_project_ids":[7]}`),
 	}}
 	currentSlug := "old-slug"
 	svc := newHomeConfigForTest(repo)
@@ -294,9 +404,7 @@ func TestHomeConfigServiceGetUsesLatestSlugForFeaturedProjectID(t *testing.T) {
 func TestHomeConfigServiceGetRemovesStaleFeaturedProjectIDs(t *testing.T) {
 	logging.Init("error")
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
-		"project_showcase":     json.RawMessage(`{"section_title":"精选项目","featured_project_ids":[3,99,1]}`),
-		"case_showcase":        json.RawMessage(`{}`),
-		"testimonial_showcase": json.RawMessage(`{}`),
+		"project_showcase": json.RawMessage(`{"section_title":"精选项目","featured_project_ids":[3,99,1]}`),
 	}}
 	svc := newHomeConfigForTest(repo)
 	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
@@ -440,14 +548,18 @@ func TestHomePublicDoesNotExposeEmbeddedSnapshots(t *testing.T) {
 		"case_showcase":        json.RawMessage(`{"featured_case_ids":[8],"featured_cases":[{"project_name":"withdrawn"}]}`),
 		"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[],"featured_testimonials":[{"project_name":"withdrawn"}]}`),
 	}}
-	lookupErr := errors.New("lookup failed")
+	// 关联对象已不存在时，不得回退到存储中的旧明细。
 	svc := newHomeConfigForTest(repo)
-	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func([]uint64) ([]model.Project, error) {
-		return nil, lookupErr
-	}}
-	svc.caseRepo = &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
-		return nil, lookupErr
-	}}
+	failure := errors.New("关联查询失败")
+	svc.caseRepo = &mockCaseRepo{
+		findByIDsFn: func([]uint64) ([]model.Case, error) {
+			return nil, failure
+		},
+	}
+	if data, err := svc.Get(); !errors.Is(err, failure) || data != nil {
+		t.Fatal("读取失败时仍响应旧内容或版本", data, err)
+	}
+	svc.caseRepo = &mockCaseRepo{}
 	data, err := svc.Get()
 	if err != nil {
 		t.Fatal(err)
@@ -469,7 +581,7 @@ func TestHomeConfigServiceUpdateRejectsDuplicateFeaturedProjectIDs(t *testing.T)
 	if err == nil {
 		t.Fatal("expected duplicate featured project ids to be rejected")
 	}
-	if repo.createCalls != 0 || repo.updateCalls != 0 {
+	if repo.updateCalls != 0 {
 		t.Fatal("expected invalid config not to be persisted")
 	}
 }
@@ -486,7 +598,7 @@ func TestHomeConfigServiceUpdateRequiresFeaturedProjectIDs(t *testing.T) {
 		if err == nil {
 			t.Fatalf("expected featured_project_ids to be required for %s", raw)
 		}
-		if repo.createCalls != 0 || repo.updateCalls != 0 {
+		if repo.updateCalls != 0 {
 			t.Fatal("expected invalid config not to be persisted")
 		}
 	}
@@ -505,7 +617,7 @@ func TestHomeConfigServiceUpdateRejectsMissingFeaturedProjectID(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected missing featured project id to be rejected")
 	}
-	if repo.createCalls != 0 || repo.updateCalls != 0 {
+	if repo.updateCalls != 0 {
 		t.Fatal("expected invalid config not to be persisted")
 	}
 }
@@ -545,14 +657,64 @@ func TestHomeConfigServiceUpdatePersistsOnlyProjectShowcaseConfig(t *testing.T) 
 	}
 }
 
-func TestHomeConfigServiceRemoveFeaturedProjectID(t *testing.T) {
+// TestHomeEmptyShowcases 验证历史空案例、评价和当前显式空数组均可安全回显且不触发写入。
+func TestHomeEmptyShowcases(t *testing.T) {
+	repo := &mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"case_showcase":        json.RawMessage(`{}`),
+			"testimonial_showcase": json.RawMessage(`{"section_title":"评价"}`),
+			"project_showcase":     json.RawMessage(`{"featured_project_ids":[]}`),
+		},
+	}
+	svc := newHomeConfigForTest(repo)
+	data, err := svc.GetAdmin()
+	if err != nil || data.CaseShowcase.FeaturedCaseIDs == nil || data.TestimonialShowcase.FeaturedTestimonialIDs == nil ||
+		data.ProjectShowcase.FeaturedProjectIDs == nil || data.TestimonialShowcase.SectionTitle != "评价" {
+		t.Fatal("空区块未按空数组回显", data, err)
+	}
+	if err := svc.cleanupFeaturedRefs(deletedFeaturedRefs{
+		projectID:      1,
+		caseIDs:        []uint64{2},
+		testimonialIDs: []uint64{3},
+	}); err != nil || repo.updateCalls != 0 {
+		t.Fatal("未命中引用仍改写了空区块", err, repo.updateCalls)
+	}
+}
+
+// TestHomeCleanupReadErrors 确认删除后清理不会忽略查询错误，也不会在发现损坏区块前写回部分结果。
+func TestHomeCleanupReadErrors(t *testing.T) {
+	repo := &mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"case_showcase":        json.RawMessage(`{"featured_case_ids":[1]}`),
+			"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":null}`),
+		},
+		readErr: errors.New("查询失败"),
+	}
+	svc := newHomeConfigForTest(repo)
+	deleted := deletedFeaturedRefs{
+		caseIDs:        []uint64{1},
+		testimonialIDs: []uint64{2},
+	}
+	if err := svc.cleanupFeaturedRefs(deleted); !errors.Is(err, repo.readErr) {
+		t.Fatal("未报告查询失败", err)
+	}
+	repo.readErr = nil
+	if err := svc.cleanupFeaturedRefs(deleted); err == nil || repo.updateCalls != 0 {
+		t.Fatal("解析失败时改写了其他区块", err, repo.updateCalls)
+	}
+}
+
+// TestHomeCleanupFeaturedProject 验证移除已删除项目不会改变剩余项目的顺序及标题。
+func TestHomeCleanupFeaturedProject(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
 		"project_showcase": json.RawMessage(`{"section_title":"精选项目","featured_project_ids":[3,2,1]}`),
 	}}
 	svc := newHomeConfigForTest(repo)
 
-	if err := svc.RemoveFeaturedProjectID(2); err != nil {
-		t.Fatalf("RemoveFeaturedProjectID returned error: %v", err)
+	if err := svc.cleanupFeaturedRefs(deletedFeaturedRefs{
+		projectID: 2,
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	var stored struct {

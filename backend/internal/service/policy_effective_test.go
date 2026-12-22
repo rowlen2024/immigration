@@ -10,6 +10,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
 func TestPolicyApprovedUniversityPages(t *testing.T) {
@@ -17,7 +18,7 @@ func TestPolicyApprovedUniversityPages(t *testing.T) {
 		"https://calendar.ar.hkbu.edu.hk/2026-2027/fees-and-charges/tuition-fees/undergraduate-studies",
 		"https://www.arch.hku.hk/programmes/arch/master-of-architecture/admissions/",
 	} {
-		if !officialSource(page) {
+		if !evidence.OfficialSource(page) {
 			t.Fatal(page)
 		}
 		for _, bad := range []string{
@@ -32,7 +33,7 @@ func TestPolicyApprovedUniversityPages(t *testing.T) {
 			strings.Replace(page, ".hk/", ".hk%2F", 1),
 			strings.Replace(page, ".hk/", ".hk//", 1),
 		} {
-			if officialSource(bad) {
+			if evidence.OfficialSource(bad) {
 				t.Errorf("unexpected policy page: %s", bad)
 			}
 		}
@@ -72,7 +73,7 @@ func TestPolicyEffectiveOn(t *testing.T) {
 	} {
 		r.EffectiveOn = tc.date
 		for _, ready := range []bool{false, true} {
-			if err := validatePolicy(&r, ready, "2026-12-20"); (err == nil) != tc.ok {
+			if err := evidence.Validate(&r, ready, "2026-12-20"); (err == nil) != tc.ok {
 				t.Errorf("effective %s, valid %s, ready %v: %v", tc.date, r.ValidFrom, ready, err)
 			}
 		}

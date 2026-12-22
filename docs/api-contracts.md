@@ -37,7 +37,7 @@
 
 本节路径相对 `/api/v1`。后台每次请求校验有效权限、用户与角色状态。AI 模块的七个权限码初始仅授予 `admin`，沿用角色和个人授权。AI 专用接口接收单个 UTF-8 JSON 对象，最多 64 KiB，拒绝未知字段、重复键和 `null`，可选空字段应省略。页面保存沿用原页面接口及校验。
 
-[编辑助手](../frontend/components/admin/WritingAssistant.vue)和[工作台](../frontend/composables/useSeoWorkbench.ts)统一使用[写作任务](../backend/internal/router/admin_writing.go)。[技能管理页](../frontend/pages/admin/ai-skills.vue)网址仍为 `/admin/ai-skills`，其 API 已迁到 `/admin/ai-writing/skills`。旧技能 API 全族、页面的 `seo-suggestions` 和 `body-suggestions`、类目的 `seo-suggestions` 已下线。前后端须同步升级。场景值 `seo-page,seo-news,seo-category` 继续区分普通页面、新闻与项目类目。
+[编辑助手](../frontend/components/admin/WritingAssistant.vue)和[工作台](../frontend/composables/useSeoWorkbench.ts)统一使用[写作任务](../backend/internal/router/admin_writing.go)。[技能管理页](../frontend/pages/admin/ai-skills.vue)网址仍为 `/admin/ai-skills`，其 API 已迁到 `/admin/ai-writing/skills`。独立事实预览和政策匹配已下线，旧技能 API 全族、页面的 `seo-suggestions` 和 `body-suggestions`、类目的 `seo-suggestions` 已下线。前后端须同步升级。场景值 `seo-page,seo-news,seo-category` 继续区分普通页面、新闻与项目类目。
 
 | 后台接口 | 所需权限 |
 | --- | --- |
@@ -46,9 +46,8 @@
 | `/admin/ai-writing/tasks` 及子路径 | `ai:seo` 加页面的 `pages:write` 或类目的 `projects:write`。创作、全文优化另需 `ai:body`。带 `page_id` 另需 `pages:read`，带类目项目预览或关联项目另需 `projects:read` |
 | `GET /admin/ai-writing/pages/:id/revision` | `ai:seo`、`pages:read`、`pages:write` |
 | `POST /admin/project-categories/seo-context` | `projects:read`、`projects:write`、`ai:seo` |
-| `POST /admin/pages/fact-matches` | `pages:write`、`ai:seo`、`ai:body` |
-| `POST /admin/ai-policy-matches` | `ai:seo` 加场景编辑权限。页面、新闻使用 `pages:write`，正文另需 `ai:body`，类目使用 `projects:write` |
 | [政策管理](../backend/internal/router/admin_policy.go)的 `/admin/ai-policies` 及子路径 | `ai:policy`，退回、发布、撤回、恢复历史版本另需 `ai:policy-publish`，查看影响另需 `pages:read` |
+| `POST /admin/ai-writing/reviews/:id/confirm-seo` | 启用账号，`pages:read`、`pages:write`、`ai:seo`、`ai:body` |
 | `GET /admin/ai-writing/reviews` | `pages:read`、`ai:seo`、`ai:body` |
 | `POST /admin/ai-writing/policy-drafts/extract`、`GET /admin/ai-writing/sources` | `ai:policy` |
 | `GET /admin/ai-writing/knowledge`、`/knowledge/links`、`/knowledge/research` | `ai:policy` |
@@ -67,12 +66,12 @@
 - GET 和 PUT 返回 `use_proxy`、`proxy_available`、`sub2api_internal_base_url`。后两项只读，分别表示已配置格式有效的代理、获准使用的内网基址（无有效预设时为空字符串）。不接受客户端提交代理地址，不回显代理 URL 或凭据。测试返回结构不变。停用和清除仍只传 `action`、`version`。
 - 切换渠道、协议、主机、实际端口或路径须用 `token_action=replace` 重填凭据。仅切换代理可 `keep`。更换凭据、模型、代理或重新启用需提交同账号、同连接、同版本的单次 `test_ticket`，5 分钟过期。测试记录绑定代理选择。后台或网关使用 HTTP 时，对应链路可能明文传输凭据和材料。
 - `timeout_seconds` 为单次模型调用超时秒数，整数 1–120，默认 10。试连使用提交值，其他调用使用已保存值。仅修改已启用配置的超时无需重测。试连、技能试跑、任务 `step`、政策抽取和单次来源检查五条路径的服务端写入时限为 125 秒，[反代读取时限](../nginx/nginx.conf)为 128 秒，[浏览器请求上限](../frontend/utils/ai-timeout.ts)为 130 秒，计时覆盖响应体读取，超时不自动重试。
-- 正文、SEO、技能试跑和政策抽取共用账号并发、分钟和每日额度，每日按 UTC+8 计算。预占每日额度后即使上游超时、取消或解析失败也计次。正文阶段与政策抽取输出最多 6000 tokens，SEO 最多 1800 tokens。预览、匹配、任务查询、采用复验、来源检查均不调模型。
+- 正文、SEO、技能试跑和政策抽取共用账号并发、分钟和每日额度，每日按 UTC+8 计算。预占每日额度后即使上游超时、取消或解析失败也计次。正文阶段与政策抽取输出最多 6000 tokens，SEO 最多 1800 tokens。材料预览、任务查询、采用复验、来源检查均不调模型。
 - 400 表示参数不合法，401 未登录，403 授权或账号状态不符，404 记录不存在、任务不属于本人或已过期，409 版本、材料或操作状态冲突，422 敏感内容、语义校验或操作前提不符，429 达到限制，502 上游或输出异常，503 模型停用或配置不可用，504 超时。任务推进还会在成功响应中用 `state,reason` 说明失败、等待和待核情况。
 
 ### 正文审校和联动
 
-本节[请求](../backend/internal/handler/writing_handler.go)相对于 `/admin/ai-writing`。[任务](../backend/internal/service/writing_task.go)只保存在当前后端进程，同账号的同一 `client_request_id` 与相同创建材料返回原任务，材料变化返回 409。任务只对创建人可见，空闲 30 分钟或创建后 2 小时过期，进程重启后失效。每账号最多 32 项，进程最多 256 项。客户端应使用响应中的最新 `revision`，以不含前导零的正整数字符串回传。
+本节[请求](../backend/internal/handler/writing_handler.go)相对于 `/admin/ai-writing`。[任务](../backend/internal/service/writing/task.go)只保存在当前后端进程，同账号的同一 `client_request_id` 与相同创建材料返回原任务，材料变化返回 409。任务只对创建人可见，空闲 30 分钟或创建后 2 小时过期，进程重启后失效。每账号最多 32 项，进程最多 256 项。客户端应使用响应中的最新 `revision`，以不含前导零的正整数字符串回传。
 
 | 方法与相对路径 | 请求与结果 |
 | --- | --- |
@@ -81,10 +80,10 @@
 | `GET /tasks/:id` | 读取当前任务。请求中断时先查状态，避免重复计费 |
 | `POST /tasks/:id/parts` | 仅 `uploading` 可提交 `revision,part,blocks`。第一批随创建发送，从 2 起顺序追加，全部到齐转为 `ready` |
 | `POST /tasks/:id/step` | 传 `revision,action`。就绪或等待结束用 `continue`，失败后明确重试用 `retry`。仅重试可传 `extra_budget`，一次增补 1–6 次，总预算不超过 128。一次推进至多一次模型调用 |
-| `POST /tasks/:id/cancel` | 传 `revision`。可取消上传、就绪、运行、等待和失败任务。执行中也接受该步开始前客户端可见的版本。已发出的调用可能计费，迟到结果不能回填 |
+| `POST /tasks/:id/cancel` | 传 `revision`。可取消上传、就绪、运行、等待和失败任务。执行中也接受该步开始前客户端可见的版本。追加预算和领取重试合为一次版本推进，不能用更早的版本取消后续步骤。已发出的调用可能计费，迟到结果不能回填 |
 | `POST /tasks/:id/verify` | 传 `revision,fields`。返回 `task_id,adoption_revision,base_revision,fields`。每次验证生成新凭证，前一份失效 |
 
-[材料和上限](../backend/internal/service/writing_material.go)按模式区分。文本只传脱敏纯文字，服务端复查页面版本、项目范围、模型与本次任务绑定的技能快照、适用政策和当前权限。操作冲突时重新核对输入，客户端不得用旧结果覆盖新稿。
+[材料和上限](../backend/internal/service/writing/material.go)按模式区分。文本只传脱敏纯文字，服务端复查页面版本、项目范围、模型与本次任务绑定的技能快照、适用政策和当前权限。操作冲突时重新核对输入，客户端不得用旧结果覆盖新稿。
 
 [任务依赖](../backend/internal/service/ai/skills/dependencies.go)在创建时绑定，覆盖尚未执行的阶段。编辑器和工作台在读取、推进、复验和采用保存时沿用同一范围。更新无关技能不使任务失效，相关已发布版本变更返回 409，必要技能不可用则阻止模型调用。
 
@@ -105,7 +104,7 @@
 
 [写作检索](plans/seo-copy-assistant.md#政策依据与审核)从选题、简报、标题、表格和各句拆分问题，按请求构建全文索引。已发布版本超过 4,096 时停止检索，禁止用截断的集合判断冲突。按问题分配最多 12 个候选，策划最多选 8 项依据。明确依据超限时阻断自动采用。审稿接收各依据所有短引。提纲、成稿和修订触发补查，结合原文、地区、计划、事项、对象、事件和日期重新核验版本。检索到的候选不直接算作证据。缺少适用依据、时点不明、已撤回或存在冲突时保留问题。仅对本次任务实际提供的证据编号核对引用，不接受前端直接指定审核结果。
 
-[覆盖校验](../backend/internal/service/writing_coverage.go)按标题和正文位置核对 `checks[{ref,status,reason,evidence_ids?}]`，逐项状态可为 `context,supported,unverified,incomplete`。`coverage` 返回 `total,assessed,status`，区分 `no_policy`（无须政策依据）、`supported`（有适用依据）、`missing_evidence`（缺依据）、`incomplete`（未完整审核）。覆盖不完整或复审仍有未决事项时转入 `needs_review`，候选仅供检查，不能作为已通过正文采用。
+[覆盖校验](../backend/internal/service/writing/coverage.go)按标题和正文位置核对 `checks[{ref,status,reason,evidence_ids?}]`，逐项状态可为 `context,supported,unverified,incomplete`。`coverage` 返回 `total,assessed,status`，区分 `no_policy`（无须政策依据）、`supported`（有适用依据）、`missing_evidence`（缺依据）、`incomplete`（未完整审核）。覆盖不完整或复审仍有未决事项时转入 `needs_review`，候选仅供检查，不能作为已通过正文采用。
 
 ### SEO 建议与类目材料
 
@@ -115,11 +114,11 @@
 
 ### 采用、保存与工作台
 
-[采用复验和保存](../backend/internal/service/writing_save.go)使用 `fields` 指定不重复的 `body,title,description`。后两项指 SEO 标题和描述，须满足对应的 `apply`。正文任务必须含 `body` 且 `body_approved=true`，包括文章标题和正文。单独 SEO 不得含 `body`。复验仅适用于 `done` 或已有可采用正文的 `failed` 状态。任务不会自行写入或发布内容。
+[采用复验和保存](../backend/internal/service/writing/save.go)使用 `fields` 指定不重复的 `body,title,description`。后两项指 SEO 标题和描述，须满足对应的 `apply`。正文任务必须含 `body` 且 `body_approved=true`，包括文章标题和正文。单独 SEO 不得含 `body`。复验仅适用于 `done` 或已有可采用正文的 `failed` 状态。任务不会自行写入或发布内容。
 
 - [新增](../backend/internal/dto/page_request.go)或[修改页面](../backend/internal/dto/update_request.go)可将复验结果原样放入可选 `ai_adoption`。凭证有效 15 分钟，受任务期限限制，成功保存后不可复用。服务端检查当前用户、页面、底稿版本、证据和净化后保存内容，冲突回滚。采用正文时在同一事务记录已用政策版本、适用时点、原句和保存稿摘要，无政策主张也保留审核记录。普通保存无须凭证。类目仍走原保存接口。
 - [工作台](../frontend/pages/admin/seo-workbench.vue)一批最多选择 20 项，按预算逐项创建任务，不提供批量写入。整稿优化只接收材料覆盖完整的页面和新闻。通过[站内交接](../frontend/utils/seo-writing-handoff.ts)送回编辑器的全文结果仅在当前会话短时保留，30 秒后交接失效，仍需由用户采用并保存。
-- 工作台的[单独 SEO 建议](../frontend/composables/useSeoHandoff.ts)在当前会话交接，30 秒内打开目标记录。填入前再核对权限、发布状态和材料。用户按手工编辑保存，不携带 `ai_adoption`，不会产生正文已审记录。编辑器内的任务采用仍需复验与凭证。
+- 工作台的[单独 SEO 建议](../frontend/composables/useSeoHandoff.ts)在当前会话交接，30 秒内打开目标记录。填入前再核对权限、发布状态和材料。交接后失去 AI 权限会阻止继续采用和直接保存，保留手工修改。明确撤去建议后，仍有对应资源编辑权限时可手工保存。用户按手工编辑保存，不携带 `ai_adoption`，不会产生正文已审记录。编辑器内的任务采用仍需复验与凭证。
 - [搜索分析](../frontend/components/admin/SeoSearchData.vue)只在本机内存处理用户授权的 UTF-8 CSV，最多 4 MB、50,000 条，不向模型发送搜索词、咨询量或统计值。按词选题显示来源行号，同词仅取一个落地页。对比限同平台、同页面、同一统计维度，按词文件还限定同词。排除采用当天，前后各 1–365 天，点击率按合计点击除以合计曝光。仅按页数据支持另行授权的真实每日咨询量，咨询转化率按归因咨询量除以点击量。日期缺失不补零，窗口变化不证明改稿效果。
 
 ### 技能版本与试跑
@@ -152,22 +151,6 @@
 
 [000041](../backend/database/migrations/000041_add_ai_writing_skills.up.sql)只补充缺失的六项规则和初版记录。[000044](../backend/database/migrations/000044_remove_legacy_ai_skills.up.sql)精确删除 `seo-common,seo-page,seo-news,seo-category` 四个旧键在 `ai_skills,ai_skill_versions` 的记录，包括历史、草稿和测试进度。升级前须备份，降级时从备份恢复自定义数据，down 脚本无法重建。
 
-### 政策匹配与采用复核
-
-以下三个独立入口继续用于资料预览和复验。新版写作任务自行检索、核验依据，不要求编辑先手工匹配，也不接受独立预览凭证替代任务采用凭证。
-
-- [类目项目预览](#seo-建议与类目材料)按当前关联项目和用户计算 `context_revision`，项目变化后需重新预览。
-- `POST /admin/ai-policy-matches` 的[匹配请求](../backend/internal/policy/types.go)必传 `scene,text`。可选 `jurisdiction,program,topic,subject_type,event_type` 分别限定地区、计划、事项、对象和事件，另可传 `event_date,historical`。日期统一按 `YYYY-MM-DD`，服务端以 UTC+8 确定当日。历史模式和非“当前”事件须给日期，过去日期须使用历史模式。脱敏 `text` 最多 5000 字。支持 `seo-page,seo-news,seo-category,body`。
-- [匹配服务](../backend/internal/service/policy_match.go)按事件日、版本、撤回、冲突和复核期限检查已发布政策。响应含 `status,reason,checks`。状态为 `matched,needs_input,unavailable,conflict`。成功最多 4 条证据，含编号、版本、标题、范围、有效期、结论、条件、例外、核验日期和来源，另有 `match_revision,expires_at`。用相同请求加 `match_revision` 可复验，凭证绑定用户和材料，有效期 5 分钟，进程重启后失效，复验不延期。
-
-### 分句与同类修订
-
-`POST /admin/pages/fact-matches` 保留[独立事实预览](../backend/internal/service/fact_match.go)，只匹配和复验，不产生修订稿。生成和复审走[写作任务](#正文审校和联动)。
-
-- 必传 `page_type,subject,blocks,partial`。页面类型为 `default/news`，1–24 个 `{id,kind,heading,text}` 选段，编号 `B1` 至 `B24`，同批唯一。章节路径和文本合计最多 4000 字。可带 `hints[]`，含 `fact_ref`、扁平范围字段、`event_date,historical`，只能收窄原文支持的范围。
-- 返回 `facts,complete,fact_revision,expires_at`。每处包括 `fact_ref,block_id,quote,role,scope,event_date,historical,status,reason,missing,checks`。最多 12 个独立事项、24 处位置，每个事项最多 4 份同范围证据，每批最多 12 个不同版本。零命中不能推断全文无风险。原材料和提示加 `fact_revision` 可复验，凭证绑定账号、输入、顺序和政策版本，有效期 5 分钟，复验不延期。
-- 可省略 `review_mode`，或传 `guided`、`clause`。后两种模式回显模式和 `coverage`，可带 `table_layouts[{header_block_id,row_block_ids,columns}]`。最多 12 张规则表，每张含一个表头、至少一行相邻数据、2–12 列，按原顺序选择且不能复用块，用 ` / ` 分隔单元格。响应可带 `context_kind,table_cell`，`clause` 另有 `actor,span`，`start_utf16,end_utf16` 按原块 UTF-16 从零起算，含起点不含终点。凭证不得跨模式使用。
-
 ### 来源监测、政策提取和待复核文章
 
 [接口](../backend/internal/handler/policy_sources.go)列表支持 `page,per_page`，默认 1、20，最多 100，返回 `data:{items,total}`。下列路径相对 `/admin`。
@@ -185,7 +168,8 @@
 | `GET /ai-writing/knowledge/links`、`POST /ai-writing/knowledge/links/:id` | 查询待核链接和已关联目标。`state` 为 `waiting/retrying/attention`，附 `reason,attempts,next_attempt_at`。`action=monitor` 和 `title` 登记新来源并允许入库，`action=ignore` 终止当前栏目分配的任务。返回 `id` |
 | `GET /ai-writing/knowledge/research`、`POST /ai-writing/knowledge/research/:id/resolve` | 查询缺证检索词、出现次数及可用的公开原文片段。传 `occurrences` 确认当前次数，若期间又出现则返回 409。无匹配时仅累计匿名缺口，不保存客户原句。返回 `id` |
 | `POST /ai-writing/policy-drafts/extract` | 传完整 `scope` 和 `budget=1`。提供已脱敏 `material` 或成对的 `source_id,source_revision`。使用来源时可带不超过 280 字的 `anchor`。校验定位唯一、检查成功、版本及授权有效，模型只接收最多 12,000 字的合格段落。PDF 由服务从新引文重新定位页码。返回 `draft,gaps,calls`，供编辑确认后走原草稿、送审与发布接口 |
-| `GET /ai-writing/reviews` | 可按 `status=review/revise/untracked` 筛选普通页面和新闻。分别表示需要复核、建议修订和无完整记录。未跟踪的旧文须先补查 |
+| `GET /ai-writing/reviews` | 可按 `status=review/revise/untracked` 筛选普通页面和新闻。分别表示需要复核、建议修订和无完整记录。未跟踪的旧文须先补查。只有整页仅 SEO 待核时返回 `seo_review{base_revision,title,description}` |
+| `POST /ai-writing/reviews/:id/confirm-seo` | 按页面 ID 人工确认当前搜索标题和描述，传 `{base_revision}`。事务重查整页底稿、正文及全部引用。成功仅更新审核摘要和审计记录，不改稿或调用模型。格式错误 400，缺权 403，页面不存在 404，过期、重复或另有待核原因 409 |
 | `GET /ai-policies/:id/impact` | 可传正整数 `version`，只列引用相应政策或版本的文章。按保存摘要、范围和事件日评估影响，可另有 `historical,unchanged`，按更新时间和页面编号倒序 |
 
 [AI 政策监测](../frontend/pages/admin/ai-policy-settings.vue)位于「系统设置 → AI 政策监测」，也可从政策知识库进入。菜单、直达页和后端读写均需 `ai:policy`、`ai:policy-publish`、`ai:manage`，无需网站权限。独立按钮「保存监测设置」只提交监测配置。首次保存前 `ai_policy_settings` 表的单例为 SQL NULL、版本 0，沿用六项 `AI_POLICY_*` 有效环境值。保存后以数据库快照为准。缺行、快照损坏或修订号不符都会报错并阻止启动，不得恢复环境授权。冲突保留编辑内容，重新加载前确认放弃。
@@ -196,13 +180,15 @@
 
 [自动维护](../backend/internal/service/policy_maintenance.go)跟随监测开关，显式 `auto_review=false` 停用。已核原件未变且全部短引定位正确时刷新核验，期限从最早的成功采集日计算，受适用期限制。新原文或事实变化需独立提取和验证。`model_daily_limit` 默认 10，按请求占额，设为 0 停用自动模型。独立入库成功状态包括 `published,linked,irrelevant`。`verify,auto_verify,auto_update,auto_create,auto_pause,auto_resume,auto_block` 分别记录人工核验、系统核验、系统发布变更、自动新增、暂停、恢复和阻断，系统操作 `actor_id=0`。
 
-[政策列表](../backend/internal/repository/policy_repo.go)可返回 `blocked=true`。`state` 仍表示编辑流程。已出现实质疑点的依据暂停使用，查询不回退到已被替代的旧版。匹配、事实预览、写作、采用及保存按有效版本和核验状态复查。仅刷新核验日期不使原有写作凭证失效。已结束或被取代的历史规则仅在明确过去事件日、处于当时适用区间且当时核验有效时可引用，撤回或阻断的资料不适用。
+[政策列表](../backend/internal/repository/policy_repo.go)可返回 `blocked=true`。`state` 仍表示编辑流程。已出现实质疑点的依据暂停使用，查询不回退到已被替代的旧版。写作、采用及保存按有效版本和核验状态复查。仅刷新核验日期不使原有写作凭证失效。已结束或被取代的历史规则仅在明确过去事件日、处于当时适用区间且当时核验有效时可引用，撤回或阻断的资料不适用。
 
-[政策抽取](../backend/internal/service/policy_extract.go)按一次模型调用计量，手填材料同样最多 12000 字。抽取和检查均不直接改稿。[复核项](../backend/internal/dto/policy_source.go)含 `page_id,title,page_type,status,reason,updated_at`，可有 `event_date,version,suggestion`。建议依据真实引用及旧版与新版结论、条件、例外和日期生成，不自动更改页面。发起修订仍需编辑权限和写作任务预算。
+[政策抽取](../backend/internal/service/policy/extraction/service.go)按一次模型调用计量，手填材料同样最多 12000 字。抽取和检查均不直接改稿。[复核项](../backend/internal/dto/policy_source.go)含 `page_id,title,page_type,status,reason,updated_at`，可有 `event_date,version,suggestion`。建议依据真实引用及旧版与新版结论、条件、例外和日期生成，不自动更改页面。发起修订仍需编辑权限和写作任务预算。
 
-[复核范围](../backend/internal/service/policy_impact.go)适用于普通页面和新闻。已审稿只改搜索标题或描述，且页面类型、文章标题和正文仍与审核依据一致时，保留原引用，`status=review` 并提示“仅 SEO 待核”。品牌、标点同样要核对。原政策撤回、失效或结论更新时优先说明政策影响，同时提示核对 SEO。按政策或版本查询只判断该范围的引用。正文变化或旧记录无法确认范围时整稿待核，未跟踪的页面仍为 `untracked`。封面、排序及单独发布状态不改变正文审核依据。
+[复核范围](../backend/internal/service/policy_impact.go)适用于普通页面和新闻。已审稿只改搜索标题或描述，且页面类型、文章标题和正文仍与审核依据一致时，保留原引用，`status=review` 并提示“仅 SEO 待核”。品牌、标点同样要核对。恢复已审原稿时不再仅因中间编辑挂起复核。原政策撤回、失效或结论更新时优先说明政策影响，同时提示核对 SEO。按政策或版本查询只判断该范围的引用。正文变化或旧记录无法确认范围时整稿待核，未跟踪的页面仍为 `untracked`。封面、排序及单独发布状态不改变正文审核依据。
 
 ### 政策知识库管理
+
+[知识库列表](../backend/internal/service/policy/knowledge/index.go)按当前授权、栏目、来源时效、发布版本和维护状态刷新索引。全局汇总保持跨页一致的计算口径，`total` 是所选筛选条件下的条数。列表返回的凭证只用于提交比对，[批量核验](../backend/internal/service/policy/maintenance/verify.go)重新锁定并检查事实。
 
 [管理接口](../backend/internal/handler/policy_handler.go)以下均相对于 `/admin/ai-policies`。创建和变更返回[政策详情](../backend/internal/dto/policy.go)。除创建外，写操作都须传详情中的 `base_version,draft_revision`，包括值为 0 的版本。每次成功修改递增修订号并记录事件。退回、发布、撤回、恢复还须给出 1–400 字的 `reason`。
 
@@ -220,10 +206,10 @@
 
 政策列表与历史均以 `page,per_page` 分页，默认 1 页 20 条，每页最多 100 条。响应使用 `data: {items,total}`，后台直接读取这两个字段。发布、撤回和恢复路径不另传 `action`。
 
-[草稿字段](../backend/internal/policy/rule.go)和[服务端校验](../backend/internal/service/policy_validation.go)如下。保存草稿须有标题，已填字段须符合格式。送审和发布还要求完整资料。
+[草稿字段](../backend/internal/policy/rule.go)和[服务端校验](../backend/internal/service/policy/evidence/validation.go)如下。保存草稿须有标题，已填字段须符合格式。送审和发布还要求完整资料。
 
 - `title` 最多 120 字。五个范围字段与匹配接口相同，依次最多 40、80、80、80、60 字。结论 `conclusion`、条件 `conditions`、例外 `exceptions`、正例 `example` 和反例 `counterexample` 各最多 500 字，无例外时明确填“无”。
-- 政策草稿、单版快照及按事实匹配的适用证据可带 `effective_on`，仅填官方明确的生效日。旧草稿修改省略该字段保留原值，空串清除。适用起日不能早于该生效日。恢复历史为草稿时保留该字段。浸大和港大的来源仅允许[服务端校验规则](../backend/internal/service/policy_validation.go)列出的两个确切页面，不扩展院校域名。
+- 政策草稿、单版快照及按事实匹配的适用证据可带 `effective_on`，仅填官方明确的生效日。旧草稿修改省略该字段保留原值，空串清除。适用起日不能早于该生效日。恢复历史为草稿时保留该字段。浸大和港大的来源仅允许[服务端校验规则](../backend/internal/service/policy/evidence/validation.go)列出的两个确切页面，不扩展院校域名。
 - 适用期从 `valid_from` 当日起，至可选 `valid_until` 当日之前。`checked_at` 不晚于当日，`review_due_at` 必须晚于当日。到期停止匹配，即使事件日位于适用区间内。
 - `sources` 应有 1–3 条来源。每项含 `authority,title,url,section,quote,language`，可选 `issued_on`，发布日期不晚于核验日或当日。短引最多 280 字。来源只允许受认可官方域名的 HTTPS 链接，不接受登录信息、端口或查询参数。该规则只适用于政策证据链接，模型基址仍支持 HTTP。
 
@@ -278,7 +264,7 @@
 
 ### 项目删除
 
-[ProjectService.Delete](../backend/internal/service/project_svc.go) 先检查导航引用。应用入口注入根仓储的实例事务，收集案例和评价 ID，清理子资源及项目。事务成功后才更新首页精选引用，清理失败记日志。独立构造的服务仍兼容包级事务及 `ErrTxNotReady` 回退，不能把事务失败当作未初始化重试。保留软删除字段，硬删除带 `gorm.DeletedAt` 的记录用 `Unscoped()`。同步检查[删除与回滚用例](../backend/internal/service/project_delete_integration_test.go)和[事务复用测试](../backend/internal/repository/tx_test.go)。
+[ProjectService.Delete](../backend/internal/service/project_svc.go) 先检查导航引用。应用入口注入根仓储的实例事务，收集案例和评价 ID，清理子资源及项目。事务成功后才更新首页精选引用，项目、案例和评价在同一批快照上比对并写入。案例和评价单独删除也先完成删除再清理，清理失败记日志，后续后台读取可重试修复。独立构造的服务仍兼容包级事务及 `ErrTxNotReady` 回退，不能把事务失败当作未初始化重试。保留软删除字段，硬删除带 `gorm.DeletedAt` 的记录用 `Unscoped()`。同步检查[删除与回滚用例](../backend/internal/service/project_delete_integration_test.go)和[事务复用测试](../backend/internal/repository/tx_test.go)。
 
 ## 其他列表与搜索
 
@@ -306,8 +292,11 @@
 | `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project_svc.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
 | `PUT /admin/projects/:id/unpublish` | 需 `projects:write`，无请求体。仅将项目状态改为草稿并更新项目及所属类目的时间，保留其他字段和关联。重复下架成功，不存在或已删除返回 404 |
 | `POST /admin/pages/:id/projects` | 需 `pages:write` 和 `projects:read`。向草稿或已发布新闻提交非空 `{ project_ids: [...] }`，在同一事务中去重并追加关联，保留原有关联和旧字段 `project_id`。无效项目使整批失败。两种新闻关联请求对不存在、已删除或非新闻页面均返回 404 |
+| 新建、整稿保存与单独发布页面 | 状态使用原值 `draft` 或 `published`，创建时省略默认草稿。发布时要求非空标题及净化后含文字或有效媒体来源的正文。支持默认、`default`、`fullwidth` 和 `landing` 模板。无效发布返回 400，可保存草稿或下架旧稿。AI 采用同样检查 |
 | `PUT /admin/pages/:id` | 需 `pages:write`。普通整稿保存必须带打开表单时的 `base_revision`。创建无此要求。AI 采用沿用 `ai_adoption` 绑定的版本及凭证校验。缺少版本 400，已删除或不存在 404，版本冲突 409。冲突时保留用户输入，重新核对底稿，禁止套用新版本重放旧稿 |
 | `PUT /admin/pages/:id/status` | 需 `pages:write`。仅接收 `status`（`draft` 或 `published`）与 `base_revision`，缺失、重复、额外字段或非法状态返回 400。在行锁内校验，过期返回 409，记录不存在返回 404。版本匹配且目标已生效时原样成功，否则仅更新状态和更新时间。成功后刷新列表 |
+| `GET /home-config`、`GET /site-config` | 成功时以 `X-Public-Version` 返回同一快照的公开刷新版本。SSR 将其与内容一同序列化，JSON 白名单不变。首页七区块读取、结构或精选依赖查询错误返回 500，不附成功版本 |
+| `GET /admin/home-config` | 需 `homepage:read`。未配置的区块允许缺失。区块查询、解码或精选依赖读取出错时返回 500，后台禁止以空配置覆盖。清理失效引用须等全部读取成功并比对原快照。官网 `public:home` 纳入七键实际内容，同毫秒写入也可识别 |
 | `PUT /admin/home-config` | 需 `homepage:write`，后台读取仍需 `homepage:read`。按[首页区块](../backend/internal/service/homepage/sections.go)精确匹配七键，可只更新部分。空批次、越界键、重复顶层键、无效值或混合非法批次返回 400，缺权 403，存储故障 500。按稳定顺序在同一事务保存，失败整批回滚 |
 | `GET /admin/site-config`、`PUT /admin/site-config` | [网站设置](../frontend/pages/admin/settings.vue)按下方[五组权限](#网站设置分组)读取与合并。GET 返回可读字段和 `revision`。PUT 提交 `revision` 及要修改的字段，成功只返回 `data.revision`。参见[咨询邮件](contact-email-notification.md)及[网站统计](statistics-setup.md) |
 
@@ -323,7 +312,7 @@
 | `seo` | `seo_title`、`seo_description`、`seo_keywords`、`og_image`、所有 `organization_*` 机构字段和 `same_as` |
 | `integration` | `ga_tracking_id`、`baidu_tongji_id`、`custom_head_code`、`custom_body_code` |
 | `notification` | `notification_email`，不进入官网响应 |
-| `canonical` | `canonical_base` |
+| `canonical` | `canonical_base` 留空使用部署地址，否则须为 HTTP 或 HTTPS 根地址。含凭据、路径、查询参数、片段或无效端口返回 400 |
 
 - GET 省略不可读键。首次未设置时使用结构默认值，旧记录无版本时按 0 读取。官网 `GET /site-config` 维持原公开白名单，统计 ID 和自定义脚本仍用于官网加载。工作台扫描首页仍需 `settings:read`，定位网站 SEO 编辑还需 `seo:read` 和 `seo:write`。页面、项目与分页行为不变。
 - PUT 示例 `{"revision":3,"seo_title":"新标题"}`。精确匹配键名，至少提供一个业务字段。未提交项保持原值，空字符串或空数组表示主动清空。兼容旧表单的 `same_as: null`。整表单也按全部出现的键判权，混入无权字段整批返回 403。缺版本、错误类型、重复或未知键、无效邮箱及统计 ID 返回 400。GA4 仅接受 `G-` 后接字母或数字，百度统计只填字母或数字，均可留空。

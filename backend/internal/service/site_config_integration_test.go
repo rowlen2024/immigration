@@ -40,6 +40,9 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 		return versions[key]
 	}
 	before := version()
+	if _, snapshot, err := svc.HomeConfig.GetPublicSiteConfig(); err != nil || snapshot != before {
+		t.Fatal("默认设置版本不一致", snapshot, before, err)
+	}
 	settings, err := svc.HomeConfig.GetSiteConfig()
 	if err != nil || settings.Revision != 0 || settings.SiteName == "" {
 		t.Fatal("首次读取", err)
@@ -78,8 +81,8 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 	if json.Unmarshal(row.ConfigValue, &meta) != nil || meta.UpdatedBy != 43 {
 		t.Fatal("网站设置未保留操作人")
 	}
-	public, err := svc.HomeConfig.GetPublicSiteConfig()
-	if err != nil || public.ContactEmail != settings.ContactEmail || public.SeoTitle != "second" {
+	public, snapshot, err := svc.HomeConfig.GetPublicSiteConfig()
+	if err != nil || snapshot != version() || public.ContactEmail != settings.ContactEmail || public.SeoTitle != "second" {
 		t.Fatalf("public settings: %v, %v", public, err)
 	}
 	admin, err := svc.HomeConfig.GetSiteConfig()
@@ -252,9 +255,9 @@ func TestConcurrentConfigMySQL(t *testing.T) {
 			t.Error(err)
 		}
 	}
-	row, err := repos.HomeConfig.FindByKey("advantage_section")
+	rows, err := repos.HomeConfig.FindHomeSections([]string{"advantage_section"})
 	var section AdvantageSectionConfig
-	if err != nil || json.Unmarshal(row.ConfigValue, &section) != nil || (section.SectionTitle != "甲" && section.SectionTitle != "乙") {
+	if err != nil || len(rows) != 1 || json.Unmarshal(rows[0].ConfigValue, &section) != nil || (section.SectionTitle != "甲" && section.SectionTitle != "乙") {
 		t.Fatal("并发首写后区块异常", err)
 	}
 }

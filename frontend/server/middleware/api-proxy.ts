@@ -10,7 +10,7 @@ declare const process: { env: Record<string, string | undefined> }
 export default defineEventHandler(async (event) => {
   const path = event.path
   if (!path.startsWith('/api/')) return
-  // $fetch 仅转发响应体。经 Nitro 访问公开接口时与 Go 的缓存策略保持一致。
+  // 经 Nitro 访问公开接口时与 Go 的缓存策略保持一致。
   if (event.method === 'GET' && /^\/api\/v1\/(?!(?:admin|auth|health)(?:\/|\?|$))/.test(path)) {
     setResponseHeader(event, 'Cache-Control', 'no-store')
   }
@@ -19,7 +19,7 @@ export default defineEventHandler(async (event) => {
   const start = Date.now()
 
   try {
-    const data = await $fetch(event.path, {
+    const response = await $fetch.raw(event.path, {
       baseURL: backend,
       method: event.method,
       query: getQuery(event),
@@ -30,7 +30,10 @@ export default defineEventHandler(async (event) => {
     })
     const ms = Date.now() - start
     console.log(`[SSR API] [${start}] ${event.method} ${event.path} → ${backend} [${ms}ms]`)
-    return data
+    // 首页和网站设置的内容与版本来自同一次读取，SSR 不再事后查询并绑定其他版本。
+    const version = response.headers.get('X-Public-Version')
+    if (version) setResponseHeader(event, 'X-Public-Version', version)
+    return response._data
   } catch (err: any) {
     const ms = Date.now() - start
     console.error(`[SSR API] [${start}] ${event.method} ${event.path} → ${backend} 失败 [${ms}ms]:`, err.message)

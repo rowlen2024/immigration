@@ -22,6 +22,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/service/policy/source"
 )
 
@@ -64,12 +65,12 @@ func seedKnowledgeScale(t testing.TB, tx *gorm.DB, now time.Time, copies int) in
 			}
 			// 让状态分布与实际执行日期无关，同时保留每条政策的真实范围和引文。
 			rule.ValidFrom, rule.ValidUntil = policyWindow(now, -30), ""
-			rule.CheckedAt, rule.ReviewDueAt = policyDay(checked), policyWindow(now, 15)
+			rule.CheckedAt, rule.ReviewDueAt = evidence.Day(checked), policyWindow(now, 15)
 			switch i % 12 {
 			case 0:
-				rule.ReviewDueAt = policyDay(now)
+				rule.ReviewDueAt = evidence.Day(now)
 			case 1:
-				rule.ValidUntil = policyDay(now)
+				rule.ValidUntil = evidence.Day(now)
 			case 2:
 				rule.ValidFrom = policyWindow(now, 1)
 			case 3:
@@ -147,6 +148,133 @@ func seedKnowledgeScale(t testing.TB, tx *gorm.DB, now time.Time, copies int) in
 	return len(heads)
 }
 
+// knowledgeReads 按 GORM 实际返回的结果统计列表读入进程的数据。
+type knowledgeReads struct {
+	// policies 是需要重新检查的政策投影条数。
+	policies int
+	// sources 是包含原文字段的来源条数。
+	sources int
+	// bytes 包括当前原文和可能误读的确认原文字节数。
+	bytes int
+}
+
+// traceKnowledgeReads 只观察当前隔离数据库，避免额外的基准查询干扰测量。
+func traceKnowledgeReads(t testing.TB, db *gorm.DB) *knowledgeReads {
+	t.Helper()
+	stats := &knowledgeReads{}
+	name := "test:knowledge_reads"
+	callback := db.Callback().Query()
+	// count 忽略不携带政策内容或原文的轻量投影。
+	count := func(q *gorm.DB) {
+		switch rows := q.Statement.Dest.(type) {
+		case *[]repository.KnowledgePolicy:
+			stats.policies += len(*rows)
+		case *[]repository.KnowledgeSourceInfo:
+			for _, row := range *rows {
+				stats.bytes += len(row.Material) + len(row.ConfirmedMaterial)
+			}
+		case *[]model.PolicySource:
+			stats.sources += len(*rows)
+			for _, row := range *rows {
+				stats.bytes += len(row.Material) + len(row.ConfirmedMaterial)
+			}
+		}
+	}
+	if err := callback.After("gorm:query").Register(name, count); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := callback.Remove(name); err != nil {
+			t.Error(err)
+		}
+	})
+	return stats
+}
+
+// TestPolicyKnowledgeReadsMySQL 只改变一份共享原文，按实际引用核对重算范围与原文字节数。
+func TestPolicyKnowledgeReadsMySQL(t *testing.T) {
+	tx := openServiceTestDB(t).Session(&gorm.Session{Logger: logger.Discard}).Begin()
+	defer tx.Rollback()
+	defer repository.SetDefaultDB(nil)
+	now := time.Now().Truncate(time.Second)
+	n := seedKnowledgeScale(t, tx, now, 1)
+	repo := repository.New(tx).Policies
+	svc := NewPolicyService(repo)
+	var extra model.PolicySource
+	if err := tx.First(&extra).Error; err != nil {
+		t.Fatal(err)
+	}
+	extra.ID, extra.URL = 0, testPolicyURL+"unreferenced"
+	if err := repo.AddSource(&extra); err != nil {
+		t.Fatal(err)
+	}
+	stats := traceKnowledgeReads(t, tx)
+	// list 每次只统计进入本次请求的原文与政策。
+	list := func(page, size int) dto.PolicyKnowledge {
+		t.Helper()
+		*stats = knowledgeReads{}
+		got, err := svc.Knowledge(t.Context(), "", page, size)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	all := list(1, n)
+	if stats.policies != n || stats.sources != all.Sources-1 || stats.bytes == 0 {
+		t.Fatalf("冷读未排除未引用的来源 %+v", stats)
+	}
+	count := map[uint64]int{}
+	var shared uint64
+	for _, item := range all.Items {
+		seen := map[uint64]bool{}
+		for _, ref := range item.Evidence {
+			if !seen[ref.SourceID] {
+				count[ref.SourceID]++
+			}
+			seen[ref.SourceID] = true
+			if count[ref.SourceID] > count[shared] {
+				shared = ref.SourceID
+			}
+		}
+	}
+	if count[shared] < 2 {
+		t.Fatal("夹具未覆盖共享原件")
+	}
+	if page := list(2, 20); *stats != (knowledgeReads{}) || !reflect.DeepEqual(page.Items, all.Items[20:40]) {
+		t.Fatalf("翻页重复读入 %+v", stats)
+	}
+	row, err := repo.Source(shared)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.Revision++
+	row.AttemptedAt = &now
+	noteSourceCheck(&row, 4, now, row.Material+"\n共享来源发生变化", nil)
+	if ok, err := repo.UpdateSource(&row, "attempted_at", "checked_at", "changed_at", "status", "material", "digest", "difference"); err != nil || !ok {
+		t.Fatalf("变更原文失败 %v", err)
+	}
+	changed := list(1, n)
+	if stats.policies != count[shared] || stats.sources != 1 || stats.bytes != len(row.Material) {
+		t.Fatalf("共享来源引用 %d 次，实际读取 %+v", count[shared], stats)
+	}
+	t.Logf("共享原文更新重算 %d 条政策，读取 %d 份原文，共 %d 字节", stats.policies, stats.sources, stats.bytes)
+	for _, item := range changed.Items {
+		for _, ref := range item.Evidence {
+			if ref.SourceID == shared && (ref.SourceRevision != row.Revision || ref.Status != "changed") {
+				t.Fatalf("政策 %d 沿用了旧原文", item.PolicyID)
+			}
+		}
+	}
+	row.Revision++
+	if ok, err := repo.UpdateSource(&row, "revision"); err != nil || !ok {
+		t.Fatalf("更新修订号失败 %v", err)
+	}
+	list(1, 20)
+	if stats.policies != count[shared] || stats.sources != 0 || stats.bytes != 0 {
+		t.Fatalf("修订号变化不应重读相同原文 %+v", stats)
+	}
+}
+
 // BenchmarkPolicyKnowledgeScaleMySQL 以全量结果校验每页的完整输出，单独测量后台默认页大小的查询。
 func BenchmarkPolicyKnowledgeScaleMySQL(b *testing.B) {
 	db := openServiceTestDB(b)
@@ -160,15 +288,7 @@ func BenchmarkPolicyKnowledgeScaleMySQL(b *testing.B) {
 			n := seedKnowledgeScale(b, tx, now, copies)
 			repo := repository.New(tx).Policies
 			svc := NewPolicyService(repo)
-			// 只统计来源查询实际返回的原文字节，不含夹具写入的确认副本。
-			rows, err := repo.KnowledgeSources(false, nil)
-			if err != nil {
-				b.Fatal(err)
-			}
-			material := 0
-			for _, row := range rows {
-				material += len(row.Material) + len(row.ConfirmedMaterial)
-			}
+			stats := traceKnowledgeReads(b, tx)
 			// read 执行一次后台列表请求，包含配置、来源、版本、证据与汇总。
 			read := func(status string, page, size int) dto.PolicyKnowledge {
 				b.Helper()
@@ -178,11 +298,14 @@ func BenchmarkPolicyKnowledgeScaleMySQL(b *testing.B) {
 				}
 				return board
 			}
+			start := time.Now()
 			all := read("", 1, n)
-			if all.Published != n || len(all.Items) != n || all.Healthy != len(rows) || all.Covered >= n {
-				b.Fatalf("发布 %d/%d，健康来源 %d/%d，依据完整 %d", all.Published, n, all.Healthy, len(rows), all.Covered)
+			cold := time.Since(start)
+			if all.Published != n || len(all.Items) != n || all.Healthy != stats.sources || stats.policies != n || stats.bytes == 0 || all.Covered >= n {
+				b.Fatalf("发布 %d/%d，健康来源 %d/%d，依据完整 %d", all.Published, n, all.Healthy, stats.sources, all.Covered)
 			}
-			b.Logf("读取政策 %d，来源 %d，原文 %d 字节，依据完整 %d", n, len(rows), material, all.Covered)
+			b.Logf("冷读 %v，政策 %d，来源 %d，原文 %d 字节，依据完整 %d", cold, stats.policies, stats.sources, stats.bytes, all.Covered)
+			*stats = knowledgeReads{}
 			for _, status := range []string{"", "ready", "due", "normal", "waiting", "future", "historical", "retrying", "attention", "paused", "updated"} {
 				var matches []dto.PolicyKnowledgeItem
 				digest := sha256.New()
@@ -214,12 +337,17 @@ func BenchmarkPolicyKnowledgeScaleMySQL(b *testing.B) {
 				}
 				b.Logf("筛选 %q 共 %d 条，顺序与依据摘要 %x", status, len(matches), digest.Sum(nil)[:6])
 			}
+			if *stats != (knowledgeReads{}) {
+				b.Fatalf("状态筛选重复读取 %+v", stats)
+			}
 			b.ReportAllocs()
 			var board dto.PolicyKnowledge
 			for b.Loop() {
 				board = read("", 1, 20)
 			}
-			if !reflect.DeepEqual(board.Items, all.Items[:20]) {
+			b.ReportMetric(float64(stats.policies)/float64(b.N), "policies/op")
+			b.ReportMetric(float64(stats.bytes)/float64(b.N), "material-B/op")
+			if !reflect.DeepEqual(board.Items, all.Items[:20]) || *stats != (knowledgeReads{}) {
 				b.Fatal("默认页首屏不一致")
 			}
 		})

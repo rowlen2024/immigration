@@ -9,19 +9,14 @@ import (
 	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
 )
-
-type CategoryPreview struct {
-	Revision string                `json:"context_revision"`
-	Items    []seo.ProjectMaterial `json:"items"`
-	Partial  bool                  `json:"partial"`
-}
 
 // Rebuild from the published projection on each request. A revision only
 // identifies the preview and never grants access to a project.
-func (s *AIService) CategoryPreview(ctx context.Context, uid, id uint64) (CategoryPreview, error) {
+func (s *AIService) CategoryPreview(ctx context.Context, uid, id uint64) (ai.CategoryPreview, error) {
 	const maxProjects = 12
-	out := CategoryPreview{Items: []seo.ProjectMaterial{}}
+	out := ai.CategoryPreview{Items: []seo.ProjectMaterial{}}
 	if id == 0 {
 		return out, aiBadRequest
 	}

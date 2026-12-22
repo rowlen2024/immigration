@@ -1,3 +1,5 @@
+import { canonicalOrigin } from '~/utils/seo-indexing'
+
 export interface PublicSiteConfig {
   site_name: string;
   site_logo: string;
@@ -34,6 +36,7 @@ export interface PublicSiteConfig {
 export const useMygoSiteConfig = () => {
   const { data } = useFetch('/api/v1/site-config', {
     key: 'public:site-config',
+    onResponse: usePublicSnapshot('public:site-config'),
     // 同次 SSR 内并发调用共享请求，后渲染的组件直接读取本次 payload。
     dedupe: 'defer',
     getCachedData: import.meta.server
@@ -42,7 +45,16 @@ export const useMygoSiteConfig = () => {
     transform: (response: any) => response?.data ?? response,
   })
 
-  const siteConfig = computed<PublicSiteConfig | null>(() => (data.value as PublicSiteConfig) ?? null)
+  // 部署地址同时供页面规范链接、结构化数据及站点地图使用。
+  const defaultOrigin = canonicalOrigin(useRuntimeConfig().public.siteUrl)
+  const siteConfig = computed<PublicSiteConfig | null>(() => {
+    const config = data.value as PublicSiteConfig | null
+    if (!config) return null
+    return {
+      ...config,
+      canonical_base: canonicalOrigin(config.canonical_base) || defaultOrigin,
+    }
+  })
   usePublicDataFreshness(['public:site-config'])
 
   // 客户端强制刷新（绕过 Nuxt payload 缓存）

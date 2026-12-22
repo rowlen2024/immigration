@@ -12,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/service/policy/source"
 )
 
@@ -25,7 +26,7 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 		t.Fatal("POLICY_TEST_SNAPSHOTS 须为绝对路径")
 	}
 	manifest := filepath.Join("..", "..", "..", "docs", "plans", "policy-seeds", "current.json")
-	rows, err := readPolicyManifest(manifest, policyDay(time.Now()))
+	rows, err := evidence.ReadManifest(manifest, evidence.Day(time.Now()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,8 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 	}
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
-	repo := repository.New(tx).Policies
+	repos := repository.New(tx)
+	repo := repos.Policies
 	svc := NewPolicyService(repo)
 	ctx := t.Context()
 	user := model.User{Username: "library-" + uuid.NewString(), PasswordHash: "unused", Role: "admin", Status: 1}
@@ -86,13 +88,13 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 		schedule = append(schedule, s.NextCheckAt)
 		snap, ok := plan.baselines[s.URL]
 		if !ok {
-			if s.Status != "unchecked" || s.CheckedAt != nil || s.Material != "" || sourceConfirmed(s) {
+			if s.Status != "unchecked" || s.CheckedAt != nil || s.Material != "" || source.Confirmed(s) {
 				t.Fatalf("无快照来源 %d 被计为已检查", s.ID)
 			}
 			continue
 		}
 		checked++
-		if s.Digest != snap.Digest || s.Material != snap.Text || s.Status != "baseline" || s.SuccessCount != 1 || sourceConfirmed(s) != snap.confirmed {
+		if s.Digest != snap.Digest || s.Material != snap.Text || s.Status != "baseline" || s.SuccessCount != 1 || source.Confirmed(s) != snap.confirmed {
 			t.Fatalf("来源 %d 采集状态或原文与审核版本不一致", s.ID)
 		}
 		if snap.confirmed {
@@ -126,14 +128,12 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 	if err != nil || len(catalogue) != len(rows) {
 		t.Fatalf("写作目录 %d/%d %v", len(catalogue), len(rows), err)
 	}
-	var work writingWork
-	work.indexWritingVersions(catalogue, policyDay(time.Now()))
 	for _, v := range catalogue {
 		if v.Version != 1 || v.EditorID != user.ID || v.ReviewerID != user.ID || v.Withdrawn {
 			t.Fatalf("版本 %d 归属或状态不符", v.PolicyID)
 		}
-		work.in = dto.WritingInput{Mode: "create", Subject: v.Snapshot.Title}
-		if !slices.ContainsFunc(work.rankScopes(work.scopes), func(it repository.WritingScope) bool { return it.PolicyID == v.PolicyID && it.Version == v.Version }) {
+		selected := probeWritingPolicy(t, repos, v.Snapshot.Title, v.PolicyID).catalogue
+		if !slices.ContainsFunc(selected, func(it repository.WritingScope) bool { return it.PolicyID == v.PolicyID && it.Version == v.Version }) {
 			t.Errorf("正式库标题检索未命中政策 %d", v.PolicyID)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"mygo-immigration/backend/internal/policy"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
 func TestPolicySearchTerms(t *testing.T) {
@@ -18,7 +19,7 @@ func TestPolicySearchTerms(t *testing.T) {
 		{"香港学生签证的受养人能否从事雇佣工作", "就业", true},
 		{"香港高才通的子女另办学生签证", "进修", false},
 	} {
-		if policy.ContainsTerm(policyTerms(tc.text), tc.word) != tc.match {
+		if policy.ContainsTerm(evidence.Terms(tc.text), tc.word) != tc.match {
 			t.Errorf("%q -> %q", tc.text, tc.word)
 		}
 	}

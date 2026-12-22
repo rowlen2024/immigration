@@ -112,12 +112,19 @@ const policyMaintenanceJoin = "LEFT JOIN ai_policy_maintenance m ON m.policy_id=
 const unavailablePolicyVersion = "COALESCE(m.blocked,0) OR (v.reviewer_id=0 AND (v.editor_id<>0 OR NOT COALESCE(m.system_verified,0)))"
 const maintainedPolicyDates = "m.checked_on<>'' AND m.review_due_at<>''"
 const effectivePolicyDue = "CASE WHEN " + maintainedPolicyDates + " THEN m.review_due_at ELSE v.review_due_at END"
-const effectivePolicyFields = `v.policy_id,v.version,v.jurisdiction,v.program,v.topic,v.subject_type,v.event_type,
-	v.valid_from,v.valid_until,v.editor_id,v.reviewer_id,v.published_at,v.supersedes,
-	COALESCE(m.blocked,0) AS blocked,COALESCE(m.system_verified,0) AS system_verified,
-	` + replacedQuery + ` AS replaced, ` + effectivePolicyDue + ` AS review_due_at,
-	CASE WHEN ` + maintainedPolicyDates + ` THEN JSON_SET(v.snapshot,
-		'$.checked_at',m.checked_on,'$.review_due_at',m.review_due_at) ELSE v.snapshot END AS snapshot`
+
+// effectivePolicyColumns 是完整版本与知识库列表共用的适用范围和状态。
+const effectivePolicyColumns = `v.policy_id,v.version,v.jurisdiction,v.program,v.topic,v.subject_type,v.event_type,
+ v.valid_from,v.valid_until,v.editor_id,v.reviewer_id,v.published_at,
+ COALESCE(m.blocked,0) AS blocked,COALESCE(m.system_verified,0) AS system_verified,
+ ` + replacedQuery + ` AS replaced, ` + effectivePolicyDue + ` AS review_due_at`
+
+// effectivePolicySnapshot 仅当维护记录同时提供两个日期时覆盖内容版的核对时间。
+const effectivePolicySnapshot = `CASE WHEN ` + maintainedPolicyDates + ` THEN JSON_SET(v.snapshot,
+ '$.checked_at',m.checked_on,'$.review_due_at',m.review_due_at) ELSE v.snapshot END`
+
+// effectivePolicyFields 用于实时核验和发布时的完整政策版本。
+const effectivePolicyFields = effectivePolicyColumns + ",v.supersedes," + effectivePolicySnapshot + " AS snapshot"
 
 func (r *PolicyRepo) versions() *gorm.DB {
 	return r.db.Table("ai_policy_versions v").Joins(policyMaintenanceJoin).
@@ -138,25 +145,6 @@ func (r *PolicyRepo) Version(id, version uint64) (VersionState, error) {
 	var row VersionState
 	err := r.versions().Where("v.policy_id=? AND v.version=?", id, version).Take(&row).Error
 	return row, err
-}
-
-// Earlier publications are superseded from the newer start date, including
-// when the replacement is later withdrawn. Never resurrect an old version.
-func (r *PolicyRepo) Candidates(date string, scope policy.Scope, text string) ([]model.PolicyVersion, error) {
-	db := r.db.Table("ai_policy_versions v").Joins(policyMaintenanceJoin).Select(effectivePolicyFields).
-		Where("v.valid_from <= ? AND (v.valid_until='' OR v.valid_until>?)", date, date).
-		Where("NOT "+withdrawnQuery).
-		Where("NOT EXISTS (SELECT 1 FROM ai_policy_versions n WHERE n.policy_id=v.policy_id AND n.version>v.version AND n.valid_from<=?)", date)
-	for _, pair := range [][2]string{{"jurisdiction", scope.Jurisdiction}, {"program", scope.Program}, {"topic", scope.Topic}, {"subject_type", scope.SubjectType}, {"event_type", scope.EventType}} {
-		if pair[1] != "" {
-			db = db.Where("v."+pair[0]+"=?", pair[1])
-		} else if pair[0] != "event_type" {
-			db = db.Where("INSTR(?, v."+pair[0]+") > 0", text)
-		}
-	}
-	var versions []model.PolicyVersion
-	err := db.Order("v.policy_id ASC").Limit(5).Find(&versions).Error
-	return versions, err
 }
 
 // Compare the half-open interval against other policy keys, not the prior

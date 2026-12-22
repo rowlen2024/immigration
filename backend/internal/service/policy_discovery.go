@@ -10,12 +10,10 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/service/policy/source"
 )
-
-func sourceConfirmed(row model.PolicySource) bool {
-	return row.ConfirmedAt != nil && row.Digest != "" && row.ConfirmedDigest == row.Digest && row.Difference == ""
-}
 
 func (cfg policySettings) recordPolicyLinks(r *repository.PolicyRepo, row model.PolicySource, links []string, initial bool, now time.Time) error {
 	parent, err := url.Parse(row.URL)
@@ -26,7 +24,7 @@ func (cfg policySettings) recordPolicyLinks(r *repository.PolicyRepo, row model.
 	var list []string
 	for _, href := range links {
 		raw := policyResourceURL(href)
-		if raw == row.URL || seen[raw] || !officialSource(raw) {
+		if raw == row.URL || seen[raw] || !evidence.OfficialSource(raw) {
 			continue
 		}
 		u, err := url.Parse(raw)
@@ -52,7 +50,7 @@ func (cfg policySettings) recordPolicyLinks(r *repository.PolicyRepo, row model.
 		if !cfg.approvedDirectory(link.URL) || !cfg.trustedURL(link.URL) {
 			continue
 		}
-		candidate := model.PolicySource{URL: link.URL, Title: clippedWriting(row.Title, 140) + " · 新公告 " + now.Format("2006-01-02"), Intake: true, ParentID: row.ID, IntervalHours: row.IntervalHours, Enabled: true, Revision: 1, OwnerID: row.OwnerID, Status: "unchecked"}
+		candidate := model.PolicySource{URL: link.URL, Title: ai.Clip(row.Title, 140) + " · 新公告 " + now.Format("2006-01-02"), Intake: true, ParentID: row.ID, IntervalHours: row.IntervalHours, Enabled: true, Revision: 1, OwnerID: row.OwnerID, Status: "unchecked"}
 		candidate.NextCheckAt = source.FirstCheck(candidate, now)
 		if err := r.AddSource(&candidate); err != nil {
 			return err
@@ -107,7 +105,7 @@ func (s *PolicyService) Links(ctx context.Context, page, size int) (dto.PolicyLi
 
 func (s *PolicyService) DecideLink(ctx context.Context, uid, id uint64, action, title string) error {
 	title = strings.TrimSpace(title)
-	if uid == 0 || (action != "ignore" && action != "monitor") || action == "monitor" && (title == "" || !policyText(title, 180)) {
+	if uid == 0 || (action != "ignore" && action != "monitor") || action == "monitor" && (title == "" || !evidence.Text(title, 180)) {
 		return aiBadRequest
 	}
 	return policyError(s.repo.ForRequest(ctx).Transaction(func(r *repository.PolicyRepo) error {
@@ -121,7 +119,7 @@ func (s *PolicyService) DecideLink(ctx context.Context, uid, id uint64, action, 
 				return err
 			}
 			if !cfg.trustedURL(link.URL) {
-				return policyInvalid("请先核准官方地址或所属栏目。")
+				return evidence.Invalid("请先核准官方地址或所属栏目。")
 			}
 			parent, err := r.LockedSource(link.SourceID)
 			if err != nil {
@@ -154,7 +152,7 @@ func (s *PolicyService) ConfirmSource(ctx context.Context, uid, id, revision uin
 		if err != nil {
 			return err
 		}
-		if uid == 0 || !cfg.usablePolicySource(row, revision) || sourceConfirmed(row) || row.Digest == "" || !source.Recent(row, time.Now()) {
+		if uid == 0 || !cfg.usablePolicySource(row, revision) || source.Confirmed(row) || row.Digest == "" || !source.Recent(row, time.Now()) {
 			return aiConflict
 		}
 		now := time.Now()

@@ -82,3 +82,69 @@ func TestPolicyClaimsRequireCompleteSharedEvidence(t *testing.T) {
 		t.Fatal("excluded boundary day")
 	}
 }
+
+// TestCategoryProjectBasis 验证类目引用只能指向当前项目，不能从名称推导金额或修改项目编号。
+func TestCategoryProjectBasis(t *testing.T) {
+	p := ProjectMaterial{
+		Ref:     "P1",
+		Name:    "希腊25万欧购房移民",
+		Country: "希腊",
+	}
+	in := Input{
+		Subject: "购房移民",
+		Excerpt: "比较房产要求和申请条件",
+		Extra: &Materials{
+			Projects: []ProjectMaterial{p},
+		},
+	}
+	raw := `{"status":"suggested","focus":"房产要求","reason":"提供地区","warnings":[],"basis":[{"source":"project","segment":"P1","quote":"希腊"}],"suggestion":{"title":"购房移民｜希腊","description":"比较希腊购房移民的房产要求。"}}`
+	withoutProject := in
+	withoutProject.Extra = nil
+	if _, err := Parse(withoutProject, raw); err == nil {
+		t.Fatal("未提供项目材料时不应接受项目来源")
+	}
+	out := expectStatus(t, in, raw, "suggested")
+	if len(out.ContextBasis) != 1 || out.ContextBasis[0].Ref != p.Ref || len(out.Basis) != 0 {
+		t.Fatal("项目来源标记不一致")
+	}
+	expectStatus(t, in, strings.Replace(raw, "P1", "P2", 1), "needs_review")
+	expectStatus(t, in, strings.Replace(raw, "购房移民｜希腊", "购房移民｜希腊25万欧", 1), "needs_review")
+	for _, name := range []string{"美国L-1签证", "美国O1杰出人才"} {
+		in.Extra.Projects[0].Name = name
+		answer := strings.ReplaceAll(raw, "希腊", name)
+		expectStatus(t, in, answer, "suggested")
+		expectStatus(t, in, strings.Replace(answer, "购房移民｜"+name, "购房移民｜"+name+"25万欧", 1), "needs_review")
+		expectStatus(t, in, strings.Replace(answer, "购房移民｜"+name, "购房移民｜美国L-2签证", 1), "needs_review")
+	}
+}
+
+// TestPolicyChecksKeepConditionsAndDate 验证适用日期、条件和例外必须完整出现在结论及原文中。
+func TestPolicyChecksKeepConditionsAndDate(t *testing.T) {
+	p := policy.Check{
+		Topic:       "指定账户",
+		SubjectType: "申请人",
+		EventType:   "净资产审查申请提交",
+		Conditions:  "净资产审查申请提交于2028年4月9日或之后",
+		Conclusion:  "申请人须使用指定账户。",
+		Exceptions:  "个别情形另核",
+	}
+	if checkPolicyClaims(p.Conclusion, p.Conclusion, []policy.Check{p}) == "" {
+		t.Fatal("缺少条件和例外却通过了核验")
+	}
+	p.Conclusion = p.Conditions + "，" + p.Conclusion + p.Exceptions + "。"
+	if why := checkPolicyClaims(p.Conclusion, p.Conclusion, []policy.Check{p}); why != "" {
+		t.Fatal("完整条件和例外不应被拒绝", why)
+	}
+	for _, date := range []string{"2028-04-08", "4月9日前", "2028年4月9日之后"} {
+		claim := strings.Replace(p.Conclusion, "2028年4月9日或之后", date, 1)
+		if checkPolicyClaims(p.Conclusion, claim, []policy.Check{p}) == "" {
+			t.Errorf("放行错误的事件日期 %s", date)
+		}
+	}
+	if checkPolicyClaims("", "核对签证有效期、入境安排和相关文件。", []policy.Check{p}) != "" {
+		t.Fatal("中性核对清单不应被拒绝")
+	}
+	if checkPolicyClaims("", "核对签证有效期为三年。", []policy.Check{p}) == "" {
+		t.Fatal("无依据的具体期限不应通过")
+	}
+}

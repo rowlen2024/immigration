@@ -111,6 +111,18 @@ const flushFreshnessQueue = async (
   }
 }
 
+/** 在 SSR 取回配置时绑定实际的版本，防止渲染期间发生保存后把新版本配给旧内容。 */
+export function usePublicSnapshot(key: 'public:home' | 'public:site-config') {
+  const versions = useState<Record<string, string>>('public-data-versions', () => ({}))
+  // 仅首屏需要登记。客户端刷新仍在整组请求完成后统一推进版本。
+  return ({ response }: { response: Response }) => {
+    if (import.meta.server) {
+      const version = response.headers.get('X-Public-Version')
+      if (version) versions.value[key] = version
+    }
+  }
+}
+
 export const usePublicDataFreshness = (keys: PublicFreshnessKeys) => {
   const nuxtApp = useNuxtApp()
   const route = useRoute()

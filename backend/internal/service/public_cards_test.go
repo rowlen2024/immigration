@@ -10,6 +10,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // TestPagePublicFields 固定公开列表、详情、关联卡片、预览和后台的字段及展示差异。
@@ -78,7 +79,7 @@ func TestPagePublicFields(t *testing.T) {
 	want.CoverImageVariants = ResolveImageVariants(page.CoverImage, UploadContextPageCover)
 	check(list[0], want, fields+" cover_image_variants")
 	admin, _, err := s.List(dto.PageListRequest{})
-	if err != nil || len(admin) != 1 || admin[0].BaseRevision != writingRevision(page) || admin[0].Content != page.Content {
+	if err != nil || len(admin) != 1 || admin[0].BaseRevision != snapshot.Page(page) || admin[0].Content != page.Content {
 		t.Fatal(admin, err)
 	}
 	if filter.Public {

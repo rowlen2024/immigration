@@ -181,11 +181,23 @@ const { data, pending, error, status } = await useFetch(
   }
 );
 
-usePublicDetailError(status, error, () => typeof data.value?.title === 'string');
-
 const page = computed(() => data.value || null);
 
 const template = computed(() => page.value?.template || 'default');
+// 旧库存稿或代理异常响应也可能带有标题。模板和正文均能展示时才允许收录。
+usePublicDetailError(status, error, () => {
+  const article = page.value;
+  if (typeof article?.title !== 'string' || !article.title.trim() || typeof article.content !== 'string'
+    || !['default', 'fullwidth', 'landing'].includes(template.value)) return false;
+  const content = article.content.replace(/&#(?:0*(?:9|10|13|32|160)|x0*(?:9|a|d|20|a0));/gi, ' ');
+  if (extractSummary(content)) return true;
+  // 正文可以只有媒体。空 src、占位标签和脱离 video 的 source 均不产生可展示内容。
+  const media: string[] = content.match(/<(?:img|video|iframe)\b[^>]*>/gi) ?? [];
+  for (const video of content.matchAll(/<video\b[^>]*>([\s\S]*?)<\/video>/gi)) {
+    media.push(...(video[1].match(/<source\b[^>]*>/gi) ?? []));
+  }
+  return media.some(tag => /\ssrc\s*=\s*(?:"\s*[^"\s]|'\s*[^'\s]|[^\s"'<>])/i.test(tag));
+});
 const isNewsPage = computed(() => page.value?.page_type === 'news');
 const relatedSlug = computed(() => isNewsPage.value && template.value === 'default' ? slug.value : '');
 const relatedDataKey = computed(() => `public:page:${relatedSlug.value}:related`);

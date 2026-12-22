@@ -10,13 +10,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
-
-func examplePolicy() policy.Rule {
-	return policy.Rule{Scope: policy.Scope{Jurisdiction: "香港", Program: "进修", SubjectType: "受养人", Topic: "就业", EventType: "当前"},
-		Title: "进修受养人就业条件", Conditions: "保证人以来港就读身份逗留。", Exceptions: "事先取得许可。", Conclusion: "受养人须先获得许可方可受雇。", ValidFrom: "2020-01-01", CheckedAt: "2021-01-01", ReviewDueAt: "2099-01-01", Example: "就读期间", Counterexample: "雇佣签证",
-		Sources: []policy.Source{{Authority: "入境处", Title: "合成测试", Section: "入境指南", Quote: "合成测试短引", URL: "https://www.immd.gov.hk/hks/", Language: "中文"}}}
-}
 
 func TestPolicyVerifiedSourceHosts(t *testing.T) {
 	for _, host := range []string{
@@ -24,7 +19,7 @@ func TestPolicyVerifiedSourceHosts(t *testing.T) {
 		"icp.gov.ae", "www.hasil.gov.my", "imagrenada.gd", "cip.gov.ag",
 		"parliament.gov.vu", "cip.gov.st",
 	} {
-		if !officialSource("https://" + host + "/rules#page=2") {
+		if !evidence.OfficialSource("https://" + host + "/rules#page=2") {
 			t.Errorf("rejected verified host %s", host)
 		}
 		for _, raw := range []string{
@@ -32,7 +27,7 @@ func TestPolicyVerifiedSourceHosts(t *testing.T) {
 			"https://" + host + ":443/", "https://" + host + "@example.org/",
 			"https://" + host + "/?query=1", "https://" + host + "/#token=test",
 		} {
-			if officialSource(raw) {
+			if evidence.OfficialSource(raw) {
 				t.Errorf("unexpected policy source %s", raw)
 			}
 		}
@@ -41,18 +36,18 @@ func TestPolicyVerifiedSourceHosts(t *testing.T) {
 
 func TestPolicySourceAndValidity(t *testing.T) {
 	for _, url := range []string{"https://www.info.gov.hk/gia/general/202507/31/P2025073100288p.htm", "https://image.mfa.go.th/mfa/0/SRBviAC5gs/PPT-TypesofVisa_18.06.2025.pdf#page=78"} {
-		if !officialSource(url) {
+		if !evidence.OfficialSource(url) {
 			t.Errorf("rejected %s", url)
 		}
 	}
 	for _, url := range []string{"http://www.immd.gov.hk/", "https://example.org/", "https://www.gov.hk.invalid.org/", "https://www.gov.hk@127.0.0.1/", "https://127.0.0.1/", "https://www.gov.hk/path?key=credential", "https://www.gov.hk:443/"} {
-		if officialSource(url) {
+		if evidence.OfficialSource(url) {
 			t.Errorf("accepted %s", url)
 		}
 	}
 	now := "2026-01-10"
 	r := examplePolicy()
-	if err := validatePolicy(&r, true, now); err != nil {
+	if err := evidence.Validate(&r, true, now); err != nil {
 		t.Fatal(err)
 	}
 	for _, invalidate := range []func(*policy.Rule){
@@ -73,22 +68,49 @@ func TestPolicySourceAndValidity(t *testing.T) {
 	} {
 		x := examplePolicy()
 		invalidate(&x)
-		if err := validatePolicy(&x, true, now); err == nil {
+		if err := evidence.Validate(&x, true, now); err == nil {
 			t.Errorf("accepted invalid rule")
 		}
 	}
-	row := writingVersion(1, r).PolicyVersion
-	if result := policyChecks([]model.PolicyVersion{row, row}, policy.MatchRequest{}, now); result.Status != "conflict" || len(result.Checks) != 0 {
+	row := writingVersion(1, r)
+	other := row
+	other.PolicyID++
+	query := evidence.Query{
+		Scope: r.Scope,
+		Text:  r.Title,
+	}
+	set := evidence.Set{
+		Versions: []repository.VersionState{row, other},
+		Complete: true,
+	}
+	if got, result := evidence.Match(set, query, now); result.Status != "conflict" || got != nil || result.Check.ID != "" {
 		t.Fatal(result)
 	}
-	row.EventType, row.Snapshot.EventType = "首次签发", "首次签发"
-	if result := policyChecks([]model.PolicyVersion{row}, policy.MatchRequest{}, now); result.Status != "needs_input" {
+	query.EventType = "首次签发"
+	row.EventType, row.Snapshot.EventType = query.EventType, query.EventType
+	set.Versions = []repository.VersionState{row}
+	if _, result := evidence.Match(set, query, now); result.Status != "needs_input" {
 		t.Fatal(result)
 	}
-	row.ReviewDueAt = now
-	if result := policyChecks([]model.PolicyVersion{row}, policy.MatchRequest{}, now); result.Status != "unavailable" {
+	query.EventDate = now
+	set.Versions[0].ReviewDueAt = now
+	if _, result := evidence.Match(set, query, now); result.Status != "unavailable" {
 		t.Fatal(result)
 	}
+}
+
+// matchPublishedPolicy 通过生产写作路径读取完整版本集合，并核对适用范围与时点。
+func matchPublishedPolicy(t *testing.T, repo *repository.PolicyRepo, id uint64, req evidence.Query) evidence.Result {
+	t.Helper()
+	versions, err := repo.ImpactVersions([]uint64{id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, result := evidence.Match(evidence.Set{
+		Versions: versions,
+		Complete: true,
+	}, req, evidence.Day(time.Now()))
+	return result
 }
 
 func TestPolicyWorkflowMySQL(t *testing.T) {
@@ -107,12 +129,15 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	}
 	_, err = svc.Create(ctx, uid, in)
 	aiRequireCode(t, err, 409)
-	req := policy.MatchRequest{Scene: "body", Text: "香港进修\n受养人的就业权限"}
-	match := func(status string) policy.MatchResult {
+	req := evidence.Query{
+		Scope: rule.Scope,
+		Text:  "香港进修\n受养人的就业权限",
+	}
+	match := func(status string) evidence.Result {
 		t.Helper()
-		m, err := svc.Match(ctx, uid, req)
-		if err != nil || m.Status != status {
-			t.Fatalf("want %s got %#v err %v", status, m, err)
+		m := matchPublishedPolicy(t, repo.Policies, d.ID, req)
+		if m.Status != status {
+			t.Fatalf("期望 %s 得到 %#v", status, m)
 		}
 		return m
 	}
@@ -134,45 +159,23 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	if d.Draft != nil || d.Current == nil || d.Current.Snapshot.Title != rule.Title {
 		t.Fatalf("publication %#v", d)
 	}
-	m := match("matched")
-	receipt := req
-	receipt.MatchRevision = m.MatchRevision
-	rechecked, err := svc.Match(ctx, uid, receipt)
-	if err != nil || m.MatchRevision == "" || rechecked.MatchRevision != m.MatchRevision || m.ExpiresAt == nil || rechecked.ExpiresAt == nil || !rechecked.ExpiresAt.Equal(*m.ExpiresAt) {
-		t.Fatal("recheck changed preview", err)
+	first := match("matched")
+	work := probeWritingPolicy(t, repo, rule.Title, d.ID)
+	if len(work.task.Evidence) != 1 || work.task.Evidence[0].ID != first.Check.ID {
+		t.Fatal("任务未选用已发布政策", work.task)
 	}
-	for _, tc := range []struct {
-		uid         uint64
-		scene, text string
-	}{
-		{uid, "seo-news", req.Text}, {uid + 1, "body", req.Text}, {uid, "body", req.Text + "新"},
-	} {
-		changed := receipt
-		changed.Scene, changed.Text = tc.scene, tc.text
-		_, err = svc.Match(ctx, tc.uid, changed)
-		aiRequireCode(t, err, 409)
+	if err = work.revalidate(t); err != nil {
+		t.Fatal("已发布证据不可用", err)
 	}
-	req.MatchRevision = m.MatchRevision
-	req.SubjectType = "父母"
-	_, err = svc.Match(ctx, uid, req)
-	aiRequireCode(t, err, 409)
-	req.MatchRevision = ""
-	match("unavailable")
-	req.SubjectType = ""
 	saved := req
+	req.SubjectType = "父母"
+	match("unavailable")
+	req = saved
 	req.Program = "来港就读"
 	req.Text = "香港高才通的受养人可以就业吗"
 	match("needs_input")
 	req.Text = "香港在港就读，受养人可以工作吗"
 	match("matched")
-	req.Program = ""
-	req.Text = "香港保证人持學生簽證，受養人能否在港受僱？"
-	match("matched")
-	req.Program, req.SubjectType = "進修", "受養人"
-	match("matched")
-	req.Program, req.SubjectType = "", ""
-	req.Text = "香港高才通受养人可以就业，孩子持学生签证"
-	match("unavailable")
 	req = saved
 	req.EventDate = "2024-03-04"
 	match("needs_input")
@@ -182,13 +185,6 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	req.EventDate = "2099-01-01"
 	match("needs_input")
 	req = saved
-	expiring := req
-	expiring.MatchRevision = match("matched").MatchRevision
-	ticket := svc.matches[expiring.MatchRevision]
-	ticket.expires = time.Now().Add(-time.Minute)
-	svc.matches[expiring.MatchRevision] = ticket
-	_, err = svc.Match(ctx, uid, expiring)
-	aiRequireCode(t, err, 409)
 	alias := rule
 	alias.Program = "来港就读"
 	duplicate, err := svc.Create(ctx, uid, dto.PolicyCreate{Key: "p-" + uuid.NewString(), Draft: &alias})
@@ -210,27 +206,30 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	}
 	edit("submit", 0, nil)
 	edit("publish", 0, nil)
-	_, err = svc.Match(ctx, uid, receipt)
-	if !errors.Is(err, policyChanged) {
-		t.Fatal("stale receipt", err)
+	if err = work.revalidate(t); !errors.Is(err, aiConflict) {
+		t.Fatal("政策更新后仍能使用旧依据", err)
 	}
 	req.Historical = true
 	req.EventDate = "2024-03-03"
-	if got := match("matched").Checks[0].Version; got != 1 {
+	if got := match("matched").Check.Version; got != 1 {
 		t.Fatal(got)
 	}
 	req.EventDate = "2024-03-04"
-	if got := match("matched").Checks[0].Version; got != 2 {
+	if got := match("matched").Check.Version; got != 2 {
 		t.Fatal(got)
 	}
 	req.EventDate = ""
 	req.Historical = false
-	latest := match("matched")
+	second := match("matched")
+	work = probeWritingPolicy(t, repo, newer.Title, d.ID)
+	if len(work.task.Evidence) != 1 || work.task.Evidence[0].ID != second.Check.ID {
+		t.Fatal("任务未选用新版本", work.task)
+	}
 	edit("withdraw", 2, nil)
 	match("unavailable")
-	req.MatchRevision = latest.MatchRevision
-	_, err = svc.Match(ctx, uid, req)
-	aiRequireCode(t, err, 409)
+	if err = work.revalidate(t); !errors.Is(err, aiConflict) {
+		t.Fatal("撤回后仍能使用该版本", err)
+	}
 	edit("rollback", 1, nil)
 	if d.Draft == nil || d.Draft.CheckedAt != "" || d.Draft.ReviewDueAt != "" {
 		t.Fatal("must recheck rollback")
@@ -335,33 +334,31 @@ func TestPolicyEventScopeMySQL(t *testing.T) {
 	edit("submit", nil)
 	edit("publish", nil)
 
-	// 仅从短文提取地区、计划、事项和对象。按实际签发日选版，不能用今天代替缺失日期。
+	// 写作已经定位到具体范围，按实际签发日选版，不能用今天代替缺失日期。
 	const text = "香港进修期间受养人的就业安排"
 	for _, tc := range []struct {
-		scene, text, event, date, status, title string
+		text, subject, event, date, status, title string
 	}{
-		{"seo-page", text, rule.EventType, rule.ValidFrom, "matched", rule.Title},
-		{"body", text, rule.EventType, "2022-12-31", "matched", rule.Title},
-		{"seo-news", text, rule.EventType, next.ValidFrom, "matched", next.Title},
-		{"body", text, rule.EventType, "2019-12-31", "unavailable", ""},
-		{"body", text, rule.EventType, "", "needs_input", ""},
-		{"body", text, "延期", next.ValidFrom, "unavailable", ""},
-		{"body", "香港高才通受养人的就业安排", rule.EventType, next.ValidFrom, "unavailable", ""},
-		{"body", "香港进修期间申请人的就业安排", rule.EventType, next.ValidFrom, "unavailable", ""},
-		{"seo-category", "香港进修和就业概览", rule.EventType, next.ValidFrom, "unavailable", ""},
+		{text, rule.SubjectType, rule.EventType, rule.ValidFrom, "matched", rule.Title},
+		{text, rule.SubjectType, rule.EventType, "2022-12-31", "matched", rule.Title},
+		{text, rule.SubjectType, rule.EventType, next.ValidFrom, "matched", next.Title},
+		{text, rule.SubjectType, rule.EventType, "2019-12-31", "unavailable", ""},
+		{text, rule.SubjectType, rule.EventType, "", "needs_input", ""},
+		{text, rule.SubjectType, "延期", next.ValidFrom, "unavailable", ""},
+		{"香港高才通受养人的就业安排", rule.SubjectType, rule.EventType, next.ValidFrom, "needs_input", ""},
+		{"香港进修期间申请人的就业安排", "申请人", rule.EventType, next.ValidFrom, "unavailable", ""},
+		{"香港进修和就业概览", "", rule.EventType, next.ValidFrom, "needs_input", ""},
 	} {
-		in := policy.MatchRequest{Scene: tc.scene, Text: tc.text, EventDate: tc.date, Historical: tc.date != ""}
-		in.EventType = tc.event
-		m, err := svc.Match(ctx, 110, in)
-		if err != nil || m.Status != tc.status {
-			t.Fatalf("%+v: got %s, %v", tc, m.Status, err)
+		in := evidence.Query{
+			Scope:      rule.Scope,
+			Text:       tc.text,
+			EventDate:  tc.date,
+			Historical: tc.date != "",
 		}
-		if tc.status == "matched" {
-			if len(m.Checks) != 1 || m.Checks[0].Title != tc.title || m.MatchRevision == "" {
-				t.Fatalf("%+v: missing or incorrect evidence", tc)
-			}
-		} else if len(m.Checks) != 0 || m.MatchRevision != "" {
-			t.Fatalf("%+v: unexpected evidence", tc)
+		in.EventType, in.SubjectType = tc.event, tc.subject
+		m := matchPublishedPolicy(t, svc.repo, d.ID, in)
+		if m.Status != tc.status || m.Check.Title != tc.title || (m.Check.ID != "") != (tc.status == "matched") {
+			t.Fatalf("%+v: 实际结果 %+v", tc, m)
 		}
 	}
 }

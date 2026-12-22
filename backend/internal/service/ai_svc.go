@@ -45,22 +45,6 @@ var (
 	aiBlocked     = ai.ErrBlocked
 )
 
-func validateAIInput(in seo.Input, scene string) error {
-	if msg, unsafe := seo.Validate(in, scene); msg != "" {
-		if unsafe {
-			return &AIError{
-				Code:    422,
-				Message: msg,
-			}
-		}
-		return &AIError{
-			Code:    400,
-			Message: msg,
-		}
-	}
-	return nil
-}
-
 // generate 让正式建议和试跑使用相同的网关、配额与解析规则。
 func (s *AIService) generate(ctx context.Context, run ai.Run) (seo.Result, error) {
 	system, user := seo.Prompt(run.Input, run.Scene, run.Common.Rules, run.Skill.Rules)

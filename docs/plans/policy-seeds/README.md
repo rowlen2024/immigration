@@ -73,7 +73,7 @@ go run ./cmd/policy-rebuild -apply -database "<目标库名>" -reviewer "<审核
 
 ## 清单维护与测试
 
-维护清单时核对每条短引、适用区间、证据和复核日期。更新 `current.json` 后，按 UTF-8 无 BOM、LF 换行计算 SHA-256，并更新[校验代码](../../../backend/internal/service/policy_seeds.go)中的 `policySeedSHA256`。目录可用 `node scripts/import-policy-seeds.mjs --catalog` 生成。仓库只维护一份有效清单。
+维护清单时核对每条短引、适用区间、证据和复核日期。更新 `current.json` 后，按 UTF-8 无 BOM、LF 换行计算 SHA-256，并更新[校验代码](../../../backend/internal/service/policy/evidence/manifest.go)中的 `policySeedSHA256`。目录可用 `node scripts/import-policy-seeds.mjs --catalog` 生成。仓库只维护一份有效清单。
 
 [结构和审核流程测试](../../../backend/internal/service/policy_seeds_test.go)及[独立库重建测试](../../../backend/internal/service/policy_rebuild_mysql_test.go)覆盖编号、日期、权限、冲突、回滚、旧凭证失效、待复核和再执行保护。
 
@@ -81,7 +81,7 @@ go run ./cmd/policy-rebuild -apply -database "<目标库名>" -reviewer "<审核
 
 ## 新增官方主机核验
 
-[服务端来源校验](../../../backend/internal/service/policy_validation.go)只认可下列十个完整主机名，不扩大到下级域名。浸大、港大仅允许已核准的具体页面。展示来源和允许服务端联网是两项独立校验，机构身份核对链接不会自动加入抓取范围。
+[服务端来源校验](../../../backend/internal/service/policy/evidence/validation.go)只认可下列十个完整主机名，不扩大到下级域名。浸大、港大仅允许已核准的具体页面。展示来源和允许服务端联网是两项独立校验，机构身份核对链接不会自动加入抓取范围。
 
 | 主机 | 机构与核验依据 |
 | --- | --- |

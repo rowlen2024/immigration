@@ -13,6 +13,7 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
+	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
 func TestPolicyRebuildManifest(t *testing.T) {
@@ -33,11 +34,11 @@ func TestPolicyRebuildManifest(t *testing.T) {
 	b := a
 	b.Key += "-copy"
 	for _, bad := range [][]dto.PolicyCreate{nil, {{Key: "invalid"}}, {a, a}, {a, b}} {
-		if validatePolicyManifest(bad, "") == nil {
+		if evidence.ValidateManifest(bad, "") == nil {
 			t.Fatalf("无效清单被接受 %v", bad)
 		}
 	}
-	if validatePolicyManifest(rows, a.Draft.ReviewDueAt) == nil {
+	if evidence.ValidateManifest(rows, a.Draft.ReviewDueAt) == nil {
 		t.Fatal("过期待核资料不能重新发布")
 	}
 	for _, row := range rows {

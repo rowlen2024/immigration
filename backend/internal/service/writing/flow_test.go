@@ -18,7 +18,7 @@ import (
 // executeWritingStep 模拟一次成功预占和模型应答。
 func executeWritingStep(t *testing.T, f *Flow, want string, result Outcome) {
 	t.Helper()
-	step, err := f.Begin(f.Revision, f.State == "failed", time.Now())
+	step, err := f.Begin(f.Revision, f.State == "failed", 0, time.Now())
 	if err != nil || step.Stage != want {
 		t.Fatalf("expected %s, got %+v, err=%v", want, step, err)
 	}
@@ -42,7 +42,7 @@ func TestWritingFlowShortDraft(t *testing.T) {
 				if f.State != "needs_review" || f.Approved || f.Calls != 3 {
 					t.Fatal(f)
 				}
-				if _, err = f.Begin(f.Revision, false, time.Now()); err != ai.ErrConflict {
+				if _, err = f.Begin(f.Revision, false, 0, time.Now()); err != ai.ErrConflict {
 					t.Fatal(err)
 				}
 				continue
@@ -73,7 +73,7 @@ func TestWritingFlowLongDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.Begin(f.Revision, false, time.Now()); err != ai.ErrConflict {
+	if _, err := f.Begin(f.Revision, false, 0, time.Now()); err != ai.ErrConflict {
 		t.Fatal("批次未齐就开始策划", err)
 	}
 	if f.AddPart(f.Revision, 3) != ai.ErrConflict || f.AddPart(f.Revision, 2) != nil || f.AddPart(f.Revision, 2) != ai.ErrConflict {
@@ -105,20 +105,20 @@ func TestWritingFlowQuotaAndCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	rev := f.Revision
-	step, err := f.Begin(rev, false, now)
+	step, err := f.Begin(rev, false, 0, now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.Begin(rev, false, now); err != ai.ErrConflict {
+	if _, err = f.Begin(rev, false, 0, now); err != ai.ErrConflict {
 		t.Fatal("duplicate step")
 	}
 	if err = f.DeferStep(step, now.Add(time.Minute)); err != nil || f.Calls != 0 {
 		t.Fatal(f, err)
 	}
-	if _, err = f.Begin(f.Revision, false, now); err != ai.ErrRateLimited {
+	if _, err = f.Begin(f.Revision, false, 0, now); err != ai.ErrRateLimited {
 		t.Fatal(err)
 	}
-	late, err := f.Begin(f.Revision, false, now.Add(time.Minute))
+	late, err := f.Begin(f.Revision, false, 0, now.Add(time.Minute))
 	if err != nil || f.Charge(step) != ai.ErrConflict || f.Charge(late) != nil || f.Charge(late) != ai.ErrConflict {
 		t.Fatal(f, err)
 	}
@@ -143,18 +143,51 @@ func TestWritingFlowRetrySEO(t *testing.T) {
 	if !f.Approved || f.State != "failed" {
 		t.Fatal(f)
 	}
-	if _, err = f.Begin(f.Revision, true, time.Now()); err != ai.ErrRateLimited {
+	if _, err = f.Begin(f.Revision, true, 0, time.Now()); err != ai.ErrRateLimited {
 		t.Fatal(err)
 	}
-	if f.Extend(f.Revision, 1) != nil {
-		t.Fatal(f)
-	}
-	if _, err = f.Begin(f.Revision, false, time.Now()); err != ai.ErrBadRequest {
+	if _, err = f.Begin(f.Revision, false, 0, time.Now()); err != ai.ErrBadRequest {
 		t.Fatal("unexpected implicit retry")
 	}
-	executeWritingStep(t, &f, "seo", OK)
+	step, err := f.Begin(f.Revision, true, 1, time.Now())
+	if err != nil || step.Stage != "seo" || f.Charge(step) != nil || f.Finish(step, OK) != nil {
+		t.Fatal(f, err)
+	}
 	if f.State != "done" || f.Calls != 5 || !f.Approved {
 		t.Fatal(f)
+	}
+}
+
+// TestWritingFlowCancelExtendedRetry 验证追加预算失败不改变任务，在途取消精确匹配当前步骤。
+func TestWritingFlowCancelExtendedRetry(t *testing.T) {
+	f, err := NewFlow("seo", 1, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.Begin(f.Revision, false, 1, time.Now()); err != ai.ErrBadRequest {
+		t.Fatal("继续操作不能追加预算", err)
+	}
+	executeWritingStep(t, &f, "seo", Failed)
+	previous := f
+	for _, extra := range []int{-1, 7} {
+		if _, err = f.Begin(f.Revision, true, extra, time.Now()); err != ai.ErrBadRequest || f != previous {
+			t.Fatal("非法预算改变了任务", f, err)
+		}
+	}
+	atLimit := previous
+	atLimit.Budget = 128
+	if _, err = atLimit.Begin(atLimit.Revision, true, 1, time.Now()); err != ai.ErrBadRequest {
+		t.Fatal("超出任务预算上限", err)
+	}
+	step, err := f.Begin(previous.Revision, true, 1, time.Now())
+	if err != nil || f.Revision != previous.Revision+1 || f.Budget != 2 {
+		t.Fatal(f, err)
+	}
+	if f.Cancel(previous.Revision-1) != ai.ErrConflict || !f.Current(step) || f.Charge(step) != nil {
+		t.Fatal("过期取消干扰了当前重试", f)
+	}
+	if f.Cancel(previous.Revision) != nil || f.Finish(step, OK) != ai.ErrConflict || f.Calls != 2 || f.State != "cancelled" {
+		t.Fatal("取消未生效或迟到结果覆盖了取消", f)
 	}
 }
 
@@ -225,7 +258,7 @@ func TestWritingFlowCancelInFlight(t *testing.T) {
 		t.Fatal(err)
 	}
 	observed := f.Revision
-	step, err := f.Begin(observed, false, time.Now())
+	step, err := f.Begin(observed, false, 0, time.Now())
 	if err != nil || f.Cancel(observed) != nil || f.Current(step) || f.Cancel(observed) != ai.ErrConflict {
 		t.Fatal(f, err)
 	}

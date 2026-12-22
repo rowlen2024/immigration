@@ -12,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 func aiSamples(key string) []dto.AISample {
@@ -53,7 +54,7 @@ func (s *AIService) WritingTrial(ctx context.Context, uid uint64, key string, in
 	if err != nil {
 		return empty, err
 	}
-	if err := validateAIInput(input, in.Scene); err != nil {
+	if err := ai.ValidateInput(input, in.Scene); err != nil {
 		return empty, err
 	}
 	if seo.Empty(input) {
@@ -119,12 +120,12 @@ func (s *AIService) WritingTrial(ctx context.Context, uid uint64, key string, in
 	var preview, raw string
 	if stage != "seo" {
 		run.Kind = "body"
-		system, user := writingTrialPrompt(run.Skill.SkillKey, stage, in.Scene, input, run.Common.Rules, run.Skill.Rules)
+		system, user := writing.TrialPrompt(run.Skill.SkillKey, stage, in.Scene, input, run.Common.Rules, run.Skill.Rules)
 		result = seo.Result{Status: "suggested", Warnings: []string{}, Basis: []seo.Basis{}}
 		result.RequestID, err = s.complete(ctx, run, system, user, func(content string) (string, error) {
 			var parseErr error
 			raw = content
-			preview, parseErr = parseWritingTrial(stage, in.Scene, input, content)
+			preview, parseErr = writing.ParseTrial(stage, in.Scene, input, content)
 			return result.Status, parseErr
 		})
 	} else {

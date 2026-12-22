@@ -14,6 +14,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/evidence"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
 	"mygo-immigration/backend/internal/service/policy/source"
 )
 
@@ -32,7 +34,7 @@ func syntheticPolicyDocument(t testing.TB, refs []policy.Source) string {
 				t.Fatalf("无效的引文页码 %s", ref.URL)
 			}
 		}
-		pages[page] = append(pages[page], policyQuoteText(ref.Quote))
+		pages[page] = append(pages[page], evidence.QuoteText(ref.Quote))
 		last = max(last, page)
 	}
 	var text strings.Builder
@@ -51,7 +53,7 @@ func syntheticPolicyDocument(t testing.TB, refs []policy.Source) string {
 	}
 	body := strings.TrimSpace(text.String())
 	for _, ref := range refs {
-		if status, _ := policyEvidenceExcerpt(body, ref); status != "ok" {
+		if status, _ := evidence.SourceExcerpt(body, ref); status != "ok" {
 			t.Fatalf("合成文件引文未唯一定位 %s %s", ref.URL, status)
 		}
 	}
@@ -115,7 +117,7 @@ func TestPolicySyntheticMaintenanceMySQL(t *testing.T) {
 			}
 			noteSourceCheck(&src, user.ID, baseline, body, nil)
 			src.ConfirmedAt, src.ConfirmedDigest, src.ConfirmedMaterial = &baseline, src.Digest, body
-			if check := noteSourceCheck(&src, 0, now, body, nil); check.Status != "unchanged" || !sourceConfirmed(src) {
+			if check := noteSourceCheck(&src, 0, now, body, nil); check.Status != "unchanged" || !source.Confirmed(src) {
 				t.Fatalf("未建立未变基线 %s", url)
 			}
 			if err := r.AddSource(&src); err != nil {
@@ -144,31 +146,31 @@ func TestPolicySyntheticMaintenanceMySQL(t *testing.T) {
 
 	svc := NewPolicyService(repo)
 	calls := 0
-	noModel := func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error) {
+	noModel := func(context.Context, policySettings, *policy.Rule, []maintenance.Material, string) (maintenance.Decision, error) {
 		calls++
-		return officialDecision{}, aiDisabled
+		return maintenance.Decision{}, aiDisabled
 	}
 	// 逐个领取，最多处理清单条数。无待办时再执行一轮验证幂等性。
 	for i := 0; i <= len(rows); i++ {
-		if err := svc.maintainOne(t.Context(), now, noModel); err != nil {
+		if err := svc.maintenance.MaintainOne(t.Context(), now, noModel); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if key, err := repo.NextMaintenance(now, today); err != nil || key.PolicyID != 0 || calls != 0 {
 		t.Fatalf("领取未完成或调用了模型，待办 %+v，调用 %d，错误 %v", key, calls, err)
 	}
-	lib, err := readPolicyLibrary(repo, now, false, nil)
-	if err != nil || len(lib.byID) != len(urls) {
-		t.Fatalf("来源 %d/%d，错误 %v", len(lib.byID), len(urls), err)
+	lib, err := readPolicyLibrary(repo, now)
+	if err != nil || len(lib.ByID) != len(urls) {
+		t.Fatalf("来源 %d/%d，错误 %v", len(lib.ByID), len(urls), err)
 	}
-	results, err := repo.KnowledgePolicies(0)
+	results, err := replayKnowledge(repo)
 	if err != nil || len(results) != len(rows) {
 		t.Fatalf("政策 %d/%d，错误 %v", len(results), len(rows), err)
 	}
 	var current, future, historical int
 	for _, p := range results {
 		rule := original[p.PolicyID]
-		it := lib.check(p).item
+		it := lib.Check(p).Item
 		if p.Version != 1 || p.CurrentVersion != 1 || p.DraftRevision != 1 || p.Blocked {
 			t.Fatalf("意外改版或阻断 %d", p.PolicyID)
 		}

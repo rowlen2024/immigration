@@ -5,7 +5,6 @@ import (
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
-	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 )
 
@@ -113,24 +112,19 @@ type KnowledgePolicy struct {
 	Maintenance    model.PolicyMaintenance `gorm:"embedded;embeddedPrefix:run_"`
 }
 
-func (r *PolicyRepo) knowledgeQuery() *gorm.DB {
+// knowledgeVersions 统一列表、变更检查和实时核验对撤回版本的排除规则。
+func (r *PolicyRepo) knowledgeVersions() *gorm.DB {
 	return r.db.Table("ai_policy_versions v").Joins(policyMaintenanceJoin).
-		Joins("JOIN ai_policies p ON p.id=v.policy_id").Where("NOT " + withdrawnQuery).
-		Select(effectivePolicyFields + `,p.draft_revision,p.state,p.current_version,p.maintenance_paused paused,
+		Joins("JOIN ai_policies p ON p.id=v.policy_id").Where("NOT " + withdrawnQuery)
+}
+
+// knowledgeQuery 查询含维护日期的完整核验事实。
+func (r *PolicyRepo) knowledgeQuery() *gorm.DB {
+	return r.knowledgeVersions().Select(effectivePolicyFields + `,p.draft_revision,p.state,p.current_version,p.maintenance_paused paused,
  m.fingerprint run_fingerprint,m.checked_on run_checked_on,m.review_due_at run_review_due_at,
  m.verified_at run_verified_at,m.actor_id run_actor_id,m.last_update_at run_last_update_at,
  m.status run_status,m.reason run_reason,m.attempts run_attempts,m.attempt_digest run_attempt_digest,
  m.next_attempt_at run_next_attempt_at,m.lease_token run_lease_token`)
-}
-
-func (r *PolicyRepo) KnowledgePolicies(id uint64) ([]KnowledgePolicy, error) {
-	var rows []KnowledgePolicy
-	q := r.knowledgeQuery().Where("p.current_version=v.version")
-	if id > 0 {
-		q = q.Where("v.policy_id=?", id)
-	}
-	err := q.Order("review_due_at,v.policy_id").Find(&rows).Error
-	return rows, err
 }
 
 func (r *PolicyRepo) KnowledgeVersion(id, version uint64) (KnowledgePolicy, error) {
@@ -139,78 +133,6 @@ func (r *PolicyRepo) KnowledgeVersion(id, version uint64) (KnowledgePolicy, erro
 	p.Maintenance.PolicyID, p.Maintenance.Version = id, version
 	p.Maintenance.SystemVerified, p.Maintenance.Blocked = p.SystemVerified, p.Blocked
 	return p, err
-}
-
-// 依据状态还依赖当前授权和引文定位。先判定每条政策，再统计与分页。
-func (r *PolicyRepo) KnowledgePage(out dto.PolicyKnowledge, status, deadline string, since time.Time, page, size int, sources map[uint64]*model.PolicySource, pending map[uint64]int, healthy func(*model.PolicySource) bool, inspect func(KnowledgePolicy) dto.PolicyKnowledgeItem) (dto.PolicyKnowledge, error) {
-	policies, err := r.KnowledgePolicies(0)
-	if err != nil {
-		return out, err
-	}
-	out.Published = len(policies)
-	out.Sources = len(sources)
-	for id, row := range sources {
-		if healthy(row) {
-			out.Healthy++
-		}
-		if row.Status == "failed" {
-			out.Failed++
-		}
-		if row.Difference != "" {
-			out.Changed++
-		}
-		out.Discovered += pending[id]
-	}
-	var missing int64
-	if err := r.unresolvedResearch().Count(&missing).Error; err != nil {
-		return out, err
-	}
-	out.Missing = int(missing)
-	for _, p := range policies {
-		it := inspect(p)
-		covered := len(it.Evidence) > 0
-		for _, e := range it.Evidence {
-			if e.Status != "ok" {
-				covered = false
-			}
-		}
-		if covered {
-			out.Covered++
-		}
-		due := p.ReviewDueAt <= deadline
-		if due {
-			out.Due++
-		}
-		if it.Eligible {
-			out.Ready++
-		}
-		updated := it.LastUpdateAt != nil && !it.LastUpdateAt.Before(since)
-		if updated {
-			out.Updated++
-		}
-		switch it.Status {
-		case "normal":
-			out.Normal++
-		case "attention":
-			out.Attention++
-		case "retrying":
-			out.Retrying++
-		case "future":
-			out.Future++
-		case "historical":
-			out.Historical++
-		case "paused":
-			out.Paused++
-		}
-		if !(status == "" || status == it.Status || status == "updated" && updated || status == "ready" && it.Eligible || status == "due" && due) {
-			continue
-		}
-		if out.Total >= int64(page-1)*int64(size) && len(out.Items) < size {
-			out.Items = append(out.Items, it)
-		}
-		out.Total++
-	}
-	return out, nil
 }
 
 func (r *PolicyRepo) NoteResearch(item *model.PolicyResearch) error {

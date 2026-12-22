@@ -23,7 +23,7 @@ class BaiduLauncherTests(unittest.TestCase):
         self.assertEqual(result.exception.code, 0)
         command = docker.call_args.args[0]
         options = command[command.index("sh") + 1:]
-        self.assertNotIn("--api", options, "定时入口必须沿用 CLI 默认 HTTPS 端点")
+        self.assertEqual(options[options.index("--api") + 1], "http://data.zz.baidu.com/urls")
         self.assertEqual(options[options.index("--state") + 1], "/state/baidu.json")
         if "--dry-run" in args:
             read.assert_not_called()
