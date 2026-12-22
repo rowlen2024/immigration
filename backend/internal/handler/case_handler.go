@@ -14,7 +14,7 @@ func (h *Handler) GetCase(c *gin.Context) {
 	slug := c.Param("slug")
 	cs, err := h.svc.Case.GetBySlug(slug)
 	if err != nil {
-		c.JSON(http.StatusNotFound, dto.Error(404, "case not found"))
+		writePublicDetailError(c, "case", err)
 		return
 	}
 

@@ -45,6 +45,11 @@ class MonitorTests(unittest.TestCase):
             RESOURCES: {"code": 200, "data": self.resources},
             CATEGORIES: {"code": 200, "data": [{"slug": "hot", "updated_at": STAMP}]},
             "/sitemap-urls": self.entries,
+            "/projects/alpha": '<h1>项目</h1><section id="overview">项目概览</section>',
+            quote("/pages/guide/指南"): '<h1>指南</h1><div class="page-content news-content"><p>正文</p></div>',
+            "/case/case-one": '<h1>案例</h1><div class="case-content"><img src="/example.webp"></div>',
+            "/case/one": '<h1>案例一</h1><div class="case-content">正文</div>',
+            "/case/two": '<h1>案例二</h1><div class="case-content">正文</div>',
         }
         self.calls = []
         mock = patch.object(seo.opener, "open", side_effect=self.respond)
@@ -122,6 +127,22 @@ class MonitorTests(unittest.TestCase):
         self.responses[CATEGORIES] = {"code": 500, "data": []}
         with self.assertRaisesRegex(ValueError, "project-categories.*类目.*500"):
             self.check(sample=0)
+
+    def test_detail_failures_and_empty_html_cannot_advance_baseline(self):
+        self.responses.update({
+            "/projects/alpha": 503,
+            quote("/pages/guide/指南"): (
+                '<h1>指南</h1><div class="page-content"><div>&nbsp;</div></div>'
+                '<script>const cached = "上次的正文"</script><footer>联系我们</footer>'
+            ),
+            "/case/case-one": '<meta content="noindex, follow" name="robots">' + self.responses["/case/case-one"],
+        })
+        with self.assertRaises(ValueError) as error:
+            self.check(baseline=self.baseline)
+        for item in ("项目 /projects/alpha 失败 HTTP 503", "内容页 /pages/guide/指南 失败 详情页缺少标题或正文",
+                     "案例 /case/case-one 失败 详情页标记了 noindex"):
+            self.assertIn(item, str(error.exception))
+        self.assertFalse(self.baseline.exists())
 
     def test_reject_bad_xml_or_noncanonical_urls(self):
         for body in ("<broken>", "<urlset/>", "<sitemapindex/>"):

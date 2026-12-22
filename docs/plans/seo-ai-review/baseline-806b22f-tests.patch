@@ -1,0 +1,211 @@
+diff --git a/backend/internal/service/stage1_test.go b/backend/internal/service/stage1_test.go
+new file mode 100644
+--- /dev/null
++++ b/backend/internal/service/stage1_test.go
+@@ -0,0 +1,66 @@
++package service
++
++import (
++	"encoding/json"
++	"errors"
++	"mygo-immigration/backend/internal/model"
++	"testing"
++)
++
++type failedSiteRead struct{ *mockHomeConfigRepo }
++
++func (*failedSiteRead) FindByKey(string) (*model.HomeConfig, error) {
++	return nil, errors.New("read failed")
++}
++func TestStage1SiteRead(t *testing.T) {
++	s := &HomeConfigService{repo: &failedSiteRead{}}
++	if v, err := s.GetSiteConfig(); err == nil || v != nil {
++		t.Fatal("read failure returned settings")
++	}
++}
++func TestStage1SiteConflict(t *testing.T) {
++	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{"site": json.RawMessage(`{"site_name":"initial"}`)}}
++	s := &HomeConfigService{repo: repo}
++	a, _ := s.GetSiteConfig()
++	b, _ := s.GetSiteConfig()
++	a.SiteName = "new"
++	if err := s.UpdateSiteConfig(a); err != nil {
++		t.Fatal(err)
++	}
++	b.ContactEmail = "b@example.com"
++	err := s.UpdateSiteConfig(b)
++	if v, _ := s.GetSiteConfig(); err == nil || v.SiteName != "new" {
++		t.Errorf("stale write err=%v, final name=%s", err, v.SiteName)
++	}
++}
++func TestStage1HomeBatch(t *testing.T) {
++	for _, k := range []string{"site", "ai_policy_settings", "other"} {
++		t.Run(k, func(t *testing.T) {
++			m := &mockHomeConfigRepo{configs: map[string]json.RawMessage{}}
++			err := (&HomeConfigService{repo: m}).Update(map[string]json.RawMessage{"hero_slides": json.RawMessage("[]"), k: json.RawMessage("{}")})
++			if err == nil || len(m.configs) > 0 {
++				t.Fatalf("err=%v, writes=%d", err, len(m.configs))
++			}
++		})
++	}
++}
++
++type faultyHome struct {
++	*mockHomeConfigRepo
++	writes int
++}
++
++func (m *faultyHome) Update(c *model.HomeConfig) error {
++	m.writes++
++	if m.writes == 2 {
++		return errors.New("second write failed")
++	}
++	return m.mockHomeConfigRepo.Update(c)
++}
++func TestStage1Atomic(t *testing.T) {
++	m := &faultyHome{mockHomeConfigRepo: &mockHomeConfigRepo{configs: map[string]json.RawMessage{"advantage_items": json.RawMessage("[{}]"), "advantage_section": json.RawMessage("{}")}}}
++	err := (&HomeConfigService{repo: m}).Update(map[string]json.RawMessage{"advantage_items": json.RawMessage("[]"), "advantage_section": json.RawMessage(`{"section_title":"new"}`)})
++	if err == nil || m.updateCalls != 0 {
++		t.Fatalf("calls=%d, committed=%d, err=%v", m.writes, m.updateCalls, err)
++	}
++}
+diff --git a/backend/internal/handler/stage1_test.go b/backend/internal/handler/stage1_test.go
+new file mode 100644
+--- /dev/null
++++ b/backend/internal/handler/stage1_test.go
+@@ -0,0 +1,27 @@
++package handler
++
++import (
++	"github.com/gin-gonic/gin"
++	"mygo-immigration/backend/internal/model"
++	"mygo-immigration/backend/internal/service"
++	"net/http/httptest"
++	"testing"
++)
++
++func TestStage1NoRevision(t *testing.T) {
++	row := model.Page{ID: 5, Title: "new", Slug: "title", Content: "<p>new</p>", Status: "published"}
++	m := &handlerMockPageRepo{
++		findByIDFn: func(id uint64) (*model.Page, error) { copy := row; return &copy, nil },
++		updateFn:   func(p *model.Page) error { row = *p; return nil },
++	}
++	h := &Handler{svc: &service.Service{Page: service.NewPageService(m, nil)}}
++	w := httptest.NewRecorder()
++	c, _ := gin.CreateTestContext(w)
++	c.Request = makePostRequest("/api/v1/admin/pages/5", map[string]any{"title": "old", "slug": "title", "content": "<p>old</p>", "status": "draft"})
++	c.Request.Method = "PUT"
++	c.Params = gin.Params{{Key: "id", Value: "5"}}
++	h.UpdatePage(c)
++	if w.Code != 400 || row.Title != "new" {
++		t.Fatalf("status %d, title %s, body %s", w.Code, row.Title, row.Content)
++	}
++}
+diff --git a/backend/internal/handler/public_detail_test.go b/backend/internal/handler/public_detail_test.go
+new file mode 100644
+--- /dev/null
++++ b/backend/internal/handler/public_detail_test.go
+@@ -0,0 +1,103 @@
++package handler
++
++import (
++	"encoding/json"
++	"errors"
++	"fmt"
++	"net/http"
++	"net/http/httptest"
++	"strings"
++	"testing"
++
++	"github.com/gin-gonic/gin"
++	"gorm.io/gorm"
++	"mygo-immigration/backend/internal/dto"
++	"mygo-immigration/backend/internal/model"
++	"mygo-immigration/backend/internal/service"
++)
++
++type detailPageRepo struct {
++	handlerMockPageRepo
++	projectsErr error
++}
++
++func (r *detailPageRepo) FindProjectsByPageID(uint64) ([]model.PageProject, error) {
++	return nil, r.projectsErr
++}
++
++type detailProjectRepo struct {
++	handlerMockProjectRepo
++	linksErr error
++}
++
++func (r *detailProjectRepo) FindBySlugsLight([]string) ([]model.Project, error) {
++	return nil, r.linksErr
++}
++
++type detailCaseRepo struct {
++	handlerMockCaseRepo
++	err error
++}
++
++func (r *detailCaseRepo) FindBySlug(slug string) (*model.Case, error) {
++	if r.err != nil {
++		return nil, r.err
++	}
++	return &model.Case{ID: 1, Name: "Example", Slug: slug}, nil
++}
++
++func TestPublicDetailErrors(t *testing.T) {
++	outage := errors.New("test-only database failure")
++	missing := fmt.Errorf("query: %w", gorm.ErrRecordNotFound)
++	for _, tc := range []struct {
++		name                       string
++		mainErr, errorLoadingLinks error
++		want                       int
++	}{
++		{"visible", nil, nil, http.StatusOK},
++		{"missing", missing, nil, http.StatusNotFound},
++		{"unavailable", outage, nil, http.StatusInternalServerError},
++		{"linksUnavailable", nil, outage, http.StatusInternalServerError},
++	} {
++		pages := &detailPageRepo{projectsErr: tc.errorLoadingLinks}
++		pages.findBySlug = func(slug string) (*model.Page, error) {
++			if tc.mainErr != nil {
++				return nil, tc.mainErr
++			}
++			return &model.Page{ID: 1, Slug: slug, Status: "published"}, nil
++		}
++		projects := &detailProjectRepo{linksErr: tc.errorLoadingLinks}
++		projects.findBySlug = func(slug string) (*model.Project, error) {
++			if tc.mainErr != nil {
++				return nil, tc.mainErr
++			}
++			return &model.Project{ID: 1, Slug: slug, Status: 1, CompareConfig: &model.CompareConfig{CompareWith: []byte(`["one","two"]`)}}, nil
++		}
++		h := &Handler{svc: &service.Service{
++			Page:    service.NewPageService(pages, nil),
++			Project: service.NewProjectService(projects, nil),
++			Case:    service.NewCaseService(&detailCaseRepo{err: tc.mainErr}, nil),
++		}}
++		r := gin.New()
++		r.GET("/pages/*slug", h.GetPage)
++		r.GET("/projects/:slug", h.GetProject)
++		r.GET("/cases/:slug", h.GetCase)
++		paths := []string{"/pages/nested/article", "/projects/project"}
++		if tc.errorLoadingLinks == nil {
++			paths = append(paths, "/cases/client")
++		}
++		for _, path := range paths {
++			t.Run(tc.name+path, func(t *testing.T) {
++				w := httptest.NewRecorder()
++				r.ServeHTTP(w, makeGetRequest(path))
++				var body dto.Response
++				if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
++					t.Fatal(err)
++				}
++				if w.Code != tc.want || body.Code != tc.want || strings.Contains(w.Body.String(), outage.Error()) {
++					t.Fatalf("expected HTTP and body code %d without internal details, got %d %s", tc.want, w.Code, w.Body.String())
++				}
++			})
++		}
++	}
++}

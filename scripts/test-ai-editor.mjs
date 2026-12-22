@@ -26,7 +26,7 @@ const server = devPort ? null : spawn(process.execPath, ['.output/server/index.m
 const errors = []
 let browser
 const story = {
-  id: 4, title: '青岚计划续签', slug: 'a/b', page_type: 'news', status: 'published', tags: ['新闻'],
+  id: 4, title: '青岚计划续签', slug: 'a/b', page_type: 'news', status: 'published', tags: ['新闻'], base_revision: 'base',
   cover_image: '', template: 'default', is_pinned: false, sort_order: 0, project_id: null,
   updated_at: '2026-12-18T18:09:21Z', content: '<h2>续签材料</h2><p>请预先整理文件。</p><p><strong>原文</strong>不可改。</p>',
   meta_title: '青岚计划说明', meta_description: '本页介绍申请条件。',
@@ -55,7 +55,7 @@ async function editor(options = {}) {
   page.on('pageerror', err => errors.push(err.message))
   await page.addInitScript(() => { if (window === window.top) localStorage.setItem('token', 'local-fixture') })
   const calls = [], writes = [], queries = [], checks = []
-  let task, request, parts, steps, failed = false
+  let task, request, parts, steps, failed = false, proofs = 0
   await page.route('**/*', async route => {
     const req = route.request()
     const { origin, pathname, searchParams } = new URL(req.url())
@@ -71,14 +71,18 @@ async function editor(options = {}) {
     const api = pathname.replace('/api/v1/admin/', '')
     if (api === 'me/permissions') return ok({ permissions: allowed })
     if (api === name && req.method() === 'GET') return ok([row], { page: 1, per_page: Number(searchParams.get('per_page') || 10), total: 1 })
-    if (api === 'ai-writing/pages/4/revision') return ok({ base_revision: 'base', updated_at: scenario === 'outdated' ? 'other' : row.updated_at })
+    if (api === 'ai-writing/pages/4/revision') return ok({
+      base_revision: scenario === 'new-version' ? 'newer' : 'base',
+      updated_at: scenario === 'outdated' ? 'other' : row.updated_at,
+    })
     if (api === 'project-categories/seo-context') {
       checks.push(req.postDataJSON())
       return ok({ context_revision: 'cat-v1', partial: true, items: [{ ref: 'P1', name: '预览项目' }] })
     }
     if ((api === name && req.method() === 'POST') || (api === name + '/' + row.id && req.method() === 'PUT')) {
       writes.push(req.postDataJSON())
-      if (scenario === 'conflict' && writes.length === 1) return fail(409)
+      if (scenario === 'deleted') return fail(404)
+      if (scenario === 'new-version' || (scenario === 'conflict' && writes.length === 1)) return fail(409)
       return ok(writes.at(-1))
     }
     if (!api.startsWith('ai-writing/tasks')) {
@@ -95,7 +99,7 @@ async function editor(options = {}) {
       task = {
         task_id: 'T1', revision: '1', calls: 0, budget: input.budget,
         part: 1, state: input.part_count > 1 ? 'uploading' : 'ready', stage: steps[0],
-        expires_at: new Date(Date.now() + 60000).toISOString(), body_approved: false,
+        expires_at: new Date(Date.now() + 30 * 60000).toISOString(), body_approved: false,
       }
       return ok(task)
     }
@@ -104,7 +108,10 @@ async function editor(options = {}) {
     assert.equal(task.revision, input.revision)
     if (api === 'ai-writing/tasks/T1/verify') {
       if (scenario === 'revoked') return fail(403)
-      return ok({ adoption_revision: 'proof-' + input.fields.join('-') })
+      proofs++
+      if (proofs > 1 && options.renewalStatus) return fail(options.renewalStatus)
+      if (proofs === 2 && options.slowRenewal) await sleep(600)
+      return ok({ adoption_revision: (proofs === 1 ? 'proof-' : 'proof-' + proofs + '-') + input.fields.join('-') })
     }
     task.revision = String(Number(task.revision) + 1)
     if (api === 'ai-writing/tasks/T1/parts') {
@@ -208,6 +215,7 @@ async function creation() {
   assert.equal(writes[0].slug, 'guide')
   assert.equal(writes[0].project_id, null)
   assert.deepEqual(writes[0].ai_adoption, { task_id: 'T1', adoption_revision: 'proof-body-title-description', base_revision: '', fields: ['body', 'title', 'description'] })
+  assert.equal(writes[0].base_revision, undefined)
   await page.close()
   console.log('新稿、项目分页、敏感拦截、自动复审、结构化采用与手动创建通过')
 }
@@ -319,13 +327,34 @@ async function guards() {
     assert.equal(calls.length, 0)
     await page.close()
   }
-  const { page, button, panel, edit, calls } = await editor({ scenario: 'outdated' })
-  await edit()
-  await panel.getByText(/列表记录与服务器版本不一致/).waitFor()
-  assert.ok(await button('开始优化').isDisabled())
-  assert.equal(calls.length, 0)
-  await page.close()
-  console.log('敏感内容、隐藏段落、超长单句、权限、重定向和初始版本冲突保护通过')
+  for (const scenario of ['outdated', 'new-version']) {
+    const { page, button, panel, edit, calls, field, btn, writes } = await editor({ scenario })
+    await edit()
+    await panel.getByText(/列表记录与服务器版本不一致/).waitFor()
+    assert.ok(await button('开始优化').isDisabled())
+    assert.equal(calls.length, 0)
+    if (scenario === 'new-version') {
+      await field(0).fill('保留手工修改')
+      await btn('保存').click()
+      await page.getByText(/表单已保留/).waitFor()
+      assert.equal(await field(0).inputValue(), '保留手工修改')
+      assert.equal(writes[0].base_revision, story.base_revision)
+      assert.equal(writes[0].ai_adoption, undefined)
+    }
+    await page.close()
+  }
+  for (const scenario of ['deleted', 'missing-version']) {
+    const row = scenario === 'deleted' ? story : { ...story, base_revision: '' }
+    const { page, edit, field, btn, writes } = await editor({ scenario, row })
+    await edit()
+    await field(0).fill('本地手工稿')
+    await btn('保存').click()
+    await page.getByText(scenario === 'deleted' ? /页面或核验任务已失效/ : /缺少页面版本/).waitFor()
+    assert.equal(await field(0).inputValue(), '本地手工稿')
+    assert.equal(writes.length, scenario === 'deleted' ? 1 : 0)
+    await page.close()
+  }
+  console.log('敏感内容、隐藏段落、超长单句、权限、重定向、初始版本冲突和稿件缺失保护通过')
 }
 
 async function seoOnly() {
@@ -416,6 +445,7 @@ async function retryAndSave() {
         await btn('保存').click()
         await page.locator('.el-message--error').waitFor()
         assert.equal(writes[0].ai_adoption.base_revision, 'base')
+        assert.equal(writes[0].base_revision, undefined)
         assert.equal(await field(0).inputValue(), '申请材料怎么准备')
         await field(0).fill('人工改写')
         await panel.getByText(/旧撤销已失效/).waitFor()
@@ -424,12 +454,100 @@ async function retryAndSave() {
         await page.locator('.el-message-box').getByText('确定', { exact: true }).click()
         await panel.waitFor({ state: 'detached' })
         assert.equal(writes[1].title, '人工改写')
+        assert.equal(writes[1].base_revision, story.base_revision)
         assert.equal(writes[1].ai_adoption, undefined)
       }
     }
     await page.close()
   }
   console.log('超时不重发、仅重试 SEO、分钟额度自动恢复、越权采用、保存冲突与手工改写通过')
+}
+
+async function adopted(options = {}) {
+  const view = await editor(options)
+  const { page, edit, button } = view
+  const now = Date.now()
+  await page.clock.setFixedTime(now)
+  await edit()
+  await button('开始优化').click()
+  await button(options.scenario === 'seo-failure' ? '仅采用正文' : '采用整稿').click()
+  await button('撤销采用').waitFor()
+  return { ...view, advance: minutes => page.clock.setFixedTime(now + minutes * 60000) }
+}
+
+async function adoptionExpiry() {
+  for (const minutes of [14, 15, 16]) {
+    const { page, advance, calls, writes, btn, panel, body } = await adopted()
+    const before = await body.innerHTML()
+    await advance(minutes)
+    await btn('保存').click()
+    await panel.waitFor({ state: 'detached' })
+    const checks = calls.filter(c => c.api.endsWith('/verify'))
+    assert.equal(checks.length, minutes < 15 ? 1 : 2, '采用后 ' + minutes + ' 分钟的凭证校验次数')
+    assert.deepEqual(checks.at(-1).input, checks[0].input)
+    assert.equal(calls.filter(c => c.api.endsWith('/step')).length, 6)
+    assert.equal(writes.length, 1)
+    assert.equal(writes[0].content, before)
+    assert.equal(writes[0].ai_adoption.adoption_revision, (minutes < 15 ? 'proof-' : 'proof-2-') + 'body-title-description')
+    await page.close()
+  }
+  for (const [minutes, renewalStatus, feedback] of [
+    [16, 403, /账号已无权/], [16, 409, /依据已变化/], [31, 404, /任务已失效/], [120, 404, /任务已失效/],
+  ]) {
+    const { page, advance, calls, writes, btn, panel, body, button } = await adopted({ renewalStatus })
+    const before = await body.innerHTML()
+    await advance(minutes)
+    await btn('保存').click()
+    await panel.getByText(feedback).waitFor()
+    await page.locator('.el-message--error').getByText(/表单已保留/).waitFor()
+    assert.equal(writes.length, 0)
+    assert.equal(await body.innerHTML(), before)
+    assert.equal(calls.at(-1).api, 'ai-writing/tasks/T1/verify')
+    if (minutes === 31) {
+      await button('放弃核验证明').click()
+      await page.locator('.el-message-box').getByText('确定', { exact: true }).click()
+      await panel.getByText(/后续将按手工稿保存/).waitFor()
+      assert.equal(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))), false)
+      await btn('保存').click()
+      await panel.waitFor({ state: 'detached' })
+      assert.equal(writes.length, 1)
+      assert.equal(writes[0].content, before)
+      assert.equal(writes[0].ai_adoption, undefined)
+      assert.equal(writes[0].base_revision, story.base_revision)
+    }
+    await page.close()
+  }
+  console.log('凭证到期、无模型复验、任务失效、权限和版本冲突保留稿件通过')
+}
+
+async function adoptionGuards() {
+  const { page, advance, calls, btn, button, writes, panel, field } = await adopted({ scenario: 'seo-failure', slowRenewal: true })
+  const box = page.locator('.el-message-box')
+  await btn('取消').click()
+  await box.getByText(/尚未保存/).waitFor()
+  await box.getByText('取消', { exact: true }).click()
+  await box.waitFor({ state: 'hidden' })
+  await Promise.all([
+    page.waitForEvent('dialog').then(async dialog => {
+      await dialog.dismiss()
+      assert.equal(dialog.type(), 'beforeunload')
+    }),
+    page.evaluate(() => window.location.reload()),
+  ])
+  assert.equal(await field(0).inputValue(), '申请材料怎么准备')
+  await advance(16)
+  await Promise.all([page.waitForRequest(r => r.url().endsWith('/verify')), btn('保存').click()])
+  await button('停止后续步骤').click()
+  await sleep(700)
+  assert.equal(writes.length, 0)
+  assert.equal(calls.filter(c => c.api.endsWith('/cancel')).length, 0)
+  await btn('保存').click()
+  await panel.waitFor({ state: 'detached' })
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].ai_adoption.adoption_revision, 'proof-3-body')
+  assert.equal(calls.filter(c => c.api.endsWith('/step')).length, 6)
+  await page.close()
+  console.log('已采用稿关闭、刷新保护，取消核验和手动重试通过')
 }
 
 try {
@@ -440,6 +558,8 @@ try {
     await sleep(100)
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
+  await adoptionExpiry()
+  await adoptionGuards()
   await handoff()
   await creation()
   await optimize()

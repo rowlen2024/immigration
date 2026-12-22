@@ -67,6 +67,23 @@ async function checkLogin() {
   console.log('未登录跳转、登录响应和权限令牌通过')
 }
 
+function homeConfig() {
+  const image = '/favicon.ico'
+  const image_variants = { thumb: { url: image, width: 64, height: 64 } }
+  return {
+    hero_slides: [1, 2].map(id => ({ title: '轮播' + id, desc: '', project_slug: '', gradient: '', link: '', image, image_variants })),
+    advantage_items: [1, 2].map(id => ({ title: '优势' + id, icon: 'star', icon_type: 'lucide', description: '' })),
+    advantage_section: { section_title: '优势', section_subtitle: '服务', image, image_variants },
+    hero_trust: [1, 2].map(id => ({ number: String(id), label: '数据' + id })),
+    project_showcase: { section_title: '项目', section_subtitle: '项目介绍', featured_project_ids: [1, 501],
+      featured_projects: [{ name: '测试项目1' }, { name: '已下架项目501' }] },
+    case_showcase: { section_title: '案例', section_subtitle: '案例介绍', featured_case_ids: [5, 3],
+      featured_cases: [{ id: 5, name: '案例五' }, { id: 3, name: '案例三' }] },
+    testimonial_showcase: { section_title: '评价', section_subtitle: '评价介绍', featured_testimonial_ids: [7, 9],
+      featured_testimonials: [{ id: 7, nickname: '甲', project_name: '项目一' }, { id: 9, nickname: '乙', project_name: '' }] },
+  }
+}
+
 async function scenario(permissions, target = path) {
   const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
   page.setDefaultTimeout(10000)
@@ -75,7 +92,7 @@ async function scenario(permissions, target = path) {
   const calls = []
   const release = Promise.withResolvers()
   const user = { id: 1, username: '测试用户', role: 'viewer', status: 1 }
-  const news = { id: 8, title: '测试资讯', slug: 'news-8', page_type: 'news', status: 'published', tags: [] }
+  const news = { id: 8, title: '测试资讯', slug: 'news-8', page_type: 'news', status: 'published', tags: [], base_revision: 'initial' }
   const ordinary = { ...news, id: 9, title: '普通页面', slug: 'ordinary', page_type: 'default' }
   const newsProjects = Array.from({ length: 522 }, (_, i) => ({
     id: i + 1, name: '测试项目' + (i + 1), slug: 'p-' + (i + 1), status: i === 501 ? 0 : 1,
@@ -83,6 +100,7 @@ async function scenario(permissions, target = path) {
   const linkedProjects = new Set(newsProjects.slice(501).map(item => item.id))
   const projects = [project(1), { ...project(2), status: 0 }]
   let rejectBatch = true
+  let rejectAdvantages = true
   let failOnce = true
   await page.route('**/*', async route => {
     const req = route.request()
@@ -98,9 +116,17 @@ async function scenario(permissions, target = path) {
       return respond(items.slice((page - 1) * per_page, page * per_page), { page, per_page, total: items.length })
     }
     if (api === 'me/permissions') return respond({ permissions })
+    if (api === 'home-config' && req.method() === 'GET') return respond(homeConfig())
+    if (api === 'home-config' && req.method() === 'PUT') {
+      if (rejectAdvantages && req.postDataJSON().advantage_items) {
+        rejectAdvantages = false
+        return route.fulfill({ status: 500, json: { code: 500, message: '模拟优势保存失败' } })
+      }
+      return respond()
+    }
     if (api === 'roles' || api === 'permissions') return respond([])
     if (api === 'users') return paginate([user])
-    if (api === 'pages') return paginate([news, ordinary])
+    if (api === 'pages') return paginate(news.deleted_at ? [ordinary] : [news, ordinary])
     if (api === 'pages/8/projects' && req.method() === 'GET') {
       const linked = searchParams.get('linked') === 'true'
       const name = searchParams.get('name') || ''
@@ -114,10 +140,17 @@ async function scenario(permissions, target = path) {
       for (const id of req.postDataJSON().project_ids) linkedProjects.add(id)
       return respond()
     }
-    if (req.method() === 'PUT' && (api === 'users/1' || api === 'pages/8')) {
-      const row = api === 'users/1' ? user : news
-      row.status = req.postDataJSON().status
-      return respond(row)
+    if (api === 'users/1' && req.method() === 'PUT') {
+      user.status = req.postDataJSON().status
+      return respond(user)
+    }
+    if (api === 'pages/8/status' && req.method() === 'PUT') {
+      if (news.deleted_at) return route.fulfill({ status: 404, json: { code: 404 } })
+      const { status, base_revision } = req.postDataJSON()
+      if (base_revision !== news.base_revision) return route.fulfill({ status: 409, json: { code: 409 } })
+      news.status = status
+      news.base_revision = 'updated-' + status
+      return respond()
     }
     if (api === 'projects') return paginate(projects)
     if (api === 'projects/1/unpublish' && req.method() === 'PUT') {
@@ -157,7 +190,7 @@ async function scenario(permissions, target = path) {
   const tab = name => page.getByRole('tab', { name, exact: true })
   const button = name => page.getByRole('button', { name, exact: true })
   const visible = text => page.getByText(text, { exact: true }).first().waitFor()
-  return { page, calls, release, tab, button, visible }
+  return { page, calls, release, tab, button, visible, news }
 }
 
 async function checkActionIcon(action) {
@@ -172,20 +205,40 @@ async function checkStatusActions() {
     ['users', 1, [['禁用', 0], ['启用', 1]]],
     ['pages', 8, [['下架', 'draft'], ['发布', 'published']]],
   ]) {
-    const { page, button } = await scenario([`${resource}:read`, `${resource}:write`], '/admin/' + resource)
+    const { page, button, calls, news } = await scenario([`${resource}:read`, `${resource}:write`], '/admin/' + resource)
     const row = page.locator('.el-table__row').first()
+    const endpoint = `/${resource}/${id}` + (resource === 'pages' ? '/status' : '')
     for (const [label, status] of steps) {
       const action = row.getByRole('button', { name: label, exact: true })
       await checkActionIcon(action)
-      const saved = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(`/${resource}/${id}`))
+      const base_revision = news.base_revision
+      const saved = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(endpoint))
       await action.click()
-      assert.equal((await saved).postDataJSON().status, status)
+      const body = (await saved).postDataJSON()
+      if (resource === 'pages') assert.deepEqual(body, { status, base_revision })
+      else assert.equal(body.status, status)
     }
     await row.getByRole('button', { name: steps[0][0], exact: true }).waitFor()
-    if (resource === 'pages') assert.equal(await button('关联项目').count(), 0, '无项目读取权限时不显示关联入口')
+    if (resource === 'pages') {
+      assert.equal(await button('关联项目').count(), 0, '无项目读取权限时不显示关联入口')
+      news.base_revision = 'other-editor'
+      news.title = '另一窗口更新的标题'
+      await row.getByRole('button', { name: '下架', exact: true }).click()
+      await page.getByText(/未切换状态/).waitFor()
+      await row.getByText(news.title).waitFor()
+      assert.equal(news.status, 'published')
+      const changes = calls.filter(({ req }) => req.method() === 'PUT')
+      assert.equal(changes.length, 3)
+      assert.deepEqual(changes.at(-1).req.postDataJSON(), { status: 'draft', base_revision: 'updated-published' })
+      news.deleted_at = new Date().toISOString()
+      await row.getByRole('button', { name: '下架', exact: true }).click()
+      await page.getByText(/页面已不存在/).waitFor()
+      await row.getByText('普通页面').waitFor()
+      assert.equal(await page.getByText(news.title).count(), 0)
+    }
     await page.close()
   }
-  console.log('用户禁用与启用、页面下架与发布的图标和状态切换通过')
+  console.log('用户禁用与启用、页面下架与发布、版本冲突和已删除记录刷新通过')
 }
 
 async function checkNewsProjects() {
@@ -296,6 +349,85 @@ async function checkNoAccess() {
   assert.deepEqual(calls.map(call => call.api), ['me/permissions'])
   await page.close()
   console.log('无项目读取权限时不请求项目列表')
+}
+
+async function checkHomepage() {
+  const target = '/admin/homepage'
+  const denied = await scenario(['settings:read', 'settings:write', 'homepage:write'], target)
+  await denied.visible('无权查看首页配置')
+  assert.equal(await denied.page.locator('a[href="/admin/homepage"]').count(), 0)
+  assert.deepEqual(denied.calls.map(c => c.api), ['me/permissions'])
+  await denied.page.close()
+
+  const read = await scenario(['homepage:read'], target)
+  await read.visible('轮播1')
+  await read.page.locator('a[href="/admin/homepage"]').waitFor()
+  await read.tab('项目展示区').click()
+  await read.visible('已下架项目501')
+  const tabs = read.page.locator('.homepage-tabs')
+  assert.equal(await tabs.getByRole('tab').count(), 6)
+  assert.equal(await tabs.locator('.config-item-actions, .card-footer, .config-list-actions, input:enabled').count(), 0)
+  assert.deepEqual(read.calls.map(c => c.api), ['me/permissions', 'home-config'])
+  await read.page.close()
+
+  const { page, tab, calls } = await scenario(['homepage:read', 'homepage:write', 'projects:read'], target)
+  const config = homeConfig()
+  const active = page.locator('.homepage-tabs .el-tab-pane:visible')
+  const action = name => active.getByRole('button', { name, exact: true })
+  const submit = async (label, expected, status = 200) => {
+    const saved = page.waitForResponse(r => r.url().endsWith('/admin/home-config') && r.request().method() === 'PUT')
+    await action(label).click()
+    const response = await saved
+    assert.equal(response.status(), status)
+    assert.deepEqual(response.request().postDataJSON(), expected)
+  }
+  await tab('轮播管理').waitFor()
+  assert.equal(await page.locator('a[href="/admin/settings"], a[href="/admin/ai-policies"]').count(), 0)
+  await page.route('**/admin/home-config', route => route.fulfill({ status: 500, json: { code: 500 } }))
+  await page.reload()
+  await page.getByRole('button', { name: '重新加载首页配置' }).waitFor()
+  assert.equal(await page.locator('.homepage-tabs').count(), 0)
+  await page.unroute('**/admin/home-config')
+  await page.getByRole('button', { name: '重新加载首页配置' }).click()
+  for (const [label, key, save] of [
+    ['轮播管理', 'hero_slides', '保存轮播'], ['优势管理', 'advantage_items', '保存优势设置'], ['信任数据', 'hero_trust', '保存'],
+  ]) {
+    await tab(label).click()
+    await action('下移').first().click()
+    const items = config[key].map(({ image_variants, ...item }) => item).reverse()
+    const body = { [key]: items }
+    if (key === 'advantage_items') {
+      await active.getByLabel('区域标题').fill('新优势')
+      body.advantage_section = { section_title: '新优势', section_subtitle: '服务', image: config.advantage_section.image }
+      await submit(save, body, 500)
+      await page.getByText('模拟优势保存失败').waitFor()
+    }
+    await submit(save, body)
+    for (const _ of items) await action('删除').first().click()
+    await submit(save, { ...body, [key]: [] })
+  }
+  for (const [label, kind] of [['项目展示区', 'project'], ['案例展示区', 'case'], ['评价展示区', 'testimonial']]) {
+    await tab(label).click()
+    const key = kind + '_showcase'
+    const ids = 'featured_' + kind + '_ids'
+    const { section_title, section_subtitle } = config[key]
+    if (kind === 'project') {
+      await active.locator('.el-select__wrapper').click()
+      await page.getByRole('option', { name: '测试项目1', exact: true }).click()
+      assert.equal(await active.locator('.config-item').count(), 2)
+    }
+    await action('上移').last().click()
+    const payload = values => ({ [key]: { section_title, section_subtitle, [ids]: values } })
+    await submit('保存', payload([...config[key][ids]].reverse()))
+    for (const _ of config[key][ids]) await action('移除').first().click()
+    await submit('保存', payload([]))
+  }
+  const writes = calls.filter(c => c.req.method() === 'PUT')
+  assert.equal(writes.length, 13)
+  assert.ok(writes.every(c => c.api === 'home-config'))
+  assert.deepEqual(new Set(writes.flatMap(c => Object.keys(c.req.postDataJSON()))), new Set(Object.keys(config)))
+  await page.close()
+  console.log('首页读取权限、只读展示、六入口七键保存、排序与清空、项目去重和优势双键失败重试通过')
 }
 
 async function checkUnpublish() {
@@ -414,6 +546,7 @@ try {
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await checkLogin()
+  await checkHomepage()
   await checkStatusActions()
   await checkNewsProjects()
   await checkUnpublish()

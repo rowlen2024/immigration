@@ -20,6 +20,7 @@ import (
 
 // handlerMockPageRepo implements repository.PageRepository.
 type handlerMockPageRepo struct {
+	findAllFn           func(repository.PageFilter) ([]model.Page, int64, error)
 	findByIDFn          func(id uint64) (*model.Page, error)
 	findBySlug          func(slug string) (*model.Page, error)
 	createFn            func(page *model.Page) error
@@ -40,6 +41,9 @@ func (m *handlerMockPageRepo) FindBySlug(slug string) (*model.Page, error) {
 	return m.findBySlug(slug)
 }
 func (m *handlerMockPageRepo) FindAll(filter repository.PageFilter) ([]model.Page, int64, error) {
+	if m.findAllFn != nil {
+		return m.findAllFn(filter)
+	}
 	return nil, 0, nil
 }
 func (m *handlerMockPageRepo) FindOptions(filter repository.PageFilter) ([]repository.PageOptionRow, int64, error) {
@@ -69,11 +73,34 @@ func (m *handlerMockPageRepo) Create(page *model.Page) error {
 	}
 	return nil
 }
-func (m *handlerMockPageRepo) Update(page *model.Page) error {
+func (m *handlerMockPageRepo) save(page *model.Page) error {
 	if m.updateFn != nil {
 		return m.updateFn(page)
 	}
 	return nil
+}
+func (m *handlerMockPageRepo) Edit(id uint64, change repository.PageChange) (*model.Page, error) {
+	page, err := m.FindByID(id)
+	if err != nil {
+		return nil, err
+	}
+	next := *page
+	if err := change(&next, m, nil); err != nil {
+		return nil, err
+	}
+	return &next, m.save(&next)
+}
+func (m *handlerMockPageRepo) UpdateStatus(id uint64, status string, check func(model.Page) error) error {
+	page, err := m.FindByID(id)
+	if err != nil {
+		return err
+	}
+	if err := check(*page); err != nil || status == page.Status {
+		return err
+	}
+	next := *page
+	next.Status = status
+	return m.save(&next)
 }
 func (m *handlerMockPageRepo) Delete(id uint64) error                           { return nil }
 func (m *handlerMockPageRepo) Search(keyword string) ([]model.Page, error)      { return nil, nil }
@@ -121,7 +148,7 @@ func TestPageHandler_GetPage_Success(t *testing.T) {
 func TestPageHandler_GetPage_NotFound(t *testing.T) {
 	mockRepo := &handlerMockPageRepo{
 		findBySlug: func(slug string) (*model.Page, error) {
-			return nil, errors.New("record not found")
+			return nil, gorm.ErrRecordNotFound
 		},
 	}
 
@@ -317,11 +344,15 @@ func TestPageHandler_CreatePage_IgnoresServerManagedFields(t *testing.T) {
 
 func TestPageHandler_UpdatePage_BindsPinned(t *testing.T) {
 	var updatedPinned bool
+	original := model.Page{ID: 5, Title: "Old", Slug: "old"}
 	mockRepo := &handlerMockPageRepo{
-		findByIDFn: func(id uint64) (*model.Page, error) {
-			return &model.Page{ID: id, Title: "Old", Slug: "old"}, nil
+		findAllFn: func(repository.PageFilter) ([]model.Page, int64, error) {
+			return []model.Page{original}, 1, nil
 		},
-		findBySlug: func(string) (*model.Page, error) { return nil, errors.New("not found") },
+		findByIDFn: func(id uint64) (*model.Page, error) {
+			return &original, nil
+		},
+		findBySlug: func(string) (*model.Page, error) { return nil, gorm.ErrRecordNotFound },
 		updateFn: func(page *model.Page) error {
 			updatedPinned = page.IsPinned
 			return nil
@@ -333,10 +364,15 @@ func TestPageHandler_UpdatePage_BindsPinned(t *testing.T) {
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
+	items, _, err := pageSvc.List(dto.PageListRequest{})
+	if err != nil || len(items) != 1 {
+		t.Fatal(items, err)
+	}
 	c.Request = makePostRequest("/api/v1/admin/pages/5", dto.UpdatePageRequest{
-		Title:    "Updated Page",
-		Slug:     "updated-page",
-		IsPinned: true,
+		BaseRevision: items[0].BaseRevision,
+		Title:        "Updated Page",
+		Slug:         "updated-page",
+		IsPinned:     true,
 	})
 	c.Params = gin.Params{{Key: "id", Value: "5"}}
 
@@ -350,5 +386,97 @@ func TestPageHandler_UpdatePage_BindsPinned(t *testing.T) {
 	}
 	if !strings.Contains(w.Body.String(), `"is_pinned":true`) {
 		t.Errorf("expected response to include is_pinned, body: %s", w.Body.String())
+	}
+}
+
+func TestStage1NoRevision(t *testing.T) {
+	row := model.Page{ID: 5, Title: "new", Slug: "title", Content: "<p>new</p>", Status: "published"}
+	m := &handlerMockPageRepo{
+		findByIDFn: func(id uint64) (*model.Page, error) { copy := row; return &copy, nil },
+		updateFn:   func(p *model.Page) error { row = *p; return nil },
+	}
+	h := &Handler{svc: &service.Service{Page: service.NewPageService(m, nil)}}
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Request = makePostRequest("/api/v1/admin/pages/5", map[string]any{"title": "old", "slug": "title", "content": "<p>old</p>", "status": "draft"})
+	c.Request.Method = "PUT"
+	c.Params = gin.Params{{Key: "id", Value: "5"}}
+	h.UpdatePage(c)
+	if w.Code != 400 || row.Title != "new" || row.Content != "<p>new</p>" || row.Status != "published" {
+		t.Fatalf("status %d, title %s, body %s", w.Code, row.Title, row.Content)
+	}
+}
+
+func TestPageEditAndStatusContract(t *testing.T) {
+	row := model.Page{ID: 5, Slug: "news", Title: "新稿", Content: "<p>正文</p>", Status: "published"}
+	writes := 0
+	repo := &handlerMockPageRepo{
+		findAllFn: func(repository.PageFilter) ([]model.Page, int64, error) {
+			return []model.Page{row}, 1, nil
+		},
+		findByIDFn: func(id uint64) (*model.Page, error) {
+			if id != row.ID {
+				return nil, gorm.ErrRecordNotFound
+			}
+			return &row, nil
+		},
+		updateFn: func(p *model.Page) error { row = *p; writes++; return nil },
+	}
+	h := &Handler{svc: &service.Service{Page: service.NewPageService(repo, nil)}}
+	r := gin.New()
+	r.GET("/pages", h.ListPages)
+	r.GET("/admin/pages", h.AdminListPages)
+	r.PUT("/admin/pages/:id", h.UpdatePage)
+	r.PUT("/admin/pages/:id/status", h.UpdatePageStatus)
+	request := func(method, path, body string, want int) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(body)))
+		if w.Code != want {
+			t.Fatalf("%s %s: got %d, want %d, response %s", method, path, w.Code, want, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	if strings.Contains(string(request("GET", "/pages", "", 200)), "base_revision") {
+		t.Fatal("公开列表不应包含底稿版本")
+	}
+	var base string
+	for _, suffix := range []string{"", "?page=1&per_page=20"} {
+		var result struct {
+			Data       []dto.AdminPage `json:"data"`
+			Pagination *dto.Pagination `json:"pagination"`
+		}
+		if err := json.Unmarshal(request("GET", "/admin/pages"+suffix, "", 200), &result); err != nil || len(result.Data) != 1 ||
+			result.Data[0].ID != 5 || result.Data[0].BaseRevision == "" || (suffix != "") != (result.Pagination != nil) {
+			t.Fatal(result, err)
+		}
+		if base != "" && base != result.Data[0].BaseRevision {
+			t.Fatal("全量和分页列表返回版本不同")
+		}
+		base = result.Data[0].BaseRevision
+	}
+	const path = "/admin/pages/5/status"
+	status := `{"status":"draft","base_revision":"` + base + `"}`
+	for _, bad := range []string{
+		`{}`, `{"status":"draft"}`, `{"base_revision":"r"}`, `{"status":"draft","base_revision":" "}`,
+		`{"status":null,"base_revision":"r"}`, `{"status":"draft","base_revision":null}`,
+		`{"status":"hidden","base_revision":"r"}`, `{"status":2,"base_revision":"r"}`,
+		`{"Status":"draft","base_revision":"r"}`, `{"status":"draft","status":"published","base_revision":"r"}`,
+		strings.TrimSuffix(status, "}") + `,"content":"覆盖正文"}`, status + `{}`,
+	} {
+		request("PUT", path, bad, 400)
+	}
+	request("PUT", "/admin/pages/6/status", status, 404)
+	request("PUT", "/admin/pages/6", status, 404)
+	request("PUT", "/admin/pages/5", `{"base_revision":"stale","title":"旧稿"}`, 409)
+	request("PUT", path, `{"status":"published","base_revision":"stale"}`, 409)
+	request("PUT", path, strings.Replace(status, "draft", "published", 1), 200)
+	if writes != 0 {
+		t.Fatal("无效请求或同状态重试修改了数据库")
+	}
+	request("PUT", path, status, 200)
+	request("PUT", path, status, 409)
+	if writes != 1 || row.Status != "draft" || row.Title != "新稿" || row.Content != "<p>正文</p>" {
+		t.Fatal(writes, row)
 	}
 }

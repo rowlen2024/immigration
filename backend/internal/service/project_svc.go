@@ -11,6 +11,8 @@ import (
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 // ProjectService handles business logic for immigration projects.
@@ -94,7 +96,7 @@ func (s *ProjectService) GetBySlug(slug string) (*dto.ProjectPublicDetail, error
 		return nil, fmt.Errorf("failed to get project by slug: %w", err)
 	}
 	if !projectVisible(project) {
-		return nil, errors.New("project not found")
+		return nil, gorm.ErrRecordNotFound
 	}
 	compareConfig, err := s.publicCompareConfig(project.CompareConfig)
 	if err != nil {

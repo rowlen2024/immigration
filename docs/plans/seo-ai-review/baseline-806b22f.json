@@ -1,0 +1,411 @@
+{
+  "schema": 1,
+  "commit": "806b22f103e4063f52b1036ca9141741d2426040",
+  "started": "2026-12-21T23:51:08+08:00",
+  "scope": "offline",
+  "environment": {
+    "os": "Windows",
+    "go": "go version go1.25.9 windows/amd64",
+    "node": "v24.15.0",
+    "python": "3.14.0"
+  },
+  "counting": "Top-level tests per package or script. Nested Go subtests excluded.",
+  "runs": [
+    {
+      "cwd": "backend",
+      "argv": [
+        "go",
+        "test",
+        "-mod=readonly",
+        "-count=1",
+        "-json",
+        "./internal/service",
+        "-run",
+        "^Test(Writing|PreserveOriginal|PolicySettingsValidation$|Official(Decision|Observation|Minute)|AIQuotasAndTickets$|AIConnection(BoundToTarget|Timeout)$|AIRouteSettings$)",
+        "-skip",
+        "MySQL"
+      ],
+      "exit": 0,
+      "tests": {
+        "service": {
+          "passed": [
+            "TestAIQuotasAndTickets",
+            "TestAIConnectionTimeout",
+            "TestAIConnectionBoundToTarget",
+            "TestAIRouteSettings",
+            "TestWritingSkillSeeds",
+            "TestWritingSkillChecks",
+            "TestWritingSkillRuleValidation",
+            "TestWritingSkillTrialInputs",
+            "TestWritingSkillReleaseReceipts",
+            "TestWritingSkillTrialChecks",
+            "TestWritingSkillModelSamples",
+            "TestOfficialDecisionLifecycle",
+            "TestOfficialDecisionRejectsUnsafeChanges",
+            "TestOfficialObservationAndParameters",
+            "TestOfficialMinuteLimit",
+            "TestOfficialDecisionReplacement",
+            "TestPolicySettingsValidation",
+            "TestWritingPolicyMatch",
+            "TestWritingPolicySupersession",
+            "TestWritingPolicyImpact",
+            "TestWritingThirtyOfflineDrafts",
+            "TestWritingRevisionCannotEraseCoreQuestion",
+            "TestWritingReadOnlyAndCalculation",
+            "TestWritingSanitizedPageBinding",
+            "TestWritingOriginalFieldRedaction",
+            "TestWritingCoverageFullText",
+            "TestWritingCoverageSeedCounterexamples",
+            "TestWritingCoverageNoEvidence",
+            "TestWritingCoverageFullConclusions",
+            "TestWritingCoverageBoundEvidence",
+            "TestWritingFlowShortDraft",
+            "TestWritingFlowLongDraft",
+            "TestWritingFlowQuotaAndCancellation",
+            "TestWritingFlowRetrySEO",
+            "TestWritingFlowBudgetBounds",
+            "TestWritingHintUsesCurrentVerifiedCatalogueOnly",
+            "TestWritingHintTimeAndPrivateCost",
+            "TestWritingPositionScope",
+            "TestWritingPositionEventAndTable",
+            "TestPreserveOriginalReview",
+            "TestPreserveOriginalEdits",
+            "TestPreserveOriginalSections",
+            "TestPreserveOriginalProof",
+            "TestPreserveOriginalMovedAnswer",
+            "TestWritingCatalogueReplay",
+            "TestWritingQuestionReplay",
+            "TestWritingRankScopes",
+            "TestWritingRankScopeBoundaries",
+            "TestWritingScopeNameAndReader",
+            "TestWritingScopeLocality",
+            "TestWritingScopeCatalogueLimit",
+            "TestWritingScopeHints",
+            "TestWritingScopeHintBoundaries",
+            "TestWritingScopeHintLimit",
+            "TestWritingRequiredAnswers",
+            "TestWritingClaimResolutionRequiresMatchingEvidence",
+            "TestWritingQuestionAndReviewContext",
+            "TestWritingServerExplainsReviewOverride",
+            "TestWritingEvidenceReasonIdentifiesGap",
+            "TestWritingCompactReviewBinding",
+            "TestWritingIssueObjectsRemainBlocking",
+            "TestWritingCompactReviewRiskAndBatches",
+            "TestWritingGeneratedLabelAndContext",
+            "TestWritingReviewToSEO",
+            "TestWritingRiskBoundary",
+            "TestWritingCatalogueAlternatives",
+            "TestWritingDateAndReferenceIsolation",
+            "TestWritingSearchPerQuestion",
+            "TestWritingVersionAppliesAtEachQuestion",
+            "TestWritingEventAndIdentityAmbiguity",
+            "TestWritingReviewAllSources",
+            "TestWritingMissingSeparateFee",
+            "TestWritingLongComparisonOverflow",
+            "TestWritingQuestionPremiseAndOrder",
+            "TestWritingLocalEmbedding"
+          ],
+          "skipped": []
+        }
+      },
+      "notes": [
+        "writing_replay_test.go:52: create 标题候选 113/113，首位 113",
+        "writing_replay_test.go:52: optimize 标题候选 113/113，首位 113",
+        "writing_replay_test.go:155: create 另拟问题 20，候选 20，首位 20，模拟选材通过 20，原句位置绑定 20，误引 0，审核及引用复验通过 20",
+        "writing_replay_test.go:155: optimize 另拟问题 20，候选 20，首位 20，模拟选材通过 20，原句位置绑定 20，误引 0，审核及引用复验通过 20"
+      ]
+    },
+    {
+      "cwd": "backend",
+      "argv": [
+        "go",
+        "test",
+        "-mod=readonly",
+        "-count=1",
+        "-json",
+        "./internal/router",
+        "-run",
+        "^TestPolicySourcePermissions$"
+      ],
+      "exit": 0,
+      "tests": {
+        "router": {
+          "passed": [
+            "TestPolicySourcePermissions"
+          ],
+          "skipped": []
+        }
+      },
+      "notes": []
+    },
+    {
+      "cwd": "backend",
+      "argv": [
+        "go",
+        "test",
+        "-mod=readonly",
+        "-count=1",
+        "-json",
+        "./internal/aigateway",
+        "./internal/seo",
+        "./internal/policy",
+        "./internal/policyfetch"
+      ],
+      "exit": 0,
+      "tests": {
+        "aigateway": {
+          "passed": [
+            "TestGatewayAddress",
+            "TestHTTPGateway",
+            "TestCompletionTimeout",
+            "TestCompletionSlowResponse",
+            "TestCompletionContract",
+            "TestVault",
+            "TestTargetPolicy",
+            "TestUnavailablePresets",
+            "TestPrivatePreset",
+            "TestProxyConfig",
+            "TestOpenAIProxyConnect",
+            "TestOpenAICompletion"
+          ],
+          "skipped": []
+        },
+        "seo": {
+          "passed": [
+            "TestSEOAcceptance",
+            "TestReviewSentenceBoundaries",
+            "TestReviewPolicyScopeAndRefs",
+            "TestReviewDoesNotPromoteBadParaphrases",
+            "TestPolicyChecksKeepConditionsAndDate",
+            "TestReviewedSentenceDoesNotCoverRepeatedClaim",
+            "TestBodyValidationAndArithmetic",
+            "TestBodyRestrictsUnsafeEdits",
+            "TestVerifiedCorrectionAndRebuild",
+            "TestCategoryProjectBasis",
+            "TestClauseBodyBatch",
+            "TestClauseBodyControls",
+            "TestClauseBodyOrigin",
+            "TestClauseBodyScoped",
+            "TestClauseBodyLimit",
+            "TestClauseBodyIdenticalCells",
+            "TestClauseBodyReviewedContext",
+            "TestClauseBodyUnsupportedActor",
+            "TestClauseSEOActorBindings",
+            "TestClauseSEOPrimaryAndCrossSubject",
+            "TestFactGroupingAndReceipts",
+            "TestFactRecheckAvoidsRepeatingExistingConclusion",
+            "TestFactVerdictDoesNotOverruleGuards",
+            "TestFactRiskOutsideMatchedEvidence",
+            "TestFactSEOClaimsArePositionBound",
+            "TestV14SEOContiguousPolicy",
+            "TestV14SEOChecklistAndClaims",
+            "TestV14SEOProgramCode",
+            "TestOriginalFactDimensions",
+            "TestFigurePairBoundaries",
+            "TestGuidedBodyContextKinds",
+            "TestGuidedPreparatoryActions",
+            "TestGuidedBodyContextDoesNotAuthorizeClaims",
+            "TestGuidedBodyCoverageCaps",
+            "TestGuidedBodyEditsRespectContext",
+            "TestGuidedBodyGroupingAndOmissions",
+            "TestGuidedBodyCellAnchorAndProtocol",
+            "TestGuidedSEOChecklistAndPartialApply",
+            "TestGuidedSEOOneIndependentAlternative",
+            "TestGuidedSEORefuseInvalidFallback",
+            "TestGuidedSEOStrictShape",
+            "TestGuidedSEOClaimNeedsItsOwnBoundQuote",
+            "TestGuidedSEONeutralChecklistVersusObligation",
+            "TestGuidedSEONoEventSwapViaGuide",
+            "TestInputJSONBoundaries",
+            "TestValidate",
+            "TestSensitive",
+            "TestPromptSeparation",
+            "TestParseRejectsInvalidModelData",
+            "TestExcerptBasisUsesOnlyCurrentInput",
+            "TestParseReferenceAndFallback",
+            "TestApplyClassRestriction",
+            "TestNewsDatesAndEvents",
+            "TestFeesAndCategory",
+            "TestCategoryDifferences",
+            "TestClassEnumerationAndColumnLabels",
+            "TestNumericBasisKeepsVerifiedSegment",
+            "TestAgeEvidencePoint",
+            "TestPolicyClaimsRequireCompleteSharedEvidence"
+          ],
+          "skipped": []
+        },
+        "policy": {
+          "passed": [
+            "TestClauseOffsets",
+            "TestModeSelection"
+          ],
+          "skipped": []
+        },
+        "policyfetch": {
+          "passed": [
+            "TestRejectShell",
+            "TestDirectoryOverflow",
+            "TestPDFValidation"
+          ],
+          "skipped": [
+            "TestPDFToText"
+          ]
+        }
+      },
+      "notes": [
+        "document_test.go:69: 本机没有 pdftotext，请在安装 Poppler 的环境复测"
+      ]
+    },
+    {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "scripts/test-seo-audit.mjs"
+      ],
+      "exit": 0,
+      "tests": {
+        "test-seo-audit.mjs": {
+          "passed": [
+            "按权限读取，首页、文章、项目、类目均按官网展示；原始编辑稿单条重取",
+            "跨页归一、保留数字和地名、近似标题与描述冲突、按原页重取",
+            "区分空类目、未核实、默认回退、真实缺失和重定向",
+            "拒绝过期、重复、越权、下架、分页不完整和取消结果",
+            "扫描期间总量变更、跨页重复、失败或取消时不返回部分诊断"
+          ],
+          "skipped": []
+        }
+      }
+    },
+    {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "scripts/test-seo-search-data.mjs"
+      ],
+      "exit": 0,
+      "tests": {
+        "test-seo-search-data.mjs": {
+          "passed": [
+            "中英文表头、BOM、换行、引号及精确站点",
+            "相似主机、跨站、歧义路径不关联，不在错误中打印敏感参数",
+            "整个文件拒绝非法编码、超限、空记录、异常列和损坏的 CSV",
+            "日期、平台、整数、合计上限和点击量严格校验",
+            "重复记录和页面、查询词混合维度不能累加",
+            "先按平台、日期、页面和词筛选，再按曝光合计及加权点击率筛选",
+            "未匹配路径、重名、空类目、未知收录状态、首页和项目仅供查看，切换可见性即重新关联"
+          ],
+          "skipped": []
+        }
+      }
+    },
+    {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "scripts/test-seo-writing-opportunities.mjs"
+      ],
+      "exit": 0,
+      "tests": {
+        "test-seo-writing-opportunities.mjs": {
+          "passed": [
+            "排除采用当日，日期跨月闰年正确，咨询输入只收日期和数量",
+            "选题按词过滤并去重，保留一个落地页的精确行号，不跨站或跨平台合计",
+            "闰日、零曝光、点击加权、同词精确范围和缺失日期",
+            "只根据授权且同范围的每日咨询量计算变化，部分日期不推算"
+          ],
+          "skipped": []
+        }
+      }
+    },
+    {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "scripts/test-seo-writing-document.mjs"
+      ],
+      "exit": 0,
+      "tests": {
+        "test-seo-writing-document.mjs": {
+          "passed": [
+            "整稿按块修改并合并相邻段落，保持富文本与嵌入结构，单次撤销完整恢复",
+            "重复、重叠、乱序、越过只读节点、不完整覆盖和非法输出均不写入",
+            "按完整句和章节分批，重复上下文不计入审校覆盖，整批回写使用全局位置",
+            "超长单句、隐藏文字、联系方式与不兼容的旧结构不可作为完整稿",
+            "生成期间手改拒绝应用，采用后手改拒绝撤销",
+            "跨批表格保留同一表头，合并单元格标记未覆盖，FAQ 小节整体只读"
+          ],
+          "skipped": []
+        }
+      }
+    },
+    {
+      "cwd": ".",
+      "argv": [
+        "node",
+        "--test",
+        "--test-reporter=tap",
+        "scripts/test-baidu-push.mjs"
+      ],
+      "exit": 0,
+      "tests": {
+        "test-baidu-push.mjs": {
+          "passed": [
+            "预演无需令牌，不提交也不写状态。限额在规范化、去重和排除成功版本后计算",
+            "单条与全站共用状态，拒绝站外地址、已撤下页面和不一致的站点地图",
+            "状态文件不能跨接口复用，损坏或被锁定时不允许重推",
+            "跨日不套用旧配额，等价时间和临时丢失的日期不算内容变更",
+            "按回执缩小下一批，配额耗尽后当天重跑也不提交",
+            "部分拒绝只记录可确认的成功项，下一次仅补交被拒地址",
+            "临时失败重试同一批，认证失败立即停止，已完成批次不重推",
+            "业务报错或缺少拒绝明细时不推断成功版本",
+            "没有逐条回执也遵守剩余配额，无法确认的地址保留待提交",
+            "缺少凭据、非法参数、无效日期或空站点地图均中止",
+            "仅显式指定百度官方 HTTP 接口时使用明文，HTTPS 证书错误不降级"
+          ],
+          "skipped": []
+        }
+      }
+    },
+    {
+      "cwd": ".",
+      "argv": [
+        "python",
+        "-B",
+        "scripts/test-check-seo.py",
+        "-v"
+      ],
+      "exit": 0,
+      "tests": {
+        "test-check-seo.py": {
+          "passed": [
+            "test_default_uses_one_per_group_and_all_covers_every_entry",
+            "test_duplicates_and_unpublished_entry",
+            "test_independent_endpoints_page_status_and_headers",
+            "test_invalid_entries_do_not_hide_other_types",
+            "test_only_healthy_snapshot_advances_baseline",
+            "test_only_xml_may_lose_fractional_seconds",
+            "test_partial_category_fallback_cannot_hide_an_api_failure",
+            "test_reject_bad_xml_or_noncanonical_urls",
+            "test_shared_json_xml_omission_and_stale_date",
+            "test_threshold_and_cross_site_protection"
+          ],
+          "skipped": []
+        }
+      }
+    }
+  ],
+  "finished": "2026-12-21T23:51:59+08:00",
+  "totals": {
+    "passed": 195,
+    "skipped": 1,
+    "failed": 0
+  }
+}

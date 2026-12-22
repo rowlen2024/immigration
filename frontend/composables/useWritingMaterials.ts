@@ -17,6 +17,7 @@ export interface WritingProps {
   pageId?: number;
   pageType?: string;
   updatedAt?: string;
+  originalRevision?: string;
   slug: string;
   bodyEditor?: () => Editor | undefined;
   sourceMode?: boolean;
@@ -72,11 +73,12 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
       const data = await read(signal => api<{ base_revision: string; updated_at: string }>('/admin/ai-writing/pages/' + props.pageId + '/revision', {
         cache: 'no-store', retry: 0, signal,
       }));
-      if (!data.base_revision || !props.updatedAt || props.updatedAt !== data.updated_at) {
+      if (!props.originalRevision || props.originalRevision !== data.base_revision
+        || !props.updatedAt || props.updatedAt !== data.updated_at) {
         baseError.value = '列表记录与服务器版本不一致，请关闭编辑器并刷新列表。';
         return;
       }
-      baseRevision.value = data.base_revision;
+      baseRevision.value = props.originalRevision;
     } catch {
       baseError.value = '未能核实编辑前的页面版本，请稍后重试。';
     } finally {

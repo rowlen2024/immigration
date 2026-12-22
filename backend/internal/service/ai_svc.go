@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"mygo-immigration/backend/internal/aigateway"
+	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
@@ -30,7 +31,12 @@ type AIService struct {
 }
 
 func NewAIService(repo *repository.AIRepo) *AIService {
-	return &AIService{repo: repo, vault: aigateway.Vault{Directory: "ai-secrets"}, gateway: aigateway.Client{},
+	return newAIService(repo, config.Load())
+}
+
+func newAIService(repo *repository.AIRepo, cfg *config.Config) *AIService {
+	return &AIService{repo: repo, vault: aigateway.Vault{Directory: "ai-secrets"},
+		gateway: aigateway.NewClient(cfg.OpenAIProxyURL, cfg.Sub2APIInternalBaseURL),
 		tickets: make(map[string]aiTicket)}
 }
 

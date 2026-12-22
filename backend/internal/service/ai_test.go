@@ -137,6 +137,37 @@ func TestAIRouteSettings(t *testing.T) {
 	aiRequireCode(t, err, 422)
 }
 
+func TestPolicyMonitorRouteSettings(t *testing.T) {
+	const internal = "http://10.0.0.1:18080/v1"
+	t.Setenv("AI_OPENAI_PROXY_URL", "http://proxy.example:7890")
+	t.Setenv("AI_SUB2API_INTERNAL_BASE_URL", internal+"/")
+	policies := &repository.PolicyRepo{}
+	web := New(&repository.Repository{Policies: policies}, config.Load()).AI
+	// 独立运行监测的兼容入口也必须遵循同一套服务端预设。
+	monitor := NewAIService(policies.AutomationAI())
+	for _, tc := range []struct {
+		provider, base string
+		proxy          bool
+	}{
+		{"openai", aigateway.OpenAIBase, false},
+		{"openai", aigateway.OpenAIBase, true},
+		{"sub2api", "https://gateway.example/v1", false},
+		{"sub2api", internal, false},
+	} {
+		for name, ai := range map[string]*AIService{"web": web, "monitor": monitor} {
+			base, err := ai.gateway.NormalizeTarget(tc.provider, tc.base, tc.proxy)
+			if err != nil || base != tc.base {
+				t.Errorf("%s: %s proxy=%v target rejected: %v", name, tc.provider, tc.proxy, err)
+			}
+		}
+	}
+	// 显式传入的服务配置优先，撤销后不得从进程环境重新取得授权。
+	disabled := New(&repository.Repository{}, &config.Config{}).AI
+	if disabled.gateway.ProxyAvailable() || disabled.gateway.InternalBaseURL() != "" {
+		t.Fatal("已撤销的服务端预设仍然生效")
+	}
+}
+
 func TestAITrialGuards(t *testing.T) {
 	st := skillState{
 		row: model.AISkill{SkillKey: "writing-revise", ActiveVersion: 2, BaseVersion: 2, DraftRevision: 3,

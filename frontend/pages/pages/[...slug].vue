@@ -2,16 +2,6 @@
   <div class="cms-page">
     <div class="container">
       <div v-if="pending" class="page-skeleton-wrapper"><LazyPageSkeleton variant="content" /></div>
-      <div v-else-if="error" class="error-state">
-        <template v-if="error === 'NOT_FOUND'">
-          <h1 class="not-found-title">404</h1>
-          <p class="not-found-desc">页面未找到</p>
-          <NuxtLink to="/" class="btn-primary">返回首页</NuxtLink>
-        </template>
-        <template v-else>
-          <p>{{ error }}</p>
-        </template>
-      </div>
       <template v-else-if="page">
         <!-- default layout -->
         <template v-if="template === 'default'">
@@ -179,7 +169,7 @@ interface RelatedPagesEnvelope {
   data: RelatedPage[];
 }
 
-const { data, pending, error: fetchError, refresh } = await useFetch(
+const { data, pending, error, status } = await useFetch(
   () => `/api/v1/pages/${slug.value}`,
   {
     key: pageDataKey,
@@ -190,13 +180,7 @@ const { data, pending, error: fetchError, refresh } = await useFetch(
   }
 );
 
-if (fetchError.value?.statusCode === 404) {
-  throw createError({
-    statusCode: 404,
-    statusMessage: '页面不存在',
-    fatal: true,
-  });
-}
+usePublicDetailError(status, error, () => typeof data.value?.title === 'string');
 
 const page = computed(() => data.value || null);
 
@@ -297,14 +281,6 @@ function formatArticleDate(value?: string) {
 }
 
 const formattedDate = computed(() => page.value?.created_at ? formatArticleDate(page.value.created_at) : '');
-
-const error = computed(() => {
-  if (!fetchError.value) return null;
-
-  const err = fetchError.value as { statusCode?: number };
-  if (err.statusCode === 404) return 'NOT_FOUND';
-  return '页面加载失败，请稍后重试';
-});
 
 const pageDescription = computed(() => {
   const meta = page.value?.meta_description?.trim()
@@ -626,32 +602,6 @@ useHead(() => {
   margin: 20px 0;
   background-color: var(--bg-light);
   border-radius: 0 var(--radius-md) var(--radius-md) 0;
-}
-
-.loading-state {
-  text-align: center;
-  padding: 80px 20px;
-  color: var(--text-light);
-  font-size: 16px;
-}
-
-.error-state {
-  text-align: center;
-  padding: 80px 20px;
-}
-
-.not-found-title {
-  font-size: 120px;
-  font-weight: 800;
-  color: var(--accent);
-  line-height: 1;
-  margin-bottom: 8px;
-}
-
-.not-found-desc {
-  font-size: 20px;
-  color: var(--text-secondary);
-  margin-bottom: 32px;
 }
 
 @media (max-width: 890px) {

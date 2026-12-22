@@ -8,17 +8,19 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+
+	"gorm.io/gorm"
 )
 
 // PageService handles business logic for content pages.
 type PageService struct {
-	repo        repository.PageRepository
+	repo        repository.PageEditRepository
 	navRepo     repository.NavigationRepository
 	versionRepo *repository.PublicVersionRepo
 }
 
 // NewPageService creates a new PageService with the given dependencies.
-func NewPageService(repo repository.PageRepository, navRepo repository.NavigationRepository) *PageService {
+func NewPageService(repo repository.PageEditRepository, navRepo repository.NavigationRepository) *PageService {
 	return &PageService{repo: repo, navRepo: navRepo}
 }
 
@@ -98,12 +100,31 @@ func relatedPageCards(pages []model.Page) []dto.RelatedPage {
 }
 
 // List returns pages with optional filtering and pagination.
-func (s *PageService) List(req dto.PageListRequest) ([]model.Page, int64, error) {
-	return s.list(req, false)
+func (s *PageService) List(req dto.PageListRequest) ([]dto.AdminPage, int64, error) {
+	pages, total, err := s.list(req, false)
+	if err != nil {
+		return nil, 0, err
+	}
+	items := make([]dto.AdminPage, len(pages))
+	for i, page := range pages {
+		// 必须使用数据库底稿计算版本，旧标签整理和封面变体均属于展示处理。
+		items[i] = dto.AdminPage{BaseRevision: writingRevision(page), Page: pageListItem(page)}
+	}
+	return items, total, nil
 }
 
 func (s *PageService) ListPublic() ([]model.Page, int64, error) {
-	return s.list(dto.PageListRequest{}, true)
+	pages, total, err := s.list(dto.PageListRequest{}, true)
+	for i := range pages {
+		pages[i] = pageListItem(pages[i])
+	}
+	return pages, total, err
+}
+
+func pageListItem(page model.Page) model.Page {
+	page.Tags, _ = normalizePageTags(page.Tags)
+	page.CoverImageVariants = ResolveImageVariants(page.CoverImage, UploadContextPageCover)
+	return page
 }
 
 func (s *PageService) list(req dto.PageListRequest, public bool) ([]model.Page, int64, error) {
@@ -117,10 +138,6 @@ func (s *PageService) list(req dto.PageListRequest, public bool) ([]model.Page, 
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list pages: %w", err)
-	}
-	for i := range pages {
-		pages[i].Tags, _ = normalizePageTags(pages[i].Tags)
-		pages[i].CoverImageVariants = ResolveImageVariants(pages[i].CoverImage, UploadContextPageCover)
 	}
 	return pages, total, nil
 }
@@ -178,59 +195,76 @@ func (s *PageService) Create(req *dto.CreatePageRequest) (*model.Page, error) {
 	return page, nil
 }
 
-// Update updates an existing page, sanitizing the content field against XSS.
+var (
+	ErrPageConflict = errors.New("页面已更新，请重新核对最新稿件")
+	ErrPageInput    = errors.New("页面参数有误")
+)
+
+func checkPageRevision(page model.Page, revision string) error {
+	if writingRevision(page) != revision {
+		return ErrPageConflict
+	}
+	return nil
+}
+
+func (s *PageService) UpdateStatus(id uint64, req dto.UpdatePageStatusRequest) error {
+	if id == 0 || strings.TrimSpace(req.BaseRevision) == "" || (req.Status != "draft" && req.Status != "published") {
+		return fmt.Errorf("%w，状态或底稿版本无效", ErrPageInput)
+	}
+	return s.repo.UpdateStatus(id, req.Status, func(page model.Page) error {
+		return checkPageRevision(page, req.BaseRevision)
+	})
+}
+
+// Update 在页面行锁内校验版本并保存，避免检查与写入之间被其他编辑覆盖。
 func (s *PageService) Update(id uint64, req dto.UpdatePageRequest) (*model.Page, error) {
 	if id == 0 {
 		return nil, errors.New("page id is required")
 	}
-
-	existing, err := s.repo.FindByID(id)
-	if err != nil {
-		return nil, fmt.Errorf("page not found: %w", err)
+	if strings.TrimSpace(req.BaseRevision) == "" {
+		return nil, fmt.Errorf("%w，缺少底稿版本，请刷新页面后重新编辑", ErrPageInput)
 	}
-
-	// 检查 slug 唯一性（如果 slug 变更了）
-	if req.Slug != "" && req.Slug != existing.Slug {
-		other, err := s.repo.FindBySlug(req.Slug)
-		if err == nil && other != nil && other.ID != id {
-			return nil, fmt.Errorf("slug %s 已被使用", req.Slug)
+	return s.repo.Edit(id, func(page *model.Page, pages repository.PageRepository, nav repository.NavigationRepository) error {
+		if err := checkPageRevision(*page, req.BaseRevision); err != nil {
+			return err
 		}
-	}
-
-	// 如果页面被导航引用，不允许修改 slug
-	if req.Slug != "" && req.Slug != existing.Slug && s.navRepo != nil {
-		count, err := s.navRepo.CountByPageID(id)
+		if req.Slug != "" && req.Slug != page.Slug {
+			other, err := pages.FindBySlug(req.Slug)
+			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+			if err == nil && other != nil && other.ID != id {
+				return fmt.Errorf("%w，slug %s 已被使用", ErrPageInput, req.Slug)
+			}
+			if nav != nil {
+				count, err := nav.CountByPageID(id)
+				if err != nil {
+					return fmt.Errorf("failed to check navigation references: %w", err)
+				}
+				if count > 0 {
+					return fmt.Errorf("%w，%d 个导航项引用了此页面，请先解除引用", ErrPageInput, count)
+				}
+			}
+			page.Slug = req.Slug
+		}
+		tags, err := normalizePageTags(req.Tags)
 		if err != nil {
-			return nil, fmt.Errorf("failed to check navigation references: %w", err)
+			return fmt.Errorf("%w，%v", ErrPageInput, err)
 		}
-		if count > 0 {
-			return nil, fmt.Errorf("%d 个导航项引用了此页面，请先解除引用", count)
-		}
-	}
-
-	if req.Slug != "" {
-		existing.Slug = req.Slug
-	}
-	existing.ProjectID = req.ProjectID
-	existing.Title = req.Title
-	existing.Content = SanitizeRichText(req.Content)
-	existing.CoverImage = req.CoverImage
-	existing.Tags, err = normalizePageTags(req.Tags)
-	if err != nil {
-		return nil, err
-	}
-	existing.MetaTitle = req.MetaTitle
-	existing.MetaDescription = req.MetaDescription
-	existing.Template = req.Template
-	existing.PageType = req.PageType
-	existing.Status = req.Status
-	existing.SortOrder = req.SortOrder
-	existing.IsPinned = req.IsPinned
-
-	if err := s.repo.Update(existing); err != nil {
-		return nil, fmt.Errorf("failed to update page: %w", err)
-	}
-	return existing, nil
+		page.ProjectID = req.ProjectID
+		page.Title = req.Title
+		page.Content = SanitizeRichText(req.Content)
+		page.CoverImage = req.CoverImage
+		page.Tags = tags
+		page.MetaTitle = req.MetaTitle
+		page.MetaDescription = req.MetaDescription
+		page.Template = req.Template
+		page.PageType = req.PageType
+		page.Status = req.Status
+		page.SortOrder = req.SortOrder
+		page.IsPinned = req.IsPinned
+		return nil
+	})
 }
 
 // Delete removes a page by ID.

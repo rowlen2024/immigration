@@ -94,6 +94,24 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal("未拒绝替换正文", err)
 	}
 	page.Content = "<p><strong>按用途分类归档。</strong></p>"
+	// 模拟长时间校对后凭证已过期、原任务仍在。复验只换凭证，不能重跑模型。
+	task, err := svc.lockWriting(ctx, uid, start.TaskID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task.verifiedUntil = time.Now().Add(-time.Second)
+	task.mu.Unlock()
+	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
+		t.Fatal("过期凭证仍然可用", err)
+	}
+	renewed, err := svc.VerifyWriting(ctx, uid, start.TaskID, 9, proof.Fields)
+	if err != nil || renewed.AdoptionRevision == proof.AdoptionRevision || len(g.calls) != 5 {
+		t.Fatal("复验没有换发凭证或重复调用模型", err, len(g.calls))
+	}
+	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
+		t.Fatal("换发后仍接受旧凭证", err)
+	}
+	page.AIAdoption = &renewed
 	saved, err := svc.SaveWritingPage(ctx, uid, 0, page)
 	if err != nil {
 		t.Fatal(err)
@@ -129,16 +147,21 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if err := tx.Model(&model.User{}).Where("id=?", uid).Update("status", 1).Error; err != nil {
 		t.Fatal(err)
 	}
-	saved.Status = "published"
-	if err = repo.Page.Update(saved); err != nil {
+	pages := NewPageService(repo.Page, repo.Nav)
+	if err = pages.UpdateStatus(saved.ID, dto.UpdatePageStatusRequest{Status: "published", BaseRevision: existing.BaseRevision}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.StepWriting(ctx, uid, stale.TaskID, 1, "continue", 0); err != aiConflict {
 		t.Fatal("旧稿版本未阻断", err)
 	}
 	check(false)
-	saved.Title += "（修订）"
-	if err = repo.Page.Update(saved); err != nil {
+	latest, err := svc.WritingPageRevision(ctx, uid, saved.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page.AIAdoption, page.BaseRevision = nil, latest["base_revision"].(string)
+	page.Title, page.Status, page.Template = saved.Title+"（修订）", "published", saved.Template
+	if _, err = pages.Update(saved.ID, page); err != nil {
 		t.Fatal(err)
 	}
 	check(true)

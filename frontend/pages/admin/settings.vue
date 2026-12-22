@@ -78,10 +78,34 @@
       <AiPolicySettings v-if="canManagePolicy" ref="policySettings" :saving="saving" />
       <div v-if="canWrite || canManagePolicy" class="admin-save-bar">
         <p v-if="partial" role="alert" class="partial">AI 政策监测已保存，网站信息保存失败。请核对网站信息后重试。</p>
+        <div v-if="siteConflict && canWrite" role="alert" class="partial">
+          网站设置已被其他人修改，当前输入已保留。
+          <el-button :disabled="loading || saving" @click="compareLatest">核对最新设置</el-button>
+        </div>
         <el-button type="primary" size="large" :disabled="!canSave" :loading="saving" @click="save">
           保存设置
         </el-button>
       </div>
+      <el-dialog v-model="comparing" title="核对网站设置" width="min(640px, 94vw)" destroy-on-close>
+        <p>以下字段在其他窗口有更新。未冲突的修改会合并到表单，请核对后再保存。</p>
+        <div v-for="item in changes" :key="item.key" class="site-change">
+          <strong>{{ item.label }}</strong>
+          <div>最新值</div>
+          <pre>{{ displayValue(item.latest) }}</pre>
+          <template v-if="item.overlap">
+            <div>我的修改</div>
+            <pre>{{ displayValue(form[item.key]) }}</pre>
+            <el-radio-group v-model="choices[item.key]" :aria-label="item.label">
+              <el-radio value="latest">使用最新值</el-radio>
+              <el-radio value="mine">保留我的修改</el-radio>
+            </el-radio-group>
+          </template>
+        </div>
+        <template #footer>
+          <el-button @click="comparing = false">取消</el-button>
+          <el-button type="primary" :disabled="needsChoice" @click="mergeLatest">合并到表单</el-button>
+        </template>
+      </el-dialog>
     </div>
   </div>
 </template>
@@ -178,9 +202,11 @@ const loadFailed = ref(false);
 const saving = ref(false);
 const partial = ref(false);
 const siteBaseline = ref('');
+const siteRevision = ref<number>();
+const siteConflict = ref(false);
 const siteDirty = computed(() => canWrite.value && !!siteBaseline.value && JSON.stringify(form.value) !== siteBaseline.value);
 const policySettings = ref<InstanceType<typeof AiPolicySettings>>();
-const canSave = computed(() => !saving.value && !loading.value && !policySettings.value?.blocked
+const canSave = computed(() => !saving.value && !loading.value && !siteConflict.value && !policySettings.value?.blocked
   && (siteDirty.value || (canManagePolicy.value && !!policySettings.value?.dirty)));
 
 interface FieldDef {
@@ -269,15 +295,67 @@ const groups: GroupDef[] = [
   },
 ];
 
+const readSite = async () => {
+  const data = await api<SiteConfig & { revision: number }>('/admin/site-config', { retry: 0, cache: 'no-store' });
+  if (!Number.isSafeInteger(data?.revision) || data.revision < 0) throw new Error('缺少网站设置版本');
+  const { revision, ...values } = data;
+  return { revision, values: { ...defaultForm(), ...values } as SiteConfig };
+};
+
+const comparing = ref(false);
+const latest = ref<Awaited<ReturnType<typeof readSite>>>();
+const choices = ref<Record<string, string>>({});
+const displayValue = (value: unknown) => Array.isArray(value) ? value.join('\n') || '（空）' : value || '（空）';
+const changes = computed(() => {
+  if (!latest.value || !siteBaseline.value) return [];
+  const original = JSON.parse(siteBaseline.value);
+  const remote = latest.value.values;
+  return groups.flatMap(group => group.fields).flatMap(({ key, label }) => {
+    const before = JSON.stringify(original[key]);
+    const after = JSON.stringify(remote[key]);
+    const mine = JSON.stringify(form.value[key]);
+    if (before === after || mine === after) return [];
+    return [{ key, label, latest: remote[key], overlap: before !== mine }];
+  });
+});
+const needsChoice = computed(() => changes.value.some(field => field.overlap && !choices.value[field.key]));
+
+const compareLatest = async () => {
+  if (loading.value || !canWrite.value) return;
+  loading.value = true;
+  try {
+    const data = await readSite();
+    if (!canWrite.value || !siteConflict.value) return;
+    latest.value = data;
+    choices.value = {};
+    comparing.value = true;
+  } catch (e) {
+    notify.error(e, '读取最新网站设置失败，当前输入已保留');
+  } finally {
+    loading.value = false;
+  }
+};
+
+const mergeLatest = () => {
+  if (!latest.value || needsChoice.value || !canWrite.value) return;
+  for (const field of changes.value) {
+    if (!field.overlap || choices.value[field.key] === 'latest') form.value[field.key] = field.latest;
+  }
+  siteRevision.value = latest.value.revision;
+  siteBaseline.value = JSON.stringify(latest.value.values);
+  comparing.value = siteConflict.value = partial.value = false;
+  latest.value = undefined;
+};
+
 const load = async () => {
   if (!canRead.value || loading.value) return;
   loading.value = true;
   loadFailed.value = false;
   try {
-    const data = await api<SiteConfig>('/admin/site-config');
+    const data = await readSite();
     if (!canRead.value) return;
-    if (!data) throw new Error('网站信息为空');
-    form.value = { ...defaultForm(), ...data };
+    siteRevision.value = data.revision;
+    form.value = data.values;
     siteBaseline.value = JSON.stringify(form.value);
   } catch {
     loadFailed.value = true;
@@ -301,13 +379,21 @@ const save = async () => {
     }
     if (snapshot) {
       if (!canWrite.value) throw new Error('无权修改网站信息');
-      await api('/admin/site-config', { method: 'PUT', body: JSON.parse(snapshot), retry: 0 });
+      const revision = siteRevision.value;
+      if (revision === undefined) throw new Error('请重新加载网站信息');
+      const saved = await api<{ revision: number }>('/admin/site-config', {
+        method: 'PUT', body: { ...JSON.parse(snapshot), revision }, retry: 0,
+      });
+      if (!canRead.value) return;
+      if (saved?.revision !== revision + 1) throw new Error('请核对网站设置版本');
+      siteRevision.value = saved.revision;
       siteBaseline.value = snapshot;
     }
     notify.success('设置已保存');
-  } catch (e) {
+  } catch (e: any) {
     partial.value = policySaved;
-    if (!policySaved) notify.error(e, '保存失败');
+    if (e?.response?.status === 409 && canWrite.value) siteConflict.value = true;
+    else if (!policySaved) notify.error(e, '保存失败');
   } finally {
     saving.value = false;
   }
@@ -323,6 +409,9 @@ watch(canRead, allowed => {
   if (allowed) void load();
   else {
     siteBaseline.value = '';
+    siteRevision.value = undefined;
+    comparing.value = siteConflict.value = partial.value = false;
+    latest.value = undefined;
     form.value = defaultForm();
   }
 }, { immediate: true });
@@ -336,6 +425,20 @@ watch(canRead, allowed => {
 .partial {
   color: var(--color-warning);
   margin-bottom: 12px;
+}
+
+.site-change {
+  margin-top: 16px;
+}
+
+.site-change pre {
+  margin: 4px 0 10px;
+  padding: 8px;
+  max-height: 10rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--el-fill-color-light);
 }
 
 @media (max-width: 767px) {

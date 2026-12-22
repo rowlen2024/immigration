@@ -23,7 +23,7 @@ const published = '/project-categories'
 const site = '/site-config'
 const current = { id: 1, slug: 'current', status: 'published', updated_at: '2026-12-20T00:00:00+08:00' }
 const page = {
-  ...current, title: '香港入境计划', page_type: 'default', meta_title: '', meta_description: '',
+  ...current, title: '香港入境计划', page_type: 'default', meta_title: '', meta_description: '', base_revision: 'base',
   content: '<p>香港入境 <em>申请</em>须知。</p>',
 }
 const category = { ...current, name: '创业类', intro: '企业经营。', seo_title: '', seo_description: '', project_count: 3 }
@@ -65,6 +65,7 @@ test('按权限读取，首页、文章、项目、类目均按官网展示；�
   const onlyPages = await scan(permit('pages:read'))
   assert.deepEqual(calls, [site, pages])
   assert.deepEqual(onlyPages.rows.map(r => r.key), ['page:1'])
+  assert.equal(onlyPages.rows[0].baseRevision, page.base_revision)
   calls.length = 0
   assert.deepEqual((await scan(permit('settings:read'))).rows.map(r => r.key), ['home:0'])
   assert.deepEqual(calls, [site])
@@ -168,7 +169,8 @@ test('区分空类目、未核实、默认回退、真实缺失和重定向', as
 test('拒绝过期、重复、越权、下架、分页不完整和取消结果', async () => {
   const { api, data, scan } = fixture()
   const [row] = (await scan(permit('pages:read'))).rows
-  for (const change of [{ status: 'draft' }, { updated_at: 'updated' }, { page_type: 'news' }, { slug: 'another' }, { content: null }, { meta_title: '新标题' }]) {
+  for (const change of [{ status: 'draft' }, { updated_at: 'updated' }, { base_revision: 'other' }, { base_revision: '' },
+    { page_type: 'news' }, { slug: 'another' }, { content: null }, { meta_title: '新标题' }]) {
     data[pages] = [{ ...page, ...change }]
     await assert.rejects(loadAuditSource(api, row, signal()), /变更/)
   }

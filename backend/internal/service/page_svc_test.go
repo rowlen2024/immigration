@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"time"
 )
 
 // mockPageRepo implements repository.PageRepository for testing.
@@ -38,7 +39,7 @@ func (m *mockPageRepo) FindBySlug(slug string) (*model.Page, error) {
 	if m.findBySlugFn != nil {
 		return m.findBySlugFn(slug)
 	}
-	return nil, errors.New("not found")
+	return nil, gorm.ErrRecordNotFound
 }
 
 func (m *mockPageRepo) FindAll(filter repository.PageFilter) ([]model.Page, int64, error) {
@@ -89,11 +90,36 @@ func (m *mockPageRepo) Create(page *model.Page) error {
 	return nil
 }
 
-func (m *mockPageRepo) Update(page *model.Page) error {
+func (m *mockPageRepo) save(page *model.Page) error {
 	if m.updateFn != nil {
 		return m.updateFn(page)
 	}
 	return nil
+}
+
+func (m *mockPageRepo) Edit(id uint64, change repository.PageChange) (*model.Page, error) {
+	page, err := m.FindByID(id)
+	if err != nil {
+		return nil, err
+	}
+	next := *page
+	if err := change(&next, m, nil); err != nil {
+		return nil, err
+	}
+	return &next, m.save(&next)
+}
+
+func (m *mockPageRepo) UpdateStatus(id uint64, status string, check func(model.Page) error) error {
+	page, err := m.FindByID(id)
+	if err != nil {
+		return err
+	}
+	if err := check(*page); err != nil || status == page.Status {
+		return err
+	}
+	next := *page
+	next.Status = status
+	return m.save(&next)
 }
 
 func (m *mockPageRepo) Delete(id uint64) error {
@@ -445,7 +471,8 @@ func TestPage_Update_Success(t *testing.T) {
 
 	svc := NewPageService(repo, nil)
 
-	page, err := svc.Update(1, dto.UpdatePageRequest{Title: "Updated", Slug: "updated", Content: "<p>Safe</p><script>bad</script>", Tags: []string{" visa ", "visa"}, IsPinned: true})
+	base, _ := repo.FindByID(1)
+	page, err := svc.Update(1, dto.UpdatePageRequest{BaseRevision: writingRevision(*base), Title: "Updated", Slug: "updated", Content: "<p>Safe</p><script>bad</script>", Tags: []string{" visa ", "visa"}, IsPinned: true})
 	if err != nil {
 		t.Fatalf("expected success, got error: %v", err)
 	}
@@ -472,7 +499,8 @@ func TestPage_Update_RejectsMoreThanTenTags(t *testing.T) {
 		return &model.Page{ID: id, Slug: "existing"}, nil
 	}}
 
-	_, err := NewPageService(repo, nil).Update(1, dto.UpdatePageRequest{Slug: "existing", Tags: tags})
+	base, _ := repo.FindByID(1)
+	_, err := NewPageService(repo, nil).Update(1, dto.UpdatePageRequest{BaseRevision: writingRevision(*base), Slug: "existing", Tags: tags})
 	if err == nil || !strings.Contains(err.Error(), "cannot exceed 10") {
 		t.Fatalf("expected tag limit error, got %v", err)
 	}
@@ -483,8 +511,10 @@ func TestPage_Update_RejectsTagLongerThanFiftyCharacters(t *testing.T) {
 		return &model.Page{ID: id, Slug: "existing"}, nil
 	}}
 
+	base, _ := repo.FindByID(1)
 	_, err := NewPageService(repo, nil).Update(1, dto.UpdatePageRequest{
-		Slug: "existing", Tags: []string{strings.Repeat("签", 51)},
+		BaseRevision: writingRevision(*base),
+		Slug:         "existing", Tags: []string{strings.Repeat("签", 51)},
 	})
 	if err == nil || !strings.Contains(err.Error(), "cannot exceed 50") {
 		t.Fatalf("expected tag length error, got %v", err)
@@ -512,16 +542,19 @@ func TestPage_Update_ZeroID(t *testing.T) {
 }
 
 func TestPage_Update_RepoError(t *testing.T) {
+	want := errors.New("db error")
 	repo := &mockPageRepo{
+		findByIDFn: func(id uint64) (*model.Page, error) { return &model.Page{ID: id, Slug: "s"}, nil },
 		updateFn: func(page *model.Page) error {
-			return errors.New("db error")
+			return want
 		},
 	}
 
 	svc := NewPageService(repo, nil)
 
-	_, err := svc.Update(1, dto.UpdatePageRequest{Title: "T", Slug: "s", Content: "c"})
-	if err == nil {
+	base, _ := repo.FindByID(1)
+	_, err := svc.Update(1, dto.UpdatePageRequest{BaseRevision: writingRevision(*base), Title: "T", Slug: "s", Content: "c"})
+	if !errors.Is(err, want) {
 		t.Fatal("expected error from repo")
 	}
 }

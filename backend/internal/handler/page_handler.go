@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
+	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -32,7 +34,7 @@ func (h *Handler) GetPage(c *gin.Context) {
 
 	page, err := h.svc.Page.GetBySlug(slug)
 	if err != nil {
-		c.JSON(http.StatusNotFound, dto.Error(404, "page not found"))
+		writePublicDetailError(c, "page", err)
 		return
 	}
 
@@ -126,7 +128,7 @@ func (h *Handler) CreatePage(c *gin.Context) {
 
 func (h *Handler) UpdatePage(c *gin.Context) {
 	id, err := parseIDParam(c, "id")
-	if err != nil {
+	if err != nil || id == 0 {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid page id"))
 		return
 	}
@@ -143,13 +145,39 @@ func (h *Handler) UpdatePage(c *gin.Context) {
 		return
 	}
 	updated, err := h.svc.Page.Update(id, req)
-	if err != nil {
-		logging.Logger.Warn("business error in UpdatePage", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+	pageWriteReply(c, updated, err)
+}
+
+func (h *Handler) UpdatePageStatus(c *gin.Context) {
+	id, err := parseIDParam(c, "id")
+	if err != nil || id == 0 {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid page id"))
 		return
 	}
+	var req dto.UpdatePageStatusRequest
+	fields, ok := readJSONObject(http.MaxBytesReader(c.Writer, c.Request.Body, 4096))
+	if !ok || len(fields) != 2 || json.Unmarshal(fields["status"], &req.Status) != nil ||
+		json.Unmarshal(fields["base_revision"], &req.BaseRevision) != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "请仅提交页面状态和底稿版本"))
+		return
+	}
+	pageWriteReply(c, nil, h.svc.Page.UpdateStatus(id, req))
+}
 
-	c.JSON(http.StatusOK, dto.Success(updated))
+func pageWriteReply(c *gin.Context, data any, err error) {
+	switch {
+	case err == nil:
+		c.JSON(http.StatusOK, dto.Success(data))
+	case errors.Is(err, service.ErrPageConflict):
+		c.JSON(http.StatusConflict, dto.Error(409, service.ErrPageConflict.Error()))
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		c.JSON(http.StatusNotFound, dto.Error(404, "page not found"))
+	case errors.Is(err, service.ErrPageInput):
+		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+	default:
+		logging.Logger.Error("failed to update page", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
+	}
 }
 
 func (h *Handler) DeletePage(c *gin.Context) {

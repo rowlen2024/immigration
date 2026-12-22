@@ -16,6 +16,7 @@ type UpdateCaseRequest struct {
 
 // UpdatePageRequest 页面更新请求
 type UpdatePageRequest struct {
+	BaseRevision    string           `json:"base_revision,omitempty"`
 	AIAdoption      *WritingAdoption `json:"ai_adoption,omitempty"`
 	ProjectID       *uint64          `json:"project_id"`
 	Title           string           `json:"title"`

@@ -80,7 +80,6 @@
 
     <div class="container">
       <div v-if="pending" class="page-skeleton-wrapper"><LazyPageSkeleton variant="detail" /></div>
-      <div v-else-if="error" class="error-state">{{ error }}</div>
       <template v-else>
         <section id="overview" class="detail-section">
           <h2 class="detail-section-title">项目概览</h2>
@@ -348,19 +347,12 @@ interface ApiProject {
 onMounted(setupSectionObserver);
 onUnmounted(cleanupSectionObserver);
 
-const { data, pending, error, refresh } = await useFetch<{ data: ApiProject }>(
+const { data, pending, error, status } = await useFetch<{ data: ApiProject }>(
   () => `/api/v1/projects/${encodeURIComponent(slug.value)}`,
   { key: projectDataKey },
 );
 
-function projectNotFound() {
-  return createError({ statusCode: 404, statusMessage: 'Project not found', message: '项目不存在', fatal: true });
-}
-
-if (error.value?.statusCode === 404) throw projectNotFound();
-watch(error, (issue) => {
-  if (issue?.statusCode === 404) showError(projectNotFound());
-});
+usePublicDetailError(status, error, () => typeof data.value?.data?.name === 'string');
 
 const project = computed(() => {
   const p = data.value?.data;
@@ -969,18 +961,6 @@ function cleanupSectionObserver() {
   font-size: 16px;
   color: var(--text-secondary);
   line-height: 1.9;
-}
-
-.loading-state,
-.error-state {
-  text-align: center;
-  padding: 80px 20px;
-  color: var(--text-light);
-  font-size: 16px;
-}
-
-.error-state {
-  color: #c62828;
 }
 
 .case-grid {

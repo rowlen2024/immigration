@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"mygo-immigration/backend/internal/aigateway"
+	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
@@ -301,5 +302,105 @@ func TestOfficialGatewayMySQL(t *testing.T) {
 	assess(aiRateLimited)
 	if len(g.requests) != 4 {
 		t.Fatal("超过站点日预算")
+	}
+}
+
+type monitorGateway struct{ fakeAI }
+
+func (g *monitorGateway) Complete(ctx context.Context, req aigateway.Request) (aigateway.Response, error) {
+	switch req.System {
+	case officialExtract:
+		g.trialReply = `{"action":"irrelevant"}`
+	case officialVerify:
+		g.trialReply = strings.NewReplacer("create", "irrelevant", "bounded", "none").Replace(officialTestVerify)
+	}
+	return g.fakeAI.Complete(ctx, req)
+}
+
+func TestPolicyMonitorGatewayMySQL(t *testing.T) {
+	const internal = "http://10.0.0.1:18080/v1"
+	const editor = 71944
+	db := openServiceTestDB(t)
+	t.Setenv("AI_POLICY_SOURCE_URLS", testPolicyURL)
+	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
+	t.Setenv("AI_POLICY_AUTO_REVIEW", "true")
+	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "2")
+	cfg := &config.Config{OpenAIProxyURL: "http://proxy.example:7890", Sub2APIInternalBaseURL: internal}
+	for _, tc := range []struct {
+		name, provider, base string
+		proxy                bool
+	}{
+		{"direct", "openai", aigateway.OpenAIBase, false},
+		{"proxy", "openai", aigateway.OpenAIBase, true},
+		{"public", "sub2api", "https://gateway.example/v1", false},
+		{"internal", "sub2api", internal, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			tx := db.Begin()
+			defer tx.Rollback()
+			defer repository.SetDefaultDB(nil)
+			repo := repository.New(tx)
+			svc := New(repo, cfg)
+			ai := svc.AI
+			ai.vault.Directory = t.TempDir()
+			// 保留服务启动时的目标校验和预设，只替代向上游发请求的步骤。
+			g := &monitorGateway{fakeAI{Client: ai.gateway.(aigateway.Client)}}
+			ai.gateway = g
+			initial, err := ai.Settings(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			c := dto.AIConnection{Version: &initial.Version, Provider: tc.provider, BaseURL: tc.base,
+				Protocol: "chat_completions", Model: "fixture", TokenAction: "replace", Token: "fixture-only-token", TimeoutSeconds: 30}
+			if tc.provider == "openai" {
+				c.UseProxy = &tc.proxy
+			}
+			ticket, err := ai.TestSettings(ctx, editor, c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			on := true
+			_, err = ai.ChangeSettings(ctx, editor, dto.AISettingsChange{AIConnection: c, Action: "apply", Enabled: &on,
+				MaxConcurrent: 1, PerMinute: 2, PerDay: 2, TestTicket: ticket.TestTicket})
+			if err != nil {
+				t.Fatal(err)
+			}
+			sample := aiSamples("writing-seo")[0]
+			g.trialReply = sampleWritingReply(t, sample)
+			if _, err := generateSkillSEO(ctx, ai, editor, sample); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ai.ExtractPolicy(ctx, editor, "test", "test", func(string) (string, error) { return "ok", nil }); err != nil {
+				t.Fatal(err)
+			}
+			// 编辑的两次额度已满，自动维护仍可用系统身份独立完成提取和核对。
+			row := addAutomationSource(t, repo.Policies, time.Now(), "", "今日平台维护，打印功能暂时停用。", false)
+			if tc.proxy || tc.base == internal {
+				client := g.Client
+				g.Client = aigateway.Client{}
+				_, err = ai.assessOfficial(ctx, envPolicySettings(), nil, []officialMaterial{{URL: row.URL, Title: row.Title, Text: row.Material}}, policyDay(time.Now()))
+				if !errors.Is(err, aiDisabled) || len(g.calls) != 3 {
+					t.Fatal("移除预设后未在调用前停止", err, len(g.calls))
+				}
+				g.Client = client
+			}
+			svc.Policies.monitorOnce(ctx, ai.assessOfficial)
+			run, err := repo.Policies.Intake(row.ID)
+			if err != nil || run.Status != "irrelevant" || len(g.calls) != 5 {
+				t.Fatal("自动核验未完成", run.Status, err, len(g.calls))
+			}
+			for i, req := range g.calls {
+				if req.Provider != tc.provider || req.BaseURL != tc.base || req.UseProxy != tc.proxy {
+					t.Errorf("第 %d 次调用未使用预期模型路径", i+1)
+				}
+			}
+			for _, uid := range []uint64{0, editor} {
+				var count int
+				if err := tx.Table("ai_daily_usage").Select("COALESCE(SUM(calls),0)").Where("user_id=?", uid).Scan(&count).Error; err != nil || count != 2 {
+					t.Fatalf("用户 %d 的调用数为 %d，预期 2，错误 %v", uid, count, err)
+				}
+			}
+		})
 	}
 }

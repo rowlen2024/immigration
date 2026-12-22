@@ -12,6 +12,7 @@ import (
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
+	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
 )
@@ -96,7 +97,7 @@ func TestPolicySettingsMySQL(t *testing.T) {
 	}
 	site := DefaultSiteConfig()
 	site.NotificationEmail = "private@example.com"
-	if err := svc.HomeConfig.UpdateSiteConfig(site); err != nil {
+	if err := svc.HomeConfig.UpdateSiteConfig(site, 42); err != nil {
 		t.Fatal(err)
 	}
 	assertPrivate := func(data any, err error) {
@@ -149,9 +150,16 @@ func TestPolicySettingsMySQL(t *testing.T) {
 	if err != nil || len(list.Items) != 1 || list.Items[0].Monitoring || list.Items[0].Trusted {
 		t.Fatal("来源授权仍使用旧配置", list, err)
 	}
+	if err := svc.HomeConfig.Update(map[string]json.RawMessage{repository.PolicySettingsKey: json.RawMessage("{}")}); err == nil {
+		t.Fatal("首页设置不能写入监测配置")
+	}
+	if current, err := s.Settings(ctx); err != nil || !reflect.DeepEqual(current, zero) {
+		t.Fatal("拒绝写入后监测配置必须保持原样", err)
+	}
 	for _, raw := range []string{"{}", `{"revision":3,"source_urls":[],"source_prefixes":[],"monitor_enabled":true}`} {
-		if err := svc.HomeConfig.Update(map[string]json.RawMessage{repository.PolicySettingsKey: json.RawMessage(raw)}); err != nil {
-			t.Fatal("通用首页配置应继续接受原有的任意键", err)
+		// 仅隔离库直接制造损坏记录，正常写入入口均应拒绝这些值。
+		if err := tx.Model(&model.HomeConfig{}).Where("config_key = ?", repository.PolicySettingsKey).Update("config_value", raw).Error; err != nil {
+			t.Fatal(err)
 		}
 		if _, err := s.Settings(ctx); err == nil {
 			t.Fatal("损坏的配置不能回退环境授权")

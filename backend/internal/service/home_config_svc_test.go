@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 )
@@ -21,7 +22,7 @@ func (m *mockHomeConfigRepo) FindByKey(key string) (*model.HomeConfig, error) {
 	if value, ok := m.configs[key]; ok {
 		return &model.HomeConfig{ConfigKey: key, ConfigValue: value}, nil
 	}
-	return nil, errors.New("not found")
+	return nil, gorm.ErrRecordNotFound
 }
 
 func (m *mockHomeConfigRepo) FindAll() ([]model.HomeConfig, error) {
@@ -42,6 +43,22 @@ func (m *mockHomeConfigRepo) Update(cfg *model.HomeConfig) error {
 
 func (m *mockHomeConfigRepo) FindAllConfigValues() ([]json.RawMessage, error) {
 	return nil, nil
+}
+
+func (m *mockHomeConfigRepo) SaveHomeSections(sections map[string]json.RawMessage) error {
+	for key, value := range sections {
+		m.configs[key] = value
+		m.updateCalls++
+	}
+	return nil
+}
+
+func (m *mockHomeConfigRepo) ReplaceSite(previous *model.HomeConfig, value json.RawMessage) (bool, error) {
+	if previous == nil {
+		return true, m.Create(&model.HomeConfig{ConfigKey: "site", ConfigValue: value})
+	}
+	previous.ConfigValue = value
+	return true, m.Update(previous)
 }
 
 // TestHomeConfigServiceGetAdminLoadsSelectedItems 验证后台按配置顺序补齐已选项目、案例及评价明细。

@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
 	"mygo-immigration/backend/internal/dto"
@@ -9,6 +10,7 @@ import (
 	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gin-gonic/gin/binding"
 )
 
 func (h *Handler) GetHomeConfig(c *gin.Context) {
@@ -68,31 +70,46 @@ func (h *Handler) GetSiteConfig(c *gin.Context) {
 }
 
 func (h *Handler) UpdateSiteConfig(c *gin.Context) {
+	fields, ok := readJSONObject(c.Request.Body)
+	var revision *uint64
+	if !ok || json.Unmarshal(fields["revision"], &revision) != nil || revision == nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "缺少有效的网站设置版本，请刷新后重试"))
+		return
+	}
 	var cfg service.SiteConfig
-	if err := c.ShouldBindJSON(&cfg); err != nil {
+	body, err := json.Marshal(fields)
+	if err != nil || json.Unmarshal(body, &cfg) != nil || cfg.Revision != *revision || binding.Validator.ValidateStruct(&cfg) != nil {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request body"))
 		return
 	}
 
-	if err := h.svc.HomeConfig.UpdateSiteConfig(&cfg); err != nil {
-		logging.Logger.Warn("business error in UpdateSiteConfig", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+	if err := h.svc.HomeConfig.UpdateSiteConfig(&cfg, c.GetUint64("user_id")); err != nil {
+		if errors.Is(err, service.ErrSiteConflict) {
+			c.JSON(http.StatusConflict, dto.Error(409, err.Error()))
+			return
+		}
+		logging.Logger.Error("failed in UpdateSiteConfig", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(500, "保存网站设置失败"))
 		return
 	}
 
-	c.JSON(http.StatusOK, dto.Success(nil))
+	c.JSON(http.StatusOK, dto.Success(gin.H{"revision": cfg.Revision}))
 }
 
 func (h *Handler) UpdateHomeConfig(c *gin.Context) {
-	var configs map[string]json.RawMessage
-	if err := c.ShouldBindJSON(&configs); err != nil {
+	configs, ok := readJSONObject(c.Request.Body)
+	if !ok {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request"))
 		return
 	}
 
 	if err := h.svc.HomeConfig.Update(configs); err != nil {
-		logging.Logger.Warn("business error in UpdateHomeConfig", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		if errors.Is(err, service.ErrInvalidHomeSection) {
+			c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+			return
+		}
+		logging.Logger.Error("failed in UpdateHomeConfig", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(500, "保存首页配置失败"))
 		return
 	}
 

@@ -252,6 +252,8 @@ func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.U
 			create := dto.CreatePageRequest(req)
 			saved, err = pages.Create(&create)
 		} else {
+			// 采用只能使用已验证凭证绑定的底稿，不能信任普通更新字段。
+			req.BaseRevision = a.BaseRevision
 			saved, err = pages.Update(id, req)
 		}
 		if err != nil {

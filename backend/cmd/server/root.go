@@ -12,6 +12,7 @@ import (
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/database"
+	"mygo-immigration/backend/internal/handler"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/router"
@@ -54,10 +55,12 @@ func runServer(cmd *cobra.Command, args []string) {
 		log.Fatalf("Failed to prepare database: %v", err)
 	}
 
-	r := router.Setup(db, cfg)
+	// 后台试连、编辑器和政策自动核验共享模型网关与按用户隔离的计量。
+	services := service.New(repository.New(db), cfg)
+	r := router.SetupWithHandler(handler.NewWithServices(services), cfg)
 	monitor, stopMonitor := context.WithCancel(context.Background())
 	defer stopMonitor()
-	go service.RunPolicyMonitor(monitor, repository.New(db).Policies)
+	go services.Policies.RunMonitor(monitor, services.AI)
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.ServerPort),

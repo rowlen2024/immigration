@@ -10,10 +10,12 @@ import (
 )
 
 func Setup(db *gorm.DB, cfg *config.Config) *gin.Engine {
+	return SetupWithHandler(handler.New(db, cfg), cfg)
+}
+
+func SetupWithHandler(h *handler.Handler, cfg *config.Config) *gin.Engine {
 	r := gin.Default()
 	r.MaxMultipartMemory = 50 << 20 // 50MB
-
-	h := handler.New(db, cfg)
 
 	r.Use(middleware.CORS(cfg.CORSOrigin))
 	r.Static("/uploads", "./uploads")

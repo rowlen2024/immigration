@@ -141,7 +141,14 @@ async function testPolicySettings(scenario) {
     revision: 0, source_urls: [url], source_prefixes: [], monitor_enabled: false,
     auto_review: true, model_daily_limit: 10, embed_model: '',
   }
-  const info = { site_name: '测试站点', notification_email: 'owner@example.org', same_as: ['https://example.org'] }
+  const info = { revision: 0, site_name: '测试站点', notification_email: 'owner@example.org', same_as: ['https://example.org'] }
+  const siteRights = ['settings:read', 'settings:write']
+  const legacy = await scenario('settings', siteRights, {
+    site: ({ respond }) => respond({ site_name: '没有版本的旧接口' }),
+  })
+  await legacy.visible('网站信息读取失败')
+  assert.ok(await legacy.button('保存设置').isDisabled())
+  await legacy.page.close()
   for (const missing of rights) {
     const restricted = await scenario('settings', [...rights.filter(code => code !== missing), 'settings:write'], {
       site: ({ respond }) => respond(info),
@@ -175,8 +182,9 @@ async function testPolicySettings(scenario) {
       if (api === 'site-config') {
         if (method === 'GET') return respond(siteInfo)
         if (failSite) return fail(500)
-        siteInfo = body
-        return respond(body)
+        if (body.revision !== siteInfo.revision) return fail(409)
+        siteInfo = { ...body, revision: body.revision + 1 }
+        return respond({ revision: siteInfo.revision })
       }
       if (method === 'GET') return failLoad ? fail(500, '监测读取失败') : respond(settings)
       writes.push(body)
@@ -292,6 +300,47 @@ async function testPolicySettings(scenario) {
   assert.equal(writes[4].model_daily_limit, 1000)
   assert.equal(siteInfo.site_name, '合并保存')
   await page.close()
+  assert.deepEqual(calls.filter(c => c.method === 'PUT' && c.api === 'site-config').map(c => c.body.revision), [0, 1, 2, 2, 3])
+
+  // 两个窗口同时打开同一版本。冲突不能丢掉任何一侧未冲突的修改。
+  let current = info
+  const store = ({ method, body, fail, respond }) => {
+    if (method === 'GET') return respond(current)
+    if (body.revision !== current.revision) return fail(409)
+    current = { ...body, revision: body.revision + 1 }
+    return respond({ revision: current.revision })
+  }
+  const a = await scenario('settings', siteRights, { site: store })
+  const b = await scenario('settings', siteRights, { site: store })
+  await b.page.setViewportSize({ width: 390, height: 844 })
+  const name = b.page.getByPlaceholder('北极星移民')
+  await name.fill('乙方站名')
+  await b.page.getByPlaceholder('info@example.com').fill('editor@example.org')
+  await a.page.getByPlaceholder('北极星移民').fill('甲方站名')
+  await a.page.getByPlaceholder('{site_name} - 业务描述').fill('甲方优化后的标题')
+  await a.button('保存设置').click()
+  await a.visible('设置已保存')
+  await b.button('保存设置').click()
+  await b.visible('网站设置已被其他人修改')
+  assert.ok(await b.button('保存设置').isDisabled())
+  assert.equal(await name.inputValue(), '乙方站名')
+  assert.equal(current.site_name, '甲方站名')
+  await b.button('核对最新设置').click()
+  const dialog = b.page.getByRole('dialog', { name: '核对网站设置' })
+  await dialog.getByText('甲方优化后的标题').waitFor()
+  assert.ok(await b.button('合并到表单').isDisabled())
+  await dialog.getByText('保留我的修改').click()
+  await b.button('合并到表单').click()
+  assert.equal(current.revision, 1)
+  await b.button('保存设置').click()
+  await b.visible('设置已保存')
+  assert.equal(current.revision, 2)
+  assert.equal(current.site_name, '乙方站名')
+  assert.equal(current.seo_title, '甲方优化后的标题')
+  assert.equal(current.contact_email, 'editor@example.org')
+  assert.equal(current.notification_email, info.notification_email)
+  await a.page.close()
+  await b.page.close()
   console.log('网站设置与 AI 政策监测分权、桌面和手机、独立与合并保存、校验、冲突和部分保存重试通过')
 }
 

@@ -331,14 +331,17 @@ func (s *PolicyService) checkSource(ctx context.Context, uid, id, revision uint6
 	return cfg.sourceView(row), nil
 }
 
+// RunPolicyMonitor 兼容单独启动监测的调用。服务进程复用启动时组装的服务。
 func RunPolicyMonitor(ctx context.Context, repo *repository.PolicyRepo) {
 	if repo == nil {
 		return
 	}
-	s := NewPolicyService(repo)
+	NewPolicyService(repo).RunMonitor(ctx, NewAIService(repo.AutomationAI()))
+}
+
+func (s *PolicyService) RunMonitor(ctx context.Context, ai *AIService) {
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
-	ai := NewAIService(repo.AutomationAI())
 	for ctx.Err() == nil {
 		s.monitorOnce(ctx, ai.assessOfficial)
 		select {

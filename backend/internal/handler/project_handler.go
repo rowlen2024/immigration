@@ -44,7 +44,7 @@ func (h *Handler) GetProject(c *gin.Context) {
 
 	project, err := h.svc.Project.GetBySlug(slug)
 	if err != nil {
-		c.JSON(http.StatusNotFound, dto.Error(404, "project not found"))
+		writePublicDetailError(c, "project", err)
 		return
 	}
 

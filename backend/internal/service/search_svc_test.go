@@ -56,7 +56,6 @@ func (m *searchMockPageRepo) FindNewsProjects(uint64, repository.PageProjectFilt
 func (m *searchMockPageRepo) AddNewsProjects(uint64, []uint64) error { return nil }
 
 func (m *searchMockPageRepo) Create(page *model.Page) error { return nil }
-func (m *searchMockPageRepo) Update(page *model.Page) error { return nil }
 func (m *searchMockPageRepo) Delete(id uint64) error        { return nil }
 func (m *searchMockPageRepo) Search(keyword string) ([]model.Page, error) {
 	if m.searchFn != nil {

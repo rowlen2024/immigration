@@ -6,6 +6,7 @@ import json
 import re
 import sys
 from datetime import datetime, timezone
+from html.parser import HTMLParser
 from http.client import HTTPException
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -47,6 +48,53 @@ def read(url):
     except HTTPError as exc:
         exc.close()
         raise ValueError(f"HTTP {exc.code}") from exc
+
+
+class DetailHTML(HTMLParser):
+    """只核对抽中的详情首屏，忽略导航、页脚与脚本内的 Nuxt 数据。"""
+
+    def __init__(self, kind):
+        super().__init__()
+        self.kind = kind
+        self.in_title = False
+        self.has_title = False
+        self.has_body = False
+        self.body_depth = 0
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag == "meta" and (attrs.get("name") or "").lower() == "robots":
+            if "noindex" in (attrs.get("content") or "").lower():
+                raise ValueError("详情页标记了 noindex")
+        if tag == "h1":
+            self.in_title = True
+        if self.kind == "projects":
+            # 项目概览可以只含结构化信息，介绍文字非必填。
+            if tag == "section" and attrs.get("id") == "overview":
+                self.has_body = True
+        elif tag == "div":
+            marker = "page-content" if self.kind == "pages" else "case-content"
+            if self.body_depth or marker in (attrs.get("class") or "").split():
+                self.body_depth += 1
+        elif self.body_depth and tag in ("img", "video", "iframe", "source") and attrs.get("src"):
+            self.has_body = True
+
+    def handle_endtag(self, tag):
+        if tag == "h1":
+            self.in_title = False
+        if tag == "div" and self.body_depth:
+            self.body_depth -= 1
+
+    def handle_data(self, data):
+        if data.strip():
+            self.has_title |= self.in_title
+            self.has_body |= self.body_depth > 0
+
+    def check(self, body):
+        self.feed(body.decode("utf-8"))
+        self.close()
+        if not self.has_title or not self.has_body:
+            raise ValueError("详情页缺少标题或正文")
 
 
 def canonical_path(loc, site=""):
@@ -219,7 +267,9 @@ def check(site, baseline=None, drop_percent=20, sample=1):
         passed = 0
         for path in paths:
             try:
-                read(site + quote(path, safe="/:@!$&'()*+,;=-._~"))
+                _, body = read(site + quote(path, safe="/:@!$&'()*+,;=-._~"))
+                if kind in ("projects", "pages", "cases"):
+                    DetailHTML(kind).check(body)
                 passed += 1
             except ERRORS as exc:
                 errors.append(f"{label} {path} 失败 {exc}")

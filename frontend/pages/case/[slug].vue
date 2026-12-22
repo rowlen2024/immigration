@@ -4,7 +4,6 @@
       <ProjectBreadcrumb :items="breadcrumbs" />
 
       <div v-if="pending" class="page-skeleton-wrapper"><PageSkeleton variant="detail" /></div>
-      <div v-else-if="error" class="error-state">{{ error }}</div>
       <div v-else-if="item" class="case-detail">
         <h1 class="case-title">{{ item.name }}</h1>
 
@@ -101,19 +100,12 @@ usePublicDataFreshness(() => [
 
 onMounted(fetchRelatedCases);
 
-const { data, pending, error } = await useFetch<{ data: any }>(
+const { data, pending, error, status } = await useFetch<{ data: any }>(
   () => `/api/v1/cases/${encodeURIComponent(slug.value)}`,
   { key: caseDataKey },
 );
 
-function caseNotFound() {
-  return createError({ statusCode: 404, statusMessage: 'Case not found', message: '案例不存在', fatal: true });
-}
-
-if (error.value?.statusCode === 404) throw caseNotFound();
-watch(error, (issue) => {
-  if (issue?.statusCode === 404) showError(caseNotFound());
-});
+usePublicDetailError(status, error, () => typeof data.value?.data?.name === 'string');
 
 const item = computed(() => data.value?.data ?? null);
 
@@ -478,18 +470,6 @@ watch(item, fetchRelatedCases)
   background: none;
   color: inherit;
   font-size: 13px;
-}
-
-.loading-state,
-.error-state {
-  text-align: center;
-  padding: 80px 20px;
-  color: var(--text-light);
-  font-size: 16px;
-}
-
-.error-state {
-  color: #c62828;
 }
 
 @media (max-width: 1023px) {

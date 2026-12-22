@@ -282,6 +282,8 @@
 | [`/sitemap-resources`](../backend/internal/repository/sitemap_repo.go) | 不分页，`data.projects`、`data.pages`、`data.cases` 按各自公开列表顺序返回 `slug`、`updated_at` 和 `created_at`。任一查询失败时接口返回错误。[站点地图](../frontend/server/routes/sitemap-urls.ts) 单独读取 `/project-categories`，该请求失败只跳过类目 |
 | [`/projects/:slug`](../backend/internal/dto/project_detail.go) | `news` 包含全部已发布且未删除的关联资讯，按 `sort_order ASC, id DESC` 排序，空时省略。每项仅含 `id`、`title`、`slug`、`cover_image`、`created_at` 和可选的 `cover_image_variants`。官网每页显示 6 条，翻页无需请求。正文从 `/pages/*slug` 读取，后台项目资讯接口保持原有返回结构 |
 | `/pages/*slug`、`/admin/pages/preview?slug=…` | 公开详情使用路径，支持多段 slug，仅查询已发布页面。后台预览使用查询参数，需 `pages:read`，可读取草稿 |
+| `/pages/*slug`、`/projects/:slug`、`/cases/:slug` | 主记录不存在或不可见返回 404。主查询、构成详情的必要关联查询失败返回 500。官网首屏和站内跳转保留服务及网关错误，空详情兜底 502，错误页标记 `noindex`。独立的推荐请求失败仍展示正文 |
+| `/admin/pages` | 需 `pages:read`。全量和分页的每行增加不透明字符串 `base_revision`，与 AI 写作底稿版本一致。公开端与选项列表不返回此字段。页面、工作台使用读取该稿时的版本，不通过更新时间推测 |
 | `/related-pages?slug=…` | 当前页须为已发布资讯。[推荐查询](../backend/internal/repository/page_repo.go)先找关联同一项目的资讯，再用匹配标签和其他资讯依次补足，排除当前页和重复项，最多 4 条 |
 
 ## 保存项目和网站配置
@@ -291,8 +293,14 @@
 | `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project_svc.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
 | `PUT /admin/projects/:id/unpublish` | 需 `projects:write`，无请求体。仅将项目状态改为草稿并更新项目及所属类目的时间，保留其他字段和关联。重复下架成功，不存在或已删除返回 404 |
 | `POST /admin/pages/:id/projects` | 需 `pages:write` 和 `projects:read`。向草稿或已发布新闻提交非空 `{ project_ids: [...] }`，在同一事务中去重并追加关联，保留原有关联和旧字段 `project_id`。无效项目使整批失败。两种新闻关联请求对不存在、已删除或非新闻页面均返回 404 |
-| `PUT /admin/home-config` | [首页配置](../backend/internal/service/home_config_svc.go)按提交的顶层键逐个保存，保留未提交区块。该接口未限制键名，持有 `homepage:write` 的账号也能覆盖同表的监测配置，专用接口的三项权限与修订号检查仅对专用接口有效。每个已提交区块整体写入，多区块写入没有统一事务。展示区只提交标题、副标题和排序后的 ID 数组，详见[后台选择组件](admin-paginated-select.md) |
-| `PUT /admin/site-config` | 先用 `GET /admin/site-config` 读取最新值（需 `settings:read`），修改后完整提交（需 `settings:write`）。[配置服务](../backend/internal/service/home_config_svc.go)整体替换 `home_configs` 中键为 `site` 的 JSON。保存时使用后台返回的完整配置，避免清空 `notification_email`。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
+| `PUT /admin/pages/:id` | 需 `pages:write`。普通整稿保存必须带打开表单时的 `base_revision`。创建无此要求。AI 采用沿用 `ai_adoption` 绑定的版本及凭证校验。缺少版本 400，已删除或不存在 404，版本冲突 409。冲突时保留用户输入，重新核对底稿，禁止套用新版本重放旧稿 |
+| `PUT /admin/pages/:id/status` | 需 `pages:write`。仅接收 `status`（`draft` 或 `published`）与 `base_revision`，缺失、重复、额外字段或非法状态返回 400。在行锁内校验，过期返回 409，记录不存在返回 404。版本匹配且目标已生效时原样成功，否则仅更新状态和更新时间。成功后刷新列表 |
+| `PUT /admin/home-config` | 需 `homepage:write`，后台读取仍需 `homepage:read`。按[首页区块](../backend/internal/service/home_sections.go)精确匹配七键，可只更新部分。空批次、越界键、重复顶层键、无效值或混合非法批次返回 400，缺权 403，存储故障 500。按稳定顺序在同一事务保存，失败整批回滚 |
+| `GET /admin/site-config`、`PUT /admin/site-config` | 读取需 `settings:read`，完整写入需 `settings:write`。使用[站点配置](../backend/internal/service/site_config.go)返回的全部字段，保留通知邮箱和整数 `revision`。缺记录首次读取使用默认值，旧记录无版本时版本为 0。保存缺少有效版本返回 400，版本冲突 409，数据损坏或存储异常 500。成功返回 `data.revision`，新版本和操作人同写。官网仅返回公开字段。详见[咨询邮件](contact-email-notification.md)和[网站统计](statistics-setup.md) |
+
+首页允许 `hero_slides`、`hero_trust`、`advantage_items`、`advantage_section`、`project_showcase`、`case_showcase`、`testimonial_showcase`。每个提交的区块整体替换，未提交区块不变。展示区只存标题、副标题与按顺序提交的 ID 数组，允许 `[]` 清空。ID 必须为已存在的正整数，不能重复。后台可保留下架项目。图片变体、精选对象均在读取时派生。见[后台选择组件](admin-paginated-select.md)。
+
+网站信息与政策监测分别使用各自的修订号，网站信息冲突时可以核对最新值，按字段选择后合并到表单，需再次明确保存。网站与页面版本校验需要前后台同步升级，已打开的旧表单请先保留未提交内容再刷新。
 
 ## 项目对比与公开数据刷新
 

@@ -14,7 +14,9 @@ assert(existsSync(new URL('server/index.mjs', output)), '请先在 frontend 下�
 
 const calls = []
 let browserMode = false
+let siteVersion = 'baseline-public:site-config'
 let unavailable = ''
+let failureStatus = 503
 const fixtures = {
   'site-config': { site_name: 'Fixture Site', hero_title: 'Fixture Hero', contact_email: 'support@example.com' },
   'pages/audit-news': {
@@ -53,8 +55,8 @@ const backend = createServer((req, res) => {
   const name = url.pathname.slice('/api/v1/'.length)
   calls.push(name)
   if (name === unavailable) {
-    res.writeHead(503, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ code: 503, message: 'unavailable' }))
+    res.writeHead(failureStatus, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({ code: failureStatus, message: 'fixture-internal-error' }))
     return
   }
   if (browserMode && name === 'projects' && url.searchParams.get('per_page') === '100') {
@@ -68,7 +70,7 @@ const backend = createServer((req, res) => {
   }
   const keys = (url.searchParams.get('keys') || '').split(',')
   const data = name === 'public-versions'
-    ? Object.fromEntries(keys.map(key => [key, 'baseline-' + key]))
+    ? Object.fromEntries(keys.map(key => [key, key === 'public:site-config' ? siteVersion : 'baseline-' + key]))
     : name === 'related-pages' && url.searchParams.get('slug') === 'related'
     ? [{ id: 4, title: 'First Article', slug: 'browser-news' }]
     : fixtures[name] ?? []
@@ -84,8 +86,8 @@ async function listen(server) {
 }
 
 function checkCaching(response, path) {
-  // Nitro 对没有项目数据的错误页固定返回 no-cache，重发前必须重新验证。
-  const expected = response.status === 404 ? /no-cache|no-store/ : /no-store/
+  // Nitro 对错误页固定返回 no-cache，重发前必须重新验证。
+  const expected = response.status >= 400 ? /no-cache|no-store/ : /no-store/
   assert.match(response.headers.get('cache-control') ?? '', expected, path + ' 必须核对当前发布状态')
 }
 
@@ -221,6 +223,51 @@ async function checkWithdrawal(base) {
   console.log('项目发布、下架、重发的详情、列表、首页、导航、文章、案例、站点地图与 API 缓存策略通过')
 }
 
+async function checkDetailErrors(base) {
+  const html = async path => {
+    const response = await fetch(base + path, { headers: { accept: 'text/html' } })
+    checkCaching(response, path)
+    return { status: response.status, markup: (await response.text()).replace(/<script[\s\S]*?<\/script>/gi, '') }
+  }
+  try {
+    for (const [path, endpoint, body] of [
+      ['/pages/audit-news', 'pages/audit-news', 'Fixture article body'],
+      ['/projects/recalled', 'projects/recalled', '项目概览'],
+      ['/case/recalled', 'cases/recalled', 'Full case body'],
+    ]) {
+      unavailable = endpoint
+      for (failureStatus of [404, 500, 502, 503, 200]) {
+        const expected = failureStatus === 200 ? 502 : failureStatus
+        const { status, markup } = await html(path)
+        assert.equal(status, expected, path + ' 上游 ' + failureStatus)
+        assert.match(markup, /<meta[^>]+name="robots"[^>]+content="noindex/)
+        assert(markup.includes(expected === 404 ? '页面不存在或已迁移' : '服务暂时不可用'), path)
+        assert(!markup.includes(body) && !markup.includes('fixture-internal-error'), path)
+      }
+    }
+    failureStatus = 503
+    fixtures['projects/recalled'].compare_config = { compare_with: ['alpha', 'beta'] }
+    for (const [endpoint, path, body] of [
+      ['related-pages', '/pages/audit-news', 'Fixture article body'],
+      ['projects', '/pages/audit-news', 'Fixture article body'],
+      ['projects/compare', '/projects/recalled', '项目概览'],
+    ]) {
+      unavailable = endpoint
+      calls.length = 0
+      const { status, markup } = await html(path)
+      assert(calls.includes(endpoint), '未触发辅助接口 ' + endpoint)
+      assert.equal(status, 200, endpoint)
+      assert(markup.includes(body), endpoint + ' 不应影响主体')
+      assert.doesNotMatch(markup, /name="robots"[^>]+content="noindex/)
+    }
+  } finally {
+    unavailable = ''
+    failureStatus = 503
+    delete fixtures['projects/recalled'].compare_config
+  }
+  console.log('三类详情的 404、500、502、503、异常空响应与辅助请求降级通过')
+}
+
 async function checkArticleFonts(page) {
   await page.evaluate(async () => { await document.fonts.ready })
   const session = await page.context().newCDPSession(page)
@@ -236,11 +283,64 @@ async function checkArticleFonts(page) {
   await session.detach()
 }
 
+async function checkSiteRefresh(browser, base) {
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  const initial = fixtures['site-config']
+  const previousVersion = siteVersion
+  try {
+    await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
+    const first = await page.goto(base + '/pages/general', { waitUntil: 'networkidle' })
+    assert.ok((await first.text()).includes(initial.site_name))
+    for (const revision of [1, 2]) {
+      const name = 'Updated Site ' + revision
+      siteVersion = '2026-12-22T01:00:00Z:' + (revision + 1)
+      fixtures['site-config'] = { ...initial, site_name: name }
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await page.locator('.footer-logo-text').filter({ hasText: name }).first().waitFor({ state: 'attached', timeout: 8000 })
+      const html = await (await fetch(base + '/pages/general')).text()
+      assert.ok(html.includes(name) && !html.includes('notification_email'))
+    }
+    console.log('网站设置同秒连续更新后，SSR 和已打开页面均同步最新站名')
+  } finally {
+    fixtures['site-config'] = initial
+    siteVersion = previousVersion
+    await page.context().close()
+  }
+}
+
+async function checkDetailNavigation(browser, base) {
+  const page = await browser.newPage({ reducedMotion: 'reduce' })
+  page.setDefaultTimeout(10000)
+  await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
+  for (const [from, selector, endpoint, previous] of [
+    ['/pages/audit-news', '.related-item[href="/pages/related"]', 'pages/related', 'Fixture article body'],
+    ['/case/recalled', '.case-meta a[href="/projects/recalled"]', 'projects/recalled', 'Full case body'],
+    ['/projects/recalled', '.case-card[href="/case/recalled"]', 'cases/recalled', '项目概览'],
+  ]) {
+    for (const status of [404, 503]) {
+      await page.goto(base + from, { waitUntil: 'networkidle' })
+      const api = base + '/api/v1/' + endpoint
+      await page.route(api, route => route.fulfill({ status, json: { code: status, message: 'fixture-internal-error' } }))
+      await page.locator(selector).click()
+      await page.locator('.error-code').waitFor()
+      assert.equal(await page.locator('.error-code').innerText(), String(status), endpoint)
+      await page.locator('meta[name="robots"][content^="noindex"]').waitFor({ state: 'attached' })
+      const text = await page.locator('body').innerText()
+      assert(!text.includes(previous) && !text.includes('fixture-internal-error'), endpoint)
+      await page.unroute(api)
+    }
+  }
+  await page.close()
+  console.log('三类详情站内跳转的 404、503、noindex 及旧正文清理通过')
+}
+
 async function checkArticleNavigation(base) {
   const { chromium } = createRequire(new URL('../frontend/package.json', import.meta.url))('playwright-core')
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   browserMode = true
   try {
+    await checkDetailNavigation(browser, base)
+    await checkSiteRefresh(browser, base)
     for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
       // 禁用脚本，确认首屏不需要等 matchMedia 执行后再收起多余的链接。
       const ssr = await browser.newPage({ viewport, javaScriptEnabled: false })
@@ -403,6 +503,7 @@ try {
   const base = 'http://127.0.0.1:' + port
   await checkSitemapSource(base)
   await checkWithdrawal(base)
+  await checkDetailErrors(base)
   if (process.argv.includes('--browser')) await checkArticleNavigation(base)
 } catch (err) {
   console.error(errors)

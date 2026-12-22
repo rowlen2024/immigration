@@ -21,7 +21,7 @@ const server = spawn(process.execPath, ['.output/server/index.mjs'], {
 let browser
 const errors = []
 const pages = [1, 2].map(id => ({
-  id, status: 'published', updated_at: '2026-10-12', slug: 'a/' + id,
+  id, status: 'published', updated_at: '2026-10-12', slug: 'a/' + id, base_revision: 'base',
   page_type: id === 1 ? 'news' : 'default', title: '青岚材料' + id, tags: [],
   content: '<p>申请人可按家庭情况准备材料。</p>', meta_title: '青岚申请说明', meta_description: '准备申请材料。',
   cover_image: '', template: 'default', is_pinned: false, sort_order: 0,
@@ -50,7 +50,7 @@ async function open(permissions = perms, width = 1370) {
     const ok = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
     if (req.method() === 'GET') {
       if (api === 'admin/ai-writing/reviews') return ok({ items: [{ page_id: 1, title: pages[0].title, status: 'revise', reason: '依据已变化', suggestion: '按新公告更新文章中的材料清单' }], total: 1 })
-      if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: 'base', updated_at: pages[0].updated_at })
+      if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: test.revision ?? 'base', updated_at: pages[0].updated_at })
       if (api === 'admin/me/permissions') return ok({ permissions: test.permissions })
       if (api === 'site-config') return ok({ site_name: '演示站点', seo_description: '站点描述', canonical_base: 'https://example.org' })
       if (api === 'project-categories') return ok([{ id: 5, slug: 'start', project_count: 1 }])
@@ -167,6 +167,19 @@ async function writingBatch() {
   console.log('待复查清单、预算、全文任务和候选稿交接通过')
 }
 
+async function staleRevision() {
+  const t = await open([...perms, 'ai:body'])
+  const { p, tab, button } = t
+  await tab('待复查文章')
+  await p.locator('.reviews article .el-checkbox').first().click()
+  t.revision = 'newer'
+  await button('预览全文优化（1）').click()
+  await p.getByText(/页面已变化，请重新检查/).waitFor()
+  assert.equal(t.calls.length, 0)
+  await p.close()
+  console.log('工作台拒绝将新版凭据与旧稿混用通过')
+}
+
 async function guards() {
   const read = await open(['pages:read'], 375)
   assert.equal(await read.p.locator('.audit-row').count(), 2)
@@ -210,6 +223,7 @@ try {
   await workflow()
   await categoryHandoff()
   await writingBatch()
+  await staleRevision()
   await testWritingOpportunities(open)
   await guards()
   assert.deepEqual(errors, [])

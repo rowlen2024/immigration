@@ -83,6 +83,7 @@
               <button
                 class="action-btn"
                 :class="row.status === 'published' ? 'warning' : 'success'"
+                :disabled="changingStatus.has(row.id)"
                 type="button"
                 :title="row.status === 'published' ? '下架' : '发布'"
                 :aria-label="row.status === 'published' ? '下架' : '发布'"
@@ -144,6 +145,7 @@
           v-model:description="form.meta_description"
           :page-id="editingId ? Number(editingId) : undefined"
           :updated-at="editingUpdatedAt"
+          :original-revision="editingRevision"
           :offer="writingOffer"
           :page-type="form.page_type"
           :slug="form.slug"
@@ -225,6 +227,7 @@
         </el-row>
       </el-form>
       <template #footer>
+        <el-alert v-if="saveConflict" type="warning" :closable="false" :title="saveConflict" />
         <AdminDrawerFooter
           :loading="saving"
           @cancel="closeEditor(() => { drawerVisible = false; })"
@@ -276,6 +279,7 @@ interface PageForm {
 
 interface Page extends PageForm {
   id: string;
+  base_revision: string;
   created_at: string;
   updated_at: string;
   deleted_at?: string;
@@ -284,6 +288,7 @@ interface Page extends PageForm {
 const list = ref<Page[]>([]);
 const loading = ref(false);
 const saving = ref(false);
+const changingStatus = reactive(new Set<string>());
 const page = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
@@ -294,6 +299,9 @@ const formRef = ref<FormInstance>();
 const bodyEditor = ref<InstanceType<typeof RichEditor>>();
 const assistant = ref<InstanceType<typeof WritingAssistant>>();
 const editingUpdatedAt = ref('');
+// 表单和打开时的版本一起保留。后台列表刷新、AI 核验都不能替换这个版本。
+const editingRevision = ref('');
+const saveConflict = ref('');
 
 const searchQuery = ref('');
 const statusFilter = ref('');
@@ -335,11 +343,7 @@ const defaultForm = (): PageForm => ({
 
 const form = reactive<PageForm>(defaultForm());
 
-const buildPagePayload = (
-  source: PageForm,
-  tags: string[] = source.tags,
-  status: string = source.status,
-): PageForm => ({
+const buildPagePayload = (source: PageForm, tags: string[] = source.tags): PageForm => ({
   project_id: source.project_id,
   title: source.title,
   slug: source.slug,
@@ -349,7 +353,7 @@ const buildPagePayload = (
   meta_description: source.meta_description,
   template: source.template,
   page_type: source.page_type,
-  status,
+  status: source.status,
   sort_order: source.sort_order,
   is_pinned: source.is_pinned,
   tags: [...tags],
@@ -389,6 +393,8 @@ const loadList = async () => {
 const openCreate = () => {
   editingId.value = null;
   editingUpdatedAt.value = '';
+  editingRevision.value = '';
+  saveConflict.value = '';
   writingOffer.value = undefined;
   Object.assign(form, defaultForm());
   drawerVisible.value = true;
@@ -397,6 +403,8 @@ const openCreate = () => {
 const openEdit = (row: Page) => {
   editingId.value = row.id;
   editingUpdatedAt.value = row.updated_at;
+  editingRevision.value = row.base_revision;
+  saveConflict.value = '';
   if (writingOffer.value?.pageId !== Number(row.id)) writingOffer.value = undefined;
   Object.assign(form, buildPagePayload(row));
   drawerVisible.value = true;
@@ -406,8 +414,14 @@ const canCloseEditor = async () => !saving.value && (!assistant.value || await a
 const closeEditor = async (done: () => void) => { if (await canCloseEditor()) done(); };
 onBeforeRouteLeave(canCloseEditor);
 
+const responseStatus = (error: unknown) => (error as { response?: { status: number } } | null)?.response?.status;
+
 const handleSave = async () => {
   if (saving.value) return;
+  if (editingId.value && !editingRevision.value) {
+    saveConflict.value = '缺少页面版本，未保存。请先复制修改，再刷新列表重新编辑。';
+    return;
+  }
   const valid = await formRef.value?.validate().catch(() => false);
   if (!valid || !await bodyEditor.value?.confirmSave()) return;
 
@@ -427,7 +441,7 @@ const handleSave = async () => {
     if (editingId.value) {
       await api(`/admin/pages/${editingId.value}`, {
         method: 'PUT',
-        body: payload,
+        body: adoption ? payload : { ...payload, base_revision: editingRevision.value },
       });
       notify.success('更新成功');
     } else {
@@ -437,6 +451,13 @@ const handleSave = async () => {
     drawerVisible.value = false;
     loadList();
   } catch (e) {
+    const status = responseStatus(e);
+    if (editingId.value && (status === 409 || status === 404)) {
+      saveConflict.value = status === 409
+        ? '页面版本或核验依据已变化，未保存。表单已保留，请先复制修改，再打开最新稿核对。'
+        : '页面或核验任务已失效，未保存。表单已保留，请先复制修改，再核对页面是否存在。';
+      void loadList();
+    }
     notify.error(e, editingId.value ? '更新页面失败' : '创建页面失败');
   } finally {
     saving.value = false;
@@ -448,17 +469,29 @@ const handlePreview = (row: Page) => {
 };
 
 const handleToggleStatus = async (row: Page) => {
+  if (changingStatus.has(row.id)) return;
+  if (!row.base_revision) {
+    notify.error(null, '缺少页面版本，请刷新列表后重新核对。');
+    return;
+  }
   const newStatus = row.status === 'published' ? 'draft' : 'published';
+  changingStatus.add(row.id);
   try {
     const api = useApi();
-    await api(`/admin/pages/${row.id}`, {
+    await api(`/admin/pages/${row.id}/status`, {
       method: 'PUT',
-      body: buildPagePayload(row, row.tags, newStatus),
+      body: { status: newStatus, base_revision: row.base_revision },
     });
-    row.status = newStatus;
     notify.success(newStatus === 'published' ? '已发布' : '已下架');
+    await loadList();
   } catch (e) {
-    notify.error(e, '操作失败');
+    const status = responseStatus(e);
+    if (status === 409 || status === 404) {
+      notify.error(null, status === 409 ? '页面已变化，未切换状态。请核对最新稿后再操作。' : '页面已不存在，未切换状态。');
+      await loadList();
+    } else notify.error(e, '操作失败');
+  } finally {
+    changingStatus.delete(row.id);
   }
 };
 

@@ -223,3 +223,42 @@ test('仅显式指定百度官方 HTTP 接口时使用明文，HTTPS 证书错�
   assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')).sent, { [site + '/']: null })
   assert.equal(mock.batches.length, 0)
 })
+
+test('定时任务默认走 HTTPS，拒绝旧端点回执，核对迁移后只补发变化的页面', async t => {
+  const { site, state, mock } = await fixture(t)
+  const sent = Object.fromEntries(mock.entries.map(entry => [new URL(entry.loc, site).href, entry.lastmod ?? null]))
+  const old = { site, target: 'http://data.zz.baidu.com/urls', sent, quota: { day: '2025-03-01', remain: 8 } }
+  writeFileSync(state, JSON.stringify(old))
+  const stub = `
+    const local = globalThis.fetch
+    globalThis.fetch = async (input, options) => {
+      const url = new URL(input)
+      if (url.origin === '${site}' && !options.method) return local(input, options)
+      if (url.origin + url.pathname !== 'https://data.zz.baidu.com/urls' ||
+          url.searchParams.get('site') !== '${site}' || url.searchParams.get('token') !== '${token}' ||
+          options.redirect !== 'manual' || options.method !== 'POST') throw new Error('unexpected request')
+      console.log('mock-https', options.body)
+      return Response.json({success: 1, remain: 7})
+    }
+  `
+  const args = ['--import', 'data:text/javascript,' + encodeURIComponent(stub), cli,
+    '--site', site, '--state', state, '--retries', '0']
+  const opts = { env: { ...process.env, BAIDU_TOKEN: token }, windowsHide: true, timeout: 15000 }
+  for (const extra of [[], ['--dry-run']]) {
+    const blocked = await execute(process.execPath, [...args, ...extra], opts).catch(error => error)
+    assert.equal(blocked.code, 1)
+    assert.match(blocked.stderr, /推送接口不匹配/)
+    assert.doesNotMatch(blocked.stdout, /mock-https/)
+    assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')), old)
+  }
+  // 模拟负责人核对了同一站点和全部历史成功版本，迁移操作本身不在定时器中执行。
+  const migrated = { ...old, target: 'https://data.zz.baidu.com/urls' }
+  writeFileSync(state, JSON.stringify(migrated))
+  mock.entries[2].lastmod = '2025-04-01T00:00:00Z'
+  const preview = await execute(process.execPath, [...args, '--dry-run'], opts)
+  assert.doesNotMatch(preview.stdout, /mock-https/)
+  assert.deepEqual(JSON.parse(readFileSync(state, 'utf8')), migrated)
+  const result = await execute(process.execPath, args, opts)
+  assert.deepEqual(result.stdout.match(/mock-https .+/g), ['mock-https ' + site + '/case/demo'])
+  assert.doesNotMatch((await execute(process.execPath, args, opts)).stdout, /mock-https/)
+})

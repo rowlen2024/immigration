@@ -22,7 +22,7 @@ type HomeConfigService struct {
 
 func (s *HomeConfigService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	reg.Register("public:site-config", func(string) (repository.PublicVersion, error) {
-		return tableVersion(s.versionRepo, "home_configs", "config_key = ?", "site")
+		return s.versionRepo.SiteConfigVersion()
 	})
 	reg.Register("public:home", s.publicHomeVersion)
 }
@@ -33,7 +33,7 @@ func (s *HomeConfigService) publicHomeVersion(string) (repository.PublicVersion,
 		s.versionRepo,
 		"home_configs",
 		"config_key IN ?",
-		[]string{"hero_slides", "advantage_items", "advantage_section", "project_showcase", "case_showcase", "testimonial_showcase", "hero_trust"},
+		homeSectionKeys,
 	)
 	if err != nil {
 		return repository.PublicVersion{}, err
@@ -668,149 +668,4 @@ func (s *HomeConfigService) persistFromJSONArray(configKey, fieldName string, id
 	}
 	cfg.ConfigValue = updated
 	return s.repo.Update(cfg)
-}
-
-// SiteConfig 复用公开字段，后台读写和已有 JSON 仍使用同一层级。
-type SiteConfig struct {
-	dto.PublicSiteConfig
-	// NotificationEmail 是独立于客服邮箱的运营通知地址，留空时不发送邮件。
-	NotificationEmail string `json:"notification_email" binding:"omitempty,email"`
-}
-
-// DefaultSiteConfig returns sensible zero-value defaults.
-//
-// 注意：这里只放【结构性】默认值（站点名、版权声明格式），
-// 不放任何业务文案（SEO 标题、描述、标语等）——
-// 那些属于运营内容，由运营在后台「站点设置」里配置。
-func DefaultSiteConfig() *SiteConfig {
-	return &SiteConfig{PublicSiteConfig: dto.PublicSiteConfig{
-		SiteName:      "北极星移民",
-		CopyrightText: "© {year} {site_name}. All rights reserved.",
-	}}
-}
-
-func (s *HomeConfigService) GetPublicSiteConfig() (*dto.PublicSiteConfig, error) {
-	settings, err := s.GetSiteConfig()
-	if err != nil {
-		return nil, err
-	}
-	return &settings.PublicSiteConfig, nil
-}
-
-// GetSiteConfig returns the site configuration, falling back to defaults.
-func (s *HomeConfigService) GetSiteConfig() (*SiteConfig, error) {
-	cfg, err := s.repo.FindByKey("site")
-	if err != nil {
-		return DefaultSiteConfig(), nil
-	}
-
-	var data SiteConfig
-	if err := json.Unmarshal(cfg.ConfigValue, &data); err != nil {
-		return nil, fmt.Errorf("failed to parse site config: %w", err)
-	}
-	return &data, nil
-}
-
-// UpdateSiteConfig replaces the entire site configuration.
-func (s *HomeConfigService) UpdateSiteConfig(input *SiteConfig) error {
-	raw, err := json.Marshal(input)
-	if err != nil {
-		return fmt.Errorf("failed to marshal site config: %w", err)
-	}
-
-	existing, err := s.repo.FindByKey("site")
-	if err != nil {
-		cfg := &model.HomeConfig{
-			ConfigKey:   "site",
-			ConfigValue: raw,
-		}
-		return s.repo.Create(cfg)
-	}
-
-	existing.ConfigValue = raw
-	return s.repo.Update(existing)
-}
-
-// Update saves one or more homepage configuration entries.
-func (s *HomeConfigService) Update(configs map[string]json.RawMessage) error {
-	normalizedConfigs := make(map[string]json.RawMessage, len(configs))
-	for key, rawValue := range configs {
-		if key == "project_showcase" {
-			normalized, err := s.normalizeProjectShowcase(rawValue)
-			if err != nil {
-				return err
-			}
-			rawValue = normalized
-		}
-		normalizedConfigs[key] = rawValue
-	}
-
-	for key, rawValue := range normalizedConfigs {
-		existing, err := s.repo.FindByKey(key)
-		if err != nil {
-			cfg := &model.HomeConfig{
-				ConfigKey:   key,
-				ConfigValue: rawValue,
-			}
-			if err := s.repo.Create(cfg); err != nil {
-				return fmt.Errorf("failed to save home config key %s: %w", key, err)
-			}
-		} else {
-			existing.ConfigValue = rawValue
-			if err := s.repo.Update(existing); err != nil {
-				return fmt.Errorf("failed to save home config key %s: %w", key, err)
-			}
-		}
-	}
-	return nil
-}
-
-func (s *HomeConfigService) normalizeProjectShowcase(rawValue json.RawMessage) (json.RawMessage, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(rawValue, &fields); err != nil {
-		return nil, fmt.Errorf("invalid project_showcase config: %w", err)
-	}
-	rawIDs, ok := fields["featured_project_ids"]
-	if !ok || string(rawIDs) == "null" {
-		return nil, fmt.Errorf("featured_project_ids is required")
-	}
-
-	var config ProjectShowcaseConfig
-	if err := json.Unmarshal(rawValue, &config); err != nil {
-		return nil, fmt.Errorf("invalid project_showcase config: %w", err)
-	}
-
-	seen := make(map[uint64]struct{}, len(config.FeaturedProjectIDs))
-	for _, id := range config.FeaturedProjectIDs {
-		if _, ok := seen[id]; ok {
-			return nil, fmt.Errorf("featured project id %d is duplicated", id)
-		}
-		seen[id] = struct{}{}
-	}
-
-	if len(config.FeaturedProjectIDs) > 0 {
-		if s.projectRepo == nil {
-			return nil, fmt.Errorf("project repository is unavailable")
-		}
-		projects, err := s.projectRepo.FindByIDsLight(config.FeaturedProjectIDs)
-		if err != nil {
-			return nil, fmt.Errorf("failed to validate featured projects: %w", err)
-		}
-		found := make(map[uint64]struct{}, len(projects))
-		for _, project := range projects {
-			found[project.ID] = struct{}{}
-		}
-		for _, id := range config.FeaturedProjectIDs {
-			if _, ok := found[id]; !ok {
-				return nil, fmt.Errorf("featured project id %d does not exist", id)
-			}
-		}
-	}
-
-	config.FeaturedProjects = nil
-	normalized, err := json.Marshal(config)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal project_showcase config: %w", err)
-	}
-	return normalized, nil
 }

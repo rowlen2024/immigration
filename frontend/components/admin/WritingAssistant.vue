@@ -105,7 +105,8 @@
       <WritingPreview v-if="!running && task && (task.blocks?.length || task.seo || task.issues?.length || task.checks?.length)"
         :task="task" :blocks="attempt.blocks" :subject="attempt.subject" :fields="attempt.fields" :seo-only="mode === 'seo'" />
       <p v-if="task?.state === 'failed' && task.body_approved" class="note warning">正文已通过，SEO 生成失败。可只重试 SEO，或采用正文后自行核对原 SEO。</p>
-      <p v-if="expired" class="note warning">任务已过期，请重新生成。</p>
+      <p v-if="expired && (!applied || category)" class="note warning">任务已过期，请重新生成。</p>
+      <p v-if="applied && !category && !invalidated" class="muted">采用凭证最长有效 15 分钟。长时间校对后，保存时会重新核验，不调用模型。</p>
       <p v-if="error" role="alert" class="note warning">{{ error }}</p>
       <p v-if="wantsRetry && !running" class="muted">已完成步骤会保留。重试可能产生费用{{ extraBudget ? '，本次追加 1 次调用额度' : '' }}。</p>
       <template v-if="!running && (!applied || canCompleteSeo)">
@@ -185,7 +186,9 @@ const snapshot = () => ({
   source: source.value, doc: editor.value?.view.state.doc,
 });
 const attempt = shallowRef<ReturnType<typeof snapshot>>();
-const applied = shallowRef<{ signature: string; undo?: () => boolean; proof: WritingAdoption }>();
+const applied = shallowRef<{ signature: string; undo?: () => boolean; proof: WritingAdoption; renewAt: number }>();
+// 服务端从验证成功时起计 15 分钟。客户端从发起请求起算，提前 30 秒复验以留出保存时间。
+const renewAfter = 15 * 60_000 - 30_000;
 const invalidated = ref(false);
 const stale = ref(false);
 const notice = ref('');
@@ -344,6 +347,9 @@ async function adopt(fields: WritingField[]) {
   if (!state || !ready() || running.value || verifying.value || (applied.value && !canCompleteSeo.value)) return;
   verifying.value = true;
   try {
+    const renewAt = Date.now() + renewAfter;
+    // 补齐第二个 SEO 字段时，即使响应丢失，服务端也可能已替换原凭证。
+    if (applied.value) applied.value.renewAt = 0;
     const revision = await verify(fields);
     if (!revision || !ready() || task.value !== state || props.saving) return;
     writing = true;
@@ -359,7 +365,7 @@ async function adopt(fields: WritingField[]) {
     if (seo && fields.includes('description')) description.value = seo.description;
     await nextTick();
     applied.value = {
-      signature: signature(), undo: handle?.undo,
+      signature: signature(), undo: handle?.undo, renewAt,
       proof: { task_id: state.task_id, adoption_revision: revision, base_revision: baseRevision.value, fields },
     };
     notice.value = (body && fields.length === 1 ? '已填入文章标题和正文，请核对原 SEO。' : '已填入表单。') + '尚未保存。';
@@ -396,22 +402,31 @@ async function undo() {
 }
 
 const confirm = (text: string) => notify.confirm(text, 'AI 文案助手').then(() => true, () => false);
-const unsaved = computed(() => !!attempt.value && !applied.value && (!!task.value?.blocks?.length || !!task.value?.seo || running.value));
-async function confirmClose() {
-  return !unsaved.value || await confirm('未采用的候选稿只在本次编辑中保留。确定离开并停止后续步骤吗？');
+const pendingCandidate = computed(() => !!attempt.value && !applied.value && (!!task.value?.blocks?.length || !!task.value?.seo || running.value));
+let retained = false;
+function confirmDiscardCandidate() {
+  return !pendingCandidate.value || confirm('未采用的候选稿只在本次编辑中保留。确定离开并停止后续步骤吗？');
 }
-async function abandon() {
-  if (!await confirm('放弃本次核验证明，仅保留表单内容并按手工稿保存吗？')) return false;
+async function confirmClose() {
+  if (applied.value || retained) return confirm('已填入的文案尚未保存。确定离开并丢弃本次修改吗？');
+  return confirmDiscardCandidate();
+}
+function keepManualDraft() {
+  retained = true;
   applied.value = undefined;
   attempt.value = undefined;
   reset();
   notice.value = '表单内容已保留，后续将按手工稿保存。';
+}
+async function abandon() {
+  if (!await confirm('放弃本次核验证明，仅保留表单内容并按手工稿保存吗？')) return false;
+  keepManualDraft();
   return true;
 }
 async function restart() {
   if (props.saving || running.value) return false;
   if (applied.value) return abandon();
-  if (!await confirmClose()) return false;
+  if (!await confirmDiscardCandidate()) return false;
   reset();
   notice.value = '';
   stale.value = invalidated.value = false;
@@ -430,20 +445,40 @@ async function openSeo() {
 async function confirmSave() {
   const snapshot = signature();
   if (writing || verifying.value) return false;
-  if (!await confirmClose()) return false;
+  if (!await confirmDiscardCandidate()) return false;
   if (running.value) cancel();
-  if (applied.value && (invalidated.value || expired.value || !authorized.value || snapshot !== applied.value.signature)) {
+  const current = applied.value;
+  if (!current) return snapshot === signature();
+  if (invalidated.value || !authorized.value || !task.value || snapshot !== current.signature || (props.category && expired.value)) {
     if (!await confirm('稿件已修改或核验已失效。确认已人工复核，放弃 AI 证明并按手工稿保存吗？')) return false;
-    applied.value = undefined;
+    if (snapshot !== signature()) return false;
+    keepManualDraft();
+  } else if (!props.category && (expired.value || Date.now() >= current.renewAt)) {
+    // 采用时服务端可能已延长任务有效期。沿用原任务和字段，仅更新凭证，不重新填入正文。
+    const state = task.value;
+    verifying.value = true;
+    try {
+      const renewAt = Date.now() + renewAfter;
+      const revision = await verify(current.proof.fields);
+      if (!revision) {
+        if (error.value) notify.error(null, '复验未通过，表单已保留，尚未保存。' + error.value);
+        return false;
+      }
+      if (task.value !== state || current !== applied.value || invalidated.value
+        || !authorized.value || snapshot !== signature()) return false;
+      current.proof.adoption_revision = revision;
+      current.renewAt = renewAt;
+    } finally {
+      verifying.value = false;
+    }
   }
-  if (snapshot !== signature()) return false;
-  return true;
+  return snapshot === signature();
 }
 function proof() {
   return !invalidated.value && !props.category && applied.value?.signature === signature() ? applied.value.proof : undefined;
 }
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!unsaved.value) return;
+  if (!applied.value && !retained && !pendingCandidate.value) return;
   event.preventDefault();
   event.returnValue = true;
 }

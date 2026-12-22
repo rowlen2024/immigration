@@ -22,7 +22,8 @@ const server = spawn(process.execPath, ['.output/server/index.mjs'], {
 })
 
 const legacy = '<h1 id="legacy">旧标题</h1><p class="legacy">旧正文</p>'
-const article = { id: '1', title: '测试文章', slug: 'test', content: legacy, status: 'published', tags: [] }
+const article = { id: '1', title: '测试文章', slug: 'test', content: legacy, status: 'published', tags: [], base_revision: 'v1' }
+const submittedVersions = []
 const example = { id: '2', name: '测试案例', project_id: '7', country_from: '中国', content: '<p>站内链接</p>' }
 const errors = []
 const writes = []
@@ -60,11 +61,26 @@ async function mockApi(route) {
   }
   if (req.method() === 'PUT' && (api === 'pages/1' || api === 'cases/2')) {
     const body = req.postDataJSON()
+    if (api === 'pages/1') {
+      submittedVersions.push(body.base_revision)
+      if (body.base_revision !== article.base_revision) return route.fulfill({ status: 409, json: { code: 409 } })
+      body.base_revision = 'v' + (submittedVersions.length + 1)
+    }
     writes.push(body.content)
     return respond(Object.assign(api === 'pages/1' ? article : example, body))
   }
   errors.push(req.method() + ' ' + api)
   return route.abort()
+}
+
+async function openPage() {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
+  page.setDefaultTimeout(10000)
+  page.on('pageerror', e => errors.push(e.message))
+  await page.addInitScript(() => localStorage.setItem('token', 'local-fixture'))
+  await page.route('**/*', mockApi)
+  await page.goto(base + '/admin/pages')
+  return page
 }
 
 try {
@@ -75,11 +91,7 @@ try {
     await sleep(100)
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 940 } })
-  page.setDefaultTimeout(10000)
-  page.on('pageerror', e => errors.push(e.message))
-  await page.addInitScript(() => localStorage.setItem('token', 'local-fixture'))
-  await page.route('**/*', mockApi)
+  const page = await openPage()
   const button = (name, scope = page) => scope.getByRole('button', { name, exact: true })
   const toolbar = title => page.locator('.rich-editor button[title="' + title + '"]')
   const editor = page.locator('.rich-editor .ProseMirror')
@@ -87,7 +99,6 @@ try {
   const confirm = page.locator('.el-message-box')
   const closed = () => editor.waitFor({ state: 'detached' })
 
-  await page.goto(base + '/admin/pages')
   await button('编辑').click()
   await editor.locator('h1#legacy').waitFor()
   assert.equal(await toolbar('标题1').count(), 0)
@@ -107,6 +118,14 @@ try {
   await closed()
   assert.deepEqual(writes, [legacy])
   console.log('旧正文 H1 提示与保留、源码待应用时禁止保存、取消后保留原文通过')
+
+  const stale = await openPage()
+  await button('编辑', stale).click()
+  const localTitle = stale.locator('.el-drawer .el-form-item').first().locator('input')
+  await localTitle.fill('另一窗口保留的手改标题')
+  await stale.locator('.rich-editor button[title="源码"]').click()
+  await stale.getByLabel('正文源码').fill('<p>未保存的手改正文</p>')
+  await button('应用源码', stale).click()
 
   await button('编辑').click()
   await toolbar('源码').click()
@@ -175,6 +194,20 @@ try {
     ['//www.northstarvisa.com.example.org/', 'ugc noopener nofollow', '_blank'],
   ])
   console.log('源码应用后的实际提交内容、相对链接、站内域名、显式属性与外链保护通过')
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const refreshed = stale.waitForResponse(r => r.url().includes('/admin/pages?') && r.request().method() === 'GET')
+    await button('保存', stale).click()
+    await stale.getByText(/表单已保留/).waitFor()
+    await refreshed
+    assert.equal(await localTitle.inputValue(), '另一窗口保留的手改标题')
+    assert.equal(await stale.locator('.ProseMirror').innerText(), '未保存的手改正文')
+    assert.equal(article.content, writes[1])
+    assert.equal(writes.length, 2)
+  }
+  assert.deepEqual(submittedVersions, ['v1', 'v2', 'v2', 'v2'])
+  await stale.close()
+  console.log('双窗口整稿保存冲突后保留本地标题与正文，重复保存不套用新版本通过')
 
   await page.goto(base + '/admin/cases')
   await button('编辑').click()

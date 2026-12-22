@@ -13,7 +13,6 @@ interface Entry {
   original?: SeoFields;
   result?: SeoResult;
   parts?: WritingBlock[][];
-  base?: string;
   task?: WritingTask;
 }
 interface Batch { session: number; entries: Entry[]; sent: number; full: boolean }
@@ -155,10 +154,9 @@ export function useSeoWorkbench() {
     }
   });
 
-  const revision = async (row: AuditRow, signal: AbortSignal) => {
+  const versionMatches = async (row: AuditRow, signal: AbortSignal) => {
     const data = await api<{ base_revision: string }>('/admin/ai-writing/pages/' + row.id + '/revision', { signal, cache: 'no-store', retry: 0 });
-    if (!data?.base_revision) throw new Error('原稿版本不可用。');
-    return data.base_revision;
+    return !!row.baseRevision && row.baseRevision === data?.base_revision;
   };
 
   async function prepare(selection: AuditRow[], full = false) {
@@ -171,7 +169,11 @@ export function useSeoWorkbench() {
         const e: Entry = { row, phase: 'ready', message: '' };
         entries.push(e);
         try {
-          if (full) e.base = await revision(row, signal);
+          if (full && !await versionMatches(row, signal)) {
+            e.phase = 'stale';
+            e.message = '页面已变化，请重新检查。';
+            continue;
+          }
           const draft = await loadAuditSource(api, row, signal);
           const input = prepareSeoInput(draft);
           if (input.error) {
@@ -215,7 +217,7 @@ export function useSeoWorkbench() {
             e.message = '预览材料已变化，本条未发送。';
             continue;
           }
-          if (e.parts && e.base !== await revision(e.row, signal)) {
+          if (e.parts && !await versionMatches(e.row, signal)) {
             e.phase = 'stale';
             e.message = '页面已变化，请重新检查。';
             continue;
@@ -227,7 +229,7 @@ export function useSeoWorkbench() {
             mode: e.parts ? 'optimize' : 'seo', subject, budget: cost(e),
             scene: e.row.kind === 'category' ? 'seo-category' : e.row.kind === 'news' ? 'seo-news' : 'seo-page',
             seo: e.parts ? { title, description } : { title, description, excerpt, partial: current.partial },
-            ...(e.parts ? { page_id: e.row.id, base_revision: e.base, blocks: e.parts[0], part_count: e.parts.length } : {}),
+            ...(e.parts ? { page_id: e.row.id, base_revision: e.row.baseRevision, blocks: e.parts[0], part_count: e.parts.length } : {}),
           }, e.parts?.slice(1));
           if (signal.aborted || !valid(owner) || !queue.value) break;
           const task = writer.task.value;
@@ -284,14 +286,14 @@ export function useSeoWorkbench() {
       if (entry) {
         if (!canGenerate(row) || entry.phase !== 'done' || (!entry.task && !entry.result?.suggestion)) return;
         const draft = await loadAuditSource(api, row, signal);
-        if (entry.task && entry.base) {
-          if (!canWrite(row) || entry.base !== await revision(row, signal) || Date.parse(entry.task.expires_at) <= Date.now()) {
+        if (entry.task) {
+          if (!canWrite(row) || !row.baseRevision || !await versionMatches(row, signal) || Date.parse(entry.task.expires_at) <= Date.now()) {
             entry.phase = 'stale';
             entry.message = '任务已过期、权限或原稿已变化，请重新检查。';
             return;
           }
           if (signal.aborted || !valid(owner)) return;
-          setWritingHandoff(row.id, entry.task, draft.content, entry.base);
+          setWritingHandoff(row.id, entry.task, draft.content, row.baseRevision);
         }
         if (signal.aborted || !valid(owner)) return;
       }

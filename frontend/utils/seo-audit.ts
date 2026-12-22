@@ -18,6 +18,7 @@ export interface AuditRow {
   similar: string[];
   page: number;
   revision: string;
+  baseRevision?: string;
 }
 
 type Api = ReturnType<typeof useApi>;
@@ -33,7 +34,7 @@ const lists = {
   project: { url: '/admin/projects', status: '1', permission: 'projects:read' },
 };
 const fields = {
-  page: ['title', 'content', 'page_type', 'meta_title', 'meta_description'],
+  page: ['title', 'content', 'page_type', 'meta_title', 'meta_description', 'base_revision'],
   category: ['name', 'intro', 'seo_title', 'seo_description'],
   project: ['name', 'tagline', 'investment_amount', 'processing_period', 'target_crowd', 'overview_text'],
   home: ['site_name', 'organization_name', 'seo_title', 'seo_description', 'canonical_base'],
@@ -125,6 +126,7 @@ async function readPage(api: Api, resource: Resource, page: number, signal: Abor
     const id = Number(item?.id);
     if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== String(item.id) || ids.has(id) || item.deleted_at
       || item.status !== (resource === 'project' ? 1 : status)
+      || (resource === 'page' && !item.base_revision)
       || typeof item.slug !== 'string' || !item.slug || typeof item.updated_at !== 'string' || !item.updated_at
       || fields[resource].some(name => typeof item[name] !== 'string')) throw new Error(changed);
     ids.add(id);
@@ -332,6 +334,7 @@ export async function scanSeoAudit(
         const indexable = resource === 'category' ? categoryIndexable(source, counts) : true;
         rows.push(renderRow(site, {
           kind, id, path, page, indexable, ...metadata(resource, source), revision: auditRevision(kind, source),
+          ...(resource === 'page' ? { baseRevision: source.base_revision } : {}),
         }));
       }
       progress(rows.length);

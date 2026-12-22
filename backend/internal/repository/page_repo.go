@@ -164,21 +164,49 @@ func (r *PageRepo) Create(page *model.Page) error {
 	return r.db.Create(page).Error
 }
 
-func (r *PageRepo) Update(page *model.Page) error {
+func (r *PageRepo) withLockedPage(id uint64, work func(*gorm.DB, *model.Page) error) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		var prior model.Page
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id,title,page_type,content,meta_title,meta_description").First(&prior, page.ID).Error; err != nil {
+		var page model.Page
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&page, id).Error; err != nil {
+			return err
+		}
+		return work(tx, &page)
+	})
+}
+
+func (r *PageRepo) UpdateStatus(id uint64, status string, check func(model.Page) error) error {
+	return r.withLockedPage(id, func(tx *gorm.DB, page *model.Page) error {
+		if err := check(*page); err != nil {
+			return err
+		}
+		if page.Status == status {
+			return nil
+		}
+		return tx.Model(page).Update("status", status).Error
+	})
+}
+
+func (r *PageRepo) Edit(id uint64, change PageChange) (*model.Page, error) {
+	var saved *model.Page
+	err := r.withLockedPage(id, func(tx *gorm.DB, page *model.Page) error {
+		prior := *page
+		if err := change(page, &PageRepo{db: tx}, &NavRepo{db: tx}); err != nil {
 			return err
 		}
 		if err := tx.Omit("created_at").Save(page).Error; err != nil {
 			return err
 		}
+		saved = page
 		if prior.Title == page.Title && prior.PageType == page.PageType && prior.Content == page.Content &&
 			prior.MetaTitle == page.MetaTitle && prior.MetaDescription == page.MetaDescription {
 			return nil
 		}
 		return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).Update("stale", true).Error
 	})
+	if err != nil {
+		return nil, err
+	}
+	return saved, nil
 }
 
 func (r *PageRepo) Delete(id uint64) error {

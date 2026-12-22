@@ -263,7 +263,7 @@ func TestProjectHandler_PublicNewsCards(t *testing.T) {
 func TestProjectHandler_GetProject_NotFound(t *testing.T) {
 	mockRepo := &handlerMockProjectRepo{
 		findBySlug: func(slug string) (*model.Project, error) {
-			return nil, errors.New("record not found")
+			return nil, gorm.ErrRecordNotFound
 		},
 	}
 

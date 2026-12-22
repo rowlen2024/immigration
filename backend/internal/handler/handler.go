@@ -13,7 +13,9 @@ type Handler struct {
 }
 
 func New(db *gorm.DB, cfg *config.Config) *Handler {
-	repo := repository.New(db)
-	svc := service.New(repo, cfg)
+	return NewWithServices(service.New(repository.New(db), cfg))
+}
+
+func NewWithServices(svc *service.Service) *Handler {
 	return &Handler{svc: svc}
 }

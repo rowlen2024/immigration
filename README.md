@@ -111,6 +111,6 @@ npm run dev
 | 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
 | 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |
 | 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [站点地图监测](docs/seo.md#站点地图监测) · [百度增量推送](docs/seo.md#百度增量推送) · [优化方向](docs/plans/seo-copy-assistant.md#后续优化方向) |
-| 查阅项目方案 | [SEO 设计与计划](docs/plans/seo-copy-assistant.md) · [后续优化方向](docs/plans/seo-copy-assistant.md#后续优化方向) |
+| 查阅项目方案 | [SEO 设计与计划](docs/plans/seo-copy-assistant.md) · [SEO 与 AI 复盘](docs/plans/seo-ai-review/README.md) · [分阶段整改方案](docs/plans/seo-ai-review/plan.md) · [验收台账](docs/plans/seo-ai-review/verification.md) |
 | 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) |
 | 协作开发 | [项目工作规则](AGENTS.md) · [Claude Code 入口](CLAUDE.md) |

@@ -199,11 +199,12 @@ func TestSiteConfigNotificationEmailRoundTrip(t *testing.T) {
 		recipients = append(recipients, to)
 		return nil
 	}))
-	for _, recipient := range []string{"operations@example.com", "new-operations@example.com", ""} {
+	for revision, recipient := range []string{"operations@example.com", "new-operations@example.com", ""} {
 		if err := settings.UpdateSiteConfig(&SiteConfig{
+			Revision:          uint64(revision),
 			PublicSiteConfig:  dto.PublicSiteConfig{ContactEmail: "support@example.com"},
 			NotificationEmail: recipient,
-		}); err != nil {
+		}, 42); err != nil {
 			t.Fatal(err)
 		}
 		cfg, err := settings.GetSiteConfig()

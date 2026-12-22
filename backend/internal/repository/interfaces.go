@@ -159,7 +159,6 @@ type PageRepository interface {
 	AddNewsProjects(pageID uint64, projectIDs []uint64) error
 	FindRelatedBySlug(slug string, limit int) ([]model.Page, error)
 	Create(page *model.Page) error
-	Update(page *model.Page) error
 	Delete(id uint64) error
 	Search(keyword string) ([]model.Page, error)
 	FindAllCoverImages() ([]string, error)
@@ -167,6 +166,15 @@ type PageRepository interface {
 	Count() (int64, error)
 	CountByRange(start, end time.Time) (int64, error)
 }
+
+// 页面编辑专用。回调读取的是加锁后的页面，别名和导航检查共用同一事务。
+type PageEditRepository interface {
+	PageRepository
+	Edit(id uint64, change PageChange) (*model.Page, error)
+	UpdateStatus(id uint64, status string, check func(model.Page) error) error
+}
+
+type PageChange func(page *model.Page, pages PageRepository, nav NavigationRepository) error
 
 // LeadFilter holds optional filters for lead queries.
 type LeadFilter struct {
@@ -317,6 +325,8 @@ type HomeConfigRepository interface {
 	FindAll() ([]model.HomeConfig, error)
 	Create(cfg *model.HomeConfig) error
 	Update(cfg *model.HomeConfig) error
+	SaveHomeSections(sections map[string]json.RawMessage) error
+	ReplaceSite(previous *model.HomeConfig, value json.RawMessage) (bool, error)
 	FindAllConfigValues() ([]json.RawMessage, error)
 }
 

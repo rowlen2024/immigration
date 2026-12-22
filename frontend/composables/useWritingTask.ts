@@ -97,16 +97,19 @@ export function useWritingTask() {
   const error = ref('');
   const unsupported = ref(false);
   const running = ref(false);
-  const pending = shallowRef<AbortController>();
+  type Operation = 'advance' | 'verify';
+  let pending: { controller: AbortController; operation: Operation } | undefined;
   let uploads: WritingBlock[][] = [];
   let first: (WritingInput & { client_request_id: string }) | undefined;
 
   function cancel() {
     const state = task.value;
-    pending.value?.abort();
-    pending.value = undefined;
+    // 取消复验只中止当前请求。正文已通过、SEO 失败的任务仍可再次复验。
+    const verifying = pending?.operation === 'verify';
+    pending?.controller.abort();
+    pending = undefined;
     running.value = false;
-    if (state && !['done', 'cancelled', 'needs_review'].includes(state.state) && auth.valid(session)) {
+    if (state && !verifying && !['done', 'cancelled', 'needs_review'].includes(state.state) && auth.valid(session)) {
       task.value = { ...state, state: 'cancelled', reason: '已停止后续步骤，已发出的调用可能计费。' };
       void api(path(state) + '/cancel', {
         method: 'POST', body: { revision: state.revision }, retry: 0, timeout: 10000,
@@ -124,10 +127,10 @@ export function useWritingTask() {
     unsupported.value = false;
   }
 
-  async function execute<T>(run: (signal: AbortSignal, active: () => boolean) => Promise<T>) {
+  async function execute<T>(operation: Operation, run: (signal: AbortSignal, active: () => boolean) => Promise<T>) {
     if (running.value || !auth.valid(session)) return;
-    pending.value = new AbortController();
-    const { signal } = pending.value;
+    pending = { operation, controller: new AbortController() };
+    const { signal } = pending.controller;
     const active = () => !signal.aborted && auth.valid(session);
     running.value = true;
     error.value = '';
@@ -141,14 +144,14 @@ export function useWritingTask() {
       error.value = (err?.name === 'TimeoutError' ? failures[504] : failures[status]) || '连接中断，未自动重发请求。';
     } finally {
       if (!signal.aborted) {
-        pending.value = undefined;
+        pending = undefined;
         running.value = false;
       }
     }
   }
 
   function advance(resuming: boolean, extraBudget = 0) {
-    return execute(async (signal, active) => {
+    return execute('advance', async (signal, active) => {
       const post = (url: string, body: unknown) => withAIRequestTimeout(signal, stepSignal =>
         api<WritingTask>(url, { method: 'POST', body: body as Record<string, unknown>, retry: 0, signal: stepSignal }));
       let state = task.value;
@@ -204,7 +207,7 @@ export function useWritingTask() {
   async function verify(fields: WritingField[]) {
     const state = task.value;
     if (!state || !fields.length) return;
-    const data = await execute(signal => withAIRequestTimeout(signal, stepSignal =>
+    const data = await execute('verify', signal => withAIRequestTimeout(signal, stepSignal =>
       api<{ adoption_revision: string }>(path(state) + '/verify', {
         method: 'POST', body: { revision: state.revision, fields }, retry: 0, signal: stepSignal,
       })));

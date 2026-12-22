@@ -2,9 +2,12 @@
   <div class="homepage-config">
     <AdminPageHeader title="首页配置" />
 
-    <div class="homepage-tabs-loading">
+    <AdminEmptyState v-if="!loaded" title="正在核对权限" action-label="重新检查" @action="loadPermissions" />
+    <AdminEmptyState v-else-if="!canRead" title="无权查看首页配置" />
+    <AdminEmptyState v-else-if="loadFailed" title="首页配置读取失败" action-label="重新加载首页配置" @action="load" />
+    <div v-else class="homepage-tabs-loading">
       <AdminLoadingOverlay :show="loading" />
-      <el-tabs v-model="activeConfigTab" tab-position="left" class="homepage-tabs">
+      <el-tabs v-if="!loading" v-model="activeConfigTab" tab-position="left" class="homepage-tabs">
       <el-tab-pane label="轮播管理" name="slides">
       <!-- Hero Slides Card -->
       <AdminConfigCard title="轮播管理">
@@ -13,7 +16,8 @@
           <div v-for="(slide, i) in heroSlides" :key="i" class="config-item">
             <ResponsiveImage v-if="slide.image" :src="slide.image" :variants="slide.image_variants" :alt="slide.title" variant="thumb" sizes="120px" class="slide-thumb" />
             <span v-else class="slide-label">(无图片)</span>
-            <div class="config-item-actions">
+            <span v-if="!canWrite" class="config-item-name">{{ slide.title }}</span>
+            <div v-if="canWrite" class="config-item-actions">
               <button class="action-btn" title="上移" aria-label="上移" :disabled="i === 0" @click="moveSlide(i, -1)"><span class="sort-icon up" v-html="getIconSvg('chevron-right', 16)"></span></button>
               <button class="action-btn" title="下移" aria-label="下移" :disabled="i === heroSlides.length - 1" @click="moveSlide(i, 1)"><span class="sort-icon down" v-html="getIconSvg('chevron-right', 16)"></span></button>
               <button class="action-btn" type="button" title="编辑" aria-label="编辑" @click="openEditSlide(i)" v-html="getIconSvg('pencil', 16)"></button>
@@ -21,10 +25,10 @@
             </div>
           </div>
         </div>
-        <template #actions>
+        <template v-if="canWrite" #actions>
           <el-button type="primary" size="small" @click="openAddSlide">新增 Slide</el-button>
         </template>
-        <template #footer>
+        <template v-if="canWrite" #footer>
           <el-button type="primary" :loading="slideSaving" @click="saveSlides">保存轮播</el-button>
         </template>
       </AdminConfigCard>
@@ -33,7 +37,7 @@
       <el-tab-pane label="项目展示区" name="showcase">
       <!-- Project Showcase Card -->
       <AdminConfigCard title="项目展示区">
-        <el-form label-width="100px" class="showcase-form">
+        <el-form :disabled="!canWrite" label-width="100px" class="showcase-form">
           <el-form-item label="区域标题">
             <el-input v-model="projectShowcase.section_title" placeholder="精选移民项目" />
           </el-form-item>
@@ -48,7 +52,7 @@
               <div v-else class="config-list">
                 <div v-for="(id, i) in projectShowcase.featured_project_ids" :key="id" class="config-item">
                   <span class="config-item-name">{{ getProjectTitle(id) }}</span>
-                  <div class="config-item-actions">
+                  <div v-if="canWrite" class="config-item-actions">
                     <button class="action-btn" type="button" title="上移" aria-label="上移" :disabled="i === 0" @click="moveFeatured(i, -1)"><span class="sort-icon up" v-html="getIconSvg('chevron-right', 16)"></span></button>
                     <button class="action-btn" type="button" title="下移" aria-label="下移" :disabled="i === projectShowcase.featured_project_ids.length - 1" @click="moveFeatured(i, 1)"><span class="sort-icon down" v-html="getIconSvg('chevron-right', 16)"></span></button>
                     <button class="action-btn danger" type="button" title="移除" aria-label="移除" @click="removeFeatured(i)" v-html="getIconSvg('x', 16)"></button>
@@ -56,6 +60,7 @@
                 </div>
               </div>
               <PaginatedMultiSelect
+                v-if="canWrite"
                 v-model="projectToAdd"
                 single
                 :load-options="loadProjectOptions"
@@ -67,7 +72,7 @@
             </div>
           </el-form-item>
         </el-form>
-        <template #footer>
+        <template v-if="canWrite" #footer>
           <el-button type="primary" :loading="showcaseSaving" @click="saveShowcase">保存</el-button>
         </template>
       </AdminConfigCard>
@@ -76,7 +81,7 @@
       <el-tab-pane label="优势管理" name="advantages">
       <!-- Advantage Items Card -->
       <AdminConfigCard title="优势管理">
-        <el-form label-width="100px" class="section-form">
+        <el-form :disabled="!canWrite" label-width="100px" class="section-form">
           <el-form-item label="区域标题">
             <el-input v-model="advantageSection.section_title" placeholder="为什么选择 北极星移民？" />
           </el-form-item>
@@ -84,7 +89,8 @@
             <el-input v-model="advantageSection.section_subtitle" placeholder="专业服务，值得信赖" />
           </el-form-item>
           <el-form-item label="区域图片">
-            <ImageInput v-model="advantageSection.image" placeholder="图片地址（选填）" size-hint="推荐 1920×480px (约4:1 横向)" context="general" />
+            <ImageInput v-if="canWrite" v-model="advantageSection.image" placeholder="图片地址（选填）" size-hint="推荐 1920×480px (约4:1 横向)" context="general" />
+            <span v-else>{{ advantageSection.image || '未设置' }}</span>
           </el-form-item>
         </el-form>
         <div v-if="advantageItems.length === 0" class="admin-empty-hint">暂无优势项，点击"新增优势项"添加。</div>
@@ -102,7 +108,7 @@
               <strong>{{ item.title }}</strong>
               <span class="config-item-desc">{{ item.description }}</span>
             </div>
-            <div class="config-item-actions">
+            <div v-if="canWrite" class="config-item-actions">
               <button class="action-btn" title="上移" aria-label="上移" :disabled="i === 0" @click="moveAdv(i, -1)"><span class="sort-icon up" v-html="getIconSvg('chevron-right', 16)"></span></button>
               <button class="action-btn" title="下移" aria-label="下移" :disabled="i === advantageItems.length - 1" @click="moveAdv(i, 1)"><span class="sort-icon down" v-html="getIconSvg('chevron-right', 16)"></span></button>
               <button class="action-btn" type="button" title="编辑" aria-label="编辑" @click="openEditAdv(i)" v-html="getIconSvg('pencil', 16)"></button>
@@ -110,10 +116,10 @@
             </div>
           </div>
         </div>
-        <template #actions>
+        <template v-if="canWrite" #actions>
           <el-button type="primary" size="small" @click="openAddAdv">新增优势项</el-button>
         </template>
-        <template #footer>
+        <template v-if="canWrite" #footer>
           <el-button type="primary" :loading="advSaving" @click="saveAdvantages">保存优势设置</el-button>
         </template>
       </AdminConfigCard>
@@ -121,7 +127,7 @@
 
       <el-tab-pane label="案例展示区" name="cases">
         <AdminConfigCard title="案例展示区">
-          <el-form label-width="100px" class="showcase-form">
+          <el-form :disabled="!canWrite" label-width="100px" class="showcase-form">
             <el-form-item label="区域标题">
               <el-input v-model="caseShowcase.section_title" placeholder="成功案例" />
             </el-form-item>
@@ -136,7 +142,7 @@
                 <div v-else class="config-list">
                   <div v-for="(id, i) in caseShowcase.featured_case_ids" :key="id" class="config-item">
                     <span class="config-item-name">{{ getCaseTitle(id) }}</span>
-                    <div class="config-item-actions">
+                    <div v-if="canWrite" class="config-item-actions">
                     <button class="action-btn" type="button" title="上移" aria-label="上移" :disabled="i === 0" @click="moveCaseFeatured(i, -1)"><span class="sort-icon up" v-html="getIconSvg('chevron-right', 16)"></span></button>
                     <button class="action-btn" type="button" title="下移" aria-label="下移" :disabled="i === caseShowcase.featured_case_ids.length - 1" @click="moveCaseFeatured(i, 1)"><span class="sort-icon down" v-html="getIconSvg('chevron-right', 16)"></span></button>
                       <button class="action-btn danger" type="button" title="移除" aria-label="移除" @click="removeCaseFeatured(i)" v-html="getIconSvg('x', 16)"></button>
@@ -144,6 +150,7 @@
                   </div>
                 </div>
                 <PaginatedMultiSelect
+                  v-if="canWrite"
                   v-model="caseToAdd"
                   single
                   :load-options="loadCaseOptions"
@@ -155,7 +162,7 @@
               </div>
             </el-form-item>
           </el-form>
-          <template #footer>
+          <template v-if="canWrite" #footer>
             <el-button type="primary" :loading="caseSaving" @click="saveCaseShowcase">保存</el-button>
           </template>
         </AdminConfigCard>
@@ -163,7 +170,7 @@
 
       <el-tab-pane label="评价展示区" name="testimonials">
         <AdminConfigCard title="评价展示区">
-          <el-form label-width="100px" class="showcase-form">
+          <el-form :disabled="!canWrite" label-width="100px" class="showcase-form">
             <el-form-item label="区域标题">
               <el-input v-model="testimonialShowcase.section_title" placeholder="客户评价" />
             </el-form-item>
@@ -178,7 +185,7 @@
                 <div v-else class="config-list">
                   <div v-for="(id, i) in testimonialShowcase.featured_testimonial_ids" :key="id" class="config-item">
                     <span class="config-item-name">{{ getTestimonialTitle(id) }}</span>
-                    <div class="config-item-actions">
+                    <div v-if="canWrite" class="config-item-actions">
                     <button class="action-btn" type="button" title="上移" aria-label="上移" :disabled="i === 0" @click="moveTestimonialFeatured(i, -1)"><span class="sort-icon up" v-html="getIconSvg('chevron-right', 16)"></span></button>
                     <button class="action-btn" type="button" title="下移" aria-label="下移" :disabled="i === testimonialShowcase.featured_testimonial_ids.length - 1" @click="moveTestimonialFeatured(i, 1)"><span class="sort-icon down" v-html="getIconSvg('chevron-right', 16)"></span></button>
                       <button class="action-btn danger" type="button" title="移除" aria-label="移除" @click="removeTestimonialFeatured(i)" v-html="getIconSvg('x', 16)"></button>
@@ -186,6 +193,7 @@
                   </div>
                 </div>
                 <PaginatedMultiSelect
+                  v-if="canWrite"
                   v-model="testimonialToAdd"
                   single
                   :load-options="loadTestimonialOptions"
@@ -197,7 +205,7 @@
               </div>
             </el-form-item>
           </el-form>
-          <template #footer>
+          <template v-if="canWrite" #footer>
             <el-button type="primary" :loading="testimonialSaving" @click="saveTestimonialShowcase">保存</el-button>
           </template>
         </AdminConfigCard>
@@ -212,7 +220,7 @@
                 <strong>{{ item.number }}</strong>
                 <span class="config-item-desc">{{ item.label }}</span>
               </div>
-              <div class="config-item-actions">
+              <div v-if="canWrite" class="config-item-actions">
                 <button class="action-btn" title="上移" aria-label="上移" :disabled="i === 0" @click="moveTrust(i, -1)"><span class="sort-icon up" v-html="getIconSvg('chevron-right', 16)"></span></button>
                 <button class="action-btn" title="下移" aria-label="下移" :disabled="i === trustItems.length - 1" @click="moveTrust(i, 1)"><span class="sort-icon down" v-html="getIconSvg('chevron-right', 16)"></span></button>
                 <button class="action-btn" type="button" title="编辑" aria-label="编辑" @click="openEditTrust(i)" v-html="getIconSvg('pencil', 16)"></button>
@@ -220,10 +228,10 @@
               </div>
             </div>
           </div>
-          <template #actions>
+          <template v-if="canWrite" #actions>
             <el-button type="primary" size="small" @click="openAddTrust">新增条目</el-button>
           </template>
-          <template #footer>
+          <template v-if="canWrite" #footer>
             <el-button type="primary" :loading="trustSaving" @click="saveTrust">保存</el-button>
           </template>
         </AdminConfigCard>
@@ -233,6 +241,7 @@
 
     <!-- Slide Edit Drawer -->
     <el-drawer
+      v-if="canWrite"
       v-model="slideDialogVisible"
       :title="slideEditIndex >= 0 ? '编辑 Slide' : '新增 Slide'"
       size="560px"
@@ -272,6 +281,7 @@
 
     <!-- Advantage Edit Drawer -->
     <el-drawer
+      v-if="canWrite"
       v-model="advDialogVisible"
       :title="advEditIndex >= 0 ? '编辑优势项' : '新增优势项'"
       size="500px"
@@ -299,6 +309,7 @@
 
     <!-- Trust Edit Drawer -->
     <el-drawer
+      v-if="canWrite"
       v-model="trustDialogVisible"
       :title="trustEditIndex >= 0 ? '编辑信任数据' : '新增信任数据'"
       size="500px"
@@ -327,6 +338,9 @@
 definePageMeta({ layout: 'admin', middleware: ['auth'] });
 
 const notify = useNotify();
+const { loaded, hasPermission, loadPermissions } = usePermissions();
+const canRead = computed(() => loaded.value && hasPermission('homepage:read'));
+const canWrite = computed(() => canRead.value && hasPermission('homepage:write'));
 
 import ImageInput from '~/components/admin/ImageInput.vue';
 import IconPicker from '~/components/admin/IconPicker.vue';
@@ -460,10 +474,15 @@ const testimonialToAdd = ref<number | null>(null);
 const testimonialLabels = ref(new Map<number, string>());
 const testimonialSaving = ref(false);
 
-const loading = ref(true);
+const loading = ref(false);
+const loadFailed = ref(false);
+let loadRequest = 0;
 
 const load = async () => {
+  if (!canRead.value || loading.value) return;
+  const request = ++loadRequest;
   loading.value = true;
+  loadFailed.value = false;
   try {
     const api = useApi();
     const config = await api<{
@@ -476,6 +495,7 @@ const load = async () => {
       hero_trust: TrustItem[] | null;
     }>('/admin/home-config');
 
+    if (request !== loadRequest || !canRead.value) return;
     if (config) {
       heroSlides.value = config.hero_slides || [];
       advantageItems.value = config.advantage_items || [];
@@ -507,10 +527,13 @@ const load = async () => {
         ]));
       }
       trustItems.value = config.hero_trust || [];
-    }
-
+    } else loadFailed.value = true;
+  } catch (e) {
+    if (request !== loadRequest) return;
+    loadFailed.value = true;
+    notify.error(e, '首页配置读取失败');
   } finally {
-    loading.value = false;
+    if (request === loadRequest) loading.value = false;
   }
 };
 
@@ -585,6 +608,7 @@ async function saveSlide() {
 }
 
 async function saveSlides() {
+  if (!canWrite.value) return;
   slideSaving.value = true;
   try {
     const api = useApi();
@@ -677,6 +701,7 @@ async function addCaseFeatured(id: number | null): Promise<void> {
 }
 
 async function saveCaseShowcase() {
+  if (!canWrite.value) return;
   caseSaving.value = true;
   try {
     const api = useApi();
@@ -756,6 +781,7 @@ async function addTestimonialFeatured(id: number | null): Promise<void> {
 }
 
 async function saveTestimonialShowcase() {
+  if (!canWrite.value) return;
   testimonialSaving.value = true;
   try {
     const api = useApi();
@@ -801,6 +827,7 @@ async function addFeatured(id: number | null): Promise<void> {
 }
 
 async function saveShowcase() {
+  if (!canWrite.value) return;
   showcaseSaving.value = true;
   try {
     const api = useApi();
@@ -867,6 +894,7 @@ async function saveAdv() {
 }
 
 async function saveAdvantages() {
+  if (!canWrite.value) return;
   advSaving.value = true;
   try {
     const api = useApi();
@@ -925,6 +953,7 @@ async function saveTrustItem() {
 }
 
 async function saveTrust() {
+  if (!canWrite.value) return;
   trustSaving.value = true;
   try {
     const api = useApi();
@@ -940,7 +969,18 @@ async function saveTrust() {
   }
 }
 
-onMounted(load);
+watch(canRead, allowed => {
+  if (allowed) return load();
+  loadRequest++;
+  loading.value = false;
+  advantageSection.value = { section_title: '', section_subtitle: '', image: '' };
+  projectShowcase.value = { section_title: '', section_subtitle: '', featured_project_ids: [] };
+  caseShowcase.value = { section_title: '', section_subtitle: '', featured_case_ids: [] };
+  testimonialShowcase.value = { section_title: '', section_subtitle: '', featured_testimonial_ids: [] };
+}, { immediate: true });
+watch(canWrite, allowed => {
+  if (!allowed) slideDialogVisible.value = advDialogVisible.value = trustDialogVisible.value = false;
+});
 </script>
 
 <style scoped>
