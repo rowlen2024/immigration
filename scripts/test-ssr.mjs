@@ -8,12 +8,26 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { displaySite, displayPage, displayNews, displayCategory, displayProject, displayRows } from './seo-display-fixture.mjs'
 
 const output = new URL('../frontend/.output/', import.meta.url)
 assert(existsSync(new URL('server/index.mjs', output)), '请先在 frontend 下运行 npm run build')
 
 const calls = []
-let browserMode = false
+// 单独记录文章候选分页与未压缩的响应体字节，不计布局导航请求。
+const candidatePages = []
+// 已发布的人工关联按接口返回顺序排列。
+const manualProjects = Array.from({ length: 4 }, (_, i) => ({
+  id: i + 1,
+  slug: 'manual-' + (i + 1),
+  name: '人工项目' + (i + 1),
+}))
+// 测量和浏览器回归使用同一组分页候选。
+let useProjectPages = false
+// 模拟同一篇文章的关联项目下架、恢复。
+let articleVersion = 1
+// 只更新候选列表时，文章本身的版本保持不变。
+let projectVersion = 1
 let siteVersion = 'baseline-public:site-config'
 let unavailable = ''
 let failureStatus = 503
@@ -29,10 +43,29 @@ const fixtures = {
     id: 4, slug: 'browser-news', title: '香港优才', page_type: 'news',
     content: '<p>香港身份</p><img src="/uploads/source.svg" srcset="/uploads/missing.webp 320w" alt="申请示意图" loading="eager" width="640" height="480">',
   },
-  'pages/related': { id: 3, slug: 'related', title: 'Second Article', content: '<p>Second body</p>', page_type: 'news' },
+  'pages/related': {
+    id: 3,
+    slug: 'related',
+    title: 'Second Article',
+    content: '<p>香港优才</p>',
+    page_type: 'news',
+    projects: manualProjects,
+  },
   'related-pages': [{ id: 3, title: 'Fixture Related', slug: 'related' }],
-  'project-categories': [{ id: 1, slug: 'demo', name: 'Category Demo', intro: '', projects: [] }],
-  'project-categories/demo': { id: 1, slug: 'demo', name: 'Category Demo', intro: '', projects: [] },
+  'project-categories': [{
+    id: 1,
+    slug: 'demo',
+    name: 'Category Demo',
+    intro: '',
+    project_count: 1,
+  }],
+  'project-categories/demo': {
+    id: 1,
+    slug: 'demo',
+    name: 'Category Demo',
+    intro: '',
+    projects: [manualProjects[0]],
+  },
   'projects/options': [{ slug: 'alpha', name: 'Alpha' }, { slug: 'beta', name: 'Beta' }],
   'projects/compare': { projects: [{ slug: 'alpha', title: 'Alpha' }, { slug: 'beta', title: 'Beta' }], rows: [{ label: 'Test Row', values: ['100', '200'] }] },
   get 'sitemap-resources'() {
@@ -42,6 +75,8 @@ const fixtures = {
       pages: [
         { slug: 'audit-news', created_at: '2025-03-01T00:00:00Z' },
         { slug: 'nested/guide', created_at: '2025-03-01T00:00:00Z', updated_at: '2026-02-01T00:00:00Z' },
+        { slug: 'about' },
+        { slug: 'nested/about' },
         { slug: ' ' },
       ],
       cases: (this.cases || []).map(link),
@@ -59,18 +94,22 @@ const backend = createServer((req, res) => {
     res.end(JSON.stringify({ code: failureStatus, message: 'fixture-internal-error' }))
     return
   }
-  if (browserMode && name === 'projects' && url.searchParams.get('per_page') === '100') {
+  if (useProjectPages && name === 'projects' && url.searchParams.get('per_page') === '100') {
     const first = url.searchParams.get('page') === '1'
     const data = first
       ? Array.from({ length: 100 }, (_, i) => ({ name: 'Unused ' + i, slug: 'other-' + i, content: 'excluded-field' }))
-      : [{ name: '香港优才计划', slug: 'project-101' }]
+      : [{ name: '香港优才计划', slug: projectVersion === 1 ? 'project-101' : 'project-new' }]
     res.writeHead(200, { 'Content-Type': 'application/json' })
-    res.end(JSON.stringify({ code: 200, data, pagination: { total: 101 } }))
+    const body = JSON.stringify({ code: 200, data, pagination: { total: 101 } })
+    candidatePages.push([url.searchParams.get('page'), Buffer.byteLength(body)])
+    res.end(body)
     return
   }
   const keys = (url.searchParams.get('keys') || '').split(',')
   const data = name === 'public-versions'
-    ? Object.fromEntries(keys.map(key => [key, key === 'public:site-config' ? siteVersion : 'baseline-' + key]))
+    ? Object.fromEntries(keys.map(key => [key, key === 'public:site-config' ? siteVersion
+      : key === 'public:page:related' ? String(articleVersion)
+      : key === 'public:projects:list' ? 'baseline-' + key + '-' + projectVersion : 'baseline-' + key]))
     : name === 'related-pages' && url.searchParams.get('slug') === 'related'
     ? [{ id: 4, title: 'First Article', slug: 'browser-news' }]
     : fixtures[name] ?? []
@@ -139,6 +178,13 @@ async function checkSitemapSource(base) {
   assert.deepEqual(calls.slice().sort(), ['project-categories', 'sitemap-resources'], '站点地图不应请求业务列表')
   assert.equal(entries.find(item => item.loc === '/pages/audit-news')?.lastmod, '2025-03-01T00:00:00Z')
   assert.equal(entries.find(item => item.loc === '/pages/nested/guide')?.lastmod, '2026-02-01T00:00:00Z')
+  assert.equal(entries.filter(item => item.loc === '/about').length, 1)
+  assert(!entries.some(item => item.loc === '/pages/about'))
+  assert(entries.some(item => item.loc === '/pages/nested/about'))
+  const legacy = await fetch(base + '/pages/about', { redirect: 'manual' })
+  assert.equal(legacy.status, 307)
+  assert.equal(legacy.headers.get('location'), '/about')
+  await legacy.text()
   try {
     unavailable = 'project-categories'
     const partial = await (await source()).json()
@@ -268,6 +314,107 @@ async function checkDetailErrors(base) {
   console.log('三类详情的 404、500、502、503、异常空响应与辅助请求降级通过')
 }
 
+/** 固定 101 个项目，仅第二页有匹配项。每场景预热一次，再记录五次 SSR 取完 HTML 的耗时中位数。 */
+async function checkArticleRecommendations(base) {
+  useProjectPages = true
+  const failures = []
+  const manual = manualProjects.map(item => item.slug)
+  try {
+    for (const [template, projects, expected, pages] of [
+      ['fullwidth', [], [], []],
+      ['landing', [], [], []],
+      ['default', [], ['project-101'], ['1', '2']],
+      ['default', manualProjects.slice(0, 3), [...manual.slice(0, 3), 'project-101'], ['1', '2']],
+      ['default', manualProjects, manual, []],
+      ['default', [...manualProjects.slice(0, 3), manualProjects[0]], [...manual.slice(0, 3), 'project-101'], ['1', '2']],
+    ]) {
+      fixtures['pages/recommend'] = {
+        ...fixtures['pages/browser-news'],
+        slug: 'recommend',
+        template,
+        projects,
+      }
+      const times = []
+      let html
+      for (let i = 0; i <= 5; i++) {
+        candidatePages.length = 0
+        const start = performance.now()
+        const response = await fetch(base + '/pages/recommend')
+        html = await response.text()
+        assert.equal(response.status, 200)
+        if (i) times.push(performance.now() - start)
+        const order = candidatePages.map(([page]) => page)
+        if (order.join() !== pages.join()) failures.push([template, projects.length, order, pages])
+      }
+      const cards = [...html.matchAll(/<a\b[^>]*class="related-card"[^>]*>/g)]
+        .map(([link]) => link.match(/href="\/projects\/([^"]+)"/)[1])
+      if (cards.join() !== expected.join()) failures.push([template, projects.length, cards, expected])
+      const bytes = candidatePages.reduce((sum, [, size]) => sum + size, 0)
+      console.log(template, projects.length, '人工关联，候选请求', candidatePages.length,
+        '次', bytes, '字节，HTML', Buffer.byteLength(html), '字节，SSR', times.sort((a, b) => a - b)[2].toFixed(1), 'ms', cards)
+    }
+    assert.deepEqual(failures, [], '文章候选请求或关联项目顺序不符')
+  } finally {
+    useProjectPages = false
+    delete fixtures['pages/recommend']
+  }
+}
+
+/** 使用工作台同一批后台字段和期望值，逐页断言实际 HTML 的搜索标签。 */
+async function checkSeoDisplay(base) {
+  const initial = fixtures['site-config']
+  fixtures['site-config'] = displaySite
+  fixtures['pages/current'] = displayPage
+  fixtures['pages/bulletin'] = displayNews
+  fixtures['projects/current'] = displayProject
+  fixtures['project-categories/current'] = {
+    ...displayCategory,
+    slug: 'current',
+    projects: [],
+  }
+  try {
+    for (const [path, title, description] of displayRows) {
+      const response = await fetch(base + path)
+      assert.equal(response.status, 200, path)
+      const html = await response.text()
+      assert.equal(html.match(/<title>([^<]+)<\/title>/)?.[1], title, path)
+      assert.equal(html.match(/<meta name="description" content="([^"]+)"/)?.[1], description, path)
+      assert.equal(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1], displaySite.canonical_base + path, path)
+      if (path === '/projects/category/current') assert.match(html, /name="robots" content="noindex, follow"/)
+    }
+    console.log('首页、普通页、新闻、类目和项目的 SSR 标题与描述符合工作台同一组样例')
+  } finally {
+    fixtures['site-config'] = initial
+    delete fixtures['pages/current']
+    delete fixtures['pages/bulletin']
+    delete fixtures['projects/current']
+    delete fixtures['project-categories/current']
+  }
+}
+
+/** 确认后台预览在异步加载正文后更新搜索文案，同时保留禁止索引。 */
+async function checkPreviewMetadata(browser, base) {
+  const page = await browser.newPage()
+  page.setDefaultTimeout(8000)
+  const initial = fixtures['site-config']
+  fixtures['site-config'] = displaySite
+  try {
+    await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
+    for (const [input, row] of [[displayPage, displayRows[1]], [displayNews, displayRows[2]]]) {
+      fixtures['admin/pages/preview'] = input
+      await page.goto(base + '/preview/page/' + row[0].split('/').at(-1), { waitUntil: 'networkidle' })
+      assert.equal(await page.title(), row[1])
+      assert.equal(await page.locator('meta[name="description"]').getAttribute('content'), row[2])
+      assert.equal(await page.locator('meta[name="robots"]').getAttribute('content'), 'noindex, nofollow')
+    }
+    console.log('普通页与新闻的后台预览标题、描述和禁止索引通过')
+  } finally {
+    delete fixtures['admin/pages/preview']
+    fixtures['site-config'] = initial
+    await page.close()
+  }
+}
+
 async function checkArticleFonts(page) {
   await page.evaluate(async () => { await document.fonts.ready })
   const session = await page.context().newCDPSession(page)
@@ -337,10 +484,11 @@ async function checkDetailNavigation(browser, base) {
 async function checkArticleNavigation(base) {
   const { chromium } = createRequire(new URL('../frontend/package.json', import.meta.url))('playwright-core')
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
-  browserMode = true
+  useProjectPages = true
   try {
     await checkDetailNavigation(browser, base)
     await checkSiteRefresh(browser, base)
+    await checkPreviewMetadata(browser, base)
     for (const viewport of [{ width: 1440, height: 960 }, { width: 390, height: 844 }]) {
       // 禁用脚本，确认首屏不需要等 matchMedia 执行后再收起多余的链接。
       const ssr = await browser.newPage({ viewport, javaScriptEnabled: false })
@@ -380,6 +528,7 @@ async function checkArticleNavigation(base) {
         }
         return route.continue()
       })
+      candidatePages.length = 0
       const initial = await page.goto(base + '/pages/browser-news', { waitUntil: 'networkidle' })
       await checkArticleFonts(page)
       const html = await initial.text()
@@ -400,11 +549,36 @@ async function checkArticleNavigation(base) {
       assert.equal(adminStyles, false, '公开文章不应加载后台主题或整套 Element Plus 样式')
       await page.locator('.related-card[href="/projects/project-101"]').waitFor()
       assert.deepEqual(requests, [], '接管 SSR 结果时重复请求相关文章')
-      await page.locator('.related-item[href="/pages/related"]').click()
+      assert.deepEqual(candidatePages.map(([number]) => number), ['1', '2'], '接管时复用两页 SSR 候选')
+      candidatePages.length = 0
+      await page.locator('.related-item[href="/pages/related"]').press('Enter')
       await page.getByRole('heading', { name: 'Second Article', level: 1 }).waitFor()
       await page.locator('.related-item[href="/pages/browser-news"]').waitFor()
       await page.waitForLoadState('networkidle')
       assert.deepEqual(requests, ['related'])
+      assert.deepEqual(candidatePages, [], '进入已满四项的文章后不应请求候选')
+      // 文章版本包含人工关联的公开状态，焦点恢复后可从已满变成需要补位，再恢复。
+      for (const count of [3, 4]) {
+        fixtures['pages/related'].projects = manualProjects.slice(0, count)
+        articleVersion++
+        candidatePages.length = 0
+        await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+        const expected = fixtures['pages/related'].projects.map(p => '/projects/' + p.slug)
+        if (count === 3) expected.push('/projects/project-101')
+        await page.locator('.related-card[href="' + expected.at(-1) + '"]').waitFor()
+        assert.deepEqual(await page.locator('.related-card').evaluateAll(links => links.map(a => a.getAttribute('href'))), expected)
+        assert.deepEqual(candidatePages.map(([number]) => number), count === 3 ? ['1', '2'] : [])
+      }
+      await page.locator('.related-item[href="/pages/browser-news"]').press('Enter')
+      await page.locator('.related-card[href="/projects/project-101"]').waitFor()
+      await page.waitForLoadState('networkidle')
+      candidatePages.length = 0
+      projectVersion++
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await page.locator('.related-card[href="/projects/project-new"]').waitFor()
+      assert.equal(await page.locator('.related-card[href="/projects/project-101"]').count(), 0)
+      assert.deepEqual(candidatePages.map(([number]) => number), ['1', '2'])
+      projectVersion = 1
       console.log('文章接管、候选跨页和客户端导航通过', viewport.width)
       await page.goto(base + '/contact?project=alpha&compare=beta', { waitUntil: 'networkidle' })
       const form = page.locator('form.contact-form')
@@ -487,12 +661,15 @@ try {
       assert(markup.includes('Fixture article body') && markup.includes('Fixture Related'))
     }
     if (path === '/pages/general') assert.equal(count('related-pages'), 0)
-    if (path === '/projects/category/demo') assert(markup.includes('Category Demo'))
+    if (path === '/projects/category/demo') {
+      assert(markup.includes('Category Demo'))
+      assert.match(markup, /name="robots" content="index, follow"/)
+    }
     if (path.startsWith('/compare')) assert(markup.includes('Test Row'))
     if (path === '/sitemap.xml') {
       assert.deepEqual(sitemapPaths(markup), [
         '/', '/projects', '/cases', '/faq', '/about', '/contact', '/compare',
-        '/projects/category/demo', '/pages/audit-news', '/pages/nested/guide',
+        '/projects/category/demo', '/pages/audit-news', '/pages/nested/guide', '/pages/nested/about',
       ].sort(), '只收录公开页面，排除 /sitemap-urls、后台和预览路径')
     }
     if (path === '/admin/login') {
@@ -504,6 +681,8 @@ try {
   await checkSitemapSource(base)
   await checkWithdrawal(base)
   await checkDetailErrors(base)
+  await checkSeoDisplay(base)
+  await checkArticleRecommendations(base)
   if (process.argv.includes('--browser')) await checkArticleNavigation(base)
 } catch (err) {
   console.error(errors)

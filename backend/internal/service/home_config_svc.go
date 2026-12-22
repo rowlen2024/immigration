@@ -9,15 +9,51 @@ import (
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/homepage"
+	"mygo-immigration/backend/internal/service/site"
 )
 
-// HomeConfigService handles business logic for the homepage configuration.
+// homeVersionReader 限定首页和网站设置刷新时需要的版本查询。
+type homeVersionReader interface {
+	// versionQuery 提供首页七个持久化区块的版本查询。
+	versionQuery
+	// SiteConfigVersion 读取独立网站设置的公开版本。
+	SiteConfigVersion() (repository.PublicVersion, error)
+	// PublishedProjectsVersion 读取轮播和精选项目依赖的已发布项目版本。
+	PublishedProjectsVersion() (repository.PublicVersion, error)
+	// FeaturedCasesVersion 读取指定精选案例的展示版本。
+	FeaturedCasesVersion(ids []uint64) (repository.PublicVersion, error)
+	// FeaturedTestimonialsVersion 读取指定精选评价的展示版本。
+	FeaturedTestimonialsVersion(ids []uint64) (repository.PublicVersion, error)
+}
+
+// HomeConfigService 处理首页区块，保留原有网站设置方法供调用方使用。
 type HomeConfigService struct {
+	// siteService 以独立的网站服务提供原有设置方法。
+	*siteService
 	repo            repository.HomeConfigRepository
 	projectRepo     repository.ProjectRepository
 	caseRepo        repository.CaseRepository
 	testimonialRepo repository.TestimonialRepository
-	versionRepo     *repository.PublicVersionRepo
+	versionRepo     homeVersionReader
+}
+
+// newHomeConfigService 组装首页区块、展示关联、公开版本及独立的网站设置服务。
+func newHomeConfigService(
+	repo repository.HomeConfigRepository,
+	projects repository.ProjectRepository,
+	cases repository.CaseRepository,
+	testimonials repository.TestimonialRepository,
+	versions homeVersionReader,
+) *HomeConfigService {
+	return &HomeConfigService{
+		siteService:     site.New(repo),
+		repo:            repo,
+		projectRepo:     projects,
+		caseRepo:        cases,
+		testimonialRepo: testimonials,
+		versionRepo:     versions,
+	}
 }
 
 func (s *HomeConfigService) RegisterPublicVersions(reg *PublicVersionRegistry) {
@@ -33,7 +69,7 @@ func (s *HomeConfigService) publicHomeVersion(string) (repository.PublicVersion,
 		s.versionRepo,
 		"home_configs",
 		"config_key IN ?",
-		homeSectionKeys,
+		homepage.Keys(),
 	)
 	if err != nil {
 		return repository.PublicVersion{}, err
@@ -99,40 +135,17 @@ func (s *HomeConfigService) featuredTestimonialIDs() []uint64 {
 	return data.FeaturedTestimonialIDs
 }
 
-// HeroSlide represents a slide in the hero section of the homepage.
-type HeroSlide struct {
-	Title       string `json:"title"`
-	Desc        string `json:"desc"`
-	ProjectSlug string `json:"project_slug"`
-	Gradient    string `json:"gradient"`
-	Image       string `json:"image"`
-	Link        string `json:"link"`
+// HeroSlide 沿用首页轮播项定义。
+type HeroSlide = homepage.HeroSlide
 
-	ImageVariants map[string]model.ImageVariantInfo `json:"image_variants,omitempty"`
-}
+// TrustItem 沿用首页信任数据定义。
+type TrustItem = homepage.TrustItem
 
-// TrustItem represents a single trust stat in the hero section.
-type TrustItem struct {
-	Number string `json:"number"`
-	Label  string `json:"label"`
-}
+// AdvantageItem 沿用首页优势卡片定义。
+type AdvantageItem = homepage.AdvantageItem
 
-// AdvantageItem represents an advantage card on the homepage.
-type AdvantageItem struct {
-	Icon        string `json:"icon"`
-	IconType    string `json:"icon_type"` // "lucide" for svg icons, empty for legacy emoji
-	Title       string `json:"title"`
-	Description string `json:"description"`
-}
-
-// AdvantageSectionConfig holds the advantage section title and subtitle.
-type AdvantageSectionConfig struct {
-	SectionTitle    string `json:"section_title"`
-	SectionSubtitle string `json:"section_subtitle"`
-	Image           string `json:"image"`
-
-	ImageVariants map[string]model.ImageVariantInfo `json:"image_variants,omitempty"`
-}
+// AdvantageSectionConfig 沿用首页优势区的标题和图片定义。
+type AdvantageSectionConfig = homepage.AdvantageSectionConfig
 
 // FeaturedProject holds lightweight project data embedded in home-config.
 type FeaturedProject struct {

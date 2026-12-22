@@ -106,6 +106,23 @@ test('单条与全站共用状态，拒绝站外地址、已撤下页面和不�
   assert.deepEqual(mock.batches, [[site + '/case/demo']])
 })
 
+test('两张地图同时含重定向时阻止提交，修复后沿用旧回执并保留嵌套页面', async t => {
+  const { mock, run, state, site } = await fixture(t)
+  mock.entries.push({ loc: '/pages/about' })
+  assert.match(await run([], { code: 1 }), /重定向/)
+  assert.deepEqual(mock.batches, [])
+  assert(!existsSync(state))
+  mock.entries.pop()
+  await run()
+  const saved = JSON.parse(readFileSync(state, 'utf8'))
+  saved.sent[site + '/pages/about'] = initial
+  writeFileSync(state, JSON.stringify(saved))
+  mock.entries.push({ loc: '/about' }, { loc: '/pages/nested/about' })
+  await run()
+  assert.deepEqual(mock.batches[1], [site + '/about', site + '/pages/nested/about'])
+  assert.equal(JSON.parse(readFileSync(state, 'utf8')).sent[site + '/pages/about'], initial)
+})
+
 test('状态文件不能跨接口复用，损坏或被锁定时不允许重推', async t => {
   const { mock, run, state } = await fixture(t)
   await run(['--limit', '1'], { endpoint: '/push' })

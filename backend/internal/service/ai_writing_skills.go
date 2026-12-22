@@ -2,9 +2,11 @@ package service
 
 import (
 	"context"
+	"slices"
 
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
 )
 
 const writingCommonSkill = "writing-common"
@@ -34,19 +36,20 @@ func isWritingSkill(key string) bool {
 	return ok
 }
 
-func (s *AIService) activeWritingSkills(ctx context.Context) (map[string]model.AISkillVersion, error) {
-	rows, err := s.repo.ForRequest(ctx).ActiveSkillRules(writingSkillOrder)
+// activeWritingSkills 只读取本次业务流程绑定的技能，缺少任一指定版本即停止。
+func (s *AIService) activeWritingSkills(ctx context.Context, keys []string) (map[string]model.AISkillVersion, error) {
+	rows, err := s.repo.ForRequest(ctx).ActiveSkillRules(keys)
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]model.AISkillVersion, len(writingSkillOrder))
+	out := make(map[string]model.AISkillVersion, len(keys))
 	for _, row := range rows {
-		if !isWritingSkill(row.SkillKey) || row.Version == 0 || validateAIRules(row.Rules) != nil {
+		if !slices.Contains(keys, row.SkillKey) || row.Version == 0 || ai.ValidateRules(row.Rules) != nil {
 			return nil, aiDisabled
 		}
 		out[row.SkillKey] = row
 	}
-	if len(out) != len(writingSkillOrder) {
+	if len(out) != len(keys) {
 		return nil, aiDisabled
 	}
 	return out, nil

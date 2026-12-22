@@ -10,6 +10,7 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/writing/retrieval"
 )
 
 // 每次请求或任务使用自己的配置快照，处理整批来源时不逐条查询数据库。
@@ -78,7 +79,7 @@ func parsePolicySettings(in dto.PolicySettings, strict bool) (policySettings, er
 	if cfg.ModelDailyLimit < 0 {
 		return policySettings{}, policyInvalid("每日模型请求上限必须是非负整数")
 	}
-	if cfg.EmbedModel != "" && !validEmbeddingModel(cfg.EmbedModel) {
+	if cfg.EmbedModel != "" && !retrieval.ValidEmbeddingModel(cfg.EmbedModel) {
 		if strict {
 			return policySettings{}, policyInvalid("请填写本地嵌入模型名称，不支持网址或云端模型")
 		}
@@ -149,7 +150,10 @@ func (s *PolicyService) SaveSettings(ctx context.Context, uid uint64, in dto.Pol
 		return empty, err
 	}
 	if !ok {
-		return empty, &AIError{409, "监测配置已被其他人修改，请重新加载后再保存"}
+		return empty, &AIError{
+			Code:    409,
+			Message: "监测配置已被其他人修改，请重新加载后再保存",
+		}
 	}
 	return cfg.PolicySettings, nil
 }

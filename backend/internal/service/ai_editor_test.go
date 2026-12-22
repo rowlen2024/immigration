@@ -1,16 +1,21 @@
 package service
 
 import (
+	"errors"
 	"fmt"
-	"github.com/google/uuid"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/aigateway"
+	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
 )
 
 func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
@@ -18,8 +23,8 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
-	s := NewAIService(repo.AI)
-	svc := &Service{AI: s, repo: repo, RBAC: NewRBACService(repo.RBAC, repo.User)}
+	svc := New(repo, &config.Config{})
+	s := svc.AI
 	s.vault.Directory = t.TempDir()
 	g := &fakeAI{Client: aigateway.NewClient("", "")}
 	s.gateway = g
@@ -99,8 +104,8 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task.verifiedUntil = time.Now().Add(-time.Second)
-	task.mu.Unlock()
+	task.VerifiedUntil = time.Now().Add(-time.Second)
+	task.Unlock()
 	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
 		t.Fatal("过期凭证仍然可用", err)
 	}
@@ -112,8 +117,52 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal("换发后仍接受旧凭证", err)
 	}
 	page.AIAdoption = &renewed
+	// 新写不绑定优化技能，但在保存前仍要核对后续可能用到的修订技能。
+	if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key='writing-revise'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.SaveWritingPage(ctx, uid, 0, page); err != aiDisabled {
+		t.Fatal("修订技能缺失仍允许采用", err)
+	}
+	if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key='writing-revise'").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key='writing-optimize'").Error; err != nil {
+		t.Fatal(err)
+	}
+	// 在引用写入后注入错误，验证正文与引用一同回滚，原凭证仍能重试。
+	failure := errors.New("模拟写入引用后失败")
+	// callback 只用于这一轮采用事务。
+	const callback = "test:reject_writing_reference"
+	var rejectedID uint64
+	if err := tx.Callback().Create().After("gorm:create").Register(callback, func(q *gorm.DB) {
+		if q.Statement.Table == "page_policy_refs" {
+			refs := q.Statement.Dest.(*[]model.PagePolicyRef)
+			rejectedID = (*refs)[0].PageID
+			q.AddError(failure)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.SaveWritingPage(ctx, uid, 0, page)
+	if removeErr := tx.Callback().Create().Remove(callback); removeErr != nil {
+		t.Fatal(removeErr)
+	}
+	if !errors.Is(err, failure) || rejectedID == 0 {
+		t.Fatal("未触发引用写入故障", err)
+	}
+	var remaining int64
+	if err := tx.Unscoped().Model(&model.Page{}).Where("id=?", rejectedID).Count(&remaining).Error; err != nil || remaining != 0 {
+		t.Fatal("引用写入失败后页面未回滚", remaining, err)
+	}
+	if err := tx.Model(&model.PagePolicyRef{}).Where("page_id=?", rejectedID).Count(&remaining).Error; err != nil || remaining != 0 {
+		t.Fatal("失败的采用事务残留引用", remaining, err)
+	}
 	saved, err := svc.SaveWritingPage(ctx, uid, 0, page)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key='writing-optimize'").Error; err != nil {
 		t.Fatal(err)
 	}
 	if _, err = svc.SaveWritingPage(ctx, uid, 0, page); err != aiConflict {
@@ -121,7 +170,7 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	}
 	check := func(stale bool) {
 		var ref model.PagePolicyRef
-		if err := tx.Where("page_id=?", saved.ID).Take(&ref).Error; err != nil || ref.PolicyID != 0 || ref.Stale != stale {
+		if err := tx.Where("page_id=?", saved.ID).Take(&ref).Error; err != nil || ref.PolicyID != 0 || ref.BodyDigest != fmt.Sprintf("%x", saved.BodyDigest()) || ref.Stale != stale {
 			t.Fatal("无政策记录或已失效标记错误", err, ref)
 		}
 	}
@@ -183,7 +232,7 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if _, err = svc.CancelWriting(ctx, uid, start.TaskID, 3); err != nil {
 		t.Fatal(err)
 	}
-	s.limits = aiLimits{} // 模拟下一分钟，日额度不得重置
+	s.limits = ai.Limits{} // 模拟下一分钟，日额度不得重置
 	in.ClientRequestID = uuid.NewString()
 	start, err = svc.StartWriting(ctx, uid, in)
 	if err != nil {
@@ -248,5 +297,123 @@ func TestAICategoryPreviewMySQL(t *testing.T) {
 	}
 	if b := preview(1); a.Revision == b.Revision || b.Items[0].Name != "示例项目4" {
 		t.Fatalf("unpublished material: %+v", b)
+	}
+}
+
+// TestSEOAdoptionScopeMySQL 验证编辑器仅采用 SEO 的三种字段选择及模型调用期间的技能变化。
+func TestSEOAdoptionScopeMySQL(t *testing.T) {
+	tx := openServiceTestDB(t).Begin()
+	defer tx.Rollback()
+	defer repository.SetDefaultDB(nil)
+	repos := repository.New(tx)
+	svc := New(repos, &config.Config{})
+	configured, _ := officialTestGateway(t, repos.Policies)
+	svc.AI.vault = configured.vault
+	gateway := &fakeAI{Client: aigateway.NewClient("", "")}
+	svc.AI.gateway = gateway
+	ctx := t.Context()
+	editor := model.User{
+		Username: "seo-adoption",
+		Role:     "admin",
+		Status:   1,
+	}
+	if err := tx.Create(&editor).Error; err != nil {
+		t.Fatal(err)
+	}
+	for i, fields := range [][]string{{"title"}, {"description"}, {"title", "description"}, nil} {
+		page := model.Page{
+			Slug:            fmt.Sprintf("seo-adoption-%d", i),
+			PageType:        "default",
+			Title:           "海岬计划材料核对指南",
+			Content:         "<p>本页介绍如何核对在职证明和工资记录。</p><p>申请费用另见其他专题。</p>",
+			MetaTitle:       "海岬计划指南",
+			MetaDescription: "查看相关信息。",
+			Template:        "default",
+			Status:          "draft",
+		}
+		if err := tx.Create(&page).Error; err != nil {
+			t.Fatal(err)
+		}
+		before, err := repos.Page.WritingPage(ctx, page.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ref := model.PagePolicyRef{
+			PageID:      page.ID,
+			SavedDigest: fmt.Sprintf("%x", before.ReviewDigest()),
+			BodyDigest:  fmt.Sprintf("%x", before.BodyDigest()),
+		}
+		if err := tx.Create(&ref).Error; err != nil {
+			t.Fatal(err)
+		}
+		input := dto.WritingInput{
+			ClientRequestID: uuid.NewString(),
+			PageID:          page.ID,
+			BaseRevision:    writingRevision(before),
+			Scene:           "seo-page",
+			Mode:            "seo",
+			Budget:          1,
+			Subject:         page.Title,
+			SEO: dto.WritingSEO{
+				Title:       page.MetaTitle,
+				Description: page.MetaDescription,
+				Excerpt:     "本页介绍如何核对在职证明和工资记录。\n申请费用另见其他专题。",
+			},
+		}
+		task, err := svc.StartWriting(ctx, editor.ID, input)
+		if err != nil {
+			t.Fatal(i, err)
+		}
+		// 第一轮停用无关创作技能，最后一轮停用本次调用所用的 SEO 技能。
+		if i == 0 || fields == nil {
+			gateway.after = func() {
+				key := "writing-create"
+				if fields == nil {
+					key = "writing-seo"
+				}
+				if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key=?", key).Error; err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		result, err := svc.StepWriting(ctx, editor.ID, task.TaskID, 1, "continue", 0)
+		if fields == nil {
+			if err != aiDisabled || result.SEO != nil || len(gateway.calls) != 4 {
+				t.Fatal("停用后仍返回旧建议或额外扣费", err, result, len(gateway.calls))
+			}
+			continue
+		}
+		if err != nil || result.State != "done" || result.BodyApproved || result.SEO == nil || result.SEO.Suggestion == nil {
+			t.Fatal(i, err, result)
+		}
+		proof, err := svc.VerifyWriting(ctx, editor.ID, task.TaskID, 3, fields)
+		if err != nil {
+			t.Fatal(fields, err, result.SEO.Apply)
+		}
+		req := dto.UpdatePageRequest{
+			AIAdoption:      &proof,
+			Slug:            page.Slug,
+			Title:           page.Title,
+			Content:         page.Content,
+			PageType:        page.PageType,
+			Template:        page.Template,
+			Status:          page.Status,
+			MetaTitle:       page.MetaTitle,
+			MetaDescription: page.MetaDescription,
+		}
+		if slices.Contains(fields, "title") {
+			req.MetaTitle = result.SEO.Suggestion.Title
+		}
+		if slices.Contains(fields, "description") {
+			req.MetaDescription = result.SEO.Suggestion.Description
+		}
+		saved, err := svc.SaveWritingPage(ctx, editor.ID, page.ID, req)
+		if err != nil || saved.BodyDigest() != before.BodyDigest() || saved.MetaTitle != req.MetaTitle || saved.MetaDescription != req.MetaDescription {
+			t.Fatal(fields, err, saved)
+		}
+		var current model.PagePolicyRef
+		if err := tx.First(&current, ref.ID).Error; err != nil || !current.Stale || current.SavedDigest != ref.SavedDigest || current.BodyDigest != ref.BodyDigest {
+			t.Fatal("单独 SEO 改写审核记录", err, current)
+		}
 	}
 }

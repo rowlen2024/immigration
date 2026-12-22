@@ -10,6 +10,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 // 由独立 MySQL 测试套件运行，所有来源检查使用内存材料。
@@ -41,7 +42,7 @@ func TestPolicyMonitorMySQL(t *testing.T) {
 	_, err = s.checkSource(ctx, 0, item.ID, 1, fetch)
 	aiRequireCode(t, err, 409)
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
-	if time.Until(item.NextCheckAt) < policyCheckGap-time.Second || time.Until(item.NextCheckAt) > 24*time.Hour {
+	if time.Until(item.NextCheckAt) < source.CheckGap-time.Second || time.Until(item.NextCheckAt) > 24*time.Hour {
 		t.Fatal("首次检查未错峰", item.NextCheckAt)
 	}
 	_, err = s.checkSource(ctx, 0, item.ID, 1, fetch)
@@ -121,7 +122,14 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 		if err := tx.Create(&p).Error; err != nil {
 			t.Fatal(err)
 		}
-		ref := model.PagePolicyRef{PageID: p.ID, PolicyID: head.ID, Version: 1, Scope: base.Scope, Quote: base.Program, SavedDigest: fmt.Sprintf("%x", writingPageDigest(&p))}
+		ref := model.PagePolicyRef{
+			PageID:      p.ID,
+			PolicyID:    head.ID,
+			Version:     1,
+			Scope:       base.Scope,
+			Quote:       base.Program,
+			SavedDigest: fmt.Sprintf("%x", p.ReviewDigest()),
+		}
 		switch status {
 		case "review":
 			ref.Stale = true

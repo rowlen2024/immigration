@@ -16,10 +16,15 @@ import (
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 )
 
 var writingID = regexp.MustCompile(`^(?:W[1-9][0-9]{0,8}\.)?B?[1-9][0-9]{0,5}$`)
-var writingDenied = &AIError{403, "当前账号无权执行此任务"}
+var writingDenied = &AIError{
+	Code:    403,
+	Message: "当前账号无权执行此任务",
+}
 
 func writingPageType(scene string) string {
 	switch scene {
@@ -95,11 +100,12 @@ func writingText(parts [][]dto.WritingBlock) string {
 	return strings.TrimSpace(out.String())
 }
 
-func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingInput) error {
-	if uid == 0 || !s.AI.ActiveUser(ctx, uid) {
+// writingAccess 按当前场景复查账号和内容操作权限。
+func (s *writingService) writingAccess(ctx context.Context, uid uint64, in dto.WritingInput) error {
+	if uid == 0 || !s.models.ActiveUser(ctx, uid) {
 		return writingDenied
 	}
-	codes, err := s.RBAC.EffectivePermissions(uid)
+	codes, err := s.permissions(uid)
 	if err != nil {
 		return err
 	}
@@ -125,11 +131,13 @@ func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingI
 	}
 	return nil
 }
-func (s *Service) WritingPageRevision(ctx context.Context, uid, id uint64) (map[string]any, error) {
+
+// WritingPageRevision 读取已授权页面的底稿版本和更新时间。
+func (s *writingService) WritingPageRevision(ctx context.Context, uid, id uint64) (map[string]any, error) {
 	if err := s.writingAccess(ctx, uid, dto.WritingInput{Mode: "seo", PageID: id}); err != nil {
 		return nil, err
 	}
-	page, err := s.repo.Page.WritingPage(ctx, id, false)
+	page, err := s.page(ctx, id, false)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, aiNotFound
 	}
@@ -138,10 +146,12 @@ func (s *Service) WritingPageRevision(ctx context.Context, uid, id uint64) (map[
 	}
 	return map[string]any{"base_revision": writingRevision(page), "updated_at": page.UpdatedAt}, nil
 }
-func (s *Service) writingProjects(ctx context.Context, uid uint64, in dto.WritingInput) (CategoryPreview, error) {
+
+// writingProjects 按类目或指定项目获取本轮写作可用的材料。
+func (s *writingService) writingProjects(ctx context.Context, uid uint64, in dto.WritingInput) (CategoryPreview, error) {
 	var out CategoryPreview
 	if in.CategoryID != 0 {
-		p, err := s.AI.CategoryPreview(ctx, uid, in.CategoryID)
+		p, err := s.models.CategoryPreview(ctx, uid, in.CategoryID)
 		if err != nil {
 			return out, err
 		}
@@ -153,7 +163,7 @@ func (s *Service) writingProjects(ctx context.Context, uid uint64, in dto.Writin
 	if len(in.ProjectIDs) == 0 {
 		return out, nil
 	}
-	rows, err := s.repo.AI.ForRequest(ctx).WritingProjects(in.ProjectIDs)
+	rows, err := s.models.repo.ForRequest(ctx).WritingProjects(in.ProjectIDs)
 	if err != nil {
 		return out, err
 	}
@@ -298,13 +308,14 @@ func (w *writingWork) revalidate(repo *repository.PolicyRepo) error {
 	return nil
 }
 
-func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, stage string) (aiRun, error) {
-	var run aiRun
+// writingRun 绑定模型、场景技能与材料，在每次执行和采用前复核依赖。
+func (s *writingService) writingRun(ctx context.Context, uid uint64, w *writingWork, stage string) (ai.Run, error) {
+	var run ai.Run
 	if err := s.writingAccess(ctx, uid, w.in); err != nil {
 		return run, err
 	}
 	if w.in.PageID != 0 {
-		p, err := s.repo.Page.WritingPage(ctx, w.in.PageID, false)
+		p, err := s.page(ctx, w.in.PageID, false)
 		if err != nil || writingRevision(p) != w.in.BaseRevision {
 			return run, aiConflict
 		}
@@ -313,23 +324,23 @@ func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, st
 	if err != nil {
 		return run, err
 	}
-	settings, err := s.AI.repo.ForRequest(ctx).Settings(false)
+	settings, err := s.models.repo.ForRequest(ctx).Settings(false)
 	if err != nil {
 		return run, err
 	}
 	if !settings.Enabled {
 		return run, aiDisabled
 	}
-	skills, err := s.AI.activeWritingSkills(ctx)
+	versions, err := s.models.activeWritingSkills(ctx, skills.Writing(w.in.Mode))
 	if err != nil {
 		return run, err
 	}
-	stamp := factDigest([]any{settings.Version, skills, projects})
+	stamp := factDigest([]any{settings.Version, versions, projects})
 	if w.stamp != [32]byte{} && stamp != w.stamp {
 		return run, aiConflict
 	}
 	w.stamp, w.projects = stamp, projects
-	if err := w.revalidate(s.repo.Policies.ForRequest(ctx)); err != nil {
+	if err := w.revalidate(s.policies(ctx)); err != nil {
 		return run, err
 	}
 	role := stage
@@ -343,17 +354,12 @@ func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, st
 	if stage == "seo" {
 		kind = "suggest"
 	}
-	return aiRun{user: uid, kind: kind, scene: w.in.Scene, settings: settings, common: skills[writingCommonSkill], skill: skills["writing-"+role]}, nil
-}
-
-func (s *AIService) ExtractPolicy(ctx context.Context, uid uint64, system, user string, parse func(string) (string, error)) (string, error) {
-	cfg, err := s.repo.ForRequest(ctx).Settings(false)
-	if err != nil {
-		return "", err
-	}
-	skills, err := s.activeWritingSkills(ctx)
-	if err != nil {
-		return "", err
-	}
-	return s.complete(ctx, aiRun{user: uid, kind: "body", scene: "policy-extract", settings: cfg, common: skills[writingCommonSkill], skill: skills["writing-review"]}, system, user, parse)
+	return ai.Run{
+		User:     uid,
+		Kind:     kind,
+		Scene:    w.in.Scene,
+		Settings: settings,
+		Common:   versions[writingCommonSkill],
+		Skill:    versions["writing-"+role],
+	}, nil
 }

@@ -106,7 +106,7 @@ git log --oneline f80fa77..806b22f
 ### 拆分时必须保留的行为
 
 - [AI 网关](../../../backend/internal/aigateway/targets.go)集中处理网络目标、预设、凭据和错误保护。试连、技能、写作和政策调用共享策略。
-- [写作状态机](../../../backend/internal/service/writing_flow.go)限制每步至多一次模型请求，显式追加预算，允许取消并拒绝迟到响应。
+- [写作状态机](../../../backend/internal/service/writing/flow.go)限制每步至多一次模型请求，显式追加预算，允许取消并拒绝迟到响应。
 - [官方原文采集](../../../backend/internal/policyfetch/fetch.go)与[PDF 处理](../../../backend/internal/policyfetch/pdf.go)独立，采集失败不能视为政策撤销或已核验。
 - [采用保存事务](../../../backend/internal/service/writing_save.go#L230)同时保护页面版本、净化后的内容和政策引用。模型等待不持有数据库事务。自动更新知识库版本不能直接覆盖或发布官网正文。
 

@@ -22,6 +22,7 @@
 
 <script setup lang="ts">
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
+import { pageMetadata } from '~/utils/seo-display'
 
 const route = useRoute();
 
@@ -36,6 +37,10 @@ interface CmsPage {
   content: string;
   status: string;
   template?: string;
+  /** 预览页的 SEO 标题。 */
+  meta_title?: string;
+  /** 预览页的 SEO 描述。 */
+  meta_description?: string;
 }
 
 const page = ref<CmsPage | null>(null);
@@ -75,9 +80,11 @@ const load = async () => {
   }
 };
 
+// 预览数据在客户端取回，标题与描述须跟随数据更新，预览本身始终禁止索引。
+const metadata = computed(() => pageMetadata(page.value))
 useSeo({
-  title: page.value?.title || '',
-  description: '',
+  title: () => metadata.value.title,
+  description: () => metadata.value.description,
   robots: 'noindex, nofollow',
 });
 

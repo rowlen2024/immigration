@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import test from 'node:test'
+import { displaySite, displayPage, displayNews, displayCategory, displayProject, displayRows } from './seo-display-fixture.mjs'
 
 const ts = createRequire(new URL('../frontend/package.json', import.meta.url))('typescript')
 function loadModule(name) {
@@ -11,7 +12,7 @@ function loadModule(name) {
   const { outputText } = ts.transpileModule(source, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   })
-  const code = outputText.replace(/from '\.\/(richtext|seo-display)'/g, (_, dep) => "from '" + loadModule(dep) + "'")
+  const code = outputText.replace(/from '\.\/(richtext|seo-display|seo-indexing)'/g, (_, dep) => "from '" + loadModule(dep) + "'")
   return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 }
 const { scanSeoAudit, loadAuditSource, auditRevision } = await import(loadModule('seo-audit'))
@@ -23,13 +24,19 @@ const published = '/project-categories'
 const site = '/site-config'
 const current = { id: 1, slug: 'current', status: 'published', updated_at: '2026-12-20T00:00:00+08:00' }
 const page = {
-  ...current, title: '香港入境计划', page_type: 'default', meta_title: '', meta_description: '', base_revision: 'base',
-  content: '<p>香港入境 <em>申请</em>须知。</p>',
+  ...current,
+  ...displayPage,
+  base_revision: 'base',
 }
-const category = { ...current, name: '创业类', intro: '企业经营。', seo_title: '', seo_description: '', project_count: 3 }
+const category = {
+  ...current,
+  ...displayCategory,
+  project_count: 3,
+}
 const project = {
-  ...current, status: 1, name: '创业项目', tagline: '经营企业！', overview_text: '<p>经营概览。</p>',
-  investment_amount: '八万元', processing_period: '两月', target_crowd: '企业家',
+  ...current,
+  ...displayProject,
+  status: 1,
 }
 const all = () => true
 const permit = code => p => p === code
@@ -38,7 +45,7 @@ function fixture() {
   const calls = []
   const data = {
     [pages]: [{ ...page }], [categories]: [{ ...category }], [projects]: [{ ...project }],
-    [site]: { site_name: '青岚官网', organization_name: '青岚咨询', seo_title: '{site_name} - 留学', seo_description: '默认描述。', canonical_base: 'https://site.test/' },
+    [site]: { ...displaySite, canonical_base: displaySite.canonical_base + '/' },
     [published]: [{ id: 1, slug: 'current', project_count: 1 }],
   }
   async function api(url, options) {
@@ -71,12 +78,7 @@ test('按权限读取，首页、文章、项目、类目均按官网展示；�
   assert.deepEqual(calls, [site])
   const { rows, siteUrl } = await scan()
   assert.equal(siteUrl, 'https://site.test')
-  assert.deepEqual(rows.map(r => [r.path, r.title, r.description]), [
-    ['/', '青岚官网 - 留学', '默认描述'],
-    ['/pages/current', '香港入境计划 - 青岚官网', '香港入境 申请 须知'],
-    ['/projects/category/current', '创业类 - 青岚官网', '企业经营'],
-    ['/projects/current', '创业项目｜八万元｜两月｜经营企业！ - 青岚官网', '经营企业。经营概览。投资金额 八万元，办理周期 两月，适合人群 企业家'],
-  ])
+  assert.deepEqual(rows.map(r => [r.path, r.title, r.description]), displayRows.filter(([path]) => path !== '/pages/bulletin'))
   for (const row of rows) {
     assert.deepEqual(row.issues, ['page', 'category'].includes(row.kind) ? ['内容回退'] : [])
     assert.equal(row.indexable, true)
@@ -93,6 +95,30 @@ test('按权限读取，首页、文章、项目、类目均按官网展示；�
   data[projects][0].name = '超过二十个字符的项目名称不应在后面再附加标语'
   assert.equal((await scan()).siteUrl, '')
   assert.ok(!(await scan()).rows.at(-1).title.includes(project.tagline))
+})
+
+test('五类页面与官网同一组展示样例，项目标题在 20 字符处停止追加标语', async () => {
+  const { data, scan } = fixture()
+  data[pages].push({
+    ...page,
+    ...displayNews,
+    id: 2,
+    slug: 'bulletin',
+  })
+  assert.deepEqual((await scan()).rows.map(r => [r.path, r.title, r.description]), displayRows)
+  for (const length of [19, 20]) {
+    const name = '项'.repeat(length)
+    data[projects][0] = {
+      ...project,
+      name,
+      investment_amount: '',
+      processing_period: '',
+      overview_text: '<p>' + project.tagline + '</p>',
+    }
+    const last = (await scan()).rows.at(-1)
+    assert.equal(last.title, name + (length === 19 ? '｜经营企业！' : '') + ' - 青岚官网')
+    assert.equal(last.description, '经营企业。适合人群 企业家')
+  }
 })
 
 test('跨页归一、保留数字和地名、近似标题与描述冲突、按原页重取', async () => {

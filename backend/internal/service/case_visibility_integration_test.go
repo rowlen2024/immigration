@@ -163,7 +163,7 @@ func TestPublicProjectAssociationsMySQL(t *testing.T) {
 		t.Fatalf("public article should omit the hidden association: %v, %v", publicPage, err)
 	}
 	list, _, err := svc.Page.ListPublic()
-	i := slices.IndexFunc(list, func(p model.Page) bool { return p.ID == page.ID })
+	i := slices.IndexFunc(list, func(p dto.PageListItem) bool { return p.ID == page.ID })
 	if err != nil || i < 0 || list[i].ProjectID != nil {
 		t.Fatalf("expected published article without its hidden association, index=%d, err=%v", i, err)
 	}

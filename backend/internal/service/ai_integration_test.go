@@ -15,6 +15,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 )
 
 type fakeAI struct {
@@ -49,7 +51,7 @@ func (g *fakeAI) Complete(_ context.Context, in aigateway.Request) (aigateway.Re
 }
 
 func generateSkillSEO(ctx context.Context, s *AIService, uid uint64, f dto.AISample) (seo.Result, error) {
-	rules, err := s.activeWritingSkills(ctx)
+	rules, err := s.activeWritingSkills(ctx, skills.Writing("seo"))
 	if err != nil {
 		return seo.Result{}, err
 	}
@@ -57,8 +59,15 @@ func generateSkillSEO(ctx context.Context, s *AIService, uid uint64, f dto.AISam
 	if err != nil {
 		return seo.Result{}, err
 	}
-	return s.generate(ctx, aiRun{user: uid, kind: "suggest", scene: f.Scene, input: f.Input, settings: settings,
-		common: rules[writingCommonSkill], skill: rules["writing-seo"]})
+	return s.generate(ctx, ai.Run{
+		User:     uid,
+		Kind:     "suggest",
+		Scene:    f.Scene,
+		Input:    f.Input,
+		Settings: settings,
+		Common:   rules[writingCommonSkill],
+		Skill:    rules["writing-seo"],
+	})
 }
 
 func aiRequireCode(t *testing.T, err error, code int) {
@@ -261,7 +270,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if err != nil || len(list) != 6 {
 		t.Fatalf("list: %v %v", list, err)
 	}
-	snapshot, err := s.activeWritingSkills(ctx)
+	snapshot, err := s.activeWritingSkills(ctx, writingSkillOrder)
 	if err != nil {
 		t.Fatal(err)
 	}

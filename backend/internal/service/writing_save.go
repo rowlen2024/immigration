@@ -16,8 +16,9 @@ import (
 	"mygo-immigration/backend/internal/repository"
 )
 
-func (t *writingTask) allows(fields []string) bool {
-	if t.saved || len(fields) == 0 || len(fields) > 3 || t.flow.state != "done" && t.flow.state != "failed" {
+// allowsWritingFields 按任务审核结果判断能否采用所选字段。
+func allowsWritingFields(t *writingTask, fields []string) bool {
+	if t.Saved || len(fields) == 0 || len(fields) > 3 || t.Flow.State != "done" && t.Flow.State != "failed" {
 		return false
 	}
 	for i, field := range fields {
@@ -26,13 +27,13 @@ func (t *writingTask) allows(fields []string) bool {
 		}
 	}
 	body, title, description := slices.Contains(fields, "body"), slices.Contains(fields, "title"), slices.Contains(fields, "description")
-	if body != (t.work.in.Mode != "seo") || body && !t.flow.approved {
+	if body != (t.Work.in.Mode != "seo") || body && !t.Flow.Approved {
 		return false
 	}
 	if !title && !description {
 		return body
 	}
-	result := t.work.seo
+	result := t.Work.seo
 	if result == nil || result.Status != "suggested" || result.Suggestion == nil || result.Apply == nil {
 		return false
 	}
@@ -42,22 +43,28 @@ func (t *writingTask) allows(fields []string) bool {
 	return title && result.Apply.Title.Allowed || description && result.Apply.Description.Allowed
 }
 
-func (s *Service) VerifyWriting(ctx context.Context, uid uint64, id string, rev uint64, fields []string) (dto.WritingAdoption, error) {
+// VerifyWriting 复查当前材料与允许采用的字段，为本次选择签发凭证。
+func (s *writingService) VerifyWriting(ctx context.Context, uid uint64, id string, rev uint64, fields []string) (dto.WritingAdoption, error) {
 	var empty dto.WritingAdoption
 	t, err := s.lockWriting(ctx, uid, id)
 	if err != nil {
 		return empty, err
 	}
-	defer t.mu.Unlock()
-	if rev != t.flow.revision || !t.allows(fields) {
+	defer t.Unlock()
+	if rev != t.Flow.Revision || !allowsWritingFields(t, fields) {
 		return empty, aiConflict
 	}
-	if _, err := s.writingRun(ctx, uid, &t.work, t.flow.stage); err != nil {
+	if _, err := s.writingRun(ctx, uid, &t.Work, t.Flow.Stage); err != nil {
 		return empty, err
 	}
-	t.verifiedUntil = time.Now().Add(15 * time.Minute)
-	t.adoption = &dto.WritingAdoption{TaskID: id, AdoptionRevision: uuid.NewString(), BaseRevision: t.work.in.BaseRevision, Fields: slices.Clone(fields)}
-	return *t.adoption, nil
+	t.VerifiedUntil = time.Now().Add(15 * time.Minute)
+	t.Adoption = &dto.WritingAdoption{
+		TaskID:           id,
+		AdoptionRevision: uuid.NewString(),
+		BaseRevision:     t.Work.in.BaseRevision,
+		Fields:           slices.Clone(fields),
+	}
+	return *t.Adoption, nil
 }
 
 // 对照净化后的可见内容。只允许行内格式、图片及段落边界，表格分隔符与编辑器一致。
@@ -187,7 +194,11 @@ func (w *writingWork) matchesPageVersion(p *model.Page, fields []string, previou
 	return match("title", title, p.MetaTitle) && match("description", description, p.MetaDescription)
 }
 func (w *writingWork) pageRefs(p *model.Page) []model.PagePolicyRef {
-	base := model.PagePolicyRef{PageID: p.ID, SavedDigest: fmt.Sprintf("%x", writingPageDigest(p))}
+	base := model.PagePolicyRef{
+		PageID:      p.ID,
+		SavedDigest: fmt.Sprintf("%x", p.ReviewDigest()),
+		BodyDigest:  fmt.Sprintf("%x", p.BodyDigest()),
+	}
 	var refs []model.PagePolicyRef
 	for _, proof := range w.proofs {
 		check := proof.check
@@ -210,7 +221,8 @@ func (w *writingWork) pageRefs(p *model.Page) []model.PagePolicyRef {
 	return refs
 }
 
-func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.UpdatePageRequest) (*model.Page, error) {
+// SaveWritingPage 在同一事务中锁定底稿、保存页面并按需替换政策引用。
+func (s *writingService) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.UpdatePageRequest) (*model.Page, error) {
 	a := req.AIAdoption
 	if a == nil {
 		return nil, aiBadRequest
@@ -219,34 +231,34 @@ func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.U
 	if err != nil {
 		return nil, err
 	}
-	defer t.mu.Unlock()
-	w := &t.work
-	if w.in.Scene == "seo-category" || id != w.in.PageID || t.adoption == nil || factDigest(a) != factDigest(t.adoption) || !time.Now().Before(t.verifiedUntil) || !t.allows(a.Fields) {
+	defer t.Unlock()
+	w := &t.Work
+	if w.in.Scene == "seo-category" || id != w.in.PageID || t.Adoption == nil || factDigest(a) != factDigest(t.Adoption) || !time.Now().Before(t.VerifiedUntil) || !allowsWritingFields(t, a.Fields) {
 		return nil, aiConflict
 	}
-	if _, err := s.writingRun(ctx, uid, w, t.flow.stage); err != nil {
+	if _, err := s.writingRun(ctx, uid, w, t.Flow.Stage); err != nil {
 		return nil, err
 	}
 	var saved *model.Page
-	err = s.repo.Tx(func(tx *repository.Repository) error {
+	err = s.transaction(func(pageRepo *repository.PageRepo, nav *repository.NavRepo, policies *repository.PolicyRepo) error {
 		if len(w.proofs) > 0 {
 			// 与发布、撤回共用锁。普通一致性读取必须在获取锁之后进行。
-			if err := tx.Policies.LockRelease(); err != nil {
+			if err := policies.LockRelease(); err != nil {
 				return err
 			}
 		}
 		var previous *model.Page
 		if id != 0 {
-			before, err := tx.Page.WritingPage(ctx, id, true)
+			before, err := pageRepo.WritingPage(ctx, id, true)
 			if err != nil || writingRevision(before) != a.BaseRevision {
 				return aiConflict
 			}
 			previous = &before
 		}
-		if err := w.revalidate(tx.Policies.ForRequest(ctx)); err != nil {
+		if err := w.revalidate(policies.ForRequest(ctx)); err != nil {
 			return err
 		}
-		pages := NewPageService(tx.Page, tx.Nav)
+		pages := NewPageService(pageRepo, nav)
 		var err error
 		if id == 0 {
 			create := dto.CreatePageRequest(req)
@@ -259,7 +271,7 @@ func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.U
 		if err != nil {
 			return err
 		}
-		if !w.matchesPageVersion(saved, a.Fields, previous) || !time.Now().Before(t.verifiedUntil) {
+		if !w.matchesPageVersion(saved, a.Fields, previous) || !time.Now().Before(t.VerifiedUntil) {
 			return aiConflict
 		}
 		if slices.Contains(a.Fields, "body") {
@@ -267,14 +279,14 @@ func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.U
 			if len(refs) == 0 {
 				return aiConflict
 			}
-			return tx.Page.ReplaceWritingRefs(saved.ID, refs)
+			return pageRepo.ReplaceWritingRefs(saved.ID, refs)
 		}
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	t.saved = true
-	t.adoption = nil
+	t.Saved = true
+	t.Adoption = nil
 	return saved, nil
 }

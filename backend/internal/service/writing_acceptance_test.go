@@ -8,6 +8,7 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 // 仅作离线拒绝/误报回放。均为虚构测试文案，不对应真实政策，不进入模型提示。
@@ -70,25 +71,32 @@ func TestWritingThirtyOfflineDrafts(t *testing.T) {
 				w.original = [][]dto.WritingBlock{draft.Blocks}
 			}
 			raw, _ := json.Marshal(draft)
-			if err := w.parseDraft(writingStep{stage: mode, part: 1}, string(raw)); err != nil {
+			if err := w.parseDraft(writing.Step{
+				Stage: mode,
+				Part:  1,
+			}, string(raw)); err != nil {
 				t.Fatal(err)
 			}
 			result := assessAsContext(t, &w, "review")
-			if (result != writingOK) != s.block || w.coverage.Total != 4 || w.coverage.Assessed != 4 {
+			if (result != writing.OK) != s.block || w.coverage.Total != 4 || w.coverage.Assessed != 4 {
 				t.Fatalf("block=%v coverage=%+v checks=%+v", s.block, w.coverage, w.checks)
 			}
 		})
 	}
 }
 
-func assessAsContext(t *testing.T, w *writingWork, stage string) writingOutcome {
+// assessAsContext 构造逐句无政策主张的审核结果，回放成稿流程。
+func assessAsContext(t *testing.T, w *writingWork, stage string) writing.Outcome {
 	t.Helper()
 	var report writingReport
 	for _, u := range coverageUnits(w.body(1)) {
 		report.Checks = append(report.Checks, writingAssessment{Ref: u.ref, Text: u.text, Verdict: "context", Reason: "资料整理"})
 	}
 	raw, _ := json.Marshal(report)
-	result, err := w.parseReview(writingStep{stage: stage, part: 1}, string(raw))
+	result, err := w.parseReview(writing.Step{
+		Stage: stage,
+		Part:  1,
+	}, string(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,25 +105,34 @@ func assessAsContext(t *testing.T, w *writingWork, stage string) writingOutcome 
 
 func TestWritingRevisionCannotEraseCoreQuestion(t *testing.T) {
 	w := writingWork{in: dto.WritingInput{Scene: "seo-page", Mode: "create", Subject: "投资门槛", PartCount: 1}, title: "投资条件", candidate: [][]dto.WritingBlock{{{ID: "B1", Kind: "paragraph", Text: "最低金额为10万元。"}}}}
-	if assessAsContext(t, &w, "review") != writingFixable {
+	if assessAsContext(t, &w, "review") != writing.Fixable {
 		t.Fatal("缺证未拦截")
 	}
-	if err := w.parseDraft(writingStep{stage: "revise", part: 1}, `{"article_title":"准备指南","blocks":[{"id":"B1","kind":"paragraph","text":"请先整理文件。"}],"issues":[],"changes":[]}`); err != nil {
+	if err := w.parseDraft(writing.Step{
+		Stage: "revise",
+		Part:  1,
+	}, `{"article_title":"准备指南","blocks":[{"id":"B1","kind":"paragraph","text":"请先整理文件。"}],"issues":[],"changes":[]}`); err != nil {
 		t.Fatal(err)
 	}
-	if assessAsContext(t, &w, "recheck") == writingOK || len(w.issues) == 0 {
+	if assessAsContext(t, &w, "recheck") == writing.OK || len(w.issues) == 0 {
 		t.Fatal("删除核心问题后不得放行")
 	}
 }
 func TestWritingReadOnlyAndCalculation(t *testing.T) {
 	w := writingWork{in: dto.WritingInput{PartCount: 1}, original: [][]dto.WritingBlock{{{ID: "W1.1", Kind: "paragraph", Text: "保留原文", ReadOnly: true}}}, candidate: make([][]dto.WritingBlock, 1)}
-	if w.parseDraft(writingStep{stage: "optimize", part: 1}, `{"article_title":"示例","blocks":[{"id":"W1.1","kind":"paragraph","text":"替换内容"}]}`) == nil {
+	if w.parseDraft(writing.Step{
+		Stage: "optimize",
+		Part:  1,
+	}, `{"article_title":"示例","blocks":[{"id":"W1.1","kind":"paragraph","text":"替换内容"}]}`) == nil {
 		t.Fatal("只读原文被改写")
 	}
-	if err := w.parseDraft(writingStep{stage: "create", part: 1}, `{"article_title":"整月例算","blocks":[{"id":"B1","kind":"paragraph","text":"21岁2个月减去20个月，得到19岁2个月。"}]}`); err != nil {
+	if err := w.parseDraft(writing.Step{
+		Stage: "create",
+		Part:  1,
+	}, `{"article_title":"整月例算","blocks":[{"id":"B1","kind":"paragraph","text":"21岁2个月减去20个月，得到19岁2个月。"}]}`); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(w.candidate[0][0].Text, "19岁6个月") || assessAsContext(t, &w, "review") != writingOK {
+	if !strings.Contains(w.candidate[0][0].Text, "19岁6个月") || assessAsContext(t, &w, "review") != writing.OK {
 		t.Fatal("纯算式未准确复算", w.candidate, w.coverage)
 	}
 }

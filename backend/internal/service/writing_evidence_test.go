@@ -8,6 +8,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 // 真实发布与撤回事务，只验证本地检索、证明及采用前重查，不调用模型。
@@ -74,8 +75,11 @@ func TestWritingEvidenceMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw := fmt.Sprintf(`{"checks":[{"ref":"H1","text":%q,"verdict":"context","evidence_ids":[],"reason":"标题列出主题"},{"ref":"B1.S1","text":%q,"verdict":"supported","evidence_ids":[%q],"reason":"范围和原文吻合"}],"issues":[]}`, w.title, rule.Conclusion, proofs[0].check.ID)
-	result, err := w.parseReview(writingStep{stage: "review", part: 1}, raw)
-	if err != nil || result != writingOK || w.coverage.Status != "supported" {
+	result, err := w.parseReview(writing.Step{
+		Stage: "review",
+		Part:  1,
+	}, raw)
+	if err != nil || result != writing.OK || w.coverage.Status != "supported" {
 		t.Fatalf("review: %d %+v %v", result, w.coverage, err)
 	}
 	page := model.Page{ID: 10, PageType: "default", Title: w.title, Content: rule.Conclusion}
@@ -89,7 +93,7 @@ func TestWritingEvidenceMySQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		items := classifyPolicyPages(policyDay(row.Current.PublishedAt), []model.Page{page}, links, versions)
+		items := classifyPolicyPages(repository.PolicyReviewsQuery{Today: policyDay(row.Current.PublishedAt)}, []model.Page{page}, links, versions)
 		if len(items) != 1 || items[0].Status != want {
 			t.Fatalf("impact: %+v want %s", items, want)
 		}

@@ -15,6 +15,14 @@ import (
 	"gorm.io/gorm"
 )
 
+// projectFeaturedCleanup 限定项目删除事务提交后可清理的首页引用。
+type projectFeaturedCleanup interface {
+	// CleanupFeaturedRefs 移除一同删除的案例和评价编号。
+	CleanupFeaturedRefs(caseIDs, testimonialIDs []uint64) error
+	// RemoveFeaturedProjectID 移除已删除项目编号。
+	RemoveFeaturedProjectID(projectID uint64) error
+}
+
 // ProjectService handles business logic for immigration projects.
 type ProjectService struct {
 	repo           repository.ProjectRepository
@@ -22,7 +30,7 @@ type ProjectService struct {
 	categoryRepo   *repository.ProjectCategoryRepo
 	categoryWriter projectCategoryWriter
 	navRepo        repository.NavigationRepository
-	homeConfigSvc  *HomeConfigService
+	homeConfigSvc  projectFeaturedCleanup
 	deleteRepos    *repository.Repository
 	versionRepo    *repository.PublicVersionRepo
 }

@@ -161,6 +161,9 @@ def published(site, errors):
                 except ValueError as exc:
                     errors.append(f"{path} {LABEL[kind]}第 {i} 条 {exc}")
                     continue
+                # 旧内容页跳转至静态 /about，仅从预期集合排除。实际地图误收时必须报警。
+                if loc == "/pages/about":
+                    continue
                 date = row.get("updated_at") or row.get("created_at")
                 add(groups[kind], loc, date, "已发布" + LABEL[kind], errors)
     return groups

@@ -98,6 +98,9 @@ func TestPolicyResearchMySQL(t *testing.T) {
 	if err != nil || len(list.Items) != 1 {
 		t.Fatalf("待补队列长度 %d %v", len(list.Items), err)
 	}
+	if board, err := svc.Knowledge(ctx, "", 1, 20); err != nil || int64(board.Missing) != list.Total {
+		t.Fatalf("缺证汇总 %d 与队列总数 %d 不符，错误 %v", board.Missing, list.Total, err)
+	}
 	got := list.Items[0]
 	if got.SourceID != src.ID || got.SourceTitle != src.Title || got.Excerpt != src.Material || got.Occurrences != 2 {
 		t.Fatal("没有正确关联核验材料", got)
@@ -128,5 +131,8 @@ func TestPolicyResearchMySQL(t *testing.T) {
 	list, err = svc.Research(ctx, 1, 20)
 	if err != nil || list.Total != 0 {
 		t.Fatal("旧待办被重新打开", err)
+	}
+	if board, err := svc.Knowledge(ctx, "", 1, 20); err != nil || board.Missing != 0 {
+		t.Fatalf("已解决的缺证仍被统计，数量 %d，错误 %v", board.Missing, err)
 	}
 }

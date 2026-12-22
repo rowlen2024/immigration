@@ -221,7 +221,11 @@ async function creation() {
 }
 
 async function optimize() {
-  const row = { ...story, content: story.content + '<p>普通段落。</p>'.repeat(25) }
+  const row = {
+    ...story,
+    meta_description: '',
+    content: story.content + '<p>普通段落。</p>'.repeat(25),
+  }
   const { page, button, panel, edit, calls, writes, body, field } = await editor({ row })
   await edit()
   await button('开始优化').click()
@@ -236,6 +240,9 @@ async function optimize() {
   assert.equal(start.blocks[2].read_only, true)
   assert.equal(calls[1].input.part, 2)
   assert.doesNotMatch(JSON.stringify(calls), /<strong>|<p>|cover_image|project_id|status|slug/)
+  await button('原文').click()
+  await panel.locator('.headline').filter({ hasText: '青岚计划说明 - 演示官网' }).waitFor()
+  assert.match(await panel.locator('.headline + p').innerText(), /^续签材料 请预先整理文件。 原文 不可改。/)
   await button('修改对照').click()
   await panel.locator('del').filter({ hasText: '请预先整理文件。' }).waitFor()
   await button('采用整稿').click()

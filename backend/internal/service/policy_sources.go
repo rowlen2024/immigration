@@ -13,6 +13,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 func (cfg policySettings) sourceView(row model.PolicySource) dto.PolicySourceItem {
@@ -91,10 +92,13 @@ func (cfg policySettings) saveSource(r *repository.PolicyRepo, uid, id uint64, i
 	if id == 0 {
 		row := model.PolicySource{Title: in.Title, URL: in.URL, IntervalHours: in.IntervalHours, Enabled: in.Enabled,
 			OwnerID: uid, Directory: in.Directory, Intake: in.Intake, Revision: 1, Status: "unchecked"}
-		row.NextCheckAt = firstPolicyCheck(row, now)
+		row.NextCheckAt = source.FirstCheck(row, now)
 		if err := r.AddSource(&row); err != nil {
 			if e, ok := policyError(err).(*AIError); ok && e.Code == 409 {
-				return empty, &AIError{409, "来源地址已经登记"}
+				return empty, &AIError{
+					Code:    409,
+					Message: "来源地址已经登记",
+				}
 			}
 			return empty, err
 		}
@@ -118,7 +122,7 @@ func (cfg policySettings) saveSource(r *repository.PolicyRepo, uid, id uint64, i
 	}
 	row.Directory, row.Intake = in.Directory, in.Intake
 	if reschedule {
-		row.NextCheckAt = firstPolicyCheck(row, now)
+		row.NextCheckAt = source.FirstCheck(row, now)
 	}
 	row.Revision++
 	ok, err := r.UpdateSource(&row, "title", "enabled", "interval_hours", "owner_id", "next_check_at", "directory", "intake", "directory_checked", "success_count")
@@ -195,7 +199,7 @@ func noteSourceCheck(row *model.PolicySource, uid uint64, now time.Time, materia
 		if row.LastError == "" {
 			row.LastError = "未取得完整原文"
 		}
-		row.NextCheckAt = now.Add(policyRetry(*row))
+		row.NextCheckAt = now.Add(source.RetryDelay(*row))
 	default:
 		event.Digest = fmt.Sprintf("%x", sha256.Sum256([]byte(material)))
 		row.FailureCount, row.LastError = 0, ""
@@ -256,10 +260,13 @@ func (s *PolicyService) checkSource(ctx context.Context, uid, id, revision uint6
 		return empty, policyInvalid("该来源尚未在「AI 政策监测」中核准，禁止检查")
 	}
 	if row.AttemptedAt != nil && now.Sub(*row.AttemptedAt) < 5*time.Minute {
-		return empty, &AIError{429, "同一来源两次检查需间隔至少 5 分钟"}
+		return empty, &AIError{
+			Code:    429,
+			Message: "同一来源两次检查需间隔至少 5 分钟",
+		}
 	}
 	row.AttemptedAt = &now
-	row.NextCheckAt = now.Add(policyInterval(row.IntervalHours))
+	row.NextCheckAt = now.Add(source.Interval(row.IntervalHours))
 	row.Revision++
 	ok, err := r.UpdateSource(&row, "attempted_at", "next_check_at")
 	if err != nil {
@@ -298,7 +305,7 @@ func (s *PolicyService) checkSource(ctx context.Context, uid, id, revision uint6
 		if current.Revision != cfg.Revision || uid == 0 && !current.MonitorEnabled || current.trustedURL(row.URL) != trusted {
 			stale = true
 			// 只保留已发请求的冷却时间。若来源也被编辑，条件更新不会覆盖其新计划。
-			row.NextCheckAt = now.Add(policyCheckGap)
+			row.NextCheckAt = now.Add(source.CheckGap)
 			_, err := tx.UpdateSource(&row, "next_check_at")
 			return err
 		}
@@ -361,7 +368,7 @@ func (s *PolicyService) monitorOnce(ctx context.Context, assess officialAssessor
 	if err != nil || !cfg.MonitorEnabled {
 		return
 	}
-	row, err := r.TakeDueSource(time.Now(), policyCheckGap)
+	row, err := r.TakeDueSource(time.Now(), source.CheckGap)
 	if err != nil && ctx.Err() == nil {
 		slog.Error("读取政策监测队列失败")
 	}

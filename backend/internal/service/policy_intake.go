@@ -9,6 +9,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 func (cfg policySettings) sourceForIntake(r *repository.PolicyRepo, id uint64, now time.Time) (model.PolicySource, model.PolicyIntake, error) {
@@ -29,11 +31,11 @@ func (cfg policySettings) sourceForIntake(r *repository.PolicyRepo, id uint64, n
 		if err != nil {
 			return row, run, err
 		}
-		if !parent.Enabled || !parent.Directory || !parent.DirectoryChecked || !cfg.trustedURL(parent.URL) || !maintenanceRecent(parent, now) {
+		if !parent.Enabled || !parent.Directory || !parent.DirectoryChecked || !cfg.trustedURL(parent.URL) || !source.RecentForMaintenance(parent, now) {
 			return row, run, aiDisabled
 		}
 	}
-	if !cfg.trustedURL(row.URL) || !maintenanceRecent(row, now) || row.Material == "" || row.Digest == "" {
+	if !cfg.trustedURL(row.URL) || !source.RecentForMaintenance(row, now) || row.Material == "" || row.Digest == "" {
 		return row, run, aiDisabled
 	}
 	return row, run, nil
@@ -93,7 +95,12 @@ func (s *PolicyService) intakeOne(ctx context.Context, now time.Time, assess off
 		}
 		row, run, err = cfg.sourceForIntake(tx, id, now)
 		if errors.Is(err, aiDisabled) {
-			run.PolicyRun = model.PolicyRun{AttemptDigest: row.Digest, Status: "retrying", Reason: "等待核准来源和栏目取得完整原文", NextAttemptAt: runAfter(now, 6*time.Hour)}
+			run.PolicyRun = model.PolicyRun{
+				AttemptDigest: row.Digest,
+				Status:        "retrying",
+				Reason:        "等待核准来源和栏目取得完整原文",
+				NextAttemptAt: maintenance.NextAttempt(now, 6*time.Hour),
+			}
 			return tx.SaveIntake(&run)
 		}
 		if err != nil {
@@ -123,7 +130,7 @@ func (s *PolicyService) intakeOne(ctx context.Context, now time.Time, assess off
 			}
 			run.CandidateID, run.CandidateVersion, run.CandidateRevision = 0, 0, 0
 		}
-		if cfg.startOfficialRun(&run.PolicyRun, row.Digest, now) {
+		if maintenance.Claim(&run.PolicyRun, row.Digest, cfg.ModelDailyLimit, now) {
 			lease = run.LeaseToken
 		}
 		return tx.SaveIntake(&run)
@@ -209,7 +216,7 @@ func (s *PolicyService) intakeOne(ctx context.Context, now time.Time, assess off
 		if target.PolicyID != 0 && (errors.Is(assessErr, aiRateLimited) || errors.Is(assessErr, aiDisabled)) {
 			run.CandidateID, run.CandidateVersion, run.CandidateRevision = target.PolicyID, target.Version, target.DraftRevision
 		}
-		retryOfficial(&run.PolicyRun, assessErr, end)
+		maintenance.Retry(&run.PolicyRun, assessErr, end)
 		return tx.SaveIntake(&run)
 	})
 }

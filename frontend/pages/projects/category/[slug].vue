@@ -89,6 +89,7 @@
 
 <script setup lang="ts">
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
+import { categoryMetadata } from '~/utils/seo-display'
 import type { ImageVariantInfo } from '~/utils/image'
 import { projectRegionLabel } from '~/utils/project-browse'
 import { toProjectCard, type ProjectCardSource } from '~/utils/project-card'
@@ -196,9 +197,11 @@ const breadcrumbs = computed(() => category.value ? [
   { label: category.value.name, href: canonicalPath.value },
 ] : [])
 
+// 使用未按地区筛选的类目资料生成页面文案。
+const metadata = computed(() => categoryMetadata(category.value))
 useSeo({
-  title: () => category.value?.seo_title || category.value?.name,
-  description: () => category.value?.seo_description || categoryIntro.value,
+  title: () => metadata.value.title,
+  description: () => metadata.value.description,
   robots: () => projects.value.length ? 'index, follow' : 'noindex, follow',
   canonicalPath,
   breadcrumbs,

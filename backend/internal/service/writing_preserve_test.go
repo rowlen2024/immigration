@@ -8,6 +8,7 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 func preserveFixture(original, proposed string) (writingWork, writingDraft) {
@@ -25,7 +26,10 @@ func TestPreserveOriginalReview(t *testing.T) {
 	w, draft := preserveFixture("申请人必须在登记后15天内领取凭证。", "凭证何时领取？请核对最新公告。")
 	for _, stage := range []string{"optimize", "revise"} {
 		raw, _ := json.Marshal(draft)
-		if err := w.parseDraft(writingStep{stage: stage, part: 1}, string(raw)); err != nil {
+		if err := w.parseDraft(writing.Step{
+			Stage: stage,
+			Part:  1,
+		}, string(raw)); err != nil {
 			t.Fatal(err)
 		}
 		if !slices.Equal(w.original[0], w.candidate[0]) || len(w.issues) == 0 || !strings.Contains(w.issues[0], "B1") {
@@ -40,8 +44,11 @@ func TestPreserveOriginalReview(t *testing.T) {
 		if stage == "revise" {
 			review = "recheck"
 		}
-		outcome, err := w.parseReview(writingStep{stage: review, part: 1}, string(raw))
-		if err != nil || outcome == writingOK || w.coverage.Status != "missing_evidence" {
+		outcome, err := w.parseReview(writing.Step{
+			Stage: review,
+			Part:  1,
+		}, string(raw))
+		if err != nil || outcome == writing.OK || w.coverage.Status != "missing_evidence" {
 			t.Fatalf("%s 模型自报普通说明不能放行：%v，%+v，%v", review, outcome, w.coverage, err)
 		}
 	}
@@ -67,7 +74,10 @@ func TestPreserveOriginalEdits(t *testing.T) {
 	} {
 		t.Run(tc.after, func(t *testing.T) {
 			w, d := preserveFixture(tc.before, tc.after)
-			issues := w.preserveOriginal(writingStep{stage: "optimize", part: 1}, &d)
+			issues := w.preserveOriginal(writing.Step{
+				Stage: "optimize",
+				Part:  1,
+			}, &d)
 			if tc.want == "" {
 				if d.Blocks[0].Text != tc.after || len(issues) != 0 {
 					t.Fatalf("不应回填：%+v %v", d, issues)
@@ -91,7 +101,10 @@ func TestPreserveOriginalSections(t *testing.T) {
 	d.Blocks[1].Text = "带上回执。登记有效期为10天。"
 	d.Blocks[3].Text = "请确认补领期限。"
 	d.ArticleTitle = "登记安排（待核稿）"
-	issues := w.preserveOriginal(writingStep{stage: "optimize", part: 1}, &d)
+	issues := w.preserveOriginal(writing.Step{
+		Stage: "optimize",
+		Part:  1,
+	}, &d)
 	if d.Blocks[0].Text != "登记有效期是多久？" || d.Blocks[3] != w.original[0][3] || d.Blocks[4] != w.original[0][4] ||
 		d.ArticleTitle != w.in.Subject || len(issues) != 2 || strings.Contains(strings.Join(issues, ""), "B1") {
 		t.Fatalf("重排、标题或跨节处理错误：%+v %v", d, issues)
@@ -116,13 +129,19 @@ func TestPreserveOriginalProof(t *testing.T) {
 			scope: policy.Scope{Jurisdiction: "甲地", Program: "登记计划", SubjectType: "申请人", Topic: tc.topic},
 			check: policy.Check{ID: "P1", Version: 1, Topic: tc.topic, Conclusion: updated, Conditions: tc.condition, Exceptions: "无", Sources: []policy.Source{{Quote: tc.source}}},
 		}}
-		issues := w.preserveOriginal(writingStep{stage: "revise", part: 1}, &d)
+		issues := w.preserveOriginal(writing.Step{
+			Stage: "revise",
+			Part:  1,
+		}, &d)
 		if (d.Blocks[0].Text == updated) != tc.valid || (len(issues) == 0) != tc.valid || w.candidate[0] != nil {
 			t.Fatalf("证据判断或草稿隔离错误：%+v %+v %v", tc, d, issues)
 		}
 		if tc.valid {
 			w.original[0][0].Text += "费用为80元。"
-			if pending := w.preserveOriginal(writingStep{stage: "revise", part: 1}, &d); len(pending) == 0 || !strings.Contains(d.Blocks[0].Text, "80元") {
+			if pending := w.preserveOriginal(writing.Step{
+				Stage: "revise",
+				Part:  1,
+			}, &d); len(pending) == 0 || !strings.Contains(d.Blocks[0].Text, "80元") {
 				t.Fatal("一条期限证据不能覆盖同段丢失的费用")
 			}
 		}
@@ -133,7 +152,10 @@ func TestPreserveOriginalMovedAnswer(t *testing.T) {
 	w, d := preserveFixture("办理期限为10天。", "办理期限是多久？")
 	w.original[0] = append(w.original[0], dto.WritingBlock{ID: "B2", Kind: "list_item", Text: "费用为80元。"})
 	d.Blocks = append(d.Blocks, dto.WritingBlock{ID: "B2", Kind: "list_item", Text: "办理期限为10天。"})
-	if pending := w.preserveOriginal(writingStep{stage: "optimize", part: 1}, &d); len(pending) != 1 || !slices.Equal(d.Blocks, w.original[0]) {
+	if pending := w.preserveOriginal(writing.Step{
+		Stage: "optimize",
+		Part:  1,
+	}, &d); len(pending) != 1 || !slices.Equal(d.Blocks, w.original[0]) {
 		t.Fatalf("恢复费用时不能丢失已移动的期限：%+v %v", d, pending)
 	}
 }

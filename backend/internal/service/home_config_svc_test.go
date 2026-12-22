@@ -10,7 +10,41 @@ import (
 	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/repository"
 )
+
+// unexpectedHomeVersions 使配置单测中的意外版本查询直接失败，不接触包级事务连接。
+type unexpectedHomeVersions struct{}
+
+// VersionFromQuery 禁止额外读取首页区块版本。
+func (unexpectedHomeVersions) VersionFromQuery(string, ...any) (repository.PublicVersion, error) {
+	panic("配置读写不应查询首页区块版本")
+}
+
+// SiteConfigVersion 禁止额外读取网站版本。
+func (unexpectedHomeVersions) SiteConfigVersion() (repository.PublicVersion, error) {
+	panic("配置读写不应查询网站版本")
+}
+
+// PublishedProjectsVersion 禁止额外读取项目版本。
+func (unexpectedHomeVersions) PublishedProjectsVersion() (repository.PublicVersion, error) {
+	panic("配置读写不应查询项目版本")
+}
+
+// FeaturedCasesVersion 禁止额外读取案例版本。
+func (unexpectedHomeVersions) FeaturedCasesVersion([]uint64) (repository.PublicVersion, error) {
+	panic("配置读写不应查询精选案例版本")
+}
+
+// FeaturedTestimonialsVersion 禁止额外读取评价版本。
+func (unexpectedHomeVersions) FeaturedTestimonialsVersion([]uint64) (repository.PublicVersion, error) {
+	panic("配置读写不应查询精选评价版本")
+}
+
+// newHomeConfigForTest 按生产构造器装配首页和网站设置，共用传入的配置仓储。
+func newHomeConfigForTest(repo repository.HomeConfigRepository) *HomeConfigService {
+	return newHomeConfigService(repo, &mockProjectRepo{}, &mockCaseRepo{}, &mockTestimonialRepo{}, unexpectedHomeVersions{})
+}
 
 type mockHomeConfigRepo struct {
 	configs     map[string]json.RawMessage
@@ -80,60 +114,58 @@ func (m *mockHomeConfigRepo) ReplaceSite(previous *model.SiteSettings, value jso
 
 // TestHomeConfigServiceGetAdminLoadsSelectedItems 验证后台按配置顺序补齐已选项目、案例及评价明细。
 func TestHomeConfigServiceGetAdminLoadsSelectedItems(t *testing.T) {
-	svc := &HomeConfigService{
-		repo: &mockHomeConfigRepo{
-			configs: map[string]json.RawMessage{
-				"project_showcase":     json.RawMessage(`{"featured_project_ids":[621,21]}`),
-				"case_showcase":        json.RawMessage(`{"featured_case_ids":[612,12]}`),
-				"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[34]}`),
-			},
+	svc := newHomeConfigForTest(&mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"project_showcase":     json.RawMessage(`{"featured_project_ids":[621,21]}`),
+			"case_showcase":        json.RawMessage(`{"featured_case_ids":[612,12]}`),
+			"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[34]}`),
 		},
-		projectRepo: &mockProjectRepo{
-			findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-				if len(ids) != 2 || ids[0] != 621 || ids[1] != 21 {
-					t.Fatalf("后台只应读取已选项目，实际为 %#v", ids)
-				}
-				return []model.Project{
-					{
-						ID:   21,
-						Name: "项目二",
-					},
-					{
-						ID:   621,
-						Name: "项目一",
-					},
-				}, nil
-			},
+	})
+	svc.projectRepo = &mockProjectRepo{
+		findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
+			if len(ids) != 2 || ids[0] != 621 || ids[1] != 21 {
+				t.Fatalf("后台只应读取已选项目，实际为 %#v", ids)
+			}
+			return []model.Project{
+				{
+					ID:   21,
+					Name: "项目二",
+				},
+				{
+					ID:   621,
+					Name: "项目一",
+				},
+			}, nil
 		},
-		caseRepo: &mockCaseRepo{
-			findByIDsFn: func(ids []uint64) ([]model.Case, error) {
-				if len(ids) != 2 || ids[0] != 612 || ids[1] != 12 {
-					t.Fatalf("后台只应读取已选案例，实际为 %#v", ids)
-				}
-				return []model.Case{
-					{
-						ID:   12,
-						Name: "案例二",
-					},
-					{
-						ID:   612,
-						Name: "案例一",
-					},
-				}, nil
-			},
+	}
+	svc.caseRepo = &mockCaseRepo{
+		findByIDsFn: func(ids []uint64) ([]model.Case, error) {
+			if len(ids) != 2 || ids[0] != 612 || ids[1] != 12 {
+				t.Fatalf("后台只应读取已选案例，实际为 %#v", ids)
+			}
+			return []model.Case{
+				{
+					ID:   12,
+					Name: "案例二",
+				},
+				{
+					ID:   612,
+					Name: "案例一",
+				},
+			}, nil
 		},
-		testimonialRepo: &mockTestimonialRepo{
-			findByIDsFn: func(ids []uint64) ([]model.Testimonial, error) {
-				if len(ids) != 1 || ids[0] != 34 {
-					t.Fatalf("后台只应读取已选评价，实际为 %#v", ids)
-				}
-				return []model.Testimonial{
-					{
-						ID:       34,
-						Nickname: "已选客户",
-					},
-				}, nil
-			},
+	}
+	svc.testimonialRepo = &mockTestimonialRepo{
+		findByIDsFn: func(ids []uint64) ([]model.Testimonial, error) {
+			if len(ids) != 1 || ids[0] != 34 {
+				t.Fatalf("后台只应读取已选评价，实际为 %#v", ids)
+			}
+			return []model.Testimonial{
+				{
+					ID:       34,
+					Nickname: "已选客户",
+				},
+			}, nil
 		},
 	}
 
@@ -181,16 +213,29 @@ func TestHomeConfigServiceGetPreservesFeaturedProjectIDOrder(t *testing.T) {
 		"case_showcase":        json.RawMessage(`{}`),
 		"testimonial_showcase": json.RawMessage(`{}`),
 	}}
-	svc := &HomeConfigService{
-		repo: repo,
-		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-			return []model.Project{
-				{ID: 1, Slug: "one", Name: "项目一", Status: 1},
-				{ID: 2, Slug: "two", Name: "项目二", Status: 1},
-				{ID: 3, Slug: "three", Name: "项目三", Status: 1},
-			}, nil
-		}},
-	}
+	svc := newHomeConfigForTest(repo)
+	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
+		return []model.Project{
+			{
+				ID:     1,
+				Slug:   "one",
+				Name:   "项目一",
+				Status: 1,
+			},
+			{
+				ID:     2,
+				Slug:   "two",
+				Name:   "项目二",
+				Status: 1,
+			},
+			{
+				ID:     3,
+				Slug:   "three",
+				Name:   "项目三",
+				Status: 1,
+			},
+		}, nil
+	}}
 
 	data, err := svc.Get()
 	if err != nil {
@@ -209,12 +254,14 @@ func TestHomeConfigServiceGetUsesLatestSlugForFeaturedProjectID(t *testing.T) {
 		"testimonial_showcase": json.RawMessage(`{}`),
 	}}
 	currentSlug := "old-slug"
-	svc := &HomeConfigService{
-		repo: repo,
-		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-			return []model.Project{{ID: 7, Slug: currentSlug, Status: 1}}, nil
-		}},
-	}
+	svc := newHomeConfigForTest(repo)
+	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
+		return []model.Project{{
+			ID:     7,
+			Slug:   currentSlug,
+			Status: 1,
+		}}, nil
+	}}
 
 	before, err := svc.Get()
 	if err != nil {
@@ -251,12 +298,18 @@ func TestHomeConfigServiceGetRemovesStaleFeaturedProjectIDs(t *testing.T) {
 		"case_showcase":        json.RawMessage(`{}`),
 		"testimonial_showcase": json.RawMessage(`{}`),
 	}}
-	svc := &HomeConfigService{
-		repo: repo,
-		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-			return []model.Project{{ID: 1, Slug: "one", Status: 1}, {ID: 3, Slug: "three", Status: 1}}, nil
-		}},
-	}
+	svc := newHomeConfigForTest(repo)
+	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
+		return []model.Project{{
+			ID:     1,
+			Slug:   "one",
+			Status: 1,
+		}, {
+			ID:     3,
+			Slug:   "three",
+			Status: 1,
+		}}, nil
+	}}
 
 	data, err := svc.Get()
 	if err != nil {
@@ -300,29 +353,54 @@ func TestHomePublicProjectVisibility(t *testing.T) {
 		"case_showcase":        json.RawMessage(`{"featured_case_ids":[13,12,11]}`),
 		"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[23,22,21]}`),
 	}}
-	shown := model.Project{ID: 1, Name: "Shown", Slug: "shown", Status: 1}
-	hidden := model.Project{ID: 2, Name: "Hidden", Slug: "hidden"}
-	svc := &HomeConfigService{
-		repo: repo,
-		projectRepo: &mockProjectRepo{
-			findByIDsLightFn:   func([]uint64) ([]model.Project, error) { return []model.Project{shown, hidden}, nil },
-			findBySlugsLightFn: func([]string) ([]model.Project, error) { return []model.Project{shown, hidden}, nil },
-		},
-		caseRepo: &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
-			return []model.Case{
-				{ID: 11, ProjectID: &shown.ID, Project: &shown, PhotoURL: "/uploads/demo.png", Content: "<p>正文</p>"},
-				{ID: 12, ProjectID: &hidden.ID, Project: &hidden, Name: "Hidden Case"},
-				{ID: 13},
-			}, nil
-		}},
-		testimonialRepo: &mockTestimonialRepo{findByIDsFn: func([]uint64) ([]model.Testimonial, error) {
-			return []model.Testimonial{
-				{ID: 21, ProjectID: &shown.ID},
-				{ID: 22, ProjectID: &hidden.ID, Nickname: "Hidden Testimonial"},
-				{ID: 23},
-			}, nil
-		}},
+	shown := model.Project{
+		ID:     1,
+		Name:   "Shown",
+		Slug:   "shown",
+		Status: 1,
 	}
+	hidden := model.Project{
+		ID:   2,
+		Name: "Hidden",
+		Slug: "hidden",
+	}
+	svc := newHomeConfigForTest(repo)
+	svc.projectRepo = &mockProjectRepo{
+		findByIDsLightFn:   func([]uint64) ([]model.Project, error) { return []model.Project{shown, hidden}, nil },
+		findBySlugsLightFn: func([]string) ([]model.Project, error) { return []model.Project{shown, hidden}, nil },
+	}
+	svc.caseRepo = &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
+		return []model.Case{
+			{
+				ID:        11,
+				ProjectID: &shown.ID,
+				Project:   &shown,
+				PhotoURL:  "/uploads/demo.png",
+				Content:   "<p>正文</p>",
+			},
+			{
+				ID:        12,
+				ProjectID: &hidden.ID,
+				Project:   &hidden,
+				Name:      "Hidden Case",
+			},
+			{ID: 13},
+		}, nil
+	}}
+	svc.testimonialRepo = &mockTestimonialRepo{findByIDsFn: func([]uint64) ([]model.Testimonial, error) {
+		return []model.Testimonial{
+			{
+				ID:        21,
+				ProjectID: &shown.ID,
+			},
+			{
+				ID:        22,
+				ProjectID: &hidden.ID,
+				Nickname:  "Hidden Testimonial",
+			},
+			{ID: 23},
+		}, nil
+	}}
 	data, err := svc.Get()
 	if err != nil {
 		t.Fatal(err)
@@ -363,15 +441,13 @@ func TestHomePublicDoesNotExposeEmbeddedSnapshots(t *testing.T) {
 		"testimonial_showcase": json.RawMessage(`{"featured_testimonial_ids":[],"featured_testimonials":[{"project_name":"withdrawn"}]}`),
 	}}
 	lookupErr := errors.New("lookup failed")
-	svc := &HomeConfigService{
-		repo: repo,
-		projectRepo: &mockProjectRepo{findByIDsLightFn: func([]uint64) ([]model.Project, error) {
-			return nil, lookupErr
-		}},
-		caseRepo: &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
-			return nil, lookupErr
-		}},
-	}
+	svc := newHomeConfigForTest(repo)
+	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func([]uint64) ([]model.Project, error) {
+		return nil, lookupErr
+	}}
+	svc.caseRepo = &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) {
+		return nil, lookupErr
+	}}
 	data, err := svc.Get()
 	if err != nil {
 		t.Fatal(err)
@@ -385,7 +461,7 @@ func TestHomePublicDoesNotExposeEmbeddedSnapshots(t *testing.T) {
 
 func TestHomeConfigServiceUpdateRejectsDuplicateFeaturedProjectIDs(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{}}
-	svc := &HomeConfigService{repo: repo, projectRepo: &mockProjectRepo{}}
+	svc := newHomeConfigForTest(repo)
 
 	err := svc.Update(map[string]json.RawMessage{
 		"project_showcase": json.RawMessage(`{"featured_project_ids":[1,1]}`),
@@ -404,7 +480,7 @@ func TestHomeConfigServiceUpdateRequiresFeaturedProjectIDs(t *testing.T) {
 		json.RawMessage(`{"featured_project_ids":null}`),
 	} {
 		repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{}}
-		svc := &HomeConfigService{repo: repo, projectRepo: &mockProjectRepo{}}
+		svc := newHomeConfigForTest(repo)
 
 		err := svc.Update(map[string]json.RawMessage{"project_showcase": raw})
 		if err == nil {
@@ -418,12 +494,10 @@ func TestHomeConfigServiceUpdateRequiresFeaturedProjectIDs(t *testing.T) {
 
 func TestHomeConfigServiceUpdateRejectsMissingFeaturedProjectID(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{}}
-	svc := &HomeConfigService{
-		repo: repo,
-		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-			return []model.Project{{ID: 1}}, nil
-		}},
-	}
+	svc := newHomeConfigForTest(repo)
+	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
+		return []model.Project{{ID: 1}}, nil
+	}}
 
 	err := svc.Update(map[string]json.RawMessage{
 		"project_showcase": json.RawMessage(`{"featured_project_ids":[1,2]}`),
@@ -440,12 +514,10 @@ func TestHomeConfigServiceUpdatePersistsOnlyProjectShowcaseConfig(t *testing.T) 
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
 		"project_showcase": json.RawMessage(`{"featured_project_ids":[]}`),
 	}}
-	svc := &HomeConfigService{
-		repo: repo,
-		projectRepo: &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
-			return []model.Project{{ID: 2}, {ID: 1}}, nil
-		}},
-	}
+	svc := newHomeConfigForTest(repo)
+	svc.projectRepo = &mockProjectRepo{findByIDsLightFn: func(ids []uint64) ([]model.Project, error) {
+		return []model.Project{{ID: 2}, {ID: 1}}, nil
+	}}
 
 	err := svc.Update(map[string]json.RawMessage{
 		"project_showcase": json.RawMessage(`{"section_title":"精选项目","section_subtitle":"副标题","featured_project_ids":[2,1],"featured_projects":[{"slug":"stale"}],"featured_slugs":["legacy"]}`),
@@ -477,7 +549,7 @@ func TestHomeConfigServiceRemoveFeaturedProjectID(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{
 		"project_showcase": json.RawMessage(`{"section_title":"精选项目","featured_project_ids":[3,2,1]}`),
 	}}
-	svc := &HomeConfigService{repo: repo}
+	svc := newHomeConfigForTest(repo)
 
 	if err := svc.RemoveFeaturedProjectID(2); err != nil {
 		t.Fatalf("RemoveFeaturedProjectID returned error: %v", err)

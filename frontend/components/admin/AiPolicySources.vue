@@ -86,6 +86,7 @@
 
 <script setup lang="ts">
 import { formatDateTime } from '~/utils/date';
+import { aiTimeoutHint, withAIRequestTimeout } from '~/utils/ai-timeout';
 import { maintenanceStates, type PolicySourceRecord } from '~/utils/ai-policies';
 
 const props=defineProps<{picker?:boolean}>();
@@ -107,7 +108,7 @@ function close() { if (!busy.value) emit('close'); }
 function failure(error:unknown) {
   const e=error as {response?:{status:number};data?:{message:string}};
   if(e.response?.status===403) void loadPermissions();
-  notify.error(null,e.data?.message || '来源操作失败，请刷新后重试');
+  notify.error(null,e.data?.message || aiTimeoutHint(error,'来源操作失败，请刷新后重试'));
 }
 async function load(n:number) {
   if (busy.value) return;
@@ -148,9 +149,9 @@ async function check(row:PolicySourceRecord) {
   try {
     const confirmed=await notify.confirm('将访问已核准的官方来源，保存正文并比较变化。每个来源至少间隔 5 分钟。确认检查？').then(()=>true,()=>false);
     if(!confirmed||!canManage.value)return;
-    const data=await api<PolicySourceRecord>(endpoint+'/'+row.id+'/check',{
-      method:'POST',retry:0,timeout:125000,body:{revision:row.revision},
-    });
+    const data=await withAIRequestTimeout(signal=>api<PolicySourceRecord>(endpoint+'/'+row.id+'/check',{
+      method:'POST',retry:0,signal,body:{revision:row.revision},
+    }));
     rows.value=rows.value.map(item=>item.id===row.id?data:item);
     if(data.status==='failed')notify.error(null,'本次检查失败，请查看来源状态');
     else notify.success(states[data.status]);

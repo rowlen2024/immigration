@@ -1,4 +1,5 @@
 import type { SitemapUrlInput } from '@nuxtjs/sitemap'
+import { ABOUT_PATH, LEGACY_ABOUT_SLUG } from '../../utils/seo-indexing'
 
 interface ApiResponse<T> {
   data: T
@@ -30,7 +31,7 @@ const STATIC_ENTRIES: SitemapUrlInput[] = [
   { loc: '/projects', changefreq: 'weekly', priority: 0.9 },
   { loc: '/cases', changefreq: 'weekly', priority: 0.8 },
   { loc: '/faq', changefreq: 'weekly', priority: 0.8 },
-  { loc: '/about', changefreq: 'monthly', priority: 0.7 },
+  { loc: ABOUT_PATH, changefreq: 'monthly', priority: 0.7 },
   { loc: '/contact', changefreq: 'monthly', priority: 0.8 },
   { loc: '/compare', changefreq: 'monthly', priority: 0.6 },
 ]
@@ -62,7 +63,8 @@ export default defineSitemapEventHandler(async () => {
   return [
     ...STATIC_ENTRIES,
     ...mapSitemapEntries(data.projects, 'projects', 0.9),
-    ...mapSitemapEntries(data.pages, 'pages', 0.7),
+    // 跳转由前端路由定义。保留公开资源接口中的旧记录，不把其更新时间转给独立页。
+    ...mapSitemapEntries(data.pages.filter(page => page.slug !== LEGACY_ABOUT_SLUG), 'pages', 0.7),
     ...mapSitemapEntries(data.cases, 'case', 0.6),
     ...mapSitemapEntries(categories.data, 'projects/category', 0.7),
   ] satisfies SitemapUrlInput[]

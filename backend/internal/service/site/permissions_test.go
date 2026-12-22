@@ -6,7 +6,7 @@
 //  Date: 2026-12-22
 //  Author: mixlinker
 
-package service
+package site
 
 import (
 	"encoding/json"
@@ -30,7 +30,7 @@ func TestSiteFieldRoundTrip(t *testing.T) {
 		}
 		return result
 	}
-	data := fields(SiteConfig{})
+	data := fields(Config{})
 	delete(data, "revision")
 	for key := range data {
 		data[key] = json.RawMessage(`"` + key + `"`)
@@ -40,12 +40,12 @@ func TestSiteFieldRoundTrip(t *testing.T) {
 	data["ga_tracking_id"] = json.RawMessage(`"G-X1234"`)
 	data["baidu_tongji_id"] = json.RawMessage(`"X1234"`)
 	writers := []string{"settings:write", "seo:write", "integration:write", "notification:write", "canonical:write"}
-	patch, err := ParseSitePatch(data, writers)
+	patch, err := ParsePatch(data, writers)
 	if err != nil {
 		t.Fatal(err)
 	}
 	patch.Values.Revision = 8
-	before := DefaultSiteConfig()
+	before := DefaultConfig()
 	before.SameAs = []string{"old"}
 	merged := patch.merged(before)
 	if before.SameAs[0] != "old" {
@@ -68,13 +68,13 @@ func TestSiteFieldRoundTrip(t *testing.T) {
 func TestSitePatchPermissions(t *testing.T) {
 	permissions := []string{"seo:write", "settings:read", "notification:read"}
 	// parse 只传递网站配置业务字段，版本由处理器独立读取。
-	parse := func(raw string) (*SitePatch, error) {
+	parse := func(raw string) (*Patch, error) {
 		t.Helper()
 		var fields map[string]json.RawMessage
 		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
 			t.Fatal(err)
 		}
-		return ParseSitePatch(fields, permissions)
+		return ParsePatch(fields, permissions)
 	}
 	for _, input := range []string{
 		`{"seo_title":"ok","site_name":"bad"}`,
@@ -82,7 +82,7 @@ func TestSitePatchPermissions(t *testing.T) {
 		`{"custom_body_code":"bad"}`,
 		`{"seo_title":null,"canonical_base":"bad"}`,
 	} {
-		if _, err := parse(input); !errors.Is(err, ErrSiteForbidden) {
+		if _, err := parse(input); !errors.Is(err, ErrForbidden) {
 			t.Fatal(input, err)
 		}
 	}
@@ -90,11 +90,11 @@ func TestSitePatchPermissions(t *testing.T) {
 		`{}`, `{"SEO_TITLE":"bad"}`, `{"seo_title ":"bad"}`, `{"updated_by":1}`, `{"seo_title":null}`,
 		`{"seo_keywords":1}`, `{"same_as":[null]}`, `{"same_as":"bad"}`, `{"same_as":["valid",42]}`,
 	} {
-		if _, err := parse(input); !errors.Is(err, ErrSiteFields) {
+		if _, err := parse(input); !errors.Is(err, ErrFields) {
 			t.Fatal(input, err)
 		}
 	}
-	before := DefaultSiteConfig()
+	before := DefaultConfig()
 	before.SeoTitle = "旧标题"
 	before.NotificationEmail = "private@example.com"
 	before.SameAs = []string{"original"}

@@ -16,6 +16,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 // 监测可读取整页；只有白名单校验通过的完整段落能送入模型。
@@ -94,7 +95,7 @@ func (cfg policySettings) researchMatch(terms []string, rows []model.PolicySourc
 	var candidate, revision uint64
 	var excerpt string
 	for _, row := range rows {
-		if !row.Enabled || !cfg.trustedURL(row.URL) || !sourceRecent(row, now) {
+		if !row.Enabled || !cfg.trustedURL(row.URL) || !source.Recent(row, now) {
 			continue
 		}
 		title := writingNormalize(policyQuoteText(row.Title))
@@ -198,7 +199,7 @@ func (s *PolicyService) Research(ctx context.Context, page, size int) (dto.Polic
 	for _, row := range rows {
 		item := dto.PolicyResearchItem{ID: row.ID, Question: row.Question, Occurrences: row.Occurrences, UpdatedAt: row.UpdatedAt}
 		src := row.Source
-		if row.SourceID != 0 && row.SourceRevision == src.Revision && src.Enabled && sourceRecent(src, now) && cfg.trustedURL(src.URL) && policyText(row.Excerpt, 600) {
+		if row.SourceID != 0 && row.SourceRevision == src.Revision && src.Enabled && source.Recent(src, now) && cfg.trustedURL(src.URL) && policyText(row.Excerpt, 600) {
 			item.SourceID, item.SourceRevision, item.SourceTitle, item.URL, item.Excerpt = row.SourceID, row.SourceRevision, src.Title, src.URL, row.Excerpt
 		}
 		out.Items = append(out.Items, item)

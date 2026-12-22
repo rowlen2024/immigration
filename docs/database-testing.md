@@ -47,6 +47,8 @@ go test -count=1 ./...
 
 ## 文案助手测试
 
+[000051 迁移测试](../backend/internal/database/page_policy_digest_test.go)对照既有整稿摘要和待核标记，验证加列、重试、回退与再升级。[复核测试](../backend/internal/service/policy_review_scope_test.go)覆盖新旧记录、仅 SEO 变更、正文调整与撤回。[技能依赖回归](../backend/internal/service/writing_skill_scope_test.go)逐项替换在途任务绑定的版本，核对政策提取、独立核验的请求数与实际日用量。
+
 V3 使用隔离库验证 `000041` 至 `000047`。新装不建立旧核验表，`000047` 对已有的旧表执行一次清理，重复迁移保留当前政策、来源和维护任务。重复执行技能退役迁移时，四个旧键的所有版本和团队草稿应当清空，新六项和其他自定义键应保留。`000044` 的 down 不恢复任何旧内容。测试还覆盖[任务和采用事务](../backend/internal/service/ai_editor_test.go)、[发布、引用、撤回与影响查询](../backend/internal/service/writing_evidence_test.go)和受控来源监测。[维护流程](../backend/internal/service/policy_automation_test.go)验证共享来源、暂停、响应竞争、替代公告与预算恢复。[全清单回放](../backend/internal/service/policy_maintenance_replay_test.go)用合成引文构造完整基线，无外网或真实模型访问。另可设置 `POLICY_TEST_SNAPSHOTS` 为本机新鲜原文文件绝对路径，运行独立的实采文件回放。另有 [30 篇合成短稿](../backend/internal/service/writing_acceptance_test.go)与 [现行清单的逐项政策结论校验](../backend/internal/service/writing_coverage_test.go)，在 `backend/` 执行 `go test ./internal/service -run TestWriting -count=1` 可运行离线部分。
 
 `000040` 的升级和重试测试检查旧配置默认直连、密文和版本保留、已选代理不被重置及回滚。服务测试覆盖 Sub2API 公网、内网和 OpenAI，验证切换代理后重测、密钥复用及预设失效时不外发、不占额度。[网关测试](../backend/internal/aigateway/targets_test.go)使用本地模拟代理校验 CONNECT 目标、认证和错误处理，并检查内网地址、渠道与请求参数限制。

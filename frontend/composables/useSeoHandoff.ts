@@ -3,6 +3,7 @@ import { useAdminSeoSession } from '~/composables/useAuth';
 import { auditRevision, loadAuditSource, type AuditRow } from '~/utils/seo-audit';
 import type { SeoFields } from '~/utils/seo-input';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
+import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 
 const targets = {
   page: '/admin/pages', news: '/admin/pages', category: '/admin/project-categories',
@@ -33,7 +34,7 @@ function allowed(row: AuditRow, suggestion?: SeoFields) {
   if (row.kind === 'home') return row.id === 0 && !suggestion;
   if (!Number.isSafeInteger(row.page) || row.page < 1 || !Number.isSafeInteger(row.id) || row.id < 1 || !row.revision) return false;
   if (!suggestion) return true;
-  return row.kind !== 'project' && row.indexable === true && row.path !== '/pages/about'
+  return row.kind !== 'project' && row.indexable === true && row.path !== LEGACY_ABOUT_PATH
     && !!suggestion.title?.trim() && Array.from(suggestion.title).length <= 128
     && !!suggestion.description?.trim() && Array.from(suggestion.description).length <= 512;
 }

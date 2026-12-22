@@ -6,7 +6,7 @@
 //  Date: 2026-12-22
 //  Author: mixlinker
 
-package service
+package site
 
 import (
 	"encoding/json"
@@ -15,14 +15,14 @@ import (
 	"slices"
 )
 
-// ErrSiteForbidden 表示请求包含当前账号无权修改的设置。
-var ErrSiteForbidden = errors.New("无权修改所提交的网站设置")
+// ErrForbidden 表示请求包含当前账号无权修改的设置。
+var ErrForbidden = errors.New("无权修改所提交的网站设置")
 
-// ErrSiteFields 表示没有提交可更新的字段，或字段名、类型不符合网站配置契约。
-var ErrSiteFields = errors.New("网站设置字段或类型无效")
+// ErrFields 表示没有提交可更新的字段，或字段名、类型不符合网站配置契约。
+var ErrFields = errors.New("网站设置字段或类型无效")
 
 // siteFields 同时定义读取投影和写入目标。新字段未明确分组前不会进入后台读写范围。
-func (c *SiteConfig) siteFields() map[string]map[string]any {
+func (c *Config) siteFields() map[string]map[string]any {
 	return map[string]map[string]any{
 		"settings": {
 			"site_name":            &c.SiteName,
@@ -67,7 +67,7 @@ func (c *SiteConfig) siteFields() map[string]map[string]any {
 }
 
 // GetAdminSiteConfig 只投影具备读权限的字段，分组共用当前网站修订号。
-func (s *HomeConfigService) GetAdminSiteConfig(permissions []string) (map[string]any, error) {
+func (s *Service) GetAdminSiteConfig(permissions []string) (map[string]any, error) {
 	cfg, err := s.GetSiteConfig()
 	if err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func (s *HomeConfigService) GetAdminSiteConfig(permissions []string) (map[string
 }
 
 // readableSiteFields 保留可读字段的显式空值，权限不足时整个键都不返回。
-func (c *SiteConfig) readableSiteFields(permissions []string) map[string]any {
+func (c *Config) readableSiteFields(permissions []string) map[string]any {
 	out := map[string]any{
 		"revision": c.Revision,
 	}
@@ -88,17 +88,17 @@ func (c *SiteConfig) readableSiteFields(permissions []string) map[string]any {
 	return out
 }
 
-// SitePatch 保留已授权的提交值和原始字段集合，区分未提交与主动清空。
-type SitePatch struct {
+// Patch 保留已授权的提交值和原始字段集合，区分未提交与主动清空。
+type Patch struct {
 	// Values 仅包含本次填写的值，供请求入口校验邮箱和统计标识。
-	Values SiteConfig
+	Values Config
 	// modules 记录提交的字段名及其分组，字段值相同时也要校验权限。
 	modules map[string]string
 }
 
-// ParseSitePatch 先按精确字段名授权整批，再解码，避免大小写别名或旧表单覆盖受限字段。
-func ParseSitePatch(fields map[string]json.RawMessage, permissions []string) (*SitePatch, error) {
-	patch := &SitePatch{
+// ParsePatch 先按精确字段名授权整批，再解码，避免大小写别名或旧表单覆盖受限字段。
+func ParsePatch(fields map[string]json.RawMessage, permissions []string) (*Patch, error) {
+	patch := &Patch{
 		modules: make(map[string]string, len(fields)),
 	}
 	groups := patch.Values.siteFields()
@@ -108,25 +108,25 @@ func ParseSitePatch(fields map[string]json.RawMessage, permissions []string) (*S
 				continue
 			}
 			if !slices.Contains(permissions, module+":write") {
-				return nil, ErrSiteForbidden
+				return nil, ErrForbidden
 			}
 			patch.modules[key] = module
 		}
 	}
 	if len(fields) == 0 || len(patch.modules) != len(fields) {
-		return nil, ErrSiteFields
+		return nil, ErrFields
 	}
 	for key, raw := range fields {
 		if key != "same_as" {
 			if string(raw) == "null" || json.Unmarshal(raw, groups[patch.modules[key]][key]) != nil {
-				return nil, ErrSiteFields
+				return nil, ErrFields
 			}
 			continue
 		}
 		// 旧版表单可能原样提交未配置的 null，数组内部则只允许字符串。
 		var urls []*string
 		if json.Unmarshal(raw, &urls) != nil || slices.Contains(urls, nil) {
-			return nil, ErrSiteFields
+			return nil, ErrFields
 		}
 		if urls != nil {
 			patch.Values.SameAs = make([]string, len(urls))
@@ -139,7 +139,7 @@ func ParseSitePatch(fields map[string]json.RawMessage, permissions []string) (*S
 }
 
 // merged 在当前配置的副本上替换提交字段，未提交字段与原始审计快照均保持不变。
-func (p *SitePatch) merged(current *SiteConfig) *SiteConfig {
+func (p *Patch) merged(current *Config) *Config {
 	input := *current
 	input.Revision = p.Values.Revision
 	from, to := p.Values.siteFields(), input.siteFields()
@@ -154,7 +154,7 @@ func (p *SitePatch) merged(current *SiteConfig) *SiteConfig {
 }
 
 // PatchSiteConfig 按读取时的完整快照提交一次局部修改，冲突时整批拒绝。
-func (s *HomeConfigService) PatchSiteConfig(patch *SitePatch, actor uint64) (uint64, error) {
+func (s *Service) PatchSiteConfig(patch *Patch, actor uint64) (uint64, error) {
 	current, row, err := s.readSite()
 	if err != nil {
 		return 0, err

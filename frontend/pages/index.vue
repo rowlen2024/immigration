@@ -240,8 +240,11 @@
 </template>
 
 <script setup lang="ts">
+import { homeMetadata } from '~/utils/seo-display'
 
 const { siteConfig } = useMygoSiteConfig();
+// 搜索展示文字与工作台统一，首页 H1 仍按自身规则计算。
+const metadata = computed(() => homeMetadata(siteConfig.value))
 
 /**
  * 首页 SEO。
@@ -250,8 +253,8 @@ const { siteConfig } = useMygoSiteConfig();
  * 代码里不内置中文文案 —— 运营改一次即可全站生效。
  */
 useSeo({
-  title: () => siteConfig.value?.seo_title?.trim() || '',
-  description: () => siteConfig.value?.seo_description?.trim() || '',
+  title: () => metadata.value.title,
+  description: () => metadata.value.description,
   image: () => siteConfig.value?.og_image || '',
   imageAlt: () => siteConfig.value?.hero_title?.trim() || siteConfig.value?.seo_title?.trim() || '',
 });

@@ -77,7 +77,7 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 		t.Fatal("整稿更新丢失标签或关联", current)
 	}
 	ref := model.PagePolicyRef{PageID: row.ID, PolicyID: 71008, Version: 2, Scope: examplePolicy().Scope,
-		Quote: "已核验的新稿", SavedDigest: fmt.Sprintf("%x", writingPageDigest(&current))}
+		Quote: "已核验的新稿", SavedDigest: fmt.Sprintf("%x", current.ReviewDigest())}
 	if err := tx.Create(&ref).Error; err != nil {
 		t.Fatal(err)
 	}

@@ -19,7 +19,8 @@ func TestProjectDeleteRollbackAndRetryMySQL(t *testing.T) {
 	db := openServiceTestDB(t)
 	repos := repository.New(db)
 	defer repository.SetDefaultDB(nil)
-	svc := New(repos, &config.Config{}).Project
+	services := New(repos, &config.Config{})
+	svc := services.Project
 	projects := make([]model.Project, 2)
 	for i := range projects {
 		p := &projects[i]
@@ -31,15 +32,19 @@ func TestProjectDeleteRollbackAndRetryMySQL(t *testing.T) {
 		t.Cleanup(func() { db.Unscoped().Delete(&model.Project{}, p.ID) })
 	}
 	id := projects[0].ID
-	// Exercise real DB commits but keep the homepage fixture local to this test.
+	// 项目删除走真实事务，首页配置使用当前测试独占的仓储。
 	featured, err := json.Marshal(ProjectShowcaseConfig{FeaturedProjectIDs: []uint64{id, projects[1].ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	svc.homeConfigSvc.repo = &mockHomeConfigRepo{configs: map[string]json.RawMessage{"project_showcase": featured}}
+	services.HomeConfig.repo = &mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"project_showcase": featured,
+		},
+	}
 	assertFeatured := func(ids ...uint64) {
 		t.Helper()
-		if got := svc.homeConfigSvc.featuredProjectIDs(); !slices.Equal(got, ids) {
+		if got := services.HomeConfig.featuredProjectIDs(); !slices.Equal(got, ids) {
 			t.Fatalf("featured IDs: got %v, want %v", got, ids)
 		}
 	}
@@ -100,7 +105,8 @@ func TestConcurrentProjectDeletesMySQL(t *testing.T) {
 	db := openServiceTestDB(t)
 	repos := repository.New(db)
 	defer repository.SetDefaultDB(nil)
-	svc := New(repos, &config.Config{}).Project
+	services := New(repos, &config.Config{})
+	svc := services.Project
 	projects := make([]model.Project, 2)
 	for i := range projects {
 		p := &projects[i]

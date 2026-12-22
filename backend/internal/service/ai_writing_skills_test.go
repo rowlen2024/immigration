@@ -9,6 +9,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
 )
 
 func TestWritingSkillSeeds(t *testing.T) {
@@ -21,7 +22,7 @@ func TestWritingSkillSeeds(t *testing.T) {
 		if s.key != want[i] || s.version != 1 || s.name == "" || !isWritingSkill(s.key) {
 			t.Fatalf("unexpected skill %s v%d at %d", s.key, s.version, i)
 		}
-		if err := validateAIRules(s.rules); err != nil {
+		if err := ai.ValidateRules(s.rules); err != nil {
 			t.Fatalf("%s rules: %v", s.key, err)
 		}
 		for _, field := range []string{s.rules.Steps, s.rules.Requirements, s.rules.PositiveExample, s.rules.NegativeExample} {
@@ -78,12 +79,12 @@ func TestWritingSkillRuleValidation(t *testing.T) {
 	rules := writingSkillSeeds()[0].rules
 	for _, unsafe := range []string{"电话：１３８００１３８０００", "api_key=sample-key", "<img>"} {
 		rules.NegativeExample = unsafe
-		if validateAIRules(rules) != aiBlocked {
+		if ai.ValidateRules(rules) != aiBlocked {
 			t.Fatalf("unsafe example allowed")
 		}
 	}
 	rules.NegativeExample = strings.Repeat("字", 4000)
-	if validateAIRules(rules) == nil {
+	if ai.ValidateRules(rules) == nil {
 		t.Fatal("oversized rules allowed")
 	}
 }

@@ -5,6 +5,50 @@ import (
 	"testing"
 )
 
+// TestPublicPageQueries 固定公开文章与搜索卡片的选列，核对旧项目字段和多项目关联的可见范围。
+func TestPublicPageQueries(t *testing.T) {
+	db, recorder := newDryRunDB(t)
+	repo := &PageRepo{db: db}
+	if _, _, err := repo.FindAll(PageFilter{Public: true}); err != nil {
+		t.Fatal(err)
+	}
+	list := lastSQL(t, recorder)
+	if !strings.HasSuffix(list, "order by is_pinned desc, sort_order asc, id desc") {
+		t.Fatalf("公开列表应按置顶、排序值和编号全量返回，实际 SQL 为 %s", list)
+	}
+	if _, err := repo.FindBySlugPublished("news/test"); err != nil {
+		t.Fatal(err)
+	}
+	detail := lastSQL(t, recorder)
+	if !strings.Contains(detail, "slug = 'news/test'") {
+		t.Fatalf("详情应按完整路径筛选，实际 SQL 为 %s", detail)
+	}
+	// 公开列表目前也返回正文。旧 project_id 按项目可见性单独投影，不能影响文章自身的发布状态。
+	const projection = "select pages.id, (select p.id from projects p where p.id = pages.project_id and p.status = 1 and p.deleted_at is null) as project_id, " +
+		"pages.title, pages.slug, pages.content, pages.cover_image, pages.tags, pages.meta_title, pages.meta_description, pages.template, " +
+		"pages.page_type, pages.status, pages.sort_order, pages.is_pinned, pages.created_at, pages.updated_at from pages"
+	for _, sql := range []string{list, detail} {
+		if !strings.HasPrefix(sql, projection) || !strings.Contains(sql, "pages.status = 'published'") || !strings.Contains(sql, "pages.deleted_at is null") {
+			t.Fatalf("文章字段或可见范围变化，实际 SQL 为 %s", sql)
+		}
+	}
+	if _, err := repo.FindProjectsByPageID(12); err != nil {
+		t.Fatal(err)
+	}
+	projects := lastSQL(t, recorder)
+	if !strings.HasPrefix(projects, "select projects.id, projects.name, projects.slug from projects") ||
+		!strings.Contains(projects, "project_news.page_id = 12 and projects.status = 1") ||
+		!strings.Contains(projects, "projects.deleted_at is null") || !strings.HasSuffix(projects, "order by projects.id asc") {
+		t.Fatalf("文章关联项目选列、可见范围或顺序变化，实际 SQL 为 %s", projects)
+	}
+	if _, err := repo.Search("政策"); err != nil {
+		t.Fatal(err)
+	}
+	if sql := lastSQL(t, recorder); !strings.HasPrefix(sql, "select pages.id, pages.title, pages.slug, pages.cover_image, pages.created_at from pages") {
+		t.Fatalf("搜索文章仅应读取卡片字段，实际 SQL 为 %s", sql)
+	}
+}
+
 func TestPageRepoFindAllOrdersPinnedPagesFirst(t *testing.T) {
 	db, recorder := newDryRunDB(t)
 	repo := &PageRepo{db: db}

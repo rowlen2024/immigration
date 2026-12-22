@@ -8,28 +8,30 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"unicode"
+	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
-
-func sourceRecent(row model.PolicySource, now time.Time) bool {
-	return maintenanceRecent(row, now) && now.Sub(*row.CheckedAt) <= min(7*24*time.Hour, policyInterval(row.IntervalHours)+15*time.Minute)
-}
-func maintenanceRecent(row model.PolicySource, now time.Time) bool {
-	if row.CheckedAt == nil || row.CheckedAt.After(now) || row.AttemptedAt == nil || row.AttemptedAt.After(*row.CheckedAt) || row.Status == "failed" || row.Status == "unchecked" {
-		return false
-	}
-	return now.Sub(*row.CheckedAt) <= policyInterval(row.IntervalHours)+policyCheckGap+15*time.Minute
-}
 
 // 只折叠排版空白，不丢弃小数点、货币符号、否定词或数字间隔。
 func policyQuoteText(s string) string {
-	return strings.Join(strings.FieldsFunc(s, unicode.IsSpace), " ")
+	// 逐段拼接，避免为长篇原文的每个词分配索引和字符串切片。
+	var text strings.Builder
+	text.Grow(len(s))
+	for word := range strings.FieldsSeq(s) {
+		if text.Len() > 0 {
+			text.WriteByte(' ')
+		}
+		text.WriteString(word)
+	}
+	return text.String()
 }
+
+// evidenceExcerpt 只接受全文唯一的短引，并按字符截取前后文。
 func evidenceExcerpt(body, quote string) (string, string) {
 	normalized := policyQuoteText(body)
 	q := policyQuoteText(quote)
@@ -40,15 +42,24 @@ func evidenceExcerpt(body, quote string) (string, string) {
 	if i != strings.LastIndex(normalized, q) {
 		return "ambiguous", ""
 	}
-	before, after := []rune(normalized[:i]), []rune(normalized[i+len(q):])
-	value := string(before[max(0, len(before)-95):]) + q + string(after[:min(len(after), 110)])
-	if !policyText(value, 600) {
-		value = quote
+	// 从命中位置向两侧解码，避免把整篇原文再复制成字符数组。
+	start, end := i, i+len(q)
+	for n := 0; n < 95 && start > 0; n++ {
+		_, size := utf8.DecodeLastRuneInString(normalized[:start])
+		start -= size
 	}
-	if !policyText(value, 600) {
-		return "missing", ""
+	for n := 0; n < 110 && end < len(normalized); n++ {
+		_, size := utf8.DecodeRuneInString(normalized[end:])
+		end += size
 	}
-	return "ok", value
+	if value := normalized[start:end]; policyText(value, 600) {
+		// 返回的摘录不应持有整篇原文。
+		return "ok", strings.Clone(value)
+	}
+	if policyText(quote, 600) {
+		return "ok", quote
+	}
+	return "missing", ""
 }
 
 type policyLibrary struct {
@@ -95,7 +106,7 @@ func readPolicyLibrary(r *repository.PolicyRepo, now time.Time, lock bool, urls 
 	return lib, err
 }
 func (lib policyLibrary) usable(row *model.PolicySource) bool {
-	return row != nil && row.Enabled && lib.cfg.MonitorEnabled && lib.cfg.trustedURL(row.URL) && maintenanceRecent(*row, lib.now) && row.Digest != "" && row.Material != ""
+	return row != nil && row.Enabled && lib.cfg.MonitorEnabled && lib.cfg.trustedURL(row.URL) && source.RecentForMaintenance(*row, lib.now) && row.Digest != "" && row.Material != ""
 }
 func (lib policyLibrary) directoryReady(row *model.PolicySource) bool {
 	if row.Directory && !row.DirectoryChecked || lib.pending[row.ID] > 0 {
@@ -111,9 +122,12 @@ func (lib policyLibrary) directoryReady(row *model.PolicySource) bool {
 	return true
 }
 
-func (lib policyLibrary) evidence(src policy.Source) dto.PolicyEvidenceStatus {
-	e := dto.PolicyEvidenceStatus{URL: src.URL, Section: src.Section}
-	row := lib.byURL[policyResourceURL(src.URL)]
+// knowledgeEvidence 使用本次核验已判定的来源可用性，栏目状态由核验流程统一处理。
+func knowledgeEvidence(src policy.Source, row *model.PolicySource, usable bool) dto.PolicyEvidenceStatus {
+	e := dto.PolicyEvidenceStatus{
+		URL:     src.URL,
+		Section: src.Section,
+	}
 	if row == nil {
 		e.Status, e.Detail = "missing", "尚未登记来源"
 		return e
@@ -121,13 +135,13 @@ func (lib policyLibrary) evidence(src policy.Source) dto.PolicyEvidenceStatus {
 	e.SourceID = row.ID
 	e.SourceTitle = row.Title
 	e.Difference = row.Difference
-	if lib.usable(row) {
+	if usable {
 		e.SourceRevision = row.Revision
 	}
 	switch {
 	case row.Status == "failed":
 		e.Status, e.Detail = "failed", row.LastError
-	case !lib.usable(row):
+	case !usable:
 		e.Status, e.Detail = "stale", "未启用、检查中或快照已过期"
 	default:
 		status, excerpt := policyEvidenceExcerpt(row.Material, src)
@@ -144,8 +158,6 @@ func (lib policyLibrary) evidence(src policy.Source) dto.PolicyEvidenceStatus {
 			e.Status, e.Detail = "ambiguous", "短引出现多次，请补全章节和上下文"
 		case !sourceConfirmed(*row):
 			e.Status, e.Detail = "baseline", "首次取得原文，等待系统核对"
-		case !lib.directoryReady(row):
-			e.Status, e.Detail = "discovery", "本栏目或上级栏目有新链接、变化或尚未完成核验"
 		default:
 			e.Status, e.Detail = "ok", "原文与已确认基线一致"
 		}
@@ -178,8 +190,9 @@ func (lib policyLibrary) check(p repository.KnowledgePolicy) knowledgeCheck {
 	digest, token := sha256.New(), sha256.New()
 	located, baseline := true, true
 	for _, src := range rule.Sources {
-		e := lib.evidence(src)
 		row := lib.byURL[policyResourceURL(src.URL)]
+		usable := lib.usable(row)
+		e := knowledgeEvidence(src, row, usable)
 		if row != nil {
 			fmt.Fprintf(digest, "%d:%s:%s\n", row.ID, row.URL, row.Digest)
 			fmt.Fprintf(token, "%d/%d\n", row.ID, row.Revision)
@@ -191,9 +204,9 @@ func (lib policyLibrary) check(p repository.KnowledgePolicy) knowledgeCheck {
 				check.changed = true
 			}
 		}
-		if !lib.usable(row) || !lib.directoryReady(row) {
+		if !usable || !lib.directoryReady(row) {
 			check.complete = false
-			if row != nil && lib.usable(row) {
+			if usable {
 				e.Status, e.Detail = "discovery", "关联栏目有待处理公告或检查尚未完成"
 			}
 			if item.Status != "attention" {

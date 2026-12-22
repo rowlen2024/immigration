@@ -12,6 +12,8 @@ import (
 )
 
 type Service struct {
+	// writingService 保留现有处理器的方法入口，写作流程不持有整个服务容器。
+	writingService
 	repo            *repository.Repository
 	AI              *AIService
 	Policies        *PolicyService
@@ -52,7 +54,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		Page:            NewPageService(repo.Page, repo.Nav),
 		Case:            NewCaseService(repo.Case, nil),
 		Lawyer:          NewLawyerService(repo.Lawyer),
-		HomeConfig:      &HomeConfigService{repo: repo.HomeConfig, projectRepo: repo.Project, caseRepo: repo.Case, testimonialRepo: repo.Testimonial},
+		HomeConfig:      newHomeConfigService(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion),
 		Media: &MediaService{
 			repo:            repo.Media,
 			projectRepo:     repo.Project,
@@ -74,8 +76,20 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		PublicVersion: NewPublicVersionService(),
 	}
 
+	svc.writingService = writingService{
+		models:      svc.AI,
+		permissions: svc.RBAC.EffectivePermissions,
+		page:        repo.Page.WritingPage,
+		policies:    repo.Policies.ForRequest,
+		transaction: func(save writingSave) error {
+			return repo.Tx(func(tx *repository.Repository) error {
+				return save(tx.Page, tx.Nav, tx.Policies)
+			})
+		},
+	}
+
 	// 网站设置服务构造完成后，注入联系咨询的邮件通知依赖。
-	svc.Lead = NewLeadService(repo.Lead, NewLeadEmailNotifier(svc.HomeConfig, repo.Project, mailer.NewSMTPClient(cfg.SMTP)))
+	svc.Lead = NewLeadService(repo.Lead, NewLeadEmailNotifier(svc.HomeConfig.siteService, repo.Project, mailer.NewSMTPClient(cfg.SMTP)))
 
 	// Wire home_config cleanup into entity services
 	svc.Case.homeConfigSvc = svc.HomeConfig
@@ -93,7 +107,6 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 	svc.Page.versionRepo = repo.PublicVersion
 	svc.Case.versionRepo = repo.PublicVersion
 	svc.FAQ.versionRepo = repo.PublicVersion
-	svc.HomeConfig.versionRepo = repo.PublicVersion
 	svc.Nav.versionRepo = repo.PublicVersion
 	svc.Lawyer.versionRepo = repo.PublicVersion
 	svc.Testimonial.versionRepo = repo.PublicVersion

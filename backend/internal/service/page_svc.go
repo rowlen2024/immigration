@@ -34,8 +34,8 @@ func (s *PageService) RegisterPublicVersions(reg *PublicVersionRegistry) {
 	})
 }
 
-// GetBySlug returns a published page by its slug.
-func (s *PageService) GetBySlug(slug string) (*model.Page, error) {
+// GetBySlug 按完整路径读取已发布文章，并附上可见的关联项目。
+func (s *PageService) GetBySlug(slug string) (*dto.PageDetail, error) {
 	if slug == "" {
 		return nil, errors.New("slug is required")
 	}
@@ -47,10 +47,12 @@ func (s *PageService) GetBySlug(slug string) (*model.Page, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to get page projects: %w", err)
 	}
-	page = pageForDisplay(page)
-	page.Projects = projects
-	page.CoverImageVariants = ResolveImageVariants(page.CoverImage, UploadContextPageCover)
-	return page, nil
+	detail := &dto.PageDetail{
+		PageListItem: publicPageItem(*page),
+		Projects:     projects,
+	}
+	detail.Content = displayRichText(page.Content)
+	return detail, nil
 }
 
 // GetBySlugPreview returns a page by slug regardless of status.
@@ -113,12 +115,41 @@ func (s *PageService) List(req dto.PageListRequest) ([]dto.AdminPage, int64, err
 	return items, total, nil
 }
 
-func (s *PageService) ListPublic() ([]model.Page, int64, error) {
+// ListPublic 按仓储排序返回全部已发布文章，沿用列表包含正文的契约。
+func (s *PageService) ListPublic() ([]dto.PageListItem, int64, error) {
 	pages, total, err := s.list(dto.PageListRequest{}, true)
-	for i := range pages {
-		pages[i] = pageListItem(pages[i])
+	if err != nil {
+		return nil, 0, err
 	}
-	return pages, total, err
+	items := make([]dto.PageListItem, len(pages))
+	for i := range pages {
+		items[i] = publicPageItem(pages[i])
+	}
+	return items, total, nil
+}
+
+// publicPageItem 复用标签和封面展示处理，显式选取列表与详情共用的公开字段。
+func publicPageItem(page model.Page) dto.PageListItem {
+	page = pageListItem(page)
+	return dto.PageListItem{
+		ID:                 page.ID,
+		ProjectID:          page.ProjectID,
+		Title:              page.Title,
+		Slug:               page.Slug,
+		Content:            page.Content,
+		CoverImage:         page.CoverImage,
+		Tags:               page.Tags,
+		CoverImageVariants: page.CoverImageVariants,
+		MetaTitle:          page.MetaTitle,
+		MetaDescription:    page.MetaDescription,
+		Template:           page.Template,
+		PageType:           page.PageType,
+		Status:             page.Status,
+		SortOrder:          page.SortOrder,
+		IsPinned:           page.IsPinned,
+		CreatedAt:          page.CreatedAt,
+		UpdatedAt:          page.UpdatedAt,
+	}
 }
 
 func pageListItem(page model.Page) model.Page {

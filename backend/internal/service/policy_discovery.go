@@ -10,6 +10,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 func sourceConfirmed(row model.PolicySource) bool {
@@ -52,7 +53,7 @@ func (cfg policySettings) recordPolicyLinks(r *repository.PolicyRepo, row model.
 			continue
 		}
 		candidate := model.PolicySource{URL: link.URL, Title: clippedWriting(row.Title, 140) + " · 新公告 " + now.Format("2006-01-02"), Intake: true, ParentID: row.ID, IntervalHours: row.IntervalHours, Enabled: true, Revision: 1, OwnerID: row.OwnerID, Status: "unchecked"}
-		candidate.NextCheckAt = firstPolicyCheck(candidate, now)
+		candidate.NextCheckAt = source.FirstCheck(candidate, now)
 		if err := r.AddSource(&candidate); err != nil {
 			return err
 		}
@@ -130,7 +131,7 @@ func (s *PolicyService) DecideLink(ctx context.Context, uid, id uint64, action, 
 				return aiConflict
 			}
 			row := model.PolicySource{Title: title, URL: link.URL, Intake: true, ParentID: parent.ID, IntervalHours: parent.IntervalHours, Enabled: true, Revision: 1, OwnerID: uid, Status: "unchecked"}
-			row.NextCheckAt = firstPolicyCheck(row, time.Now())
+			row.NextCheckAt = source.FirstCheck(row, time.Now())
 			// 登记后仍须处理公告影响，不能在尚未取得新原文时放行关联政策。
 			return r.AddSource(&row)
 		}
@@ -153,7 +154,7 @@ func (s *PolicyService) ConfirmSource(ctx context.Context, uid, id, revision uin
 		if err != nil {
 			return err
 		}
-		if uid == 0 || !cfg.usablePolicySource(row, revision) || sourceConfirmed(row) || row.Digest == "" || !sourceRecent(row, time.Now()) {
+		if uid == 0 || !cfg.usablePolicySource(row, revision) || sourceConfirmed(row) || row.Digest == "" || !source.Recent(row, time.Now()) {
 			return aiConflict
 		}
 		now := time.Now()

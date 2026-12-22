@@ -279,7 +279,7 @@ import { getIconByName, getIconSvg } from '~/composables/lucideIcons';
 import type { ImageVariantInfo } from '~/utils/image'
 import { toCaseCard, type CaseCardSource } from '~/utils/case-card'
 import { buildServiceJsonLd, buildFAQPageJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
-import { extractSummary } from '~/utils/richtext'
+import { projectMetadata } from '~/utils/seo-display'
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
 
 const route = useRoute();
@@ -509,61 +509,12 @@ function hasDiff(row: { values: string[]; items?: string[][] }): boolean {
   return false;
 }
 
-/**
- * 项目页 title / description 组合策略。
- *
- * 历史问题：项目页 title 均值仅 14.7 个汉字（如「美国EB-5投资移民 - 北极星移民官网」），
- * 塞不进任何搜索词；description 均值 18.8 个汉字，全部来自一句短标语。
- *
- * 现在用后台已有的可编辑字段（名称 / 标语 / 投资金额 / 办理周期 / 适合人群 / 正文）
- * 组合出符合百度建议长度（title 30-40 汉字、description 120+ 汉字）的文案，
- * 不新增数据库字段，运营侧只需补齐 tagline 与 overview_text。
- */
-const projectSeoTitle = computed(() => {
-  const p = project.value
-  if (!p?.title) return ''
-
-  const parts: string[] = [p.title.trim()]
-
-  if (p.investment_amount) parts.push(p.investment_amount.trim())
-  if (p.processing_period) parts.push(p.processing_period.trim())
-
-  const combined = parts.join('｜')
-  // 已够长（>=20 汉字）时不再追加标语，避免 title 超长被截断
-  if (combined.length >= 20) return combined
-  return p.summary ? `${combined}｜${p.summary.trim()}` : combined
-})
-
-const projectSeoDescription = computed(() => {
-  const p = project.value
-  if (!p?.title) return ''
-
-  const segments: string[] = []
-
-  // 去掉尾部标点，避免拼接后出现「。。」
-  const trimEnd = (text: string) => text.trim().replace(/[。．.，,、；;：:！!？?\s]+$/, '')
-
-  if (p.summary) segments.push(trimEnd(p.summary))
-
-  // 正文首段作为补充信息
-  const bodySummary = p.description ? extractSummary(p.description, 120) : ''
-  if (bodySummary && bodySummary !== p.summary) segments.push(trimEnd(bodySummary))
-
-  const facts: string[] = []
-  if (p.investment_amount) facts.push(`投资金额 ${p.investment_amount}`)
-  if (p.processing_period) facts.push(`办理周期 ${p.processing_period}`)
-  if (p.target_crowd) facts.push(`适合人群 ${p.target_crowd}`)
-  if (facts.length) segments.push(facts.join('，'))
-
-  // 说明：这里只拼装数据库字段（摘要 + 正文首段 + 项目属性），
-  // 不追加任何固定的中文营销文案 —— 那属于可运营内容，
-  // 需要时由站主在后台补写进 summary / description 字段。
-  return segments.join('。') + '。'
-})
+// 直接使用接口原字段，与工作台共用标题和描述的生成规则。
+const metadata = computed(() => projectMetadata(data.value?.data ?? {}, slug.value))
 
 useSeo({
-  title: projectSeoTitle,
-  description: projectSeoDescription,
+  title: () => metadata.value.title,
+  description: () => metadata.value.description,
   image: () => project.value.cover_image || '',
   imageAlt: () => project.value.title || '',
   breadcrumbs,

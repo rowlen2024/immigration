@@ -12,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 func TestWritingCatalogueAlternatives(t *testing.T) {
@@ -179,7 +180,10 @@ func TestWritingReviewAllSources(t *testing.T) {
 	sources := []policy.Source{{URL: url, Section: "第二条", Quote: "首条短引"}, {URL: url, Section: "附录", Quote: "关于例外的另一条短引"}}
 	w.proofs = []writingProof{{check: policy.Check{ID: "K1V1", Sources: sources}}}
 	for _, stage := range []string{"review", "recheck"} {
-		_, text := w.prompt(writingStep{stage: stage, part: 1}, seo.Rules{}, seo.Rules{})
+		_, text := w.prompt(writing.Step{
+			Stage: stage,
+			Part:  1,
+		}, seo.Rules{}, seo.Rules{})
 		if strings.Contains(text, url) || !strings.Contains(text, sources[0].Quote) || !strings.Contains(text, sources[1].Quote) || w.proofs[0].check.Sources[1].URL != url {
 			t.Fatal("多来源短引或资料脱敏异常")
 		}
@@ -211,7 +215,7 @@ func TestWritingLongComparisonOverflow(t *testing.T) {
 	}
 	lookup := w.searchWritingScopes(w.scopes, false)
 	w.questions, w.overLimit = lookup.questions, lookup.overLimit
-	if !w.overLimit || !strings.Contains(strings.Join(w.questionDiagnostics(false), ""), "超过 8 项") || assessAsContext(t, &w, "review") == writingOK {
+	if !w.overLimit || !strings.Contains(strings.Join(w.questionDiagnostics(false), ""), "超过 8 项") || assessAsContext(t, &w, "review") == writing.OK {
 		t.Fatal("长稿未完整覆盖却允许采用", w.issues)
 	}
 }

@@ -87,7 +87,7 @@
 
 <script setup lang="ts">
 import { prepareSeoInput } from '~/utils/seo-input';
-import { AI_REQUEST_TIMEOUT_MS } from '~/utils/ai-timeout';
+import { aiTimeoutHint, withAIRequestTimeout } from '~/utils/ai-timeout';
 import { describeVersions, skillVersions, trialScope, writingSkillsPath, type SkillDetail, type SkillSample, type SkillTests, type SkillTrial } from '~/utils/ai-skills';
 
 type Target = 'active' | 'draft';
@@ -161,20 +161,20 @@ async function run() {
         delete pending[sample.id];
         emit('tests', pending);
       }
-      const data = await api<SkillTrial>(writingSkillsPath + '/' + props.detail.key + '/test', {
-        method: 'POST', retry: 0, timeout: AI_REQUEST_TIMEOUT_MS,
+      const data = await withAIRequestTimeout(signal => api<SkillTrial>(writingSkillsPath + '/' + props.detail.key + '/test', {
+        method: 'POST', retry: 0, signal,
         body: {
           ...versions, target, scene: sample.scene, stage: sample.stage,
           ...(custom.value ? { sample: sample.input } : { sample_id: sample.id }),
         },
-      });
+      }));
       if (disposed) return;
       results.value[sample.id] = { ...results.value[sample.id], [target]: data };
       emit('tests', data.tests || {});
       queue.value.shift();
     }
   } catch (e) {
-    if (!disposed) emit('error', e, '试跑未完成，请稍后手动继续');
+    if (!disposed) emit('error', e, aiTimeoutHint(e, '试跑未完成，请稍后手动继续'));
   } finally {
     running.value = false;
     if (!disposed) emit('busy', false);

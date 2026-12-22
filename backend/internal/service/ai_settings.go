@@ -10,18 +10,15 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"mygo-immigration/backend/internal/aigateway"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
 )
 
-const AIMaxTimeoutSeconds = 120
-
-func validAITimeout(seconds int) bool {
-	return seconds >= 1 && seconds <= AIMaxTimeoutSeconds
-}
+// AIMaxTimeoutSeconds 沿用模型调用上限，供 HTTP 入口设置写入期限。
+const AIMaxTimeoutSeconds = ai.MaxTimeoutSeconds
 
 func (s *AIService) aiSettingsView(m model.AISettings) dto.AISettings {
 	return dto.AISettings{Version: m.Version, Enabled: m.Enabled, Provider: m.Provider, Protocol: m.Protocol,
@@ -34,29 +31,8 @@ func (s *AIService) Settings(ctx context.Context) (dto.AISettings, error) {
 	return s.aiSettingsView(m), err
 }
 
-func aiTarget(m model.AISettings) string { return m.Provider + "|" + m.Protocol + "|" + m.BaseURL }
-
-func aiGatewayRequest(m model.AISettings, token, system, user string, bodyReview bool) aigateway.Request {
-	return aigateway.Request{
-		Provider: m.Provider, BaseURL: m.BaseURL, UseProxy: m.UseProxy, Model: m.Model, Token: token,
-		System: system, User: user, BodyReview: bodyReview, Timeout: time.Duration(m.TimeoutSeconds) * time.Second,
-	}
-}
-
 var aiModelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,127}$`)
 var aiTokenValue = regexp.MustCompile(`^[!-~]+$`)
-
-// Model version dates (e.g. o3-2025-01-31) are not phone numbers.
-// These two fields have a separate syntax check and are never editorial text.
-var aiCredentialPattern = regexp.MustCompile(`(?i)(?:^|[./:@])(?:(?:sk|rk|pk|ghp|gho|glpat)[_-][a-z0-9_-]{8,}|bearer[a-z0-9._~-]{8,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)`)
-
-func checkVisibleSettings(m model.AISettings, token string) error {
-	if aiCredentialPattern.MatchString(m.Model) || aiCredentialPattern.MatchString(m.BaseURL) ||
-		(token != "" && (strings.Contains(m.Model, token) || strings.Contains(m.BaseURL, token))) {
-		return &AIError{422, "请从模型 ID 和地址中移除凭据"}
-	}
-	return nil
-}
 
 func (s *AIService) candidate(old model.AISettings, c dto.AIConnection) (model.AISettings, error) {
 	if c.Version == nil {
@@ -66,7 +42,7 @@ func (s *AIService) candidate(old model.AISettings, c dto.AIConnection) (model.A
 		return old, aiConflict
 	}
 	if (c.Provider != "sub2api" && c.Provider != "openai") || c.Protocol != "chat_completions" ||
-		!aiModelName.MatchString(c.Model) || !validAITimeout(c.TimeoutSeconds) {
+		!aiModelName.MatchString(c.Model) || !ai.ValidTimeout(c.TimeoutSeconds) {
 		return old, aiBadRequest
 	}
 	// Omitting the optional field must not silently disable a saved OpenAI proxy.
@@ -75,28 +51,37 @@ func (s *AIService) candidate(old model.AISettings, c dto.AIConnection) (model.A
 		useProxy = *c.UseProxy
 	}
 	if useProxy && (c.Provider != "openai" || !s.gateway.ProxyAvailable()) {
-		return old, &AIError{422, "仅 OpenAI 可使用已配置的服务器代理，请检查渠道和代理配置"}
+		return old, &AIError{
+			Code:    422,
+			Message: "仅 OpenAI 可使用已配置的服务器代理，请检查渠道和代理配置",
+		}
 	}
 	base, err := s.gateway.NormalizeTarget(c.Provider, c.BaseURL, useProxy)
 	if err != nil {
-		return old, safeGatewayError(err)
+		return old, ai.GatewayError(err)
 	}
 	next := old
 	next.UseProxy = useProxy
 	next.Provider, next.Protocol, next.BaseURL, next.Model, next.TimeoutSeconds = c.Provider, c.Protocol, base, c.Model, c.TimeoutSeconds
 	switch c.TokenAction {
 	case "keep":
-		if c.Token != "" || len(old.TokenCipher) == 0 || aiTarget(next) != aiTarget(old) {
-			return old, &AIError{422, "连接目标已变化或尚未配置，请提供新 Token"}
+		if c.Token != "" || len(old.TokenCipher) == 0 || ai.Target(next) != ai.Target(old) {
+			return old, &AIError{
+				Code:    422,
+				Message: "连接目标已变化或尚未配置，请提供新 Token",
+			}
 		}
 	case "replace":
 		if len(c.Token) > 4096 || !aiTokenValue.MatchString(c.Token) || strings.Contains(c.Token, "*") {
-			return old, &AIError{422, "请提供有效的新 Token"}
+			return old, &AIError{
+				Code:    422,
+				Message: "请提供有效的新 Token",
+			}
 		}
 	default:
 		return old, aiBadRequest
 	}
-	if err := checkVisibleSettings(next, c.Token); err != nil {
+	if err := ai.CheckVisibleSettings(next, c.Token); err != nil {
 		return old, err
 	}
 	return next, nil
@@ -111,7 +96,7 @@ type aiTicket struct {
 // Keep only a short-lived fingerprint, never the candidate Token. Changing
 // limits or timeout does not affect the identity of a tested connection.
 func candidateHash(m model.AISettings, c dto.AIConnection) [32]byte {
-	b, _ := json.Marshal([]any{m.Version, aiTarget(m), m.UseProxy, m.Model, c.TokenAction, c.Token})
+	b, _ := json.Marshal([]any{m.Version, ai.Target(m), m.UseProxy, m.Model, c.TokenAction, c.Token})
 	return sha256.Sum256(b)
 }
 
@@ -153,15 +138,15 @@ func (s *AIService) TestSettings(ctx context.Context, uid uint64, c dto.AIConnec
 	}
 	token := c.Token
 	if c.TokenAction == "keep" {
-		token, err = s.vault.Open(old.TokenCipher, aiTarget(old))
+		token, err = s.vault.Open(old.TokenCipher, ai.Target(old))
 		if err != nil {
-			return empty, safeGatewayError(err)
+			return empty, ai.GatewayError(err)
 		}
 	}
-	if err := checkVisibleSettings(m, token); err != nil {
+	if err := ai.CheckVisibleSettings(m, token); err != nil {
 		return empty, err
 	}
-	release, err := s.limits.acquire(aiLimitKey{uid, true}, 1, 3)
+	release, err := s.limits.AcquireTest(uid)
 	if err != nil {
 		return empty, err
 	}
@@ -169,14 +154,14 @@ func (s *AIService) TestSettings(ctx context.Context, uid uint64, c dto.AIConnec
 	in := seo.Input{PageType: "default", Subject: "海岛图书馆借阅指南", Title: "海岛图书馆借书方法", Description: "本页介绍图书借阅和归还步骤。", Excerpt: "海岛图书馆介绍图书借阅和归还步骤。"}
 	system, user := seo.Prompt(in, "seo-page", seo.Rules{Steps: "检查文案是否符合原稿。"}, seo.Rules{Requirements: "若原稿清晰，请保留。"})
 	start := time.Now()
-	out, err := s.gateway.Complete(ctx, aiGatewayRequest(m, token, system, user, false))
+	out, err := s.gateway.Complete(ctx, ai.Request(m, token, system, user, false))
 	if err == nil {
 		_, err = seo.Parse(in, out.Content)
 	}
 	ms := time.Since(start).Milliseconds()
 	slog.Info("AI 连接测试", "user", uid, "version", old.Version, "latency_ms", ms, "success", err == nil, "tokens", out.Tokens)
 	if err != nil {
-		return empty, safeGatewayError(err)
+		return empty, ai.GatewayError(err)
 	}
 	ticket, expiry := s.issueTicket(uid, candidateHash(m, c))
 	return dto.AIConnectionTest{TestTicket: ticket, ExpiresAt: expiry, LatencyMS: ms, Message: "连接和结构化响应测试通过"}, nil
@@ -193,23 +178,26 @@ func (s *AIService) applySettings(uid uint64, old model.AISettings, in dto.AISet
 	}
 	if in.TokenAction == "replace" || old.Model != m.Model || old.UseProxy != m.UseProxy || (!old.Enabled && *in.Enabled) {
 		if !s.consumeTicket(uid, in.TestTicket, candidateHash(m, in.AIConnection)) {
-			return old, &AIError{422, "请先测试当前连接，测试凭证可能已经过期"}
+			return old, &AIError{
+				Code:    422,
+				Message: "请先测试当前连接，测试凭证可能已经过期",
+			}
 		}
 	}
 	// Detect a lost or mismatched volume before overwriting an existing credential.
 	if len(old.TokenCipher) > 0 {
-		oldToken, err := s.vault.Open(old.TokenCipher, aiTarget(old))
+		oldToken, err := s.vault.Open(old.TokenCipher, ai.Target(old))
 		if err != nil {
-			return old, safeGatewayError(err)
+			return old, ai.GatewayError(err)
 		}
-		if err := checkVisibleSettings(m, oldToken); err != nil {
+		if err := ai.CheckVisibleSettings(m, oldToken); err != nil {
 			return old, err
 		}
 	}
 	if in.TokenAction == "replace" {
-		m.TokenCipher, err = s.vault.Seal(in.Token, aiTarget(m), len(old.TokenCipher) == 0)
+		m.TokenCipher, err = s.vault.Seal(in.Token, ai.Target(m), len(old.TokenCipher) == 0)
 		if err != nil {
-			return old, safeGatewayError(err)
+			return old, ai.GatewayError(err)
 		}
 	}
 	m.Enabled, m.MaxConcurrent, m.PerMinute, m.PerDay = *in.Enabled, in.MaxConcurrent, in.PerMinute, in.PerDay

@@ -127,8 +127,9 @@
 <script setup lang="ts">
 import type { ImageVariantInfo } from '~/utils/image';
 import { HOME_BREADCRUMB } from '~/utils/breadcrumb'
+import { pageMetadata } from '~/utils/seo-display'
 import { extractSummary, normalizeRoutePath } from '~/utils/richtext'
-import { recommendProjects, type RecommendableProject } from '~/utils/project-recommend'
+import { ARTICLE_PROJECT_LIMIT, articleProjectLinks, recommendProjects, type RecommendableProject } from '~/utils/project-recommend'
 import { buildBlogPostingJsonLd, toJsonLdConfig, toJsonLdScripts } from '~/utils/jsonld'
 
 const route = useRoute();
@@ -188,11 +189,15 @@ const template = computed(() => page.value?.template || 'default');
 const isNewsPage = computed(() => page.value?.page_type === 'news');
 const relatedSlug = computed(() => isNewsPage.value && template.value === 'default' ? slug.value : '');
 const relatedDataKey = computed(() => `public:page:${relatedSlug.value}:related`);
-const projectsKey = 'public:projects:list:related';
+// 按公开接口实际返回的可见项目计数。关联下架后名额随文章版本刷新。
+const manualProjects = computed(() => articleProjectLinks(page.value?.projects ?? []));
+const needsCandidates = computed(() => page.value && template.value === 'default' && manualProjects.value.length < ARTICLE_PROJECT_LIMIT);
+// 空结果与实际候选分键，站内切换及同篇重载时不会把跳过请求当成空项目列表。
+const projectsKey = computed(() => needsCandidates.value ? 'public:projects:list:related' : 'public:projects:list:related:skip');
 
 usePublicDataFreshness(() => [
   pageDataKey.value,
-  { versionKey: 'public:projects:list', dataKey: projectsKey },
+  ...(needsCandidates.value ? [{ versionKey: 'public:projects:list', dataKey: projectsKey.value }] : []),
   ...(relatedSlug.value ? [
     { versionKey: 'public:pages:list', dataKey: relatedDataKey.value },
     { versionKey: pageDataKey.value, dataKey: relatedDataKey.value },
@@ -203,6 +208,7 @@ usePublicDataFreshness(() => [
 const [{ data: candidates }, { data: relatedResponse }] = await Promise.all([
   useAsyncData(projectsKey, async (_app, { signal }) => {
     const items: RecommendableProject[] = [];
+    if (!needsCandidates.value) return items;
     const perPage = 100;
     for (let current = 1; ; current++) {
       const result = await $fetch<{ data?: RecommendableProject[]; pagination?: { total: number } }>('/api/v1/projects', {
@@ -228,10 +234,11 @@ const [{ data: candidates }, { data: relatedResponse }] = await Promise.all([
 ]);
 
 const relatedPages = computed(() => relatedResponse.value ?? []);
-const recommendedProjects = computed(() => {
-  if (!page.value || !candidates.value?.length) return [];
+// 保留原来的前三名打分范围。人工关联优先，与候选按 slug 去重后截取四项。
+const linkedProjects = computed(() => {
+  if (!page.value || !needsCandidates.value || !candidates.value?.length) return manualProjects.value;
   const text = [page.value.title, ...(page.value.tags ?? []), extractSummary(page.value.content ?? '', 600)].join(' ');
-  return recommendProjects(text, candidates.value, 3).map(({ name, slug }) => ({ name, slug }));
+  return articleProjectLinks([...manualProjects.value, ...recommendProjects(text, candidates.value, 3)]);
 });
 
 /** 仅在取得真实 CMS 标题后生成页面路径。 */
@@ -243,21 +250,6 @@ const breadcrumbs = computed(() => {
     HOME_BREADCRUMB,
     { label: title, href: route.path },
   ];
-});
-
-/**
- * 文章关联项目：后台手动关联优先，没有则用关键词匹配推荐补齐。
- * 去重按 slug，避免同一项目重复出现。
- */
-const linkedProjects = computed(() => {
-  const manual = (page.value?.projects ?? [])
-    .filter(p => p?.name && p?.slug)
-    .map(p => ({ name: p.name, slug: p.slug }));
-
-  const seen = new Set(manual.map(p => p.slug));
-  const recommended = recommendedProjects.value.filter(p => !seen.has(p.slug));
-
-  return [...manual, ...recommended].slice(0, 4);
 });
 
 const readingMinutes = computed(() => {
@@ -282,17 +274,12 @@ function formatArticleDate(value?: string) {
 
 const formattedDate = computed(() => page.value?.created_at ? formatArticleDate(page.value.created_at) : '');
 
-const pageDescription = computed(() => {
-  const meta = page.value?.meta_description?.trim()
-  if (meta) return meta
-  const body = page.value?.content
-  if (body) return extractSummary(body, 160)
-  return ''
-})
+// 结构化数据和网页标签均使用同一份页面文案。
+const metadata = computed(() => pageMetadata(page.value))
 
 useSeo({
-  title: () => page.value?.meta_title || page.value?.title || '',
-  description: pageDescription,
+  title: () => metadata.value.title,
+  description: () => metadata.value.description,
   image: () => page.value?.cover_image || '',
   imageAlt: () => page.value?.title || '',
   datePublished: () => page.value?.created_at || '',
@@ -315,8 +302,8 @@ useHead(() => {
   return {
     script: toJsonLdScripts(
       buildBlogPostingJsonLd({
-        headline: p.meta_title || p.title,
-        description: pageDescription.value,
+        headline: metadata.value.title,
+        description: metadata.value.description,
         url: pageUrl,
         image: p.cover_image,
         datePublished: p.created_at,

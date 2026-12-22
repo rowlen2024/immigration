@@ -161,8 +161,8 @@ func (r *PolicyRepo) KnowledgePage(out dto.PolicyKnowledge, status, deadline str
 		}
 		out.Discovered += pending[id]
 	}
-	_, missing, err := r.ResearchResults(1, 1)
-	if err != nil {
+	var missing int64
+	if err := r.unresolvedResearch().Count(&missing).Error; err != nil {
 		return out, err
 	}
 	out.Missing = int(missing)
@@ -237,10 +237,16 @@ type ResearchResult struct {
 	Source model.PolicySource `gorm:"embedded;embeddedPrefix:ref_"`
 }
 
+// unresolvedResearch 让知识库汇总与缺证列表共用筛选条件，读取明细时才关联来源。
+func (r *PolicyRepo) unresolvedResearch() *gorm.DB {
+	return r.db.Table("ai_policy_research r").Where("r.resolved=0")
+}
+
 func (r *PolicyRepo) ResearchResults(page, size int) (rows []ResearchResult, total int64, err error) {
-	db := r.db.Table("ai_policy_research r").Joins("LEFT JOIN ai_policy_sources s ON s.id=r.source_id").Where("r.resolved=0")
+	db := r.unresolvedResearch()
 	if err = db.Count(&total).Error; err == nil {
-		err = db.Select(`r.*,s.title ref_title,s.url ref_url,s.revision ref_revision,s.status ref_status,
+		err = db.Joins("LEFT JOIN ai_policy_sources s ON s.id=r.source_id").
+			Select(`r.*,s.title ref_title,s.url ref_url,s.revision ref_revision,s.status ref_status,
 			s.enabled ref_enabled,s.checked_at ref_checked_at,s.attempted_at ref_attempted_at,s.interval_hours ref_interval_hours`).
 			Order("r.updated_at DESC,r.id DESC").Offset((page - 1) * size).Limit(size).Scan(&rows).Error
 	}

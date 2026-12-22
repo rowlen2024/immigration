@@ -40,6 +40,8 @@ async function open(permissions = perms, width = 1370) {
   p.on('pageerror', e => errors.push(e.message))
   await p.addInitScript(() => localStorage.setItem('token', 'fixture'))
   const test = { p, permissions, pages: structuredClone(pages), category: { ...cat }, requests: [], calls: [], delay: 0, status: 200 }
+  // 只记录页面和类目编辑器实际发出的更新请求。
+  test.writes = []
   await p.route('**/*', async route => {
     const req = route.request()
     const { origin, pathname, searchParams } = new URL(req.url())
@@ -61,9 +63,22 @@ async function open(permissions = perms, width = 1370) {
       if (api === 'project-categories') return ok([{ id: 5, slug: 'start', project_count: 1 }])
       if (api === 'admin/projects/regions') return ok([])
       if (['admin/projects', 'admin/pages', 'admin/project-categories'].includes(api)) {
+        // 工作台出发前也会重读同一接口，只在编辑器首批列表返回时模拟交接超时。
+        if (test.arrivalTime && api === 'admin/pages' && p.url() === base + '/admin/pages') {
+          await p.clock.setFixedTime(test.arrivalTime)
+        }
         const list = api.endsWith('/pages') ? test.pages : api.endsWith('/projects') ? [] : [test.category]
         return ok(list, { total: list.length, page: 1, per_page: Number(searchParams.get('per_page') || 20) })
       }
+    }
+    if (req.method() === 'PUT' && /^admin\/(pages|project-categories)\/\d+$/.test(api)) {
+      test.writes.push({
+        // 原始更新路径，核对目标记录。
+        api,
+        // 浏览器提交的完整表单，检查手工保存未附带采用凭证。
+        body: req.postDataJSON(),
+      })
+      return ok(test.writes.at(-1).body)
     }
     if (api === 'admin/ai-writing/tasks') {
       const input = req.postDataJSON()
@@ -124,6 +139,22 @@ async function homePermissions() {
   console.log('工作台首页可见范围、SEO 读写和网站编辑定位通过')
 }
 
+// 除两项 SEO 字段外，以打开抽屉时的原稿为准，包括正文、标题、发布状态和底稿版本。
+function assertManualPageSave(t, row) {
+  assert.equal(t.writes.length, 1)
+  assert.equal(t.writes[0].api, 'admin/pages/' + row.id)
+  assert.ok(!Object.hasOwn(t.writes[0].body, 'ai_adoption'))
+  // 列表中的记录标识和更新时间不在手工更新表单内。
+  const { id, updated_at, ...original } = row
+  assert.deepEqual(t.writes[0].body, {
+    ...original,
+    // 手工填入的 SEO 标题。
+    meta_title: suggestion.title,
+    // 手工填入的 SEO 描述。
+    meta_description: suggestion.description,
+  })
+}
+
 async function workflow() {
   const t = await open()
   const { p, button, tab } = t
@@ -147,7 +178,9 @@ async function workflow() {
   assert.equal(t.calls[0].scene, 'seo-news')
   assert.equal(t.calls[0].mode, 'seo')
   assert.doesNotMatch(JSON.stringify(t.calls.map(({client_request_id, ...rest}) => rest)), /外发的词|另一词|700|<p>|example.org/)
+  await p.getByText(/仅提供 SEO 建议，未审核正文/).waitFor()
   await button('到编辑器核对').click()
+  await p.getByText(/仅填入 SEO 标题和描述，按手工编辑保存/).waitFor()
   await button('填入建议').click()
   await button('撤销填入').waitFor()
   assert.ok((await p.locator('.el-drawer input').evaluateAll(all => all.map(e => e.value))).includes(suggestion.title))
@@ -156,26 +189,104 @@ async function workflow() {
   await p.keyboard.press('Escape')
   await button('返回 SEO 工作台').click()
   await p.getByText('已转交编辑器', { exact: false }).waitFor()
+  await button('重新核对').click()
+  await button('到编辑器核对').click()
+  await button('填入建议').click()
+  await button('撤销填入').waitFor()
+  assert.equal(t.writes.length, 0)
+  assert.equal(t.calls.length, 1)
+  await button('保存').click()
+  await p.getByText('更新成功').waitFor()
+  assertManualPageSave(t, pages[0])
   await p.close()
-  console.log('工作台诊断、CSV 本地隔离、生成、人工填入、撤销与返回通过')
+  console.log('工作台诊断、CSV 本地隔离、新闻人工填入、撤销、原稿保存与返回通过')
 }
 
-async function categoryHandoff() {
+// 普通页在导航交接、手工填入及保存三个节点分别检查时限、权限和材料。
+async function pageHandoff() {
+  for (const scenario of ['过期', '撤权', '原文变化', '正常保存']) {
+    // 每轮独立打开工作台，避免复用前一轮的权限和交接状态。
+    const t = await open(['pages:read', 'pages:write', 'ai:seo'])
+    // 当前浏览器页和按钮定位器。
+    const { p, button } = t
+    await p.locator('.audit-row').filter({ has: p.locator('.meta').filter({ hasText: '/pages/a/2' }) }).locator('.el-checkbox').click()
+    await button('预览发送材料').click()
+    await button('确认生成 1 条').click()
+    await p.getByText(/仅提供 SEO 建议，未审核正文/).waitFor()
+    assert.equal(t.calls[0].scene, 'seo-page')
+    if (scenario === '过期') {
+      // 固定出发时点，避免依赖浏览器加载速度。
+      const now = Date.now()
+      await p.clock.setFixedTime(now)
+      // 编辑器核对列表时已经超过 30 秒的一次性交接时限。
+      t.arrivalTime = now + 31000
+    }
+    await button('到编辑器核对').click()
+    if (scenario === '过期') {
+      await p.getByText(/记录、分页或权限已变化/).waitFor()
+      assert.equal(await button('填入建议').count(), 0)
+    } else {
+      await button('填入建议').click()
+      await button('撤销填入').waitFor()
+      assert.equal(t.writes.length, 0)
+      // 填入后才改变模拟服务端状态，确保保存前会再次复核。
+      if (scenario === '撤权') t.permissions = ['pages:read', 'pages:write']
+      if (scenario === '原文变化') t.pages[1].content = '<p>其他人刚修改了原文。</p>'
+      await button('保存').click()
+      if (scenario === '撤权') {
+        await p.getByText(/权限已变化，工作台建议已停用/).waitFor()
+        await p.getByRole('dialog', { name: '编辑页面' }).waitFor({ state: 'hidden' })
+      } else if (scenario === '原文变化') {
+        await p.getByText(/原记录或权限无法核实，请返回工作台重新检查后再保存/).waitFor()
+      } else {
+        await p.getByText('更新成功').waitFor()
+        assertManualPageSave(t, pages[1])
+      }
+    }
+    if (scenario !== '正常保存') assert.equal(t.writes.length, 0)
+    await p.close()
+  }
+  console.log('普通页交接过期、填入后撤权或原文变化拒绝保存、手工保存不改正文且不带凭证通过')
+}
+
+// 类目成功保存只改两项 SEO 字段，原介绍发生变化时拒绝填入。
+async function categoryHandoff(changed) {
   const t = await open(['projects:read', 'projects:write', 'ai:seo'])
   const { p, button } = t
   await p.getByText('选择本页可生成项').click()
   await button('预览发送材料').click()
   await button('确认生成 1 条').click()
+  await p.getByText(/仅提供 SEO 建议，未审核正文/).waitFor()
   await button('到编辑器核对').click()
+  await p.getByText(/仅填入 SEO 标题和描述，按手工编辑保存/).waitFor()
   await button('填入建议').waitFor()
   assert.equal(t.calls[0].scene, 'seo-category')
   assert.deepEqual(Object.keys(t.calls[0].seo).sort(), ['description', 'excerpt', 'partial', 'title'])
-  t.category.intro = '之后更新的介绍'
+  if (changed) t.category.intro = '之后更新的介绍'
   await button('填入建议').click()
-  await p.getByText(/原记录或权限无法核实/).waitFor()
-  assert.equal(await button('撤销填入').count(), 0)
+  if (changed) {
+    await p.getByText(/原记录或权限无法核实/).waitFor()
+    assert.equal(await button('撤销填入').count(), 0)
+    assert.equal(t.writes.length, 0)
+  } else {
+    await button('撤销填入').waitFor()
+    assert.equal(t.writes.length, 0)
+    await button('保存').click()
+    await p.getByText('类目已保存').waitFor()
+    assert.equal(t.writes.length, 1)
+    assert.equal(t.writes[0].api, 'admin/project-categories/' + cat.id)
+    // 不把列表记录标识、更新时间和关联项目计数写入类目。
+    const { id, updated_at, project_count, ...original } = cat
+    assert.deepEqual(t.writes[0].body, {
+      ...original,
+      // 类目保存使用原有 SEO 标题字段。
+      seo_title: suggestion.title,
+      // 类目保存使用原有 SEO 描述字段。
+      seo_description: suggestion.description,
+    })
+  }
   await p.close()
-  console.log('类目仅发送允许字段，重新核对后拒绝填入过期建议通过')
+  console.log(changed ? '类目拒绝填入过期建议通过' : '类目只改 SEO 字段、保留介绍且不提交项目关联通过')
 }
 
 async function writingBatch() {
@@ -256,7 +367,9 @@ try {
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await homePermissions()
   await workflow()
-  await categoryHandoff()
+  await pageHandoff()
+  await categoryHandoff(true)
+  await categoryHandoff(false)
   await writingBatch()
   await staleRevision()
   await testWritingOpportunities(open)

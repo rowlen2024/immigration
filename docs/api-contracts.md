@@ -66,7 +66,7 @@
 
 - GET 和 PUT 返回 `use_proxy`、`proxy_available`、`sub2api_internal_base_url`。后两项只读，分别表示已配置格式有效的代理、获准使用的内网基址（无有效预设时为空字符串）。不接受客户端提交代理地址，不回显代理 URL 或凭据。测试返回结构不变。停用和清除仍只传 `action`、`version`。
 - 切换渠道、协议、主机、实际端口或路径须用 `token_action=replace` 重填凭据。仅切换代理可 `keep`。更换凭据、模型、代理或重新启用需提交同账号、同连接、同版本的单次 `test_ticket`，5 分钟过期。测试记录绑定代理选择。后台或网关使用 HTTP 时，对应链路可能明文传输凭据和材料。
-- `timeout_seconds` 为单次模型调用超时秒数，整数 1–120，默认 10。试连使用提交值，其他调用使用已保存值。仅修改已启用配置的超时无需重测。试连、技能试跑、任务 `step`、政策抽取和单次来源检查五条路径的服务端写入时限为 125 秒，[反代读取时限](../nginx/nginx.conf)为 128 秒，浏览器请求上限 130 秒。
+- `timeout_seconds` 为单次模型调用超时秒数，整数 1–120，默认 10。试连使用提交值，其他调用使用已保存值。仅修改已启用配置的超时无需重测。试连、技能试跑、任务 `step`、政策抽取和单次来源检查五条路径的服务端写入时限为 125 秒，[反代读取时限](../nginx/nginx.conf)为 128 秒，[浏览器请求上限](../frontend/utils/ai-timeout.ts)为 130 秒，计时覆盖响应体读取，超时不自动重试。
 - 正文、SEO、技能试跑和政策抽取共用账号并发、分钟和每日额度，每日按 UTC+8 计算。预占每日额度后即使上游超时、取消或解析失败也计次。正文阶段与政策抽取输出最多 6000 tokens，SEO 最多 1800 tokens。预览、匹配、任务查询、采用复验、来源检查均不调模型。
 - 400 表示参数不合法，401 未登录，403 授权或账号状态不符，404 记录不存在、任务不属于本人或已过期，409 版本、材料或操作状态冲突，422 敏感内容、语义校验或操作前提不符，429 达到限制，502 上游或输出异常，503 模型停用或配置不可用，504 超时。任务推进还会在成功响应中用 `state,reason` 说明失败、等待和待核情况。
 
@@ -84,11 +84,21 @@
 | `POST /tasks/:id/cancel` | 传 `revision`。可取消上传、就绪、运行、等待和失败任务。执行中也接受该步开始前客户端可见的版本。已发出的调用可能计费，迟到结果不能回填 |
 | `POST /tasks/:id/verify` | 传 `revision,fields`。返回 `task_id,adoption_revision,base_revision,fields`。每次验证生成新凭证，前一份失效 |
 
-[材料和上限](../backend/internal/service/writing_material.go)按模式区分。文本只传脱敏纯文字，服务端复查页面版本、项目范围、模型与六项技能快照、适用政策和当前权限。操作冲突时重新核对输入，客户端不得用旧结果覆盖新稿。
+[材料和上限](../backend/internal/service/writing_material.go)按模式区分。文本只传脱敏纯文字，服务端复查页面版本、项目范围、模型与本次任务绑定的技能快照、适用政策和当前权限。操作冲突时重新核对输入，客户端不得用旧结果覆盖新稿。
+
+[任务依赖](../backend/internal/service/ai/skills/dependencies.go)在创建时绑定，覆盖尚未执行的阶段。编辑器和工作台在读取、推进、复验和采用保存时沿用同一范围。更新无关技能不使任务失效，相关已发布版本变更返回 409，必要技能不可用则阻止模型调用。
+
+| 场景 | 实际绑定 |
+|---|---|
+| 单独 SEO | 通用规范、SEO |
+| 新写或优化正文 | 通用规范、本模式的创作或优化、审核、修订、SEO |
+| 政策提取、自动提取与独立核验 | 固定政策提示词。通用规范和审核版本用于可用性检查和调用记录。独立核验前、结果返回时复查依赖，已发出的调用按实际次数计量 |
+
+以下写作材料限制与技能试跑、发布凭证分别校验。
 
 - `create` 从非空主题创作新稿，不传现有页面编号或正文块。`optimize` 优化现有正文，首批传 `blocks`，总批数 `part_count` 默认 1，最多 24。两者限普通页面和新闻，主题最多 255 字。可选 `reader,brief,references` 分别最多 255、2000、4000 字，可带当前 `seo.title,seo.description`。可传最多 12 个不同的 `project_ids`，按请求顺序读取已发布项目的安全摘要，合计最多 2400 字。
 - 每批 1–24 个 `{id,kind,text,read_only?,table_header?}`，含块间换行最多 4000 字。块 ID 全任务唯一。支持 `heading,paragraph,list_item,faq,table_row`，后两类必须只读。表格行通过 `table_header` 关联已提供的表头行。优化和修订均须保留原块数量、顺序、编号、类型和只读文字。图片、链接和编辑器结构不随整篇 HTML 外发。
-- 正文初始预算按批数 n 取 `2+2n` 至 `2+4n`，单批 4–6 次。[流程](../backend/internal/service/writing_flow.go)为策划 `plan`、逐批 `create/optimize`、独立 `review`，有可修正问题时再做一轮 `revise,recheck`。正文通过后执行一次 `seo`。单独 `mode=seo` 预算固定 1，不传创作材料、正文块或项目 ID 列表。
+- 正文初始预算按批数 n 取 `2+2n` 至 `2+4n`，单批 4–6 次。[流程](../backend/internal/service/writing/flow.go)为策划 `plan`、逐批 `create/optimize`、独立 `review`，有可修正问题时再做一轮 `revise,recheck`。正文通过后执行一次 `seo`。单独 `mode=seo` 预算固定 1，不传创作材料、正文块或项目 ID 列表。
 - [任务响应](../backend/internal/dto/writing.go)包含 `task_id,revision,state,stage,part,calls,budget,expires_at,body_approved`，可带 `resume_at,reason,article_title,blocks,changes,issues,checks,evidence,coverage,seo`。状态有 `uploading,ready,running,waiting,failed,needs_review,done,cancelled`。限频等待按 `resume_at` 继续，失败后的重试须明确发起。正文已通过而 SEO 失败时可单独复验正文。
 
 ### 按事实核对与复审
@@ -109,6 +119,7 @@
 
 - [新增](../backend/internal/dto/page_request.go)或[修改页面](../backend/internal/dto/update_request.go)可将复验结果原样放入可选 `ai_adoption`。凭证有效 15 分钟，受任务期限限制，成功保存后不可复用。服务端检查当前用户、页面、底稿版本、证据和净化后保存内容，冲突回滚。采用正文时在同一事务记录已用政策版本、适用时点、原句和保存稿摘要，无政策主张也保留审核记录。普通保存无须凭证。类目仍走原保存接口。
 - [工作台](../frontend/pages/admin/seo-workbench.vue)一批最多选择 20 项，按预算逐项创建任务，不提供批量写入。整稿优化只接收材料覆盖完整的页面和新闻。通过[站内交接](../frontend/utils/seo-writing-handoff.ts)送回编辑器的全文结果仅在当前会话短时保留，30 秒后交接失效，仍需由用户采用并保存。
+- 工作台的[单独 SEO 建议](../frontend/composables/useSeoHandoff.ts)在当前会话交接，30 秒内打开目标记录。填入前再核对权限、发布状态和材料。用户按手工编辑保存，不携带 `ai_adoption`，不会产生正文已审记录。编辑器内的任务采用仍需复验与凭证。
 - [搜索分析](../frontend/components/admin/SeoSearchData.vue)只在本机内存处理用户授权的 UTF-8 CSV，最多 4 MB、50,000 条，不向模型发送搜索词、咨询量或统计值。按词选题显示来源行号，同词仅取一个落地页。对比限同平台、同页面、同一统计维度，按词文件还限定同词。排除采用当天，前后各 1–365 天，点击率按合计点击除以合计曝光。仅按页数据支持另行授权的真实每日咨询量，咨询转化率按归因咨询量除以点击量。日期缺失不补零，窗口变化不证明改稿效果。
 
 ### 技能版本与试跑
@@ -188,6 +199,8 @@
 [政策列表](../backend/internal/repository/policy_repo.go)可返回 `blocked=true`。`state` 仍表示编辑流程。已出现实质疑点的依据暂停使用，查询不回退到已被替代的旧版。匹配、事实预览、写作、采用及保存按有效版本和核验状态复查。仅刷新核验日期不使原有写作凭证失效。已结束或被取代的历史规则仅在明确过去事件日、处于当时适用区间且当时核验有效时可引用，撤回或阻断的资料不适用。
 
 [政策抽取](../backend/internal/service/policy_extract.go)按一次模型调用计量，手填材料同样最多 12000 字。抽取和检查均不直接改稿。[复核项](../backend/internal/dto/policy_source.go)含 `page_id,title,page_type,status,reason,updated_at`，可有 `event_date,version,suggestion`。建议依据真实引用及旧版与新版结论、条件、例外和日期生成，不自动更改页面。发起修订仍需编辑权限和写作任务预算。
+
+[复核范围](../backend/internal/service/policy_impact.go)适用于普通页面和新闻。已审稿只改搜索标题或描述，且页面类型、文章标题和正文仍与审核依据一致时，保留原引用，`status=review` 并提示“仅 SEO 待核”。品牌、标点同样要核对。原政策撤回、失效或结论更新时优先说明政策影响，同时提示核对 SEO。按政策或版本查询只判断该范围的引用。正文变化或旧记录无法确认范围时整稿待核，未跟踪的页面仍为 `untracked`。封面、排序及单独发布状态不改变正文审核依据。
 
 ### 政策知识库管理
 
@@ -273,13 +286,13 @@
 | --- | --- |
 | `/projects/options`、`/admin/projects/options`、`/admin/cases/options`、`/admin/pages/options`、`/admin/testimonials/options` | 始终分页，默认第 1 页，每页默认及上限均为 500。[选项 DTO](../backend/internal/dto/options.go) 各有独立筛选字段。后台[分页选择组件](admin-paginated-select.md)默认每次取 20 条 |
 | `/admin/project-categories`、`/admin/project-categories/options`、`/admin/project-categories/:id/projects` | 始终分页，默认第 1 页、每页 10 条，上限 100。前两者支持 `name` 和 `status=draft` 或 `published`，最后一项按类目 ID 取成员 |
-| `/pages`、`/lawyers` | 公开页面列表固定取 `published`，公开律师列表按空筛选条件查询，两者都不绑定分页查询参数 |
+| `/pages`、`/lawyers` | [公开页面列表和详情](../backend/internal/dto/page_response.go)使用独立响应字段，保留正文。列表固定取 `published`，公开律师列表按空筛选条件查询，两者都不绑定分页查询参数 |
 | `/admin/projects/:id/cases`、`/admin/projects/:id/testimonials` | 按路径中的项目 ID 查询，返回不分页的列表 |
 | `/admin/pages/:id/projects` | 仅用于新闻，需同时具备 `pages:read` 和 `projects:read`。默认 `linked=true` 查已关联项目，`linked=false` 查可关联项目。支持 `name` 子串筛选，始终分页，默认第 1 页、每页 20 条，上限 100 条。包含草稿，排除已删除项目，每项仅含 `id`、`name`、`slug`、`status` |
 | `/navigation`、`/admin/navigation` | 返回树。公开导航接受 `position=header`（默认）或 `footer` |
 | `/project-categories`、`/project-categories/:slug`、`/project-regions` | 已发布类目列表、含项目卡片的详情、按项目 `ids` 批量查询地区。见[地区与类目](project-region-navigation.md) |
 | [`/search?q=…`](../backend/internal/dto/search.go) | `q` 必填。按问题或答案匹配的 `data.faqs` 只含 `id`、`question`、`answer`、`project_id`、`is_global`。按标题或正文匹配的 `data.pages` 使用下方资讯卡片字段。两组均返回所有匹配项 |
-| [`/sitemap-resources`](../backend/internal/repository/sitemap_repo.go) | 不分页，`data.projects`、`data.pages`、`data.cases` 按各自公开列表顺序返回 `slug`、`updated_at` 和 `created_at`。任一查询失败时接口返回错误。[站点地图](../frontend/server/routes/sitemap-urls.ts) 单独读取 `/project-categories`，该请求失败只跳过类目 |
+| [`/sitemap-resources`](../backend/internal/repository/sitemap_repo.go) | 不分页，`data.projects`、`data.pages`、`data.cases` 按各自公开列表顺序返回 `slug`、`updated_at` 和 `created_at`。任一查询失败时接口返回错误。[站点地图](../frontend/server/routes/sitemap-urls.ts) 单独读取 `/project-categories`，该请求失败只跳过类目。资源接口保留已发布的旧 `about` 记录，`/sitemap-urls` 和 XML 排除跳转路径 `/pages/about`，只收录 `/about` |
 | [`/projects/:slug`](../backend/internal/dto/project_detail.go) | `news` 包含全部已发布且未删除的关联资讯，按 `sort_order ASC, id DESC` 排序，空时省略。每项仅含 `id`、`title`、`slug`、`cover_image`、`created_at` 和可选的 `cover_image_variants`。官网每页显示 6 条，翻页无需请求。正文从 `/pages/*slug` 读取，后台项目资讯接口保持原有返回结构 |
 | `/pages/*slug`、`/admin/pages/preview?slug=…` | 公开详情使用路径，支持多段 slug，仅查询已发布页面。后台预览使用查询参数，需 `pages:read`，可读取草稿 |
 | `/pages/*slug`、`/projects/:slug`、`/cases/:slug` | 主记录不存在或不可见返回 404。主查询、构成详情的必要关联查询失败返回 500。官网首屏和站内跳转保留服务及网关错误，空详情兜底 502，错误页标记 `noindex`。独立的推荐请求失败仍展示正文 |
@@ -295,14 +308,14 @@
 | `POST /admin/pages/:id/projects` | 需 `pages:write` 和 `projects:read`。向草稿或已发布新闻提交非空 `{ project_ids: [...] }`，在同一事务中去重并追加关联，保留原有关联和旧字段 `project_id`。无效项目使整批失败。两种新闻关联请求对不存在、已删除或非新闻页面均返回 404 |
 | `PUT /admin/pages/:id` | 需 `pages:write`。普通整稿保存必须带打开表单时的 `base_revision`。创建无此要求。AI 采用沿用 `ai_adoption` 绑定的版本及凭证校验。缺少版本 400，已删除或不存在 404，版本冲突 409。冲突时保留用户输入，重新核对底稿，禁止套用新版本重放旧稿 |
 | `PUT /admin/pages/:id/status` | 需 `pages:write`。仅接收 `status`（`draft` 或 `published`）与 `base_revision`，缺失、重复、额外字段或非法状态返回 400。在行锁内校验，过期返回 409，记录不存在返回 404。版本匹配且目标已生效时原样成功，否则仅更新状态和更新时间。成功后刷新列表 |
-| `PUT /admin/home-config` | 需 `homepage:write`，后台读取仍需 `homepage:read`。按[首页区块](../backend/internal/service/home_sections.go)精确匹配七键，可只更新部分。空批次、越界键、重复顶层键、无效值或混合非法批次返回 400，缺权 403，存储故障 500。按稳定顺序在同一事务保存，失败整批回滚 |
+| `PUT /admin/home-config` | 需 `homepage:write`，后台读取仍需 `homepage:read`。按[首页区块](../backend/internal/service/homepage/sections.go)精确匹配七键，可只更新部分。空批次、越界键、重复顶层键、无效值或混合非法批次返回 400，缺权 403，存储故障 500。按稳定顺序在同一事务保存，失败整批回滚 |
 | `GET /admin/site-config`、`PUT /admin/site-config` | [网站设置](../frontend/pages/admin/settings.vue)按下方[五组权限](#网站设置分组)读取与合并。GET 返回可读字段和 `revision`。PUT 提交 `revision` 及要修改的字段，成功只返回 `data.revision`。参见[咨询邮件](contact-email-notification.md)及[网站统计](statistics-setup.md) |
 
 首页允许 `hero_slides`、`hero_trust`、`advantage_items`、`advantage_section`、`project_showcase`、`case_showcase`、`testimonial_showcase`。每个提交的区块整体替换，未提交区块不变。展示区只存标题、副标题与按顺序提交的 ID 数组，允许 `[]` 清空。ID 必须为已存在的正整数，不能重复。后台可保留下架项目。图片变体、精选对象均在读取时派生。见[后台选择组件](admin-paginated-select.md)。
 
 ### 网站设置分组
 
-[路由](../backend/internal/router/admin.go)按操作检查是否具备任一对应权限，[服务](../backend/internal/service/site_permissions.go)按字段授权。每组的 `:read` 和 `:write` 相互独立，写权不授予读取能力。后台只显示可读组，编辑同一组还需写权限。图片浏览、上传仍使用媒体库原有权限。
+[路由](../backend/internal/router/admin.go)按操作检查是否具备任一对应权限，[服务](../backend/internal/service/site/permissions.go)按字段授权。每组的 `:read` 和 `:write` 相互独立，写权不授予读取能力。后台只显示可读组，编辑同一组还需写权限。图片浏览、上传仍使用媒体库原有权限。
 
 | 权限前缀 | 可读写范围 |
 |---|---|

@@ -11,7 +11,7 @@ import (
 
 func TestStage1HomeBatch(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{}}
-	s := &HomeConfigService{repo: repo}
+	s := newHomeConfigForTest(repo)
 	for _, key := range []string{"site", "ai_policy_settings", "other", "Site", "hero_trust ", "HERO_SLIDES"} {
 		err := s.Update(map[string]json.RawMessage{"hero_slides": json.RawMessage("[]"), key: json.RawMessage("{}")})
 		if !errors.Is(err, ErrInvalidHomeSection) || len(repo.configs) > 0 {
@@ -37,14 +37,18 @@ func TestStage1HomeBatch(t *testing.T) {
 
 func TestHomeSaveForms(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{}}
-	s := &HomeConfigService{
-		repo:            repo,
-		caseRepo:        &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) { return []model.Case{{ID: 1}, {ID: 2}}, nil }},
-		testimonialRepo: &mockTestimonialRepo{findByIDsFn: func([]uint64) ([]model.Testimonial, error) { return []model.Testimonial{{ID: 1}, {ID: 2}}, nil }},
-		projectRepo: &mockProjectRepo{findByIDsLightFn: func([]uint64) ([]model.Project, error) {
-			return []model.Project{{ID: 1, Status: 0}, {ID: 2, Status: 1}}, nil
-		}},
-	}
+	s := newHomeConfigForTest(repo)
+	s.caseRepo = &mockCaseRepo{findByIDsFn: func([]uint64) ([]model.Case, error) { return []model.Case{{ID: 1}, {ID: 2}}, nil }}
+	s.testimonialRepo = &mockTestimonialRepo{findByIDsFn: func([]uint64) ([]model.Testimonial, error) { return []model.Testimonial{{ID: 1}, {ID: 2}}, nil }}
+	s.projectRepo = &mockProjectRepo{findByIDsLightFn: func([]uint64) ([]model.Project, error) {
+		return []model.Project{{
+			ID:     1,
+			Status: 0,
+		}, {
+			ID:     2,
+			Status: 1,
+		}}, nil
+	}}
 	for _, input := range []string{
 		`{"hero_slides":[{"project_slug":"example","image":"","image_variants":{"small":{}}}]}`,
 		`{"advantage_items":[{"icon":"legacy","title":"card"}],"advantage_section":{"section_title":"intro","image_variants":{"small":{}}}}`,
@@ -89,7 +93,7 @@ func (*failedSiteRead) SiteSettings() (*model.SiteSettings, error) {
 
 func TestStage1SiteRead(t *testing.T) {
 	repo := &failedSiteRead{&mockHomeConfigRepo{configs: map[string]json.RawMessage{}}}
-	s := &HomeConfigService{repo: repo}
+	s := newHomeConfigForTest(repo)
 	if v, err := s.GetSiteConfig(); err == nil || v != nil {
 		t.Fatal("read failure returned settings")
 	}
@@ -100,7 +104,7 @@ func TestStage1SiteRead(t *testing.T) {
 
 func TestStage1SiteConflict(t *testing.T) {
 	repo := &mockHomeConfigRepo{configs: map[string]json.RawMessage{"site": json.RawMessage(`{"site_name":"initial"}`)}}
-	s := &HomeConfigService{repo: repo}
+	s := newHomeConfigForTest(repo)
 	a, err := s.GetSiteConfig()
 	if err != nil {
 		t.Fatal(err)

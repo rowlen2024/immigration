@@ -1,7 +1,8 @@
 // 由 test-ai-admin.mjs 复用本地 Nitro 和浏览器。合成记录，不访问官网、业务库或模型。
 import assert from 'node:assert/strict'
 
-function policyFixture(published = false) {
+// 创建本轮浏览器回归独立使用的政策及草稿数据。
+export function policyFixture(published = false) {
   const item = {
     id: 8, title: '核对材料示例', policy_key: 'test-check', state: 'draft', draft_revision: 1,
     base_version: 0, current_version: 0, owner_id: 7, events: [], conflicts: [],

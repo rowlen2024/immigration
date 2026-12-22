@@ -12,7 +12,7 @@ import (
 )
 
 // 以资料快照的核验日校验结构。复核期限仍由实际导入和提交审核时的时钟控制。
-func readPolicySeeds(t *testing.T) []dto.PolicyCreate {
+func readPolicySeeds(t testing.TB) []dto.PolicyCreate {
 	t.Helper()
 	dir := filepath.Join("..", "..", "..", "docs", "plans", "policy-seeds")
 	if _, err := os.Stat(filepath.Join("..", "..", "..", "docs")); os.IsNotExist(err) {

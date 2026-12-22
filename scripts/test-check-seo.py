@@ -122,11 +122,30 @@ class MonitorTests(unittest.TestCase):
         self.assertFalse(self.baseline.exists())
 
     def test_partial_category_fallback_cannot_hide_an_api_failure(self):
+        self.check(sample=0, baseline=self.baseline)
+        saved = self.baseline.read_bytes()
         del self.entries[-2]
         self.paths.remove("/projects/category/hot")
         self.responses[CATEGORIES] = {"code": 500, "data": []}
         with self.assertRaisesRegex(ValueError, "project-categories.*类目.*500"):
-            self.check(sample=0)
+            self.check(sample=0, baseline=self.baseline)
+        self.assertEqual(self.baseline.read_bytes(), saved)
+
+    def test_about_redirect_is_not_a_canonical_page(self):
+        """独立推导规范地址，若两张地图同时误收旧地址也要报警。"""
+        self.resources["pages"].extend([{"slug": "about"}, {"slug": "nested/about"}])
+        self.entries.append({"loc": "/pages/nested/about"})
+        self.paths.append("/pages/nested/about")
+        self.check(sample=0, baseline=self.baseline)
+        saved = self.baseline.read_bytes()
+        self.assertEqual(json.loads(saved)["counts"]["pages"], 2)
+        self.entries.append({"loc": "/pages/about"})
+        self.paths.append("/pages/about")
+        with self.assertRaises(ValueError) as error:
+            self.check(sample=0, baseline=self.baseline)
+        for source in ("JSON", "XML"):
+            self.assertIn("内容页 " + source + " 多出", str(error.exception))
+        self.assertEqual(self.baseline.read_bytes(), saved)
 
     def test_detail_failures_and_empty_html_cannot_advance_baseline(self):
         self.responses.update({

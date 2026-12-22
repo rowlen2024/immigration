@@ -6,6 +6,7 @@ import (
 
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 func TestWritingHintUsesCurrentVerifiedCatalogueOnly(t *testing.T) {
@@ -23,7 +24,10 @@ func TestWritingHintUsesCurrentVerifiedCatalogueOnly(t *testing.T) {
 	if len(shown) != 1 || len(automatic) != 0 || w.searchHints[row].title != r.Title {
 		t.Fatalf("标题只能用于候选排序，目录 %+v，自动 %+v", shown, automatic)
 	}
-	_, message := w.prompt(writingStep{stage: "plan", part: 1}, seo.Rules{}, seo.Rules{})
+	_, message := w.prompt(writing.Step{
+		Stage: "plan",
+		Part:  1,
+	}, seo.Rules{}, seo.Rules{})
 	if !strings.Contains(message, r.Title) || strings.Contains(message, r.Conclusion) || strings.Contains(message, r.Sources[0].Quote) {
 		t.Fatal("策划只能看到已核目录和标题")
 	}

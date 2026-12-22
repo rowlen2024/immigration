@@ -12,18 +12,20 @@
       <div class="count">{{ Array.from(description || '').length }} / 512</div>
       <el-button v-if="!category && !redirected && authorized" link type="primary" :disabled="saving" @click="$emit('optimize')">仅优化 SEO</el-button>
     </el-form-item>
-    <p v-if="redirected">此页面重定向到独立的「关于我们」页，修改这里的 SEO 文案不会更新 /about。</p>
+    <p v-if="redirected">此页面重定向到独立的「关于我们」页，修改这里的 SEO 文案不会更新 {{ ABOUT_PATH }}。</p>
   </section>
 </template>
 
 <script setup lang="ts">
+import { ABOUT_PATH, LEGACY_ABOUT_SLUG } from '~/utils/seo-indexing';
+
 const props = defineProps<{ category?: boolean; slug: string; saving: boolean }>();
 defineEmits<{ optimize: [] }>();
 const title = defineModel<string>('title', { required: true });
 const description = defineModel<string>('description', { required: true });
 const { hasPermission } = usePermissions();
 const authorized = computed(() => hasPermission('ai:seo') && hasPermission('pages:write'));
-const redirected = computed(() => !props.category && props.slug?.trim().replace(/^\/+|\/+$/g, '') === 'about');
+const redirected = computed(() => !props.category && props.slug?.trim().replace(/^\/+|\/+$/g, '') === LEGACY_ABOUT_SLUG);
 </script>
 
 <style scoped>

@@ -1,3 +1,5 @@
+import { ABOUT_PATH, LEGACY_ABOUT_PATH } from './utils/seo-indexing'
+
 // https://nuxt.com/docs/api/configuration/nuxt-config
 const SITE_URL = 'https://www.northstarvisa.com'
 // 页眉、页脚也有项目链接。公开 HTML 和站点地图须逐次使用当前发布状态。
@@ -84,7 +86,7 @@ export default defineNuxtConfig({
       '/usa/eb5': { redirect: '/projects/eb5' },
       '/hongkong/cies': { redirect: '/projects/cies' },
       '/panama/property': { redirect: '/projects/panama' },
-      '/pages/about': { redirect : '/about'}
+      [LEGACY_ABOUT_PATH]: { redirect: ABOUT_PATH },
     },
   },
 

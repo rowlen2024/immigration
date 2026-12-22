@@ -3,6 +3,7 @@
 // 仅使用本地 Nitro 和浏览器模拟。AI_ADMIN_DEV_PORT 可指定已启动的本地 Nuxt 开发服务。
 import assert from 'node:assert/strict'
 import { testPolicies } from './test-ai-policies.mjs'
+import { testAIRequestTimeouts } from './test-ai-timeout.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
@@ -96,6 +97,7 @@ async function scenario(path, permissions, options = {}) {
     } })
     const fail = (status, message = '操作失败') => route.fulfill({ status, json: { code: status, message } })
     if (api === 'me/permissions') return respond({ permissions })
+    if (path === 'pages' && method === 'GET' && api === 'pages') return respond([])
     calls.push({ api, method, body, query: Object.fromEntries(searchParams) })
     if (options.policy && api.startsWith('ai-policies')) return options.policy({ api, method, body, respond, fail })
     if (options.site && (api === 'site-config' || api === 'ai-writing/knowledge/settings')) {
@@ -629,6 +631,7 @@ try {
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await access()
+  await testAIRequestTimeouts(scenario)
   await testPolicies(scenario)
   await httpSettings()
   await timeoutSettings()

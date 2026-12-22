@@ -1,11 +1,12 @@
 package repository
 
 import (
-	"mygo-immigration/backend/internal/model"
+	"fmt"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
+	"mygo-immigration/backend/internal/model"
 )
 
 type PageRepo struct {
@@ -197,9 +198,17 @@ func (r *PageRepo) Edit(id uint64, change PageChange) (*model.Page, error) {
 			return err
 		}
 		saved = page
-		if prior.Title == page.Title && prior.PageType == page.PageType && prior.Content == page.Content &&
-			prior.MetaTitle == page.MetaTitle && prior.MetaDescription == page.MetaDescription {
-			return nil
+		if prior.Title == page.Title && prior.PageType == page.PageType && prior.Content == page.Content {
+			if prior.MetaTitle == page.MetaTitle && prior.MetaDescription == page.MetaDescription {
+				return nil
+			}
+			// 旧稿只有整稿摘要。仅在行锁内确认原稿与审核记录精确一致时补录正文摘要。
+			// 已失效的旧记录不能借修改 SEO 恢复正文审核资格。
+			return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).
+				Updates(map[string]any{
+					"body_digest": gorm.Expr("CASE WHEN stale=0 AND body_digest='' AND CAST(saved_digest AS BINARY)=? THEN ? ELSE body_digest END", fmt.Sprintf("%x", prior.ReviewDigest()), fmt.Sprintf("%x", prior.BodyDigest())),
+					"stale":       true,
+				}).Error
 		}
 		return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).Update("stale", true).Error
 	})

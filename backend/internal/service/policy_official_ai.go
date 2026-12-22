@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/policy"
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 )
 
 type officialMaterial struct {
@@ -70,15 +72,21 @@ func (s *AIService) assessOfficial(ctx context.Context, settings policySettings,
 	if cfg.PerDay < 2 {
 		return empty, aiRateLimited
 	}
-	skills, err := s.activeWritingSkills(ctx)
+	versions, err := s.activeWritingSkills(ctx, skills.Policy())
 	if err != nil {
 		return empty, err
 	}
-	run := aiRun{user: 0, kind: "body", settings: cfg, common: skills[writingCommonSkill], skill: skills["writing-review"]}
+	run := ai.Run{
+		User:     0,
+		Kind:     "body",
+		Settings: cfg,
+		Common:   versions[writingCommonSkill],
+		Skill:    versions["writing-review"],
+	}
 	return settings.evaluateOfficial(previous, sources, today, func(system, user string, parse func(string) (string, error)) error {
-		run.scene = "policy-official-extract"
+		run.Scene = "policy-official-extract"
 		if system == officialVerify {
-			run.scene = "policy-official-verify"
+			run.Scene = "policy-official-verify"
 		}
 		if err := s.waitOfficialTurn(ctx, cfg.PerMinute); err != nil {
 			return err
@@ -99,7 +107,16 @@ func (s *AIService) assessOfficial(ctx context.Context, settings policySettings,
 				return aiDisabled
 			}
 		}
+		// 两轮可能跨过限流等待，独立核验前重新核对首轮使用的技能版本。
+		if system == officialVerify {
+			if err := s.recheckPolicySkills(ctx, run); err != nil {
+				return err
+			}
+		}
 		_, err = s.complete(ctx, run, system, user, parse)
+		if err == nil && system == officialVerify {
+			return s.recheckPolicyRun(ctx, run)
+		}
 		var e *AIError
 		if errors.As(err, &e) && (e.Code == 503 || e.Code == 422) {
 			return aiDisabled
@@ -111,12 +128,7 @@ func (s *AIService) assessOfficial(ctx context.Context, settings policySettings,
 // 一份新公告可能还需针对被替代文件再评估一次。低速配置要为同一任务的
 // 后续请求等到下一个可用时隙，避免每轮都只完成前半程。complete 仍会原子占额。
 func (s *AIService) waitOfficialTurn(ctx context.Context, perMinute int) error {
-	s.limits.mu.Lock()
-	var next time.Time
-	if w := s.limits.windows[aiLimitKey{user: 0}]; w != nil && len(w.starts) >= perMinute {
-		next = w.starts[len(w.starts)-perMinute].Add(time.Minute)
-	}
-	s.limits.mu.Unlock()
+	next := s.limits.SystemSlot(perMinute)
 	if delay := time.Until(next); delay > 0 {
 		if deadline, ok := ctx.Deadline(); !ok || !next.Before(deadline) {
 			return aiRateLimited
@@ -194,7 +206,7 @@ func officialFields(data map[string]json.RawMessage, fields map[string]any) bool
 
 func officialReply(raw string) map[string]json.RawMessage {
 	var data map[string]json.RawMessage
-	if len(raw) > 48<<10 || !utf8.ValidString(raw) || !uniqueReviewKeys(json.NewDecoder(strings.NewReader(raw)), 0) || json.Unmarshal([]byte(raw), &data) != nil {
+	if len(raw) > 48<<10 || !utf8.ValidString(raw) || !ai.UniqueReviewKeys(raw) || json.Unmarshal([]byte(raw), &data) != nil {
 		return nil
 	}
 	return data

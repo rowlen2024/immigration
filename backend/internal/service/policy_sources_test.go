@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"mygo-immigration/backend/internal/aigateway"
+	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policyfetch"
@@ -125,12 +126,13 @@ func TestPolicySourceProposal(t *testing.T) {
 			t.Errorf("错误模型格式被接受 %s", invalid)
 		}
 	}
+	svc := New(dryRunServiceRepos(t), &config.Config{})
 	for _, in := range []dto.PolicyExtract{
 		{Scope: scope, Budget: 2, Material: material}, {Scope: scope, Budget: 1, Material: "姓名：张三"}, {Scope: scope, Budget: 1, Material: "<b>网页</b>"},
 		{Scope: scope, Budget: 1, SourceID: 8, SourceRevision: 4, Material: material}, {Scope: scope, Budget: 1, SourceID: 8},
 		{Scope: scope, Budget: 1}, {Budget: 1, Material: material},
 	} {
-		if _, err := (&Service{}).ExtractPolicyDraft(t.Context(), 1, in); err == nil {
+		if _, err := svc.ExtractPolicyDraft(t.Context(), 1, in); err == nil {
 			t.Fatalf("无效输入进入模型 %+v", in)
 		}
 	}
@@ -143,7 +145,7 @@ func TestPolicyImpactSavedPages(t *testing.T) {
 	r.ValidFrom = "2025-01-01"
 	versions := []repository.VersionState{old, writingVersion(2, r)}
 	page := model.Page{ID: 4, Title: "进修受养人", PageType: "default"}
-	saved := fmt.Sprintf("%x", writingPageDigest(&page))
+	saved := fmt.Sprintf("%x", page.ReviewDigest())
 	base := model.PagePolicyRef{PolicyID: 7, PageID: 4, Version: 1, Scope: r.Scope, Quote: page.Title, SavedDigest: saved}
 	history := base
 	history.EventDate, history.Historical = "2024-01-01", true
@@ -152,7 +154,7 @@ func TestPolicyImpactSavedPages(t *testing.T) {
 	ordinary := model.PagePolicyRef{PageID: 4, SavedDigest: saved}
 	check := func(want string, refs ...model.PagePolicyRef) {
 		t.Helper()
-		items := classifyPolicyPages("2026-12-20", []model.Page{page}, refs, versions)
+		items := classifyPolicyPages(repository.PolicyReviewsQuery{Today: "2026-12-20"}, []model.Page{page}, refs, versions)
 		if len(items) != 1 || items[0].Status != want || items[0].Reason == "" {
 			t.Fatalf("want %s got %+v", want, items)
 		}

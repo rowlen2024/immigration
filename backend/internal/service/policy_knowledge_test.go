@@ -13,6 +13,19 @@ import (
 	"mygo-immigration/backend/internal/repository"
 )
 
+// TestPolicyExcerptContext 核对多字节字符边界、排版空白和敏感上下文的摘录规则。
+func TestPolicyExcerptContext(t *testing.T) {
+	quote := "费用 10.50 元"
+	body := strings.Repeat("前", 3000) + "费用\t　10.50\u00a0元" + strings.Repeat("𠮷", 3000)
+	want := strings.Repeat("前", 95) + quote + strings.Repeat("𠮷", 110)
+	if status, excerpt := evidenceExcerpt(body, quote); status != "ok" || excerpt != want {
+		t.Fatalf("截取窗口不符，状态 %s，摘录 %q", status, excerpt)
+	}
+	if status, excerpt := evidenceExcerpt("联系 contact@example.org，"+quote, quote); status != "ok" || excerpt != quote {
+		t.Fatalf("包含联系方式的上下文应仅保留短引，状态 %s，摘录 %q", status, excerpt)
+	}
+}
+
 func TestPolicyEvidenceBoundaries(t *testing.T) {
 	rule := examplePolicy()
 	raw := "请联系 contact@example.org\n" + strings.Repeat("官方联系方式 https://www.gov.hk\n", 500) + "第一章\n申请人年龄须满 18 岁。\n未成年人除外。"
@@ -142,6 +155,20 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 	if !first.Eligible || !first.CanAutomate || first.Token == "" {
 		t.Fatalf("意外阻断 %+v", first)
 	}
+	in := dto.PolicyVerifyInput{
+		Items:    []dto.PolicyVerifyKey{first.PolicyVerifyKey},
+		Reviewed: true,
+	}
+	// 授权已撤回时，列表和最终核验都必须重新判断来源。
+	t.Setenv("AI_POLICY_SOURCE_URLS", "")
+	if stale := read(); stale.Eligible || stale.Token != "" || stale.Status != "attention" || stale.Evidence[0].Excerpt != "" {
+		t.Fatalf("撤权后仍可用 %+v", stale)
+	}
+	aiRequireCode(t, s.VerifyKnowledge(ctx, user.ID, in), 409)
+	t.Setenv("AI_POLICY_SOURCE_URLS", testPolicyURL)
+	if restored := read(); !restored.Eligible || restored.Token != first.Token {
+		t.Fatalf("恢复授权后证据与原始状态不一致 %+v", restored)
+	}
 	link := testPolicyURL + "news/notice.html"
 	if err := envPolicySettings().recordPolicyLinks(r, src, []string{testPolicyURL + "old.html"}, true, now); err != nil {
 		t.Fatal(err)
@@ -153,7 +180,6 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 	if err != nil || links.Total != 1 || links.Items[0].URL != link {
 		t.Fatal(links, err)
 	}
-	in := dto.PolicyVerifyInput{Items: []dto.PolicyVerifyKey{first.PolicyVerifyKey}, Reviewed: true}
 	if err = s.VerifyKnowledge(ctx, user.ID, in); err == nil {
 		t.Fatal("存在新公告仍可批量核验")
 	}
@@ -244,6 +270,69 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 	}
 	if err = s.intakeOne(ctx, time.Now(), noCall); err != nil {
 		t.Fatal(err)
+	}
+	// 当前版撤回后，不得重新展示原来的历史版本或沿用撤回前的核验凭证。
+	in.Items[0] = board.Items[0].PolicyVerifyKey
+	if !board.Items[0].Eligible || in.Items[0].Token == "" {
+		t.Fatal("撤回前未取得有效核验凭证")
+	}
+	if err := r.Record(&model.PolicyEvent{
+		PolicyID: head.ID,
+		Version:  2,
+		ActorID:  user.ID,
+		Action:   "withdraw",
+		Reason:   "隔离库撤回回放",
+		EventAt:  time.Now(),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.Knowledge(ctx, "", 1, 20); err != nil || out.Published != 0 || out.Total != 0 {
+		t.Fatalf("撤回后仍有政策可见，发布 %d，总数 %d，错误 %v", out.Published, out.Total, err)
+	}
+	if err := s.VerifyKnowledge(ctx, user.ID, in); err == nil {
+		t.Fatal("已撤回的版本仍可核验")
+	}
+}
+
+// TestPolicyKnowledgeMidnight 仅推进北京时间，核对同一份原文对应的政策跨日状态。
+func TestPolicyKnowledgeMidnight(t *testing.T) {
+	t.Setenv("AI_POLICY_SOURCE_URLS", testPolicyURL)
+	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
+	now := time.Date(2026, 12, 22, 15, 59, 59, 0, time.UTC)
+	row := model.PolicySource{
+		ID:            1,
+		Enabled:       true,
+		URL:           testPolicyURL,
+		IntervalHours: 24,
+		AttemptedAt:   &now,
+	}
+	d := examplePolicy()
+	d.ValidFrom = policyDay(now.Add(time.Second))
+	d.ValidUntil = policyWindow(now, 2)
+	d.ReviewDueAt = policyWindow(now, 3)
+	noteSourceCheck(&row, 4, now, d.Sources[0].Quote, nil)
+	row.ConfirmedDigest, row.ConfirmedAt = row.Digest, &now
+	lib := policyLibrary{
+		cfg: envPolicySettings(),
+		now: now,
+		byURL: map[string]*model.PolicySource{
+			testPolicyURL: &row,
+		},
+		byID: map[uint64]*model.PolicySource{
+			row.ID: &row,
+		},
+	}
+	p := repository.KnowledgePolicy{
+		State:         "published",
+		PolicyVersion: writingVersion(1, d).PolicyVersion,
+	}
+	p.PublishedAt = now
+	if item, _ := lib.inspect(p); item.Status != "future" {
+		t.Fatalf("跨日前状态错误 %+v", item)
+	}
+	lib.now = now.Add(time.Second)
+	if item, _ := lib.inspect(p); item.Status != "normal" {
+		t.Fatalf("跨日后状态错误 %+v", item)
 	}
 }
 

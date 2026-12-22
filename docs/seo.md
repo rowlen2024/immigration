@@ -55,10 +55,10 @@
 
 ## 页面和收录范围
 
-- [useSeo](../frontend/composables/useSeo.ts) 生成标题、描述、分享标签和 canonical。默认使用当前路径，去掉非根路径末尾的斜杠，页面可以显式指定规范路径。检查服务端返回的 HTML，尤其注意带查询参数的地址。
+- [useSeo](../frontend/composables/useSeo.ts) 生成标题、描述、分享标签和 canonical。首页、项目、类目、普通页和新闻与工作台共用[文案组合及回退规则](../frontend/utils/seo-display.ts)。文章预览在加载原稿后更新文案，仍为 `noindex, nofollow`。默认使用当前路径，去掉非根路径末尾的斜杠，页面可以显式指定规范路径。检查服务端返回的 HTML，尤其注意带查询参数的地址。
 - [结构化数据](../frontend/utils/jsonld.ts) 需要与可见内容一致。文章核对 `BlogPosting`、`WebPage` 和面包屑，机构数据核对 `organization_name`。搜索平台的收录、排名、点击和流量需另行查看平台数据。
 - [站点地图数据源](../frontend/server/routes/sitemap-urls.ts) 合并七个静态入口、`/api/v1/sitemap-resources` 中的公开项目、内容页和案例，以及 `/api/v1/project-categories` 中的类目。日期优先取 `updated_at`，缺失时用 `created_at`。首次切换时先确认新版后端资源接口可用，再发布前端。
-- [Nuxt 配置](../frontend/nuxt.config.ts) 读取 `/sitemap-urls` 的 JSON，最终 `/sitemap.xml` 不应列出数据接口、后台或预览地址。
+- [Nuxt 配置](../frontend/nuxt.config.ts) 读取 `/sitemap-urls` 的 JSON，最终 `/sitemap.xml` 不应列出数据接口、后台、预览或重定向地址。资源接口仍可返回旧记录 `slug=about`。[旧页](../frontend/utils/seo-indexing.ts) `/pages/about` 跳转至 `/about`，两张地图只列一次静态 `/about`，不继承旧内容页时间。嵌套路径如 `/pages/nested/about` 仍按独立内容页处理。
 - 已发布的空类目可访问详情，使用 `noindex, follow`，不进入公开列表或 sitemap。下架项目要检查详情 404、关联页面和 sitemap 同步消失，重发后重新出现。详见[类目与导航](project-region-navigation.md)。
 - 在页面管理中发布或下架只提交目标状态和列表底稿版本。遇到版本冲突时，核对最新稿件后再决定是否发布。编辑中若收到冲突或页面已删除的提示，表单仍会保留。请先复制未保存的修改，重新打开最新稿再合并。
 - 网站设置五组字段共用一个修订号。保存遇到冲突时，点击「核对最新设置」，逐项选择双方都改过的字段，点击「合并到表单」后再保存。政策监测独立保存，遇到冲突时先复制要保留的修改，再点击「重新加载监测配置」。
@@ -73,7 +73,7 @@ node scripts/check.mjs --build
 node scripts/test-nginx.mjs
 ```
 
-- [SSR 检查](../scripts/test-ssr.mjs) 核对文章首屏、项目上下架、JSON 数据源与 XML 成品。源接口可用和最终 XML 正确需分别验证。
+- [SSR 检查](../scripts/test-ssr.mjs) 核对文章首屏、项目上下架、JSON 数据源与 XML 成品。全宽和落地模板不查推荐候选。默认模板按 slug 去重，优先展示人工关联，未满四项时从已发布项目中按原评分规则补位。源接口可用和最终 XML 正确需分别验证。
 - 本机有 Chrome 时加上 `--browser` 运行 `node scripts/check.mjs --build --browser`，覆盖[项目资讯分页](../scripts/test-project-compare.mjs)和[编辑器保存内容](../scripts/test-rich-editor.mjs)。
 - [Nginx 检查](../scripts/test-nginx.mjs) 验证代理响应头。直连前端时由 [Nitro](../frontend/server/middleware/security-headers.ts) 提供保护。经 [Nginx](../nginx/nginx.conf) 时，由入口统一输出同名安全头。上传路径还要保留图片缓存头。
 - [监测回归](../scripts/test-check-seo.py)、[启动器参数检查](../scripts/test-run-baidu.py)和[推送回归](../scripts/test-baidu-push.mjs)可单独运行，无需构建、登录或连接业务服务。CI 只运行离线用例。
@@ -96,7 +96,7 @@ node --test scripts/test-baidu-push.mjs
 python3 scripts/check-seo.py https://www.northstarvisa.com
 ```
 
-脚本检查首页六种安全头，再将七个静态入口、两个公开接口中的项目、内容页、案例及类目，逐条对照 `/sitemap-urls` 和 `/sitemap.xml`。动态时间按 UTC 比较，JSON 保留小数秒，XML 比到整秒。发布范围以公开接口为准，不读取后台草稿和业务库。
+脚本检查首页六种安全头，再将七个静态入口、两个公开接口中的项目、内容页、案例及类目，逐条对照 `/sitemap-urls` 和 `/sitemap.xml`。预期内容页排除重定向 `/pages/about`，任何一张地图仍列出它都会报警。动态时间按 UTC 比较，JSON 保留小数秒，XML 比到整秒。发布范围以公开接口为准，不读取后台草稿和业务库。
 
 定期巡检时给同一站点保留一份本地基线。下例在首页之外，再按每类的返回顺序检查前 3 个页面。
 
@@ -111,7 +111,7 @@ python3 scripts/check-seo.py https://www.northstarvisa.com --baseline .seo/sitem
 
 ### 百度增量推送
 
-先通过站点地图监测，再用 Node.js 预演。[推送脚本](../scripts/baidu-push.mjs)核对本站 Nuxt XML 与 JSON 中的地址，统一中文路径编码和尾斜杠，去重后跳过成功版本。预演不需要令牌，不联系百度，也不写入状态。
+先通过站点地图监测，再用 Node.js 预演。[推送脚本](../scripts/baidu-push.mjs)核对本站 Nuxt XML 与 JSON 中的地址，统一中文路径编码和尾斜杠，去重后跳过成功版本。即使两张地图都误列 `/pages/about`，本次推送也会停止，旧回执仍可读取。切换地图规则时先暂停真实推送，同步升级前端、巡检和推送脚本，待巡检与预演通过后再恢复。预演不需要令牌，不联系百度，也不写入状态。
 
 ```bash
 node scripts/baidu-push.mjs --dry-run --limit 10

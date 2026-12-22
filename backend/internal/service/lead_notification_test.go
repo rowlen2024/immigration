@@ -10,6 +10,7 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/service/site"
 )
 
 // notificationMailerFunc 将邮件发送测试逻辑适配为通知器依赖。
@@ -39,13 +40,11 @@ func unexpectedNotificationProjects(t *testing.T) notificationProjectReaderFunc 
 
 // TestLeadEmailNotifierConfigured 验证通知邮箱与客服邮箱独立且邮件包含保存后的咨询事实。
 func TestLeadEmailNotifierConfigured(t *testing.T) {
-	settings := &HomeConfigService{
-		repo: &mockHomeConfigRepo{
-			configs: map[string]json.RawMessage{
-				"site": json.RawMessage(`{"contact_email":"support@example.com","notification_email":"Ops.Team+leads@example.com"}`),
-			},
+	settings := site.New(&mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"site": json.RawMessage(`{"contact_email":"support@example.com","notification_email":"Ops.Team+leads@example.com"}`),
 		},
-	}
+	})
 	lead := model.Lead{
 		ID:                42,
 		Name:              "张三",
@@ -124,11 +123,9 @@ func TestLeadEmailNotifierWithoutRecipient(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings := &HomeConfigService{
-				repo: &mockHomeConfigRepo{
-					configs: tt.configs,
-				},
-			}
+			settings := site.New(&mockHomeConfigRepo{
+				configs: tt.configs,
+			})
 			notifier := NewLeadEmailNotifier(settings, unexpectedNotificationProjects(t), notificationMailerFunc(func(string, string, string) error {
 				t.Error("未配置通知邮箱时不应调用发送器")
 				return nil
@@ -144,13 +141,11 @@ func TestLeadEmailNotifierWithoutRecipient(t *testing.T) {
 
 // TestLeadEmailNotifierSendFailure 验证发送错误返回给异步任务且不重试。
 func TestLeadEmailNotifierSendFailure(t *testing.T) {
-	settings := &HomeConfigService{
-		repo: &mockHomeConfigRepo{
-			configs: map[string]json.RawMessage{
-				"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
-			},
+	settings := site.New(&mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
 		},
-	}
+	})
 	wantErr := errors.New("SMTP rejected")
 	sendCalls := 0
 	notifier := NewLeadEmailNotifier(settings, unexpectedNotificationProjects(t), notificationMailerFunc(func(string, string, string) error {
@@ -167,13 +162,11 @@ func TestLeadEmailNotifierSendFailure(t *testing.T) {
 
 // TestLeadEmailNotifierConfigFailure 验证无法解析设置时返回错误且不调用邮件发送器。
 func TestLeadEmailNotifierConfigFailure(t *testing.T) {
-	settings := &HomeConfigService{
-		repo: &mockHomeConfigRepo{
-			configs: map[string]json.RawMessage{
-				"site": json.RawMessage(`{`),
-			},
+	settings := site.New(&mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"site": json.RawMessage(`{`),
 		},
-	}
+	})
 	notifier := NewLeadEmailNotifier(settings, unexpectedNotificationProjects(t), notificationMailerFunc(func(string, string, string) error {
 		t.Error("配置解析失败时不应发送邮件")
 		return nil
@@ -185,11 +178,9 @@ func TestLeadEmailNotifierConfigFailure(t *testing.T) {
 
 // TestSiteConfigNotificationEmailRoundTrip 验证通知邮箱独立保存、更新和清空，并在后续通知中生效。
 func TestSiteConfigNotificationEmailRoundTrip(t *testing.T) {
-	settings := &HomeConfigService{
-		repo: &mockHomeConfigRepo{
-			configs: map[string]json.RawMessage{},
-		},
-	}
+	settings := site.New(&mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{},
+	})
 	defaults, err := settings.GetPublicSiteConfig()
 	if err != nil || defaults.SiteName == "" || defaults.CopyrightText == "" {
 		t.Fatalf("缺少配置时应保留公开默认值：%#v，%v", defaults, err)
@@ -246,13 +237,11 @@ func TestLeadEmailNotifierOptionalProject(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			settings := &HomeConfigService{
-				repo: &mockHomeConfigRepo{
-					configs: map[string]json.RawMessage{
-						"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
-					},
+			settings := site.New(&mockHomeConfigRepo{
+				configs: map[string]json.RawMessage{
+					"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
 				},
-			}
+			})
 			projectCalls := 0
 			projects := notificationProjectReaderFunc(func(slugs []string) ([]model.Project, error) {
 				projectCalls++
@@ -283,13 +272,11 @@ func TestLeadEmailNotifierOptionalProject(t *testing.T) {
 
 // TestLeadEmailNotifierProjectFailure 验证项目查询失败交给异步任务记录且不发送不完整邮件。
 func TestLeadEmailNotifierProjectFailure(t *testing.T) {
-	settings := &HomeConfigService{
-		repo: &mockHomeConfigRepo{
-			configs: map[string]json.RawMessage{
-				"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
-			},
+	settings := site.New(&mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
 		},
-	}
+	})
 	wantErr := errors.New("project query failed")
 	projects := notificationProjectReaderFunc(func([]string) ([]model.Project, error) {
 		return nil, wantErr
@@ -307,13 +294,11 @@ func TestLeadEmailNotifierProjectFailure(t *testing.T) {
 
 // TestLeadEmailNotifierHTMLText 验证动态文本安全转义、保存实体不重复转义且多行留言保留空行。
 func TestLeadEmailNotifierHTMLText(t *testing.T) {
-	settings := &HomeConfigService{
-		repo: &mockHomeConfigRepo{
-			configs: map[string]json.RawMessage{
-				"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
-			},
+	settings := site.New(&mockHomeConfigRepo{
+		configs: map[string]json.RawMessage{
+			"site": json.RawMessage(`{"notification_email":"operations@example.com"}`),
 		},
-	}
+	})
 	projects := notificationProjectReaderFunc(func([]string) ([]model.Project, error) {
 		return []model.Project{
 			{

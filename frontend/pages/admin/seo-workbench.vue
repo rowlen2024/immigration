@@ -141,6 +141,7 @@
                 </details>
               </template>
               <div class="controls">
+                <small v-if="e.phase === 'done' && !e.task && e.result?.suggestion">仅提供 SEO 建议，未审核正文。转到编辑器核对后手工保存。</small>
                 <el-button v-if="e.phase === 'done' && (e.task || e.result?.suggestion)" type="primary" :disabled="!!busy" @click="openEditor(e.row,e)">到编辑器核对</el-button>
                 <el-button v-if="e.phase === 'error'" :disabled="!!busy" @click="e.phase = 'ready'; e.message = ''">重新排队</el-button>
                 <el-button v-if="['done','ready','error'].includes(e.phase)" :disabled="!!busy" @click="e.phase = 'ignored'">忽略此条</el-button>

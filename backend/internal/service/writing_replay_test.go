@@ -10,6 +10,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 // 仅读取现行清单，在核验日模拟发布，不向服务灌入数据或调用模型。
@@ -134,8 +135,11 @@ func TestWritingQuestionReplay(t *testing.T) {
 				report.Checks = append(report.Checks, c)
 			}
 			raw, _ := json.Marshal(report)
-			out, err := w.parseReview(writingStep{stage: "review", part: 1}, string(raw))
-			if err != nil || out != writingOK {
+			out, err := w.parseReview(writing.Step{
+				Stage: "review",
+				Part:  1,
+			}, string(raw))
+			if err != nil || out != writing.OK {
 				t.Logf("需人工 %s: %v %v %+v", tc.ask, err, w.issues, w.checks)
 				continue
 			}
@@ -144,7 +148,7 @@ func TestWritingQuestionReplay(t *testing.T) {
 			if len(refs) != 1 || refs[0].PolicyID != v.PolicyID || refs[0].Version != v.Version || refs[0].Quote == "" {
 				t.Fatal("引用丢失")
 			}
-			if list := classifyPolicyPages(today, []model.Page{page}, refs, versions); len(list) != 1 || list[0].Status != writingUnchanged {
+			if list := classifyPolicyPages(repository.PolicyReviewsQuery{Today: today}, []model.Page{page}, refs, versions); len(list) != 1 || list[0].Status != writingUnchanged {
 				t.Fatalf("引用复验失败 %+v", list)
 			}
 			approved++

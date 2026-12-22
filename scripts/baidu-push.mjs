@@ -104,6 +104,8 @@ async function loadSitemap(site) {
   const urls = new Map()
   for (const entry of entries) {
     const url = canonical(entry.loc, site)
+    // 旧部署可能同时在两张地图中列出跳转地址。仅阻断新提交，保留历史回执的可读性。
+    if (url === site + '/pages/about') throw new Error('站点地图含重定向地址 /pages/about，请先核对 /about')
     const stamp = version(entry.lastmod)
     if (urls.has(url) && urls.get(url) !== stamp) throw new Error(`重复地址的版本冲突 ${url}`)
     urls.set(url, stamp)

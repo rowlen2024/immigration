@@ -133,7 +133,7 @@
 </template>
 
 <script setup lang="ts">
-import { AI_MAX_TIMEOUT_SECONDS, AI_REQUEST_TIMEOUT_MS } from '~/utils/ai-timeout';
+import { AI_MAX_TIMEOUT_SECONDS, aiTimeoutHint, withAIRequestTimeout } from '~/utils/ai-timeout';
 import { formatDateTime } from '~/utils/date';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
@@ -306,9 +306,9 @@ async function test() {
   resetTest();
   busy.value = 'test';
   try {
-    const data = await api<Ticket>(endpointPath + '/test', {
-      method: 'POST', body: connection(), retry: 0, timeout: AI_REQUEST_TIMEOUT_MS,
-    });
+    const data = await withAIRequestTimeout(signal => api<Ticket>(endpointPath + '/test', {
+      method: 'POST', body: connection(), retry: 0, signal,
+    }));
     if (disposed || !allowed.value) return;
     ticket.value = data;
     expiry = setTimeout(() => {
@@ -316,7 +316,7 @@ async function test() {
       testError.value = '测试结果已过期，请重新测试。';
     }, Math.max(0, Date.parse(data.expires_at) - Date.now()));
   } catch (e) {
-    conflict.value = handleError(e, '连接测试失败') === 409;
+    conflict.value = handleError(e, aiTimeoutHint(e, '连接测试失败')) === 409;
     testError.value = '连接未通过，原配置未变。';
   } finally {
     busy.value = '';

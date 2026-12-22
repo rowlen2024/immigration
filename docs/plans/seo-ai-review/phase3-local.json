@@ -1,0 +1,303 @@
+{
+  "baseline_commit": "cea1d70d6bdb0485c2705f0aceadca363e5f4e02",
+  "date": "2026-12-22",
+  "build": "03c6b7578495",
+  "environment": {
+    "go": "1.27.5",
+    "node": "24.15.0",
+    "python": "3.14.6",
+    "platform": "Windows amd64",
+    "browser": "Chrome"
+  },
+  "scope": "本机临时 MySQL 与模拟模型、模拟 HTTP。未连接业务库、生产服务或真实推送端点。未做真实代理联调。仅记录实现和测试文件，文档单独验证。",
+  "tests": [
+    {
+      "command": "go build ./...",
+      "directory": "backend",
+      "exit_code": 0
+    },
+    {
+      "command": "go vet ./...",
+      "directory": "backend",
+      "exit_code": 0
+    },
+    {
+      "command": "go test -count=1 -race ./internal/service/...",
+      "directory": "backend",
+      "exit_code": 0,
+      "scope": "离线，未配置数据库连接"
+    },
+    {
+      "command": "node scripts/test-mysql.mjs upgrade",
+      "exit_code": 0,
+      "env": {
+        "GOFLAGS": "-json"
+      },
+      "top_level_tests": {
+        "8.0.46": {
+          "passed": 676,
+          "skipped": [
+            "TestPolicyLibraryAcceptanceMySQL"
+          ],
+          "failed": []
+        },
+        "8.4.13": {
+          "passed": 676,
+          "skipped": [
+            "TestPolicyLibraryAcceptanceMySQL"
+          ],
+          "failed": []
+        }
+      },
+      "restore_and_restart": true,
+      "skipped_reason": "未提供 POLICY_TEST_SNAPSHOTS，两版均跳过实采文件验收"
+    },
+    {
+      "command": "node scripts/check.mjs --build --browser",
+      "exit_code": 0,
+      "node_tests_passed": 26,
+      "browser": [
+        "test-ssr.mjs --browser",
+        "test-admin-projects.mjs",
+        "test-project-compare.mjs",
+        "test-rich-editor.mjs",
+        "test-ai-editor.mjs",
+        "test-ai-admin.mjs",
+        "test-seo-workbench.mjs"
+      ],
+      "notes": "生产构建保留 css.devSourcemap 弃用提示。后续仅调整后端与文档，后端再执行独立库全量测试。"
+    },
+    {
+      "command": "node --test scripts/test-baidu-push.mjs",
+      "exit_code": 0,
+      "passed": 13
+    },
+    {
+      "command": "python -X utf8 -B scripts/test-check-seo.py",
+      "exit_code": 0,
+      "passed": 12
+    },
+    {
+      "command": "python -X utf8 -B scripts/test-run-baidu.py",
+      "exit_code": 0,
+      "passed": 2
+    }
+  ],
+  "measurement": {
+    "A03": {
+      "writing_steps_before_change": 0,
+      "version_switches": 18,
+      "unrelated_conflicts_before": 6,
+      "unrelated_conflicts_after": 0,
+      "related_conflicts_after": 12,
+      "policy_editor_calls": 2,
+      "policy_system_calls": 3
+    },
+    "A05": {
+      "single_batch_characters": 4000,
+      "task_count": [
+        1,
+        32,
+        256
+      ],
+      "cumulative_allocation_bytes": [
+        61688,
+        927936,
+        7210464
+      ]
+    },
+    "A06": {
+      "policy_count": [
+        113,
+        1130
+      ],
+      "filters": 11,
+      "allocated_bytes_per_request_before": [
+        34706651,
+        344072766
+      ],
+      "allocated_bytes_per_request_after": [
+        7257585,
+        71493008
+      ]
+    },
+    "W05": {
+      "paths": 5,
+      "waiting_ms": 129999,
+      "abort_ms": 130000,
+      "requests_per_path": 1
+    },
+    "S02": {
+      "candidate_count": 101,
+      "skipped_cases": [
+        "full",
+        "landing",
+        "default_with_four_manual"
+      ],
+      "requests_before": 2,
+      "requests_after": 0,
+      "response_bytes_saved": 6727
+    }
+  },
+  "removed_paths": [
+    "backend/internal/service/policy_schedule.go",
+    "backend/internal/service/site_permissions.go",
+    "backend/internal/service/site_permissions_test.go",
+    "backend/internal/service/writing_flow.go",
+    "backend/internal/service/writing_flow_test.go"
+  ],
+  "files_sha256_lf": {
+    "backend/cmd/server/migrate.go": "ef67d940ddc832a405ee617d2f99be3276c1f8e0bfb579237260d82bd536daeb",
+    "backend/database/migrations/000051_page_policy_body_digest.down.sql": "f64e869af1179ccd8e633268611eb710f9bd16e811bb1cf216c918294b74dd45",
+    "backend/database/migrations/000051_page_policy_body_digest.up.sql": "f85bca4ece95559b73659a236a21642db046a4c504c6f8cc33fc0f717f6cfeab",
+    "backend/internal/database/page_policy_digest_test.go": "740e9329a9d86df1f9129d680b1a63533ee3c9f6e81ab992f5e56a35306e30cd",
+    "backend/internal/dto/page_response.go": "f7dd510d949b67619f32d613128ecfe7ce8d444e73d5f7143819c0e0f5d364fc",
+    "backend/internal/model/page_policy_ref.go": "999013da0d3bac104755bc912ca03fbd62c821e8f1ab00184f10cd6c266459da",
+    "backend/internal/repository/page_order_test.go": "eb5b47da1bf9213c6f384242172433594cd5378be6590b1e1f01e5f46f69459b",
+    "backend/internal/repository/page_repo.go": "05cfd18fb92cbe1fcd3491f5120f591fa0e4f022de461104efa41b7eda2ff293",
+    "backend/internal/repository/policy_knowledge.go": "98dbf06071607d2928b90d2e45863f6cc8eaaf0a1e8cfbbebee0a11de6620ca2",
+    "backend/internal/seo/material.go": "721c8bbbee5bcaec26f5c35430d20db7fe07f76a76edf2a90a050633fbf3ed6b",
+    "backend/internal/service/ai/connection.go": "aa4466ea32c8bbf202cde57ab5f41926f4fafe0746577a08b3475e38d343321c",
+    "backend/internal/service/ai/errors.go": "3cb2c18205438e4dbf8844c12456ddd0f5eb066f42fbaceda027805f5328c63d",
+    "backend/internal/service/ai/executor.go": "a89a0b8350c90a3dfe06c9a848bf7cdeb701460eefa0c94784fd21dca8d9297c",
+    "backend/internal/service/ai/limits.go": "564bf5c90b4dfa1e464fbd49195edeb68f2bc0efd265208dc0374b906f25f3ae",
+    "backend/internal/service/ai/limits_test.go": "4102d3eb075bd79057079d07e08d3bcb94c2bba919731d77e93cdd999e5997e2",
+    "backend/internal/service/ai/review_json.go": "4e4c26f4f52193cc77d4e1ebe8f3e368b8970ce661f3c1e256965c94b494f975",
+    "backend/internal/service/ai/skills/dependencies.go": "18ed12bf1f053b048033985ecef2f22b8fc193a66e5d86fae10087ce3cd5ab9c",
+    "backend/internal/service/ai/skills/dependencies_test.go": "c6e061184c6dc6954153582c668a3c39476fccbb5ffebfe45f76e846bfdd6140",
+    "backend/internal/service/ai_editor_test.go": "afa3f9d9e96841b1651dfc0917690734cf4f485605d17eb27da9823cd594eab8",
+    "backend/internal/service/ai_integration_test.go": "b4795b5f250cf0df61ffd3d075a585ae5c99f8de8652f3272bad628bcfa48efb",
+    "backend/internal/service/ai_material.go": "485ea928ce457c642a1d7e01e558334a8b4c9c9e60c07073dfaa873d8b4436af",
+    "backend/internal/service/ai_settings.go": "fec25b7181eaef6b39a10c8f63f4d71574eff24aed965a9703cc98747efc466f",
+    "backend/internal/service/ai_skills.go": "4e7a4695c1be9f24a7acf35493bac48f097236ac91cf7e8ccf4b9a142944445a",
+    "backend/internal/service/ai_svc.go": "c18baf312158b5982f95d54ec2daae8d8e09a38c045e547a28ff0fcf895d51ca",
+    "backend/internal/service/ai_test.go": "7c9ab165d4777e52f32847445a9ade3944b790c0065d23f6b87c39c178e43ac9",
+    "backend/internal/service/ai_trials.go": "e3875d350a996b3916e115b418f2a0852ad8a01764d2942a846b3c287b01b3bb",
+    "backend/internal/service/ai_writing_skills.go": "aadbdbe41fa6cb4000ff31f02c602d81c4986ec22bb4553e56fdd1ff311df7c6",
+    "backend/internal/service/ai_writing_skills_test.go": "f8522b7ffbd8706ea2f0132e1bf74df3beee037894dd1627e1128e28d98957dc",
+    "backend/internal/service/case_visibility_integration_test.go": "dc5e5448664b48fdd740665e7644328ad7d40eecd3eab2189fc96493b6b6257c",
+    "backend/internal/service/home_config_svc.go": "5625b52449eeca3278511beb47eda8cd21e3101902c1947d30d6cdaa00ac97f7",
+    "backend/internal/service/home_config_svc_test.go": "1b1b26b71ab1f3bbc6317d148fa53cc40ca29a87f71ab500d6259faa6762459f",
+    "backend/internal/service/home_sections.go": "42347dad16267a01e9c6a0032b78bce90c0a74e1c6294500e00c06a655dd0cd3",
+    "backend/internal/service/home_sections_test.go": "6e5070b80fa4508c7655687e25b2a1b717ff0a43e3129a8f41c679c5d51286b4",
+    "backend/internal/service/home_testimonial_integration_test.go": "c0f97d53a758162792a5272d63500f5683ae52e150e9930bb24af58a2767ed9e",
+    "backend/internal/service/homepage/sections.go": "73fbc3c78abb24004a20b2cd1da10411ba3d6dcea67911f98fe3ec6ffc617c1d",
+    "backend/internal/service/homepage/sections_test.go": "2a0e9a905dfc4f9bd29eeb5d666025adce1bde38635d075acd9fafada504ca67",
+    "backend/internal/service/lead_notification_test.go": "f5b71b62fb6f2e2345740574730c77a4749e748954d501560c6553cc6192d6d4",
+    "backend/internal/service/mysql_test.go": "1c359fce26e60c4cfa69803d4a88f9832c228f2ee141282b52cef46d2bfa9b6a",
+    "backend/internal/service/page_edit_integration_test.go": "217dba67cbe8389903bb4edecea09666b1f7d9314087da0a3ebd4944e427e08c",
+    "backend/internal/service/page_svc.go": "96dcea7ea919d25ea7cf1f31c65838d9b0a4861ea0d7758f0cd8c7757325e73a",
+    "backend/internal/service/policy/maintenance/run.go": "0d2f3bba3fad8e07e290ff481a049901be445e7a02d98bc32eb880568dc589d4",
+    "backend/internal/service/policy/maintenance/run_test.go": "1b1ba85ce05b393571bcad104f738f985b5662fe8d94b98de5549230e47526f6",
+    "backend/internal/service/policy/source/schedule.go": "af0895e5f98971a1c8548bae2f968ef6ffdae0df16ebb05bc1a35d58be379511",
+    "backend/internal/service/policy/source/schedule_test.go": "8dfae189a6cca7ced7cf6c9e583f6277977070747d86da40130653380b7f709a",
+    "backend/internal/service/policy_automation_test.go": "d7bc9f2f9a893a0a4fa89b3d6ec059b718a5dbc13742587669b35a747a041f39",
+    "backend/internal/service/policy_discovery.go": "8ddc8689fcec00df91402cb1def32dd2cee8eae28854a5a398b32e501519cb83",
+    "backend/internal/service/policy_effective_consumers_test.go": "b7495909c1274ebaa176ceaac140f63bd3507bf05d9c705314d683dff0fab203",
+    "backend/internal/service/policy_extract.go": "b0de8902006299c186555d3f73b35e5a7a93d37663d3c2fa87ac1416fe9f0c51",
+    "backend/internal/service/policy_impact.go": "b6f7e01caeb10bfcc0a8c4bd7d070ab8cdd954a09cc1b6d58fe7185cd68e9bc0",
+    "backend/internal/service/policy_intake.go": "895ad8f244c0644ae1993633c7fedf959382577b1f417503dc30e0317bec835f",
+    "backend/internal/service/policy_knowledge.go": "30d7b1d5691a2dee2a53744bcfae62305d8d9afc2accb1375be22ef7c875dd2d",
+    "backend/internal/service/policy_knowledge_scale_test.go": "d6597bafce733e4aa55aef3dcbc3f26f40927f63a4b68eacba594871d412060f",
+    "backend/internal/service/policy_knowledge_test.go": "b62088b6c5c54dbadb6da16b9feaded42e0280c29d3ac7a27b0823e5c6edbd88",
+    "backend/internal/service/policy_library_acceptance_test.go": "5d3f83b78ffca3b307cd3030f0d976155444bc51e817fc4d8200f38041874319",
+    "backend/internal/service/policy_maintenance.go": "26464acd2622a87502de6a4ee512c93cde3097749b07fd1c3716249b0e0da98d",
+    "backend/internal/service/policy_maintenance_replay_test.go": "e374ff76276b694a1cf51b24680dfcee101ef5137ada82ce9f663ce89cf20876",
+    "backend/internal/service/policy_match.go": "e9b88698524881451f5cf00e40496ff1d56d3bf54cdbfe4459a9a23973d12f9e",
+    "backend/internal/service/policy_official_ai.go": "4ccb3a0e0fc5367781b9c956313ffa0c07f6ec2d02894d65aba97cb7f6eef087",
+    "backend/internal/service/policy_official_ai_test.go": "b4636c17772e01562a8c5b30d26cf9b644d121836e9956be3cf222d264c75245",
+    "backend/internal/service/policy_rebuild.go": "bead088cc858c7755d767b12b6e4b6448415b62e900ffcbb935aac02552ba8d7",
+    "backend/internal/service/policy_rebuild_mysql_test.go": "af490820014b97b9c75561f716e2ced962a33854bed9ba82547ce9208d2a3eaf",
+    "backend/internal/service/policy_research.go": "56637fe69d46ed83b65caefe9087e2e3c9241bbb73dd7704202d0563578eea88",
+    "backend/internal/service/policy_research_test.go": "05cec66e4399bf7a01ec00cf60d33714796e4029512c6c29d7c0e5971af1ab06",
+    "backend/internal/service/policy_review_scope_test.go": "08eadb0b24a91c2d007dfd40cace28cc87332e1efed6db54d17bb80b1eebf305",
+    "backend/internal/service/policy_schedule_test.go": "23b0561585d934ae0b434c8430ecfffa855830241014df78fc241aede4981e9c",
+    "backend/internal/service/policy_seeds_test.go": "d3b8a8e140641e91417d3413a8fda01345dd791bf53247b36ee69b97b68ef5a1",
+    "backend/internal/service/policy_settings.go": "8b246558a7e548ee07e2f7fa45287000106c373b983289f52692c0497210ca22",
+    "backend/internal/service/policy_settings_test.go": "38fa7815e9ba4309f96e87171ce688988cfcdb5c61cc7334a818b971cdf68c04",
+    "backend/internal/service/policy_sources.go": "6e4e510713d8d5dd0ede9fb1a6a51e8a50ad4840239e0a384e972d5f0361f2f8",
+    "backend/internal/service/policy_sources_mysql_test.go": "3df75e447d9d55357afb475dc76d1faceac5db97f500879ab9520cb52a404426",
+    "backend/internal/service/policy_sources_test.go": "f4eb744522e2f0daaae3a6f10a84cb09f14699827577b23a337d4152a75e7d4d",
+    "backend/internal/service/policy_svc.go": "c2ddb76816e2e1f0569b89fa667a57f264ef50b8284030722b6895f04e7e771e",
+    "backend/internal/service/policy_validation.go": "593fddb4c39613c92b12f5f57750cc1e5f3bf73a3e6648b6bb51ac6ba3a84465",
+    "backend/internal/service/project_delete_integration_test.go": "d04dcb00fc04fea7c3d1a0497ee3bfcaf061ba2eeceedc0d613d666cdc51fec4",
+    "backend/internal/service/project_svc.go": "f667ec07beb58278a9ca66c87053c087b046f35609241c6359dd6af030f1eacd",
+    "backend/internal/service/project_svc_test.go": "95cf3c4b2aafd69986e874d695d0c2c52ae198428a957d06e66cc9ee518e3faf",
+    "backend/internal/service/public_cards_test.go": "d8c19eaed9e301957a125fa2f48a2562d436aa1bb82cc6b3fcb646ffe24084a4",
+    "backend/internal/service/public_version_helpers.go": "41230662cc288689d2860f7baf2d5620982a6f95e3868c35d3de821c061d68ef",
+    "backend/internal/service/richtext_images_test.go": "64ac8d10658377e96cde8ca2db1d138f983c5b38ae5c3382da866c351a4d08e0",
+    "backend/internal/service/service.go": "3e5bc0fa07c8e32b51aede88f17c52979de2430317b6955e26e53778483695ad",
+    "backend/internal/service/site/config.go": "cf9edab9ee13a7b1d4318c7cb6b1f7bdbb66fedc80382c9aeca362ef0466b7d0",
+    "backend/internal/service/site/config_test.go": "da6bbbf4cdb63b174d783febb08cf90219c3d6c1a1b13baa7a2234c036c84506",
+    "backend/internal/service/site/permissions.go": "8e971a78960febe58fc847bdade3801e3275c961bad32579f692bbf1bd82ecc7",
+    "backend/internal/service/site/permissions_test.go": "61321ea99e9609147b88ce3cc7350eb8a9642a078d6542d3e300d8eeaaa743cc",
+    "backend/internal/service/site_config.go": "cc7e792ade2ee8e2bc5842b8f6a6861873284cb75881ad32b56deccf7dc5ec7f",
+    "backend/internal/service/site_config_integration_test.go": "7b27ec9e2051fe18f4a3098a8bcd423d9357abdc490ebd4e514820cb3ce9d3aa",
+    "backend/internal/service/writing/flow.go": "38ecb3869ccd63a59196005779497f8daabf35f0606c43c7c6c4718c30c0cbd5",
+    "backend/internal/service/writing/flow_test.go": "63eb9dc31be5baaa1f9236d7de7b76a7f95bfd03c5a446d42c285d36e47551a8",
+    "backend/internal/service/writing/retrieval/embedding.go": "2dc4c4fea2e0bfe2e2a4e3fe784eafc92753097e917c34aa7c39e37694c9b134",
+    "backend/internal/service/writing/retrieval/embedding_test.go": "c1fb5ecee7ada8ce979418dae53fe196745ee82b15faf6c1e8d8662cd5864554",
+    "backend/internal/service/writing/review/issues.go": "6849fece68d5ac39e220edcd4c476085b51b151923287245cc819ecb209822a1",
+    "backend/internal/service/writing/review/issues_test.go": "6693504dabb8a9c1f52d0a75a5d320a89ec27f9415ca9f1225bdff4d60a5c1a1",
+    "backend/internal/service/writing/store.go": "87734e6ac2c73b1b880e01d3ea8ec26bba1de9e10bbadf067b134092c64e8537",
+    "backend/internal/service/writing/store_test.go": "d28d0e07e3ac5dba1a3c274ce03ebe4b8eb2c987e865176d057361f61fdec250",
+    "backend/internal/service/writing_acceptance_test.go": "6fe1ef365a2c02a4e452804a93c1ce062e045d3fced493c032f27a501b28ed0b",
+    "backend/internal/service/writing_capacity_test.go": "afcabe6290d9aebd84f62cceaad761a8ff508f6971320b271a885d9452936d80",
+    "backend/internal/service/writing_embedding.go": "d79ffdb3bed9c7a45edf74b87d2dd9065e206733e30784a9fa0aa90520c744cd",
+    "backend/internal/service/writing_evidence_test.go": "ff6ce2008b57870ed6c5faa61fbde8ab8fef4a4fff2913abaeb9fe41df13b300",
+    "backend/internal/service/writing_hints_test.go": "437e31ae72b1fd6aac978c09792553fae24f325d214166b49eebfe449ecc8507",
+    "backend/internal/service/writing_material.go": "9737887d80930ed380d82d1e08fc6981f8a8a13deab79e8b862da30b898de102",
+    "backend/internal/service/writing_model.go": "84bebb9692377b0d01a7d3e9a4a123a39d21900907a661047eceaf11ab9fd914",
+    "backend/internal/service/writing_preserve.go": "f11a8574957be1a72ee4138f4ba42c3adef7815c2c2d3c7bc0d719f8ca276b5d",
+    "backend/internal/service/writing_preserve_test.go": "e5af10e22977f610bfb2bb3117d3a2eb0b6cd0991560b1ec847d35040d50b032",
+    "backend/internal/service/writing_prompt.go": "2242af6fa2dece9fb28b9f20805f944ed1ab9fc298c294f3ffdac53ebf07ceb3",
+    "backend/internal/service/writing_replay_test.go": "76a373e332b1c359c6ce3213e7747ee65dc341a8998282d39a180ae607df252b",
+    "backend/internal/service/writing_result.go": "0c1d6318d20dc5e6878ad33eefe04739e4dd3f5c9b4b2dbd0057337384fb08ba",
+    "backend/internal/service/writing_review.go": "e5637a892e208f4f7be20fb983408c3b169eabf659a531d8a70c4b756cbaa194",
+    "backend/internal/service/writing_review_test.go": "a6ae216dff930d728800fda3340cab66edd3cc6a63ed4269223d91c8ce29a579",
+    "backend/internal/service/writing_revision.go": "7473215b7f2db144e62c09429f4adcd5a76d7aca9da00e3892f4328c5352c614",
+    "backend/internal/service/writing_risk_boundary_test.go": "262a8feea0aa18d6d57444b4d4ba518ec22700eb32825e8524b3a9d87b99dcd0",
+    "backend/internal/service/writing_save.go": "a9dbb30fc15b834b294e452f3849ab590010d2197158aae8010ebd81fa0e6e30",
+    "backend/internal/service/writing_search_test.go": "dfaee0d6621f2f23e1e72ac4dbb975a12f80dcf8f1d4162826dab4a8c9bed465",
+    "backend/internal/service/writing_skill_scope_test.go": "31aa40abe48cdae71bc939b37dd5a4f0103fd899ed85f1f8d92fbbfe22657951",
+    "backend/internal/service/writing_task.go": "4ad3fe0a48802fc4ab2ff9a749e8663439077ab47d2fa62100919852841e7966",
+    "backend/internal/testdb/mysql.go": "8162c3eff9eec63499aa37600d83ba3982bd89a55f636eb1463cbbaf12cee139",
+    "frontend/components/admin/AiPolicyExtract.vue": "3351691248fdeba26ec52212da9982a9d5e76008c5248adfbeb655ccb0f6ffbf",
+    "frontend/components/admin/AiPolicySources.vue": "f986b8da9458662e0279e9c45327a48b82fe7ad0529459ace23a2a9858bf44fa",
+    "frontend/components/admin/AiSkillTests.vue": "95d2d14227132213d604ecc40a454e8fd69d9630b0b5e30f855017548f04ed0c",
+    "frontend/components/admin/SeoHandoffSuggestion.vue": "3cba0dff6c1535875ff66ae34971173734b63278150c85629fe7b9b156d44330",
+    "frontend/components/admin/WritingAssistant.vue": "6067d8f1c2ae12a336bf08f5865296de8d9eb1fc9cb34a70511dbf1bfe88d46e",
+    "frontend/components/admin/WritingPreview.vue": "b738e8f813ca623cb9ad7a7c8df0bfe27f64f7deb7a2b18ac13a41503b2d1d44",
+    "frontend/components/admin/WritingSeoFields.vue": "1e34e041be867b871030419cccdea7cd2e5dc483c0c2ae29879a85d92db69cc0",
+    "frontend/composables/useSeoHandoff.ts": "8d94ac65d2c83b485d4c714c9164f33cfba508288dcc5aa65235b3487b584312",
+    "frontend/composables/useSeoWorkbench.ts": "f3689650fa2e354047202b7c047e8d28965bff57c3c83db50c2736806c08a4ac",
+    "frontend/composables/useWritingMaterials.ts": "924aefa47a489edbff556a11f890c2e92f3f08401fbb689a7854cc5425efc8b3",
+    "frontend/composables/useWritingTask.ts": "236674a13bdfec5efcf57b9ae3711e34585d956c34731cbbf0101c76dc3ab561",
+    "frontend/nuxt.config.ts": "d64f8d1495e353269ea5bc7fe9b9a0ed63603ebef0374efc3c49f1219a57badd",
+    "frontend/pages/admin/ai-settings.vue": "3912d2dbd6d1c6d8eeb90e9885d91af5e754a2cd2d17b0c8f74467b679af865b",
+    "frontend/pages/admin/seo-workbench.vue": "aa90960dd48853528962af4e284fb62d96f2f949e7bd550d48b19348b4c3c8b6",
+    "frontend/pages/index.vue": "e49452a46c81bb5179642ef63789d52db9758c689550f91612d8f1eb8aa1eadb",
+    "frontend/pages/pages/[...slug].vue": "544b1e293dd48cf1bc73e3c52a78151d4e2552fdb12da168b9ee1706c576c137",
+    "frontend/pages/preview/page/[...slug].vue": "65dea046fd3c59bc74122b4cc58468bd82607ba816d0ae75c4309bd8d861171a",
+    "frontend/pages/projects/[slug].vue": "e948ca45a548fc442a7441789c7ec0af50ccb34ab421758f224f5c6c5a1a873a",
+    "frontend/pages/projects/category/[slug].vue": "9b1f38d1b196ca85b4ea6f9f20e2082f9c7f4af315e40485ba4fb7dce716cd24",
+    "frontend/server/routes/sitemap-urls.ts": "373823de31a802ba5c6afe68cfa632ebee3c8bc6eea9c52b4af8bce51869605c",
+    "frontend/utils/ai-timeout.ts": "6e92e3e852cd642ae7d653e9cd61258bf514baa65f61549c63361c0a5abc0d4c",
+    "frontend/utils/project-recommend.ts": "62f25ff43d42274c52ca1abc97dbf59c7654a382097d705fc798832bc10449ba",
+    "frontend/utils/seo-audit.ts": "41ee5b764c367e80068d94238f955c0831b353c5e7733055eccc9d0a6cfd094b",
+    "frontend/utils/seo-display.ts": "323e2aa1541135dffcbdb440b38d8336dd19e47e86b83c7e7d770eca473cbcde",
+    "frontend/utils/seo-indexing.ts": "c6fe90239d142a6b716d6bb46c9e540feab6b77176a3b0865ff7891782bb8330",
+    "scripts/baidu-push.mjs": "521132fd82498ed9de8e008b131b14e974c7d1f993fbe671a9c86ed0b2464c71",
+    "scripts/check-seo.py": "a9f1ce1e34e38b0adef112ef14674e73f54220e4e55769991cf242b6f6e0bfee",
+    "scripts/seo-display-fixture.mjs": "d5f5831af6c489a109a231f0af70c29aac4ae1828650d4d8521c38e01d3bfc14",
+    "scripts/test-ai-admin.mjs": "199c9afb6c4e844ff7fb21c1917de25f8feb775fac3f5c9e8644d3b47a0aebf5",
+    "scripts/test-ai-editor.mjs": "523eed2a7e7cd25c356948b4f11d9560c3de179f75ceb50c404bbb6462cb4e0a",
+    "scripts/test-ai-policies.mjs": "f94f9b84b9822d9d238b73f9c9c789faefebb860b4fe3fc5b77ff7738849a4c8",
+    "scripts/test-ai-timeout.mjs": "dc2453f3630fee20dc5d614f01824edfee5e159c1e236ed6ca9f3e65a1b79621",
+    "scripts/test-baidu-push.mjs": "bc7cdadad15d413eb8f56b564aab5ff19db2ad9861d7b70ad06a7350e863747d",
+    "scripts/test-check-seo.py": "9f6e414b3420222672f2a859d99c79531478a8a95d6255188508e8f366137edb",
+    "scripts/test-seo-audit.mjs": "ca06c77a6ff0055a0df8eaedb86747080b0507127b2044ef443348b10de3d748",
+    "scripts/test-seo-workbench.mjs": "9d5a78380eeadeb6e4783dd06dabc8eb3f3a5dab197a69bfcedfeb7978cc073e",
+    "scripts/test-ssr.mjs": "d0b44f1dd2fdf9c80385b768bba12892fa4e7053bb586ca832d21d7e58912fc6"
+  }
+}

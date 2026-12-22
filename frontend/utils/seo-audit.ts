@@ -1,7 +1,7 @@
 import type { useApi } from '../composables/useApi';
-import { extractSummary } from './richtext';
-import { formatSeoDescription, formatSeoTitle, type SeoDisplayConfig } from './seo-display';
+import { categoryMetadata, formatSeoDescription, formatSeoTitle, homeMetadata, pageMetadata, projectMetadata, type SeoDisplayConfig } from './seo-display';
 import type { SeoDraft } from './seo-input';
+import { ABOUT_PATH, LEGACY_ABOUT_PATH } from './seo-indexing';
 
 export interface AuditRow {
   key: string;
@@ -24,7 +24,7 @@ export interface AuditRow {
 type Api = ReturnType<typeof useApi>;
 type Kind = AuditRow['kind'];
 type Resource = Exclude<Kind, 'home' | 'news'>;
-type Site = SeoDisplayConfig & { seo_title?: string; canonical_base?: string };
+type Site = SeoDisplayConfig & { canonical_base?: string };
 type PublicCounts = Map<number, { slug: string; project_count: number }> | null;
 
 const pageSize = 20;
@@ -156,50 +156,26 @@ function draftOf(resource: 'page' | 'category', source: Source): SeoDraft {
   };
 }
 
-// 对齐 projects/[slug].vue 的项目字段拼接，最终标题和描述仍走官网共用格式化函数。
-function projectMetadata(source: Source) {
-  const subject = source.name || source.slug;
-  const { investment_amount: amount, processing_period: period, target_crowd: crowd, tagline, overview_text: body } = source;
-  const parts = [subject.trim()];
-  if (amount) parts.push(amount.trim());
-  if (period) parts.push(period.trim());
-  if (parts.join('｜').length < 20 && tagline) parts.push(tagline.trim());
-
-  const segments: string[] = [];
-  const trimEnd = (text: string) => text.trim().replace(/[。．.，,、；;：:！!？?\s]+$/, '');
-  if (tagline) segments.push(trimEnd(tagline));
-  const summary = extractSummary(body || '', 120);
-  if (summary && summary !== tagline) segments.push(trimEnd(summary));
-  const facts: string[] = [];
-  if (amount) facts.push('投资金额 ' + amount);
-  if (period) facts.push('办理周期 ' + period);
-  if (crowd) facts.push('适合人群 ' + crowd);
-  if (facts.length) segments.push(facts.join('，'));
-  return {
-    subject, title: parts.join('｜'), description: segments.join('。') + '。',
-    titleSource: '项目字段组合', descriptionSource: '项目字段组合',
-  };
-}
-
+/** 只生成展示文案，编辑和复验仍使用原始字段。 */
 function metadata(resource: Resource, source: Source) {
-  if (resource === 'project') return projectMetadata(source);
-  const draft = draftOf(resource, source);
-  const category = resource === 'category';
-  return {
-    subject: draft.subject,
-    title: draft.title || draft.subject,
-    description: draft.description.trim() || (category ? draft.content.trim() : extractSummary(draft.content, 160)),
-    titleSource: draft.title ? 'SEO 标题' : category ? '类目名称' : '页面标题',
-    descriptionSource: draft.description.trim() ? 'SEO 描述' : category ? '类目简介' : '正文摘要',
-  };
+  if (resource === 'project') return projectMetadata(source, source.slug);
+  return resource === 'category' ? categoryMetadata(source) : pageMetadata(source);
 }
 
 function renderRow(site: Site, row: Omit<AuditRow, 'key' | 'issues' | 'similar'>): AuditRow {
   const key = row.kind + ':' + row.id;
-  if (row.path === '/pages/about') {
+  if (row.path === LEGACY_ABOUT_PATH) {
+    const redirect = '重定向至 ' + ABOUT_PATH;
     return {
-      ...row, key, title: '', description: '', titleSource: '重定向至 /about', descriptionSource: '重定向至 /about',
-      indexable: false, issues: ['不收录'], similar: [],
+      ...row,
+      key,
+      title: '',
+      description: '',
+      titleSource: redirect,
+      descriptionSource: redirect,
+      indexable: false,
+      issues: ['不收录'],
+      similar: [],
     };
   }
   const issues: string[] = [];
@@ -308,8 +284,7 @@ export async function scanSeoAudit(
   if (home) {
     rows.push(renderRow(site, {
       kind: 'home', id: 0, path: '/', subject: site.site_name.trim() || '首页', page: 1,
-      title: site.seo_title?.trim() || '', description: site.seo_description?.trim() || '',
-      titleSource: '首页 SEO 标题', descriptionSource: '首页 SEO 描述',
+      ...homeMetadata(site),
       indexable: true, revision: auditRevision('home', site),
     }));
     progress(rows.length);
@@ -349,7 +324,7 @@ export async function scanSeoAudit(
 // 仅在预览或逐条生成时重取原始编辑字段，不用官网回退后的文字填充 SEO 原稿。
 export async function loadAuditSource(api: Api, row: AuditRow, signal: AbortSignal): Promise<SeoDraft> {
   signal.throwIfAborted();
-  if (!row.indexable || row.kind === 'project' || row.kind === 'home' || row.path === '/pages/about') {
+  if (!row.indexable || row.kind === 'project' || row.kind === 'home' || row.path === LEGACY_ABOUT_PATH) {
     throw new Error('此内容不适用批量建议。');
   }
   const resource = row.kind === 'category' ? 'category' : 'page';

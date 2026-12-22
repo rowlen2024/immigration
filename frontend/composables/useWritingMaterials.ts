@@ -4,6 +4,7 @@ import type { PaginatedSelectRequest, PaginatedSelectResult } from '~/types/pagi
 import { prepareSeoInput, redact, sensitive, unmaskedContact } from '~/utils/seo-input';
 import { captureWritingDocument, emptyWritingDocument } from '~/utils/seo-writing-document';
 import { writingParts } from '~/utils/seo-writing-handoff';
+import { LEGACY_ABOUT_SLUG } from '~/utils/seo-indexing';
 
 interface ProjectPreview {
   context_revision: string;
@@ -30,7 +31,7 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   const api = useApi();
   const { hasPermission } = usePermissions();
   const authorized = computed(() => hasPermission('ai:seo') && hasPermission(props.category ? 'projects:write' : 'pages:write')
-    && (!props.pageId || hasPermission('pages:read')) && (props.category || props.slug?.trim().replace(/^\/+|\/+$/g, '') !== 'about'));
+    && (!props.pageId || hasPermission('pages:read')) && (props.category || props.slug?.trim().replace(/^\/+|\/+$/g, '') !== LEGACY_ABOUT_SLUG));
   const canWrite = computed(() => !props.category && authorized.value && hasPermission('ai:body'));
   const canReadProjects = computed(() => authorized.value && hasPermission('projects:read'));
   const mode = ref<WritingInput['mode']>(!canWrite.value ? 'seo' : props.pageId ? 'optimize' : 'create');

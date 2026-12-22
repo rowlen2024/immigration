@@ -65,12 +65,14 @@
 import type { WritingBlock, WritingTask } from '~/composables/useWritingTask';
 import type { SeoFields } from '~/utils/seo-input';
 import SeoPolicyEvidence from './SeoPolicyEvidence.vue';
-import { formatSeoTitle, formatSeoDescription, type SeoDisplayConfig } from '~/utils/seo-display';
+import { formatSeoTitle, formatSeoDescription, pageMetadata, type SeoDisplayConfig } from '~/utils/seo-display';
 
 const props = defineProps<{
   task: WritingTask;
   blocks: WritingBlock[];
   subject: string;
+  /** 原稿快照的富文本，只用于在本地展示原文摘要。 */
+  content: string;
   fields: SeoFields;
   seoOnly: boolean;
 }>();
@@ -82,7 +84,13 @@ const tabs = computed(() => ['候选稿', ...(props.blocks.length ? ['原文', '
 const tab = ref('候选稿');
 const original = computed(() => tab.value === '原文');
 const suggestion = computed(() => props.task.seo?.suggestion);
-const pair = computed(() => original.value || !suggestion.value ? props.fields : suggestion.value);
+// 仅全文优化有原文对照。原 SEO 留空时，按官网规则展示原文标题和摘要。
+const pair = computed(() => !original.value && suggestion.value ? suggestion.value : pageMetadata({
+  title: props.subject,
+  content: props.content,
+  meta_title: props.fields.title,
+  meta_description: props.fields.description,
+}));
 const quotes = computed(() => new Map(props.task.blocks?.map(item => [item.id, item.text])));
 const quote = (ref: string) => ref === 'H1' ? props.task.article_title : quotes.value.get(ref.replace(/\.(?:S\d+|H)$/, ''));
 const changes = computed(() => [

@@ -475,7 +475,7 @@ func TestProject_Delete_RemovesFeaturedProjectID(t *testing.T) {
 		"project_showcase": json.RawMessage(`{"featured_project_ids":[3,2,1]}`),
 	}}
 	svc := NewProjectService(projectRepo, nil)
-	svc.homeConfigSvc = &HomeConfigService{repo: homeConfigRepo}
+	svc.homeConfigSvc = newHomeConfigForTest(homeConfigRepo)
 
 	if err := svc.Delete(2); err != nil {
 		t.Fatalf("Delete returned error: %v", err)

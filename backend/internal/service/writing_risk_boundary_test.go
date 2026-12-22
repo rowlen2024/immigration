@@ -3,6 +3,8 @@ package service
 import (
 	"testing"
 	"time"
+
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 // 相同的整理建议，分别搭配实务问题、需要政策回答的题目和未获核实的陈述。
@@ -21,24 +23,24 @@ func TestWritingReviewToSEO(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := exampleReviewWork()
 			w.in.Subject, w.title, w.candidate[0][0].Text = tc.title, tc.title, tc.body
-			f, err := newWritingFlow("create", 1, 4)
+			f, err := writing.NewFlow("create", 1, 4)
 			if err != nil {
 				t.Fatal(err)
 			}
 			for _, stage := range []string{"plan", "create", "review"} {
-				step, err := f.begin(f.revision, false, time.Time{})
-				if err != nil || step.stage != stage || f.charge(step) != nil {
+				step, err := f.Begin(f.Revision, false, time.Time{})
+				if err != nil || step.Stage != stage || f.Charge(step) != nil {
 					t.Fatalf("无法开始 %s", stage)
 				}
-				outcome := writingOK
+				outcome := writing.OK
 				if stage == "review" {
 					outcome = assessAsContext(t, &w, stage)
 				}
-				if err := f.finish(step, outcome); err != nil {
+				if err := f.Finish(step, outcome); err != nil {
 					t.Fatal(err)
 				}
 			}
-			if f.approved != tc.approved || (f.stage == "seo") != tc.approved {
+			if f.Approved != tc.approved || (f.Stage == "seo") != tc.approved {
 				t.Fatalf("审核结果不符合预期 %+v %+v", f, w.checks)
 			}
 		})

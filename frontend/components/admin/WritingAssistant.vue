@@ -103,7 +103,8 @@
       <p v-if="task?.reason" class="note warning">{{ task.reason }}</p>
       <p v-if="pendingReview" class="note warning">待核稿仅在本次编辑中保留。请根据核验明细补齐依据后重新生成。原稿未变更。</p>
       <WritingPreview v-if="!running && task && (task.blocks?.length || task.seo || task.issues?.length || task.checks?.length)"
-        :task="task" :blocks="attempt.blocks" :subject="attempt.subject" :fields="attempt.fields" :seo-only="mode === 'seo'" />
+        :task="task" :blocks="attempt.blocks" :subject="attempt.subject" :content="attempt.content"
+        :fields="attempt.fields" :seo-only="mode === 'seo'" />
       <p v-if="task?.state === 'failed' && task.body_approved" class="note warning">正文已通过，SEO 生成失败。可只重试 SEO，或采用正文后自行核对原 SEO。</p>
       <p v-if="expired && (!applied || category)" class="note warning">任务已过期，请重新生成。</p>
       <p v-if="applied && !category && !invalidated" class="muted">采用凭证最长有效 15 分钟。长时间校对后，保存时会重新核验，不调用模型。</p>

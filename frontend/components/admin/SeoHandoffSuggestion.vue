@@ -1,6 +1,7 @@
 <template>
   <section class="handoff" aria-label="SEO 工作台建议">
     <strong>SEO 工作台建议</strong>
+    <p>仅填入 SEO 标题和描述，按手工编辑保存。此建议未经全文审核，请核对后再保存。</p>
     <dl>
       <dt>建议标题</dt><dd>{{ offer.suggestion.title }}</dd>
       <dt>建议描述</dt><dd>{{ offer.suggestion.description }}</dd>

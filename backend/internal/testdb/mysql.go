@@ -50,7 +50,7 @@ func testConfig(key string) (*mysql.Config, error) {
 }
 
 // Open 在第一条写入前再次核实服务器实际选择的库，测试结束时关闭连接。
-func Open(t *testing.T, key string) *gorm.DB {
+func Open(t testing.TB, key string) *gorm.DB {
 	t.Helper()
 	cfg, err := testConfig(key)
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 // 自选验收只消费本机最新采集文件。无网络请求，不以补造第二次检查通过连续核验。
@@ -79,7 +80,7 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 			t.Fatalf("来源 %d 未正确登记", s.ID)
 		}
 		byURL[s.URL] = s.ID
-		if s.IntervalHours != defaultPolicyHours || !s.NextCheckAt.After(time.Now()) || s.AttemptedAt != nil && s.NextCheckAt.Before(s.AttemptedAt.Add(24*time.Hour)) {
+		if s.IntervalHours != source.DefaultHours || !s.NextCheckAt.After(time.Now()) || s.AttemptedAt != nil && s.NextCheckAt.Before(s.AttemptedAt.Add(24*time.Hour)) {
 			t.Fatalf("来源 %d 的首次自动检查时间无效", s.ID)
 		}
 		schedule = append(schedule, s.NextCheckAt)

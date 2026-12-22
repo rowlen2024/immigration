@@ -3,15 +3,15 @@ package service
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
 
-	"github.com/google/uuid"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/maintenance"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 type officialAssessor func(context.Context, policySettings, *policy.Rule, []officialMaterial, string) (officialDecision, error)
@@ -55,56 +55,6 @@ func loadPolicyTask(r *repository.PolicyRepo, id, version uint64, now time.Time)
 	return policyTask{head, p, lib, lib.check(p)}, nil
 }
 
-// 保留执行租约到独立核对完成。宕机后到时可再次领取；同份材料连续失败三次后
-// 等待新的输入或管理操作。预算与服务暂停不消耗内容验证重试次数。
-func runAfter(now time.Time, d time.Duration) *time.Time { t := now.Add(d); return &t }
-
-func (cfg policySettings) startOfficialRun(run *model.PolicyRun, digest string, now time.Time) bool {
-	if run.AttemptDigest != digest {
-		*run = model.PolicyRun{AttemptDigest: digest}
-	}
-	if run.Attempts >= 3 {
-		if run.Status != "attention" {
-			run.Status, run.Reason = "attention", "相同材料多次无法核实，等待来源更新或人工处理"
-		}
-		run.NextAttemptAt = runAfter(now, 7*24*time.Hour)
-		return false
-	}
-	if cfg.ModelDailyLimit == 0 {
-		retryOfficial(run, aiDisabled, now)
-		return false
-	}
-	token := uuid.New()
-	run.LeaseToken = fmt.Sprintf("%x", token[:])
-	run.Status, run.Reason = "waiting", "系统正在提取并独立核对官方原文"
-	run.NextAttemptAt = runAfter(now, 15*time.Minute)
-	return true
-}
-
-func retryOfficial(run *model.PolicyRun, err error, now time.Time) {
-	run.LeaseToken = ""
-	run.Status, run.Reason = "retrying", "尚未从原文确认适用范围、条件或证据，系统将重试"
-	switch {
-	case errors.Is(err, aiDisabled):
-		run.Reason = "自动模型未启用或配置不可用，将自动重新检查"
-		run.NextAttemptAt = runAfter(now, 6*time.Hour)
-	case errors.Is(err, aiRateLimited):
-		run.Reason = "模型调用额度暂不可用，将错峰重试"
-		run.NextAttemptAt = runAfter(now, time.Hour)
-	default:
-		run.Attempts++
-		run.NextAttemptAt = runAfter(now, time.Duration(run.Attempts)*24*time.Hour)
-		if run.Attempts >= 3 || errors.Is(err, aiConflict) {
-			run.Attempts = 3
-			run.Status, run.Reason = "attention", "多次无法核实官方依据，请检查原文、时点与适用范围"
-			if errors.Is(err, aiConflict) {
-				run.Reason = "与现有资料冲突，无法确定替代关系"
-			}
-			run.NextAttemptAt = runAfter(now, 7*24*time.Hour)
-		}
-	}
-}
-
 func (t policyTask) unchangedSince(old policyTask) bool {
 	if t.p.DraftRevision != old.p.DraftRevision || t.p.CurrentVersion != old.p.CurrentVersion || !t.check.complete || t.check.fingerprint != old.check.fingerprint || len(t.lib.byID) != len(old.lib.byID) {
 		return false
@@ -137,7 +87,7 @@ func evidenceDates(rule *policy.Rule, checked time.Time, lib policyLibrary) {
 	// 复核日为排他的自然日。月检来源保留预定采集当天，避免午夜先到期再等待错峰。
 	for _, src := range rule.Sources {
 		row := lib.byURL[policyResourceURL(src.URL)]
-		if row != nil && row.CheckedAt != nil && row.CheckedAt.Equal(checked) && policyDay(checked.Add(policyInterval(row.IntervalHours))) == rule.ReviewDueAt {
+		if row != nil && row.CheckedAt != nil && row.CheckedAt.Equal(checked) && policyDay(checked.Add(source.Interval(row.IntervalHours))) == rule.ReviewDueAt {
 			rule.ReviewDueAt = policyWindow(checked, 31)
 			break
 		}
@@ -151,7 +101,10 @@ func maintenanceSuccess(m model.PolicyMaintenance, d policy.Rule, fingerprint st
 	m.CheckedOn, m.ReviewDueAt, m.Fingerprint = d.CheckedAt, d.ReviewDueAt, fingerprint
 	m.ActorID, m.VerifiedAt, m.Blocked = uid, &now, false
 	// 来源检查会即时唤醒引用方；额外的本地复查用于恢复错过的事件，不进行网络访问。
-	m.PolicyRun = model.PolicyRun{Status: "normal", NextAttemptAt: runAfter(now, 24*time.Hour)}
+	m.PolicyRun = model.PolicyRun{
+		Status:        "normal",
+		NextAttemptAt: maintenance.NextAttempt(now, 24*time.Hour),
+	}
 	return m
 }
 
@@ -172,7 +125,10 @@ func (t policyTask) refresh(r *repository.PolicyRepo, uid uint64, now time.Time)
 	}
 	m := t.p.Maintenance
 	if uid == 0 && !m.Blocked && m.Fingerprint == t.check.fingerprint && m.CheckedOn == d.CheckedAt && m.ReviewDueAt == d.ReviewDueAt {
-		m.PolicyRun = model.PolicyRun{Status: "normal", NextAttemptAt: runAfter(now, 24*time.Hour)}
+		m.PolicyRun = model.PolicyRun{
+			Status:        "normal",
+			NextAttemptAt: maintenance.NextAttempt(now, 24*time.Hour),
+		}
 		return r.SaveMaintenance(&m)
 	}
 	if err := confirmOfficialSources(r, t.lib, d.Sources, now); err != nil {
@@ -244,18 +200,18 @@ func (s *PolicyService) maintainOne(ctx context.Context, now time.Time, assess o
 		}
 		if !c.complete {
 			if m.Status == "transition" && p.Version != p.CurrentVersion && !m.Blocked {
-				m.NextAttemptAt = runAfter(now, 6*time.Hour)
+				m.NextAttemptAt = maintenance.NextAttempt(now, 6*time.Hour)
 				return tx.SaveMaintenance(&m)
 			}
 			m.Status, m.Reason = c.item.Status, c.item.Reason
-			m.NextAttemptAt, m.LeaseToken = runAfter(now, 6*time.Hour), ""
+			m.NextAttemptAt, m.LeaseToken = maintenance.NextAttempt(now, 6*time.Hour), ""
 			m.Blocked = m.Blocked || c.changed && len(c.material) == len(p.Snapshot.Sources)
 			return task.saveState(tx, m, now)
 		}
 		// 后继尚未生效时，已独立确认的同一份变更无需为旧版再次付费。
 		// 旧版短引仍在时按正常流程复核；若原文已整份替换，不凭空延长旧证据。
 		if p.Version != p.CurrentVersion && m.Fingerprint == c.fingerprint && m.Status == "transition" && !m.Blocked && c.needsAssessment {
-			m.NextAttemptAt = runAfter(now, 24*time.Hour)
+			m.NextAttemptAt = maintenance.NextAttempt(now, 24*time.Hour)
 			return tx.SaveMaintenance(&m)
 		}
 		if !c.needsAssessment {
@@ -264,11 +220,11 @@ func (s *PolicyService) maintainOne(ctx context.Context, now time.Time, assess o
 				return err
 			}
 			m.Status, m.Reason = "attention", "原有政策记录与当前证据不一致"
-			m.NextAttemptAt = runAfter(now, 24*time.Hour)
+			m.NextAttemptAt = maintenance.NextAttempt(now, 24*time.Hour)
 			return task.saveState(tx, m, now)
 		}
 		m.Blocked = m.Blocked || c.changed || c.missingQuote
-		if task.lib.cfg.startOfficialRun(&m.PolicyRun, c.fingerprint, now) {
+		if maintenance.Claim(&m.PolicyRun, c.fingerprint, task.lib.cfg.ModelDailyLimit, now) {
 			lease = m.LeaseToken
 		}
 		return task.saveState(tx, m, now)
@@ -310,7 +266,10 @@ func (s *PolicyService) maintainOne(ctx context.Context, now time.Time, assess o
 						// 已验证的替代只从新起日接管；旧版保留原来的核验日期与生效区间。
 						m.Blocked = false
 						m.Fingerprint = current.check.fingerprint
-						m.PolicyRun = model.PolicyRun{Status: "transition", NextAttemptAt: runAfter(end, 24*time.Hour)}
+						m.PolicyRun = model.PolicyRun{
+							Status:        "transition",
+							NextAttemptAt: maintenance.NextAttempt(end, 24*time.Hour),
+						}
 						return inner.SaveMaintenance(&m)
 					})
 				}
@@ -324,7 +283,7 @@ func (s *PolicyService) maintainOne(ctx context.Context, now time.Time, assess o
 				return assessErr
 			}
 		}
-		retryOfficial(&m.PolicyRun, assessErr, end)
+		maintenance.Retry(&m.PolicyRun, assessErr, end)
 		return current.saveState(tx, m, end)
 	})
 }

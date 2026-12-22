@@ -12,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
 )
 
 const (
@@ -172,8 +173,8 @@ func TestOfficialObservationAndParameters(t *testing.T) {
 }
 
 func TestOfficialMinuteLimit(t *testing.T) {
-	s := &AIService{}
-	release, err := s.limits.acquire(aiLimitKey{user: 0}, 1, 1)
+	s := NewAIService(dryRunServiceRepos(t).AI)
+	release, err := s.limits.Acquire(0, 1, 1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,7 +299,7 @@ func TestOfficialGatewayMySQL(t *testing.T) {
 	assess(aiDisabled)
 	g.err = aigateway.ErrBusy
 	assess(aiRateLimited)
-	s.limits = aiLimits{}
+	s.limits = ai.Limits{}
 	assess(aiRateLimited)
 	if len(g.requests) != 4 {
 		t.Fatal("超过站点日预算")

@@ -15,18 +15,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
 )
-
-func validateAIRules(r seo.Rules) error {
-	text := strings.Join([]string{r.Steps, r.Requirements, r.PositiveExample, r.NegativeExample}, "\n")
-	if strings.TrimSpace(r.Steps) == "" || strings.TrimSpace(r.Requirements) == "" || utf8.RuneCountInString(text) > 4003 {
-		return &AIError{400, "请填写判断步骤和写作要求，四项合计不超过 4000 字符"}
-	}
-	if seo.Sensitive(text) || strings.ContainsAny(text, "<>\x00") {
-		return aiBlocked
-	}
-	return nil
-}
 
 func skillInfo(row model.AISkill) dto.AISkillInfo {
 	name, scope := writingTemplates[row.SkillKey].name, writingSkillScopes[row.SkillKey]
@@ -173,7 +163,7 @@ func (s *AIService) ChangeDraft(ctx context.Context, uid uint64, key string, in 
 			if in.Rules == nil {
 				return aiBadRequest
 			}
-			if err := validateAIRules(*in.Rules); err != nil {
+			if err := ai.ValidateRules(*in.Rules); err != nil {
 				return err
 			}
 			row.Draft, row.DraftBy = in.Rules, uid
@@ -202,14 +192,20 @@ func (st *skillState) releaseTests(ids []string) (map[string]model.AITest, error
 		return nil, aiDisabled
 	}
 	if st.row.Draft == nil || *st.row.Draft == st.active.Rules {
-		return nil, &AIError{422, "请先保存与生效版不同的草稿"}
+		return nil, &AIError{
+			Code:    422,
+			Message: "请先保存与生效版不同的草稿",
+		}
 	}
 	if st.row.BaseVersion != st.row.ActiveVersion {
 		return nil, aiConflict
 	}
 	tests := st.validTests()
 	required := aiSamples(st.row.SkillKey)
-	missing := &AIError{422, "请先通过所有受影响场景的内置样例"}
+	missing := &AIError{
+		Code:    422,
+		Message: "请先通过所有受影响场景的内置样例",
+	}
 	if len(required) == 0 || len(ids) != len(required) {
 		return nil, missing
 	}
@@ -238,7 +234,10 @@ func (s *AIService) Rollback(ctx context.Context, uid uint64, key string, in dto
 func (s *AIService) releaseSkill(ctx context.Context, uid uint64, key string, in dto.AISkillPublish, previous uint64) (dto.AISkillDetail, error) {
 	note := strings.TrimSpace(in.Note)
 	if !in.Reviewed || note == "" || utf8.RuneCountInString(note) > 200 {
-		return dto.AISkillDetail{}, &AIError{422, "请确认影响范围并填写 1–200 字说明"}
+		return dto.AISkillDetail{}, &AIError{
+			Code:    422,
+			Message: "请确认影响范围并填写 1–200 字说明",
+		}
 	}
 	if seo.Sensitive(note) {
 		return dto.AISkillDetail{}, aiBlocked
@@ -273,7 +272,7 @@ func (s *AIService) releaseSkill(ctx context.Context, uid uint64, key string, in
 			next.Rules, next.EditedBy, next.Tests = *row.Draft, row.DraftBy, tests
 			row.Draft, row.DraftBy, row.BaseVersion = nil, 0, next.Version
 		}
-		if err := validateAIRules(next.Rules); err != nil {
+		if err := ai.ValidateRules(next.Rules); err != nil {
 			return err
 		}
 		if err := r.CreateVersion(&next); err != nil {

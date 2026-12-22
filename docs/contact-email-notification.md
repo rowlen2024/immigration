@@ -21,7 +21,7 @@
 
 - 后台 `GET /api/v1/admin/site-config` 仅向具备 `notification:read` 的账号返回 `notification_email`。修改需 `notification:write`，按[网站配置读写规则](api-contracts.md#保存项目和网站配置)向同一路径 PUT 当前 `revision` 和新地址即可。未提交的字段保持原值，清空时明确提交空字符串。
 - 公开接口 `GET /api/v1/site-config` 返回对外联系方式，省略 `notification_email`。验收时单独检查公开联系邮箱和后台通知收件地址。SMTP 账号和密码不属于网站设置。
-- [配置服务](../backend/internal/service/site_config.go)从 `site_settings` 读取当前收件地址。首次保存前或旧配置缺少该字段时，收件地址为空。记录丢失、查询失败或配置损坏时返回错误，通知器停止本次发送，已保存的咨询不受影响。
+- [配置服务](../backend/internal/service/site/config.go)从 `site_settings` 读取当前收件地址。首次保存前或旧配置缺少该字段时，收件地址为空。记录丢失、查询失败或配置损坏时返回错误，通知器停止本次发送，已保存的咨询不受影响。
 
 ## 提交和发送流程
 

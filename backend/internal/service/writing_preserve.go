@@ -8,6 +8,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/writing"
 )
 
 var (
@@ -122,14 +123,14 @@ func (w *writingWork) writingCorrections(part int) map[string][]policy.Check {
 
 // parseDraft 已检查块数、顺序、ID、类型和只读内容。修订也从最初上传的
 // 原稿比较，不能把第一轮已经抽空的文字当作基准。回填不代表政策审核通过。
-func (w *writingWork) preserveOriginal(step writingStep, draft *writingDraft) []string {
-	if w.in.Mode != "optimize" || step.stage != "optimize" && step.stage != "revise" ||
-		step.part < 1 || step.part > len(w.original) || len(w.original[step.part-1]) != len(draft.Blocks) {
+func (w *writingWork) preserveOriginal(step writing.Step, draft *writingDraft) []string {
+	if w.in.Mode != "optimize" || step.Stage != "optimize" && step.Stage != "revise" ||
+		step.Part < 1 || step.Part > len(w.original) || len(w.original[step.Part-1]) != len(draft.Blocks) {
 		return nil
 	}
-	original := w.original[step.part-1]
+	original := w.original[step.Part-1]
 	var restored, editorial []string
-	if step.part == 1 && writingEditorial.MatchString(coverageText(draft.ArticleTitle)) {
+	if step.Part == 1 && writingEditorial.MatchString(coverageText(draft.ArticleTitle)) {
 		editorial = append(editorial, "标题")
 		if subject := writingRestorable(w.in.Subject); subject != "" {
 			draft.ArticleTitle = subject
@@ -166,10 +167,10 @@ func (w *writingWork) preserveOriginal(step writingStep, draft *writingDraft) []
 	}
 	candidate := *w
 	candidate.title = draft.ArticleTitle
-	candidate.candidate = make([][]dto.WritingBlock, step.part)
+	candidate.candidate = make([][]dto.WritingBlock, step.Part)
 	copy(candidate.candidate, w.candidate)
-	candidate.candidate[step.part-1] = draft.Blocks
-	corrections := candidate.writingCorrections(step.part)
+	candidate.candidate[step.Part-1] = draft.Blocks
+	corrections := candidate.writingCorrections(step.Part)
 	// 一次回填可能覆盖从别处移来的回答。每回填一块便退出比较集合，至多处理一批的块数。
 	for changed := true; changed; {
 		changed = false

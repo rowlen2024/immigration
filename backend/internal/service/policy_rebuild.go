@@ -12,6 +12,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	policysource "mygo-immigration/backend/internal/service/policy/source"
 )
 
 // 只从通过完整性校验的本地清单构造。确认摘要还绑定可接纳的快照，
@@ -101,7 +102,15 @@ func (p *PolicyRebuild) Apply(ctx context.Context, repo *repository.PolicyRepo, 
 			if enabled != p.preview.trustedURL(raw) {
 				return errors.New("清单授权范围与后台监测配置不一致，请同步命令环境后重新预览")
 			}
-			source := model.PolicySource{Title: p.citations[raw][0].Title, URL: raw, IntervalHours: defaultPolicyHours, Enabled: enabled, OwnerID: reviewer, Revision: 1, Status: "unchecked"}
+			source := model.PolicySource{
+				Title:         p.citations[raw][0].Title,
+				URL:           raw,
+				IntervalHours: policysource.DefaultHours,
+				Enabled:       enabled,
+				OwnerID:       reviewer,
+				Revision:      1,
+				Status:        "unchecked",
+			}
 			var check model.PolicySourceCheck
 			if snap, ok := p.baselines[raw]; ok {
 				if snap.FetchedAt.After(now) || now.Sub(snap.FetchedAt) > 24*time.Hour {
@@ -113,7 +122,7 @@ func (p *PolicyRebuild) Apply(ctx context.Context, repo *repository.PolicyRepo, 
 					source.ConfirmedAt, source.ConfirmedDigest, source.ConfirmedMaterial = &now, source.Digest, source.Material
 				}
 			}
-			source.NextCheckAt = firstPolicyCheck(source, now)
+			source.NextCheckAt = policysource.FirstCheck(source, now)
 			if err := r.AddSource(&source); err != nil {
 				return err
 			}

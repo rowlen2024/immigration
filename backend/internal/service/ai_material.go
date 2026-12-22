@@ -30,7 +30,10 @@ func (s *AIService) CategoryPreview(ctx context.Context, uid, id uint64) (Catego
 		return out, err
 	}
 	if !found {
-		return out, &AIError{404, "项目类目不存在"}
+		return out, &AIError{
+			Code:    404,
+			Message: "项目类目不存在",
+		}
 	}
 	var ids []uint64
 	size := 0

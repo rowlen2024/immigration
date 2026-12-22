@@ -243,7 +243,10 @@ func (s *PolicyService) remember(t policyReceipt, now time.Time) (string, error)
 	return key, nil
 }
 
-var policyChanged = &AIError{409, "政策依据、材料或权限已变化，请重新匹配核对"}
+var policyChanged = &AIError{
+	Code:    409,
+	Message: "政策依据、材料或权限已变化，请重新匹配核对",
+}
 
 func (s *PolicyService) verifyReceipt(ctx context.Context, uid uint64, in policy.MatchRequest) (policy.MatchResult, error) {
 	var empty policy.MatchResult

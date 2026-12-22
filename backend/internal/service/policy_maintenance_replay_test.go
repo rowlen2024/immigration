@@ -14,11 +14,12 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
 // 同一份文件的所有引文合并进一份合成文本，PDF 按物理页定位。
 // 同页优先放较长原句，短引已被包含时复用同一位置。
-func syntheticPolicyDocument(t *testing.T, refs []policy.Source) string {
+func syntheticPolicyDocument(t testing.TB, refs []policy.Source) string {
 	t.Helper()
 	pages := map[int][]string{}
 	last := 1
@@ -102,8 +103,16 @@ func TestPolicySyntheticMaintenanceMySQL(t *testing.T) {
 	err = repo.ReplacePolicies(user.ID, func(r *repository.PolicyRepo) error {
 		for _, url := range urls {
 			body := syntheticPolicyDocument(t, refs[url])
-			src := model.PolicySource{Title: refs[url][0].Title, URL: url, Enabled: true, Revision: 1,
-				OwnerID: user.ID, IntervalHours: defaultPolicyHours, AttemptedAt: &now, NextCheckAt: now.Add(policyInterval(defaultPolicyHours))}
+			src := model.PolicySource{
+				Title:         refs[url][0].Title,
+				URL:           url,
+				Enabled:       true,
+				Revision:      1,
+				OwnerID:       user.ID,
+				IntervalHours: source.DefaultHours,
+				AttemptedAt:   &now,
+				NextCheckAt:   now.Add(source.Interval(source.DefaultHours)),
+			}
 			noteSourceCheck(&src, user.ID, baseline, body, nil)
 			src.ConfirmedAt, src.ConfirmedDigest, src.ConfirmedMaterial = &baseline, src.Digest, body
 			if check := noteSourceCheck(&src, 0, now, body, nil); check.Status != "unchanged" || !sourceConfirmed(src) {

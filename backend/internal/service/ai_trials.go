@@ -11,6 +11,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
 )
 
 func aiSamples(key string) []dto.AISample {
@@ -56,9 +57,17 @@ func (s *AIService) WritingTrial(ctx context.Context, uid uint64, key string, in
 		return empty, err
 	}
 	if seo.Empty(input) {
-		return empty, &AIError{422, "请补充试跑材料"}
+		return empty, &AIError{
+			Code:    422,
+			Message: "请补充试跑材料",
+		}
 	}
-	run := aiRun{kind: "trial", user: uid, scene: in.Scene, input: input}
+	run := ai.Run{
+		Kind:  "trial",
+		User:  uid,
+		Scene: in.Scene,
+		Input: input,
+	}
 	id := uuid.NewString()
 	kind := "required"
 	if in.Sample != nil {
@@ -73,23 +82,23 @@ func (s *AIService) WritingTrial(ctx context.Context, uid uint64, key string, in
 		if !st.settings.Enabled {
 			return aiDisabled
 		}
-		run.settings = st.settings
+		run.Settings = st.settings
 		current := st.active
 		if in.Target == "draft" {
 			if st.row.Draft == nil || st.row.BaseVersion != st.row.ActiveVersion {
 				return aiConflict
 			}
 			current.Rules = *st.row.Draft
-			run.draftRevision = st.row.DraftRevision
+			run.DraftRevision = st.row.DraftRevision
 		}
 		var err error
 		common, specific := writingCommonSkill, "writing-"+stage
 		if key == common {
-			run.common = current
-			run.skill, err = r.Version(specific, st.deps[specific])
+			run.Common = current
+			run.Skill, err = r.Version(specific, st.deps[specific])
 		} else {
-			run.skill = current
-			run.common, err = r.Version(common, st.deps[common])
+			run.Skill = current
+			run.Common, err = r.Version(common, st.deps[common])
 		}
 		if err != nil {
 			return err
@@ -109,8 +118,8 @@ func (s *AIService) WritingTrial(ctx context.Context, uid uint64, key string, in
 	var result seo.Result
 	var preview, raw string
 	if stage != "seo" {
-		run.kind = "body"
-		system, user := writingTrialPrompt(run.skill.SkillKey, stage, in.Scene, input, run.common.Rules, run.skill.Rules)
+		run.Kind = "body"
+		system, user := writingTrialPrompt(run.Skill.SkillKey, stage, in.Scene, input, run.Common.Rules, run.Skill.Rules)
 		result = seo.Result{Status: "suggested", Warnings: []string{}, Basis: []seo.Basis{}}
 		result.RequestID, err = s.complete(ctx, run, system, user, func(content string) (string, error) {
 			var parseErr error

@@ -183,7 +183,7 @@ func TestPolicyRebuildMySQL(t *testing.T) {
 	if err != nil || len(refs) != 1 || refs[0].PolicyID != 0 || refs[0].Version != 0 || refs[0].Quote != "" || refs[0].SavedDigest != "" || !refs[0].Stale {
 		t.Fatal(refs, err)
 	}
-	if items := classifyPolicyPages(policyDay(now), []model.Page{saved}, refs, nil); len(items) != 1 || items[0].Status != "review" {
+	if items := classifyPolicyPages(repository.PolicyReviewsQuery{Today: policyDay(now)}, []model.Page{saved}, refs, nil); len(items) != 1 || items[0].Status != "review" {
 		t.Fatal(items)
 	}
 	refs, err = repo.ReviewRefs([]uint64{clear.ID}, 0, 0)

@@ -14,6 +14,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
+	policysource "mygo-immigration/backend/internal/service/policy/source"
 )
 
 func TestPolicySettingsValidation(t *testing.T) {
@@ -146,7 +147,7 @@ func TestPolicySettingsMySQL(t *testing.T) {
 		t.Fatal("显式清空后不得重新使用环境值", got, err)
 	}
 	stored, err := repos.Policies.Source(source.ID)
-	if err != nil || stored.Material != "" || stored.AttemptedAt == nil || stored.NextCheckAt.Sub(*stored.AttemptedAt) > policyCheckGap+time.Second {
+	if err != nil || stored.Material != "" || stored.AttemptedAt == nil || stored.NextCheckAt.Sub(*stored.AttemptedAt) > policysource.CheckGap+time.Second {
 		t.Fatal("撤销授权后写入了原文", err)
 	}
 	list, err := s.Sources(ctx, 1, 20)
@@ -229,7 +230,7 @@ func TestPolicyCheckDuringSettingsChangeMySQL(t *testing.T) {
 	})
 	aiRequireCode(t, err, 409)
 	row, err := r.Source(src.ID)
-	if err != nil || row.Material != src.Material || row.AttemptedAt == nil || row.NextCheckAt.Sub(*row.AttemptedAt) != policyCheckGap {
+	if err != nil || row.Material != src.Material || row.AttemptedAt == nil || row.NextCheckAt.Sub(*row.AttemptedAt) != policysource.CheckGap {
 		t.Fatal("旧响应覆盖了原文或未保留检查间隔", err)
 	}
 }

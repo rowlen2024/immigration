@@ -17,6 +17,25 @@ export interface RecommendableProject {
   target_crowd?: string
 }
 
+/** 文章底部最多展示四个关联项目，人工关联与自动推荐共用名额。 */
+export const ARTICLE_PROJECT_LIMIT = 4
+
+/** 按接口顺序保留首个有效链接，重复项目不占推荐名额。 */
+export function articleProjectLinks(projects: RecommendableProject[]) {
+  const seen = new Set<string>()
+  const links = []
+  for (const project of projects) {
+    if (!project?.name || !project.slug || seen.has(project.slug)) continue
+    seen.add(project.slug)
+    links.push({
+      name: project.name,
+      slug: project.slug,
+    })
+    if (links.length === ARTICLE_PROJECT_LIMIT) break
+  }
+  return links
+}
+
 /** 中文项目名常见的业务词，作为匹配基线。 */
 const DOMAIN_TERMS: Record<string, string[]> = {
   hk: ['香港', '优才', '高才', '专才', '进修', '身份', 'ciEs', 'cies', 'iang', 'talent', 'visa', '永居'],

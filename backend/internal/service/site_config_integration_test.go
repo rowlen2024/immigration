@@ -134,7 +134,7 @@ func TestSiteStorageBoundariesMySQL(t *testing.T) {
 		t.Fatal("媒体引用与当前站点不一致", refs, err)
 	}
 	var recipient string
-	notifier := NewLeadEmailNotifier(svc.HomeConfig, unexpectedNotificationProjects(t), notificationMailerFunc(func(to, _, _ string) error {
+	notifier := NewLeadEmailNotifier(svc.HomeConfig.siteService, unexpectedNotificationProjects(t), notificationMailerFunc(func(to, _, _ string) error {
 		recipient = to
 		return nil
 	}))

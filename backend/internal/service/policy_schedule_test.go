@@ -8,54 +8,18 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/policy/source"
 )
 
-func TestPolicySchedule(t *testing.T) {
-	now := time.Date(2026, 6, 7, 1, 2, 3, 0, time.UTC)
-	var row model.PolicySource
-	row.IntervalHours = defaultPolicyHours
-	for _, baseline := range []bool{false, true} {
-		low, high := policyCheckGap, 24*time.Hour
-		if baseline {
-			row.AttemptedAt = &now
-			low, high = 24*time.Hour, 7*24*time.Hour
-		}
-		slots := map[int]bool{}
-		for i := 0; i < 500; i++ {
-			row.URL = fmt.Sprintf("https://example.org/article/%d", i)
-			at := firstPolicyCheck(row, now)
-			if at.Sub(now) < low || at.Sub(now) > high || at != firstPolicyCheck(row, now) {
-				t.Fatal(baseline, i, at)
-			}
-			slots[int(12*(at.Sub(now)-low)/(high-low))] = true
-		}
-		if len(slots) != 12 {
-			t.Fatal("计划未分散", slots)
-		}
-	}
-	for i, hours := range []int{24, 48, 96, 168, 168} {
-		row.FailureCount = i + 1
-		if got := policyRetry(row); got != time.Duration(hours)*time.Hour {
-			t.Fatalf("第 %d 次失败，等待 %s", i+1, got)
-		}
-	}
-	row.FailureCount = 1
-	for _, reason := range []string{"HTTP 403", "HTTP 404"} {
-		row.LastError = reason
-		if policyRetry(row) != 7*24*time.Hour {
-			t.Fatal("禁止高频重试", reason)
-		}
-	}
-	row.CheckedAt, row.Status = &now, "unchanged"
-	if !sourceRecent(row, now.Add(6*24*time.Hour)) || sourceRecent(row, now.Add(7*24*time.Hour+time.Second)) {
-		t.Fatal("周检可用期错误")
-	}
-	row.IntervalHours = 720
-	if sourceRecent(row, now.Add(8*24*time.Hour)) {
-		t.Fatal("长期低频不能延长核验窗口")
-	}
+// TestPolicySourceInvalidInterval 验证来源保存入口拒绝超出约定范围的周期。
+func TestPolicySourceInvalidInterval(t *testing.T) {
+	svc := NewPolicyService(dryRunServiceRepos(t).Policies)
 	for _, h := range []int{1, 23, 721} {
-		_, err := new(PolicyService).SaveSource(t.Context(), 1, 0, dto.PolicySourceEdit{Title: "测试", URL: testPolicyURL, IntervalHours: h})
+		_, err := svc.SaveSource(t.Context(), 1, 0, dto.PolicySourceEdit{
+			Title:         "测试",
+			URL:           testPolicyURL,
+			IntervalHours: h,
+		})
 		aiRequireCode(t, err, 400)
 	}
 }
@@ -66,18 +30,24 @@ func TestPolicyMonitorSlotsMySQL(t *testing.T) {
 	defer repository.SetDefaultDB(nil)
 	now := time.Now()
 	r := repository.New(tx).Policies
-	if row, err := r.TakeDueSource(now, policyCheckGap); err != nil || row.ID != 0 {
+	if row, err := r.TakeDueSource(now, source.CheckGap); err != nil || row.ID != 0 {
 		t.Fatal(row.ID, err)
 	}
 	var ids []uint64
 	for i := 0; i < 8; i++ {
-		row := model.PolicySource{URL: fmt.Sprintf("https://example.org/a/%d", i), Revision: 1, Enabled: true, IntervalHours: defaultPolicyHours, NextCheckAt: now.Add(-time.Duration(8-i) * time.Hour)}
+		row := model.PolicySource{
+			URL:           fmt.Sprintf("https://example.org/a/%d", i),
+			Revision:      1,
+			Enabled:       true,
+			IntervalHours: source.DefaultHours,
+			NextCheckAt:   now.Add(-time.Duration(8-i) * time.Hour),
+		}
 		if err := r.AddSource(&row); err != nil {
 			t.Fatal(err)
 		}
 		ids = append(ids, row.ID)
 	}
-	first, err := r.TakeDueSource(now, policyCheckGap)
+	first, err := r.TakeDueSource(now, source.CheckGap)
 	if err != nil || first.ID != ids[0] {
 		t.Fatal(first.ID, err)
 	}
@@ -86,7 +56,7 @@ func TestPolicyMonitorSlotsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 8; i++ {
-		other, err := repository.New(tx).Policies.TakeDueSource(now.Add(time.Hour), policyCheckGap)
+		other, err := repository.New(tx).Policies.TakeDueSource(now.Add(time.Hour), source.CheckGap)
 		if err != nil || other.ID != 0 {
 			t.Fatal("重启或积压导致重复领取", other.ID, err)
 		}
@@ -98,7 +68,7 @@ func TestPolicyMonitorSlotsMySQL(t *testing.T) {
 	if err := tx.Exec("UPDATE ai_policy_monitor_schedule SET next_at=CURRENT_TIMESTAMP(3) WHERE id=1").Error; err != nil {
 		t.Fatal(err)
 	}
-	second, err := r.TakeDueSource(now, policyCheckGap)
+	second, err := r.TakeDueSource(now, source.CheckGap)
 	if err != nil || second.ID != ids[1] {
 		t.Fatal(second.ID, err)
 	}

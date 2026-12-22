@@ -28,11 +28,17 @@ func NewPolicyService(repo *repository.PolicyRepo) *PolicyService {
 
 func policyError(err error) error {
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return &AIError{404, "政策或版本不存在"}
+		return &AIError{
+			Code:    404,
+			Message: "政策或版本不存在",
+		}
 	}
 	var dbErr *mysql.MySQLError
 	if errors.As(err, &dbErr) && dbErr.Number == 1062 {
-		return &AIError{409, "政策编号或版本已存在"}
+		return &AIError{
+			Code:    409,
+			Message: "政策编号或版本已存在",
+		}
 	}
 	return err
 }

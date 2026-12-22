@@ -71,13 +71,7 @@ func TestHomeFeaturedTestimonialsMySQL(t *testing.T) {
 	repos := repository.New(tx)
 	// New 会注册包级事务连接，结束后恢复其他单元测试的未初始化状态。
 	t.Cleanup(func() { repository.SetDefaultDB(nil) })
-	svc := &HomeConfigService{
-		repo:            repos.HomeConfig,
-		projectRepo:     repos.Project,
-		caseRepo:        repos.Case,
-		testimonialRepo: repos.Testimonial,
-		versionRepo:     repos.PublicVersion,
-	}
+	svc := newHomeConfigService(repos.HomeConfig, repos.Project, repos.Case, repos.Testimonial, repos.PublicVersion)
 	for _, read := range []func() (*HomeConfigData, error){svc.GetAdmin, svc.Get} {
 		data, err := read()
 		if err != nil {

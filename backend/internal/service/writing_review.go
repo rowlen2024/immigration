@@ -1,12 +1,14 @@
 package service
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
+
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/writing"
+	"mygo-immigration/backend/internal/service/writing/review"
 )
 
 var (
@@ -110,141 +112,6 @@ func (w *writingWork) resolvedClaim(claim string) bool {
 	return false
 }
 
-// issues 是内部模型输出。编辑端始终接收可读字符串，任何未决项均须保留。
-// 对象仅作意见，不能提供核验结论、选择证据或授予通过资格。
-type writingIssues []string
-
-func (out *writingIssues) UnmarshalJSON(b []byte) error {
-	if bytes.Equal(bytes.TrimSpace(b), []byte("null")) {
-		*out = nil
-		return nil
-	}
-	var items []json.RawMessage
-	if json.Unmarshal(b, &items) != nil || len(items) > 24 {
-		return aiBadRequest
-	}
-	notes := make([]string, 0, len(items))
-	for _, item := range items {
-		var note string
-		if json.Unmarshal(item, &note) != nil {
-			var fields map[string]any
-			if json.Unmarshal(item, &fields) != nil || len(fields) == 0 || len(fields) > 12 {
-				return aiBadRequest
-			}
-			var details []string
-			keys := make([]string, 0, len(fields))
-			for k := range fields {
-				keys = append(keys, k)
-			}
-			slices.Sort(keys)
-			for _, k := range keys {
-				if !policyText(k, 40) || strings.TrimSpace(k) == "" {
-					return aiBadRequest
-				}
-				var value string
-				switch v := fields[k].(type) {
-				case string:
-					value = strings.TrimSpace(v)
-				case bool:
-					if v {
-						value = "是"
-					} else {
-						value = "否"
-					}
-				case []any:
-					var refs []string
-					for _, ref := range v {
-						s, ok := ref.(string)
-						if !ok || !policyText(s, 80) {
-							return aiBadRequest
-						}
-						refs = append(refs, s)
-					}
-					value = strings.Join(refs, "、")
-				default:
-					return aiBadRequest
-				}
-				if !policyText(value, 500) {
-					return aiBlocked
-				}
-				if value == "" {
-					continue
-				}
-				if k == "reason" || k == "problem" || k == "issue" {
-					if _, ok := fields[k].(string); !ok {
-						return aiBadRequest
-					}
-					if note == "" {
-						note = value
-						continue
-					}
-				}
-				label := k
-				switch k {
-				case "ref", "refs", "location":
-					label = "位置"
-				case "missing", "missing_evidence", "missing_materials", "required_materials":
-					label = "需补"
-				case "auto_fix", "can_auto_fix", "auto_fixable":
-					label = "可自动修正"
-				case "fix_scope":
-					label = "修订范围"
-				case "type":
-					label = "类别"
-				case "severity":
-					label = "程度"
-				}
-				details = append(details, label+" "+value)
-			}
-			if note == "" {
-				return aiBadRequest
-			}
-			if len(details) > 0 {
-				note += "（" + strings.Join(details, "，") + "）"
-			}
-		}
-		notes = append(notes, note)
-	}
-	if !safeWritingNotes(notes) {
-		return aiBadRequest
-	}
-	*out = notes
-	return nil
-}
-
-// Go 解码到结构体时会覆盖同名字段。审核回复不能用第二个空问题列表
-// 或第二组判定覆盖第一组，嵌套对象也同样检查。
-func uniqueReviewKeys(d *json.Decoder, depth int) bool {
-	if depth > 8 {
-		return false
-	}
-	token, err := d.Token()
-	if err != nil {
-		return false
-	}
-	delim, ok := token.(json.Delim)
-	if !ok {
-		return true
-	}
-	seen := map[string]bool{}
-	for d.More() {
-		if delim == '{' {
-			name, err := d.Token()
-			key, ok := name.(string)
-			key = strings.ToLower(key)
-			if err != nil || !ok || seen[key] {
-				return false
-			}
-			seen[key] = true
-		}
-		if !uniqueReviewKeys(d, depth+1) {
-			return false
-		}
-	}
-	_, err = d.Token()
-	return err == nil
-}
-
 type reviewUnit struct {
 	N    int    `json:"n"`
 	Ref  string `json:"ref"`
@@ -254,12 +121,12 @@ type reviewUnit struct {
 
 // 位置号仅在当前版本、阶段与分批内有效。映射从服务端保存的原句重建，
 // 模型不回显长段正文，也不能用一个“全通过”标记替代逐位置审核。
-func (w *writingWork) reviewUnits(step writingStep) ([]reviewUnit, string) {
+func (w *writingWork) reviewUnits(step writing.Step) ([]reviewUnit, string) {
 	var units []reviewUnit
-	for i, u := range coverageUnits(w.body(step.part)) {
+	for i, u := range coverageUnits(w.body(step.Part)) {
 		units = append(units, reviewUnit{i + 1, u.ref, u.kind, u.text})
 	}
-	sum := factDigest([]any{step.stage, step.part, w.in.Subject, units, w.evidence()})
+	sum := factDigest([]any{step.Stage, step.Part, w.in.Subject, units, w.evidence()})
 	return units, fmt.Sprintf("%x", sum[:8])
 }
 
@@ -274,14 +141,15 @@ type compactReview struct {
 		N      int    `json:"n"`
 		Reason string `json:"reason"`
 	} `json:"unverified"`
-	Issues writingIssues `json:"issues"`
+	Issues review.Issues `json:"issues"`
 	Next   string        `json:"next"`
 }
 
-func (w *writingWork) decodeReview(step writingStep, raw string) (writingReport, string, error) {
+// decodeReview 解码独立审核或复审结果，核对覆盖范围与未决意见。
+func (w *writingWork) decodeReview(step writing.Step, raw string) (writingReport, string, error) {
 	var report writingReport
 	var v compactReview
-	if len(raw) > 128<<10 || !uniqueReviewKeys(json.NewDecoder(strings.NewReader(raw)), 0) {
+	if len(raw) > 128<<10 || !ai.UniqueReviewKeys(raw) {
 		return report, "", aiBadRequest
 	}
 	if writingJSON(raw, &v) != nil {

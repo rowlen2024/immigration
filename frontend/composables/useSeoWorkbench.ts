@@ -3,6 +3,7 @@ import { captureWritingHTML, setWritingHandoff } from '~/utils/seo-writing-hando
 import { loadAuditSource, scanSeoAudit, type AuditRow } from '~/utils/seo-audit';
 import { prepareSeoInput, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
+import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 
 type Phase = 'ready' | 'sending' | 'done' | 'error' | 'stale' | 'ignored' | 'opened';
 interface Entry {
@@ -61,7 +62,7 @@ export function useSeoWorkbench() {
     return allowed.value && can(module + ':read') && can(module + ':write');
   };
   const canGenerate = (row: AuditRow) => canEdit(row) && can('ai:seo') && row.indexable === true
-    && ['page', 'news', 'category'].includes(row.kind) && row.path !== '/pages/about';
+    && ['page', 'news', 'category'].includes(row.kind) && row.path !== LEGACY_ABOUT_PATH;
   const canReview = computed(() => allowed.value && ['ai:seo', 'ai:body', 'pages:read'].every(can));
   const canWrite = (row: AuditRow) => canReview.value && canGenerate(row) && ['news', 'page'].includes(row.kind);
   const queue = computed(() => {

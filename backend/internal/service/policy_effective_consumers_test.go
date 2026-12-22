@@ -52,7 +52,11 @@ func TestPolicyEffectiveEventWindow(t *testing.T) {
 }
 
 func TestPolicyEffectiveProofDigest(t *testing.T) {
-	out := policy.FactMatch{Facts: []policy.Fact{{Checks: []policy.Check{{ID: "K3V2", CheckedAt: "2026-03-01", Conclusion: "合成结论"}}}}}
+	out := policy.FactMatch{Facts: []policy.Fact{{Checks: []policy.Check{{
+		ID:         "K3V2",
+		CheckedAt:  "2026-03-01",
+		Conclusion: "合成结论",
+	}}}}}
 	before := factProofDigest(out)
 	check := &out.Facts[0].Checks[0]
 	if check.CheckedAt != "2026-03-01" {
@@ -116,7 +120,14 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	must(work.revalidate(repo))
 	page := model.Page{Title: work.in.Subject, PageType: "news", Slug: uuid.NewString(), Tags: []string{}, Content: rule.Conclusion}
 	must(tx.Create(&page).Error)
-	ref := model.PagePolicyRef{PageID: page.ID, PolicyID: head.ID, Scope: rule.Scope, Version: 1, Quote: page.Title + "\n" + page.Content, SavedDigest: fmt.Sprintf("%x", writingPageDigest(&page))}
+	ref := model.PagePolicyRef{
+		PageID:      page.ID,
+		PolicyID:    head.ID,
+		Scope:       rule.Scope,
+		Version:     1,
+		Quote:       page.Title + "\n" + page.Content,
+		SavedDigest: fmt.Sprintf("%x", page.ReviewDigest()),
+	}
 	must(tx.Create(&ref).Error)
 	run := model.PolicyMaintenance{PolicyID: head.ID, Version: 1, CheckedOn: today, ReviewDueAt: due}
 	must(tx.Create(&run).Error)

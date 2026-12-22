@@ -10,27 +10,12 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
-	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/ai"
 )
 
 func TestAIQuotasAndTickets(t *testing.T) {
-	s := NewAIService(nil)
-	key := aiLimitKey{user: 1}
-	finish, err := s.limits.acquire(key, 1, 1)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.limits.acquire(key, 1, 2); err != aiRateLimited {
-		t.Fatal("concurrent request allowed")
-	}
-	finish()
-	if _, err := s.limits.acquire(key, 1, 1); err != aiRateLimited {
-		t.Fatal("minute cap missed")
-	}
-	if _, err := s.limits.acquire(aiLimitKey{1, true}, 1, 3); err != nil {
-		t.Fatal("connection test should have independent quota")
-	}
+	s := NewAIService(dryRunServiceRepos(t).AI)
 	digest := candidateHash(model.AISettings{Version: 1}, dto.AIConnection{Token: "dummy"})
 	id, _ := s.issueTicket(1, digest)
 	if s.consumeTicket(2, id, digest) || !s.consumeTicket(1, id, digest) || s.consumeTicket(1, id, digest) {
@@ -43,13 +28,13 @@ func TestAIQuotasAndTickets(t *testing.T) {
 	if s.consumeTicket(1, id, digest) {
 		t.Fatal("expired ticket accepted")
 	}
-	aiRequireCode(t, safeGatewayError(aigateway.ErrAuth), 503)
-	aiRequireCode(t, safeGatewayError(aigateway.ErrTimeout), 504)
-	aiRequireCode(t, safeGatewayError(aigateway.ErrResponse), 502)
+	aiRequireCode(t, ai.GatewayError(aigateway.ErrAuth), 503)
+	aiRequireCode(t, ai.GatewayError(aigateway.ErrTimeout), 504)
+	aiRequireCode(t, ai.GatewayError(aigateway.ErrResponse), 502)
 }
 
 func TestAIConnectionTimeout(t *testing.T) {
-	s := NewAIService(nil)
+	s := NewAIService(dryRunServiceRepos(t).AI)
 	old := model.AISettings{Provider: "sub2api", Protocol: "chat_completions", BaseURL: "http://gateway.example:8080/v1", Model: "test", TokenCipher: []byte("fixture")}
 	c := dto.AIConnection{Version: &old.Version, Provider: old.Provider, Protocol: old.Protocol, BaseURL: old.BaseURL, Model: old.Model, TokenAction: "keep"}
 	for _, seconds := range []int{-1, 0, 1, 10, 12, 30, 31, 105, 119, 120, 121} {
@@ -64,7 +49,7 @@ func TestAIConnectionTimeout(t *testing.T) {
 }
 
 func TestAIConnectionBoundToTarget(t *testing.T) {
-	s := NewAIService(nil)
+	s := NewAIService(dryRunServiceRepos(t).AI)
 	for _, base := range []string{"https://gateway.example/v1", "http://gateway.example/v1", "http://gateway.example:8080/v1"} {
 		old := model.AISettings{Provider: "sub2api", Protocol: "chat_completions", BaseURL: base, Model: "test", TokenCipher: []byte("fixture")}
 		c := dto.AIConnection{Version: &old.Version, Provider: old.Provider, Protocol: old.Protocol, Model: old.Model, TimeoutSeconds: 8}
@@ -88,14 +73,14 @@ func TestAIConnectionBoundToTarget(t *testing.T) {
 }
 
 func TestAISettingsRejectCredentialsInVisibleFields(t *testing.T) {
-	if err := checkVisibleSettings(model.AISettings{Model: "o3-2025-01-31", BaseURL: "https://sub2api-gateway.example/v1"}, "dummy-secret"); err != nil {
+	if err := ai.CheckVisibleSettings(model.AISettings{Model: "o3-2025-01-31", BaseURL: "https://sub2api-gateway.example/v1"}, "dummy-secret"); err != nil {
 		t.Fatal("date in model name should be accepted", err)
 	}
 	for _, m := range []model.AISettings{
 		{Model: "dummy-secret"}, {BaseURL: "https://gateway.example/v1/dummy-secret"},
 		{Model: "sk-exampleonlytoken"}, {BaseURL: "https://gateway.example/sk-exampleonlytoken/v1"},
 	} {
-		aiRequireCode(t, checkVisibleSettings(m, "dummy-secret"), 422)
+		aiRequireCode(t, ai.CheckVisibleSettings(m, "dummy-secret"), 422)
 	}
 }
 
@@ -103,7 +88,7 @@ func TestAIRouteSettings(t *testing.T) {
 	const internal = "http://10.0.0.1:18080/v1"
 	t.Setenv("AI_OPENAI_PROXY_URL", "http://user:fixture-secret@proxy.example:7890")
 	t.Setenv("AI_SUB2API_INTERNAL_BASE_URL", internal+"/")
-	s := New(&repository.Repository{}, config.Load()).AI
+	s := New(dryRunServiceRepos(t), config.Load()).AI
 	old := model.AISettings{Provider: "openai", Protocol: "chat_completions", BaseURL: aigateway.OpenAIBase,
 		Model: "test", TokenCipher: []byte("fixture"), UseProxy: true}
 	view := s.aiSettingsView(old)
@@ -121,7 +106,7 @@ func TestAIRouteSettings(t *testing.T) {
 	direct := false
 	in.UseProxy = &direct
 	next, err := s.candidate(old, in)
-	if err != nil || next.UseProxy || aiTarget(next) != aiTarget(old) || candidateHash(next, in) == candidateHash(kept, in) {
+	if err != nil || next.UseProxy || ai.Target(next) != ai.Target(old) || candidateHash(next, in) == candidateHash(kept, in) {
 		t.Fatalf("proxy must bind test ticket but not invalidate stored key: %v", err)
 	}
 	in.Provider = "sub2api"
@@ -141,10 +126,10 @@ func TestPolicyMonitorRouteSettings(t *testing.T) {
 	const internal = "http://10.0.0.1:18080/v1"
 	t.Setenv("AI_OPENAI_PROXY_URL", "http://proxy.example:7890")
 	t.Setenv("AI_SUB2API_INTERNAL_BASE_URL", internal+"/")
-	policies := &repository.PolicyRepo{}
-	web := New(&repository.Repository{Policies: policies}, config.Load()).AI
+	repos := dryRunServiceRepos(t)
+	web := New(repos, config.Load()).AI
 	// 独立运行监测的兼容入口也必须遵循同一套服务端预设。
-	monitor := NewAIService(policies.AutomationAI())
+	monitor := NewAIService(repos.Policies.AutomationAI())
 	for _, tc := range []struct {
 		provider, base string
 		proxy          bool
@@ -162,7 +147,7 @@ func TestPolicyMonitorRouteSettings(t *testing.T) {
 		}
 	}
 	// 显式传入的服务配置优先，撤销后不得从进程环境重新取得授权。
-	disabled := New(&repository.Repository{}, &config.Config{}).AI
+	disabled := New(repos, &config.Config{}).AI
 	if disabled.gateway.ProxyAvailable() || disabled.gateway.InternalBaseURL() != "" {
 		t.Fatal("已撤销的服务端预设仍然生效")
 	}

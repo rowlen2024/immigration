@@ -61,7 +61,7 @@ const root = '/admin/ai-writing/tasks';
 const path = (task: WritingTask) => root + '/' + encodeURIComponent(task.task_id);
 const failures: Record<number, string> = {
   400: '请检查材料的格式和长度。', 401: '请重新登录。', 403: '当前账号已无权执行此操作。',
-  404: '任务已失效或服务不支持此功能。', 409: '任务、材料或依据已变化，请刷新后重新核对。',
+  404: '任务已失效或不存在，可能已过期或服务已重启。请保留本地编辑，重新创建任务。', 409: '任务、材料或依据已变化，请刷新后重新核对。',
   422: '无法校验内容，请检查敏感信息和正文结构。', 429: '当前频率或额度已达上限，请稍后再试。',
   502: '模型未返回有效结果。', 503: '服务暂不可用，请检查模型渠道和技能配置。', 504: '调用超时，已停止后续步骤。',
 };
@@ -152,13 +152,13 @@ export function useWritingTask() {
 
   function advance(resuming: boolean, extraBudget = 0) {
     return execute('advance', async (signal, active) => {
-      const post = (url: string, body: unknown) => withAIRequestTimeout(signal, stepSignal =>
-        api<WritingTask>(url, { method: 'POST', body: body as Record<string, unknown>, retry: 0, signal: stepSignal }));
+      const post = (url: string, body: unknown) => withAIRequestTimeout(stepSignal =>
+        api<WritingTask>(url, { method: 'POST', body: body as Record<string, unknown>, retry: 0, signal: stepSignal }), signal);
       let state = task.value;
       if (resuming && state) {
         const url = path(state);
-        state = await withAIRequestTimeout(signal, stepSignal =>
-          api<WritingTask>(url, { signal: stepSignal, cache: 'no-store', retry: 0 }));
+        state = await withAIRequestTimeout(stepSignal =>
+          api<WritingTask>(url, { signal: stepSignal, cache: 'no-store', retry: 0 }), signal);
       } else if (first) {
         state = await post(root, first);
       } else return;
@@ -207,10 +207,10 @@ export function useWritingTask() {
   async function verify(fields: WritingField[]) {
     const state = task.value;
     if (!state || !fields.length) return;
-    const data = await execute('verify', signal => withAIRequestTimeout(signal, stepSignal =>
+    const data = await execute('verify', signal => withAIRequestTimeout(stepSignal =>
       api<{ adoption_revision: string }>(path(state) + '/verify', {
         method: 'POST', body: { revision: state.revision, fields }, retry: 0, signal: stepSignal,
-      })));
+      }), signal));
     if (data && !data.adoption_revision) error.value = '未取得有效的采用凭证。';
     return data?.adoption_revision;
   }

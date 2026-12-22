@@ -66,12 +66,17 @@ func TestRichImagesOnlyInDisplayResponses(t *testing.T) {
 	const content = `<img src="/uploads/photo.png" alt="申请材料">`
 	page := &model.Page{Content: content}
 	findPage := func(string) (*model.Page, error) { return page, nil }
-	svc := NewPageService(&mockPageRepo{findBySlugFn: findPage, findBySlugPublishedFn: findPage}, nil)
-	for _, get := range []func(string) (*model.Page, error){svc.GetBySlug, svc.GetBySlugPreview} {
-		got, err := get("test")
-		if err != nil || !strings.Contains(got.Content, `width="80" height="120"`) || page.Content != content {
-			t.Fatalf("page detail: %+v, source: %q, err: %v", got, page.Content, err)
-		}
+	svc := NewPageService(&mockPageRepo{
+		findBySlugFn:          findPage,
+		findBySlugPublishedFn: findPage,
+	}, categoryNavFixture{})
+	detail, err := svc.GetBySlug("test")
+	if err != nil || !strings.Contains(detail.Content, `width="80" height="120"`) || page.Content != content {
+		t.Fatalf("公开详情图片处理异常，详情 %+v，原文 %q，错误 %v", detail, page.Content, err)
+	}
+	preview, err := svc.GetBySlugPreview("test")
+	if err != nil || preview.Content != detail.Content || page.Content != content {
+		t.Fatalf("预览图片处理异常，预览 %+v，原文 %q，错误 %v", preview, page.Content, err)
 	}
 	c := &model.Case{Content: content}
 	cs := NewCaseService(&mockCaseRepo{findBySlugFn: func(string) (*model.Case, error) { return c, nil }}, nil)

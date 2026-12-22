@@ -42,6 +42,7 @@
 <script setup lang="ts">
 import AiPolicySnapshot from '~/components/admin/AiPolicySnapshot.vue';
 import AiPolicySources from '~/components/admin/AiPolicySources.vue';
+import { aiTimeoutHint, withAIRequestTimeout } from '~/utils/ai-timeout';
 import { scopeLabels,type PolicySourceRecord,type PolicyRule } from '~/utils/ai-policies';
 
 const props=defineProps<{current:PolicyRule;source?:Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>;sourceIndex?:number}>();
@@ -65,18 +66,18 @@ async function extract() {
   busy.value=true;
   try {
     const selected=chosen.value;
-    const data=await api<{draft:PolicyRule;gaps:string[];calls:number}>('/admin/ai-writing/policy-drafts/extract',{
-      method:'POST',retry:0,timeout:135000,
+    const data=await withAIRequestTimeout(signal=>api<{draft:PolicyRule;gaps:string[];calls:number}>('/admin/ai-writing/policy-drafts/extract',{
+      method:'POST',retry:0,signal,
       body:{
         scope:Object.fromEntries(Object.entries(scope.value).map(([k,v])=>[k,v.trim()])),budget:1,
         ...(selected?{source_id:selected.id,source_revision:selected.revision,...(anchor.value.trim()?{anchor:anchor.value.trim()}:{})}:{material:material.value.trim()}),
       },
-    });
+    }));
     if(hasPermission('ai:policy'))proposal.value=data;
   } catch(error) {
     const e=error as {response?:{status:number};data?:{message:string}};
     if(e.response?.status===403)void loadPermissions();
-    notify.error(null,e.response?.status===409?'来源已变化，请重新选择材料。':e.data?.message || '提取未完成，原稿未变更');
+    notify.error(null,e.response?.status===409?'来源已变化，请重新选择材料。':e.data?.message || aiTimeoutHint(error,'提取未完成，原稿未变更'));
   } finally {busy.value=false;}
 }
 async function apply(){

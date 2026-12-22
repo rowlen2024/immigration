@@ -5,8 +5,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode"
-	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/seo"
@@ -25,20 +23,8 @@ func policyDate(s string) bool {
 	return err == nil && t.Year() > 0
 }
 
-func policyText(s string, max int) bool {
-	if !utf8.ValidString(s) || utf8.RuneCountInString(s) > max || strings.ContainsAny(s, "<>") || seo.Sensitive(s) {
-		return false
-	}
-	if strings.Contains(strings.ToLower(s), "://") || strings.Contains(strings.ToLower(s), "www.") {
-		return false
-	}
-	for _, ch := range s {
-		if (unicode.IsControl(ch) && ch != '\n' && ch != '\t' && ch != '\r') || unicode.Is(unicode.Cf, ch) || ch == utf8.RuneError {
-			return false
-		}
-	}
-	return true
-}
+// policyText 保留政策输入和证据检查使用的纯文字契约。
+func policyText(s string, max int) bool { return seo.ValidMaterialText(s, max) }
 
 // Source display only. The server never fetches an operator-supplied URL.
 func officialSource(raw string) bool {
@@ -93,7 +79,12 @@ func policyScopeOK(s policy.Scope, required bool) bool {
 	return true
 }
 
-func policyInvalid(message string) error { return &AIError{422, message} }
+func policyInvalid(message string) error {
+	return &AIError{
+		Code:    422,
+		Message: message,
+	}
+}
 
 func validatePolicy(d *policy.Rule, ready bool, today string) error {
 	return validatePolicyAt(d, ready, today, today)

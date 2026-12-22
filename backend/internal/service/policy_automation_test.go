@@ -12,41 +12,14 @@ import (
 	"mygo-immigration/backend/internal/repository"
 )
 
-func TestPolicyAutomaticRetry(t *testing.T) {
-	now := time.Now()
-	run := model.PolicyRun{}
+// TestPolicyAutomaticSwitch 核对零模型预算与停用自动维护的区别。
+func TestPolicyAutomaticSwitch(t *testing.T) {
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
 	t.Setenv("AI_POLICY_AUTO_REVIEW", "")
-	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "10")
-	cfg := envPolicySettings()
-	for _, err := range []error{aiRateLimited, aiDisabled} {
-		if !cfg.startOfficialRun(&run, "same", now) || len(run.LeaseToken) != 32 {
-			t.Fatal(run)
-		}
-		retryOfficial(&run, err, now)
-		if run.Attempts != 0 || run.Status != "retrying" {
-			t.Fatal(run)
-		}
-	}
-	for i := 1; i <= 3; i++ {
-		if !cfg.startOfficialRun(&run, "same", now) {
-			t.Fatal(run)
-		}
-		retryOfficial(&run, aiBadRequest, now)
-		if run.Attempts != i {
-			t.Fatal(run)
-		}
-	}
-	if cfg.startOfficialRun(&run, "same", now) || run.Status != "attention" || !cfg.startOfficialRun(&run, "new", now) || run.Attempts != 0 {
-		t.Fatal(run)
-	}
 	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "0")
-	cfg = envPolicySettings()
+	cfg := envPolicySettings()
 	if !cfg.autoEnabled() || cfg.ModelDailyLimit != 0 {
 		t.Fatal("零费用不应关闭无变化核验")
-	}
-	if cfg.startOfficialRun(&run, "new", now) || run.LeaseToken != "" || run.Attempts != 0 || run.Status != "retrying" {
-		t.Fatal("额度为零时不应发起模型核对或消耗重试次数", run)
 	}
 	t.Setenv("AI_POLICY_AUTO_REVIEW", "false")
 	if envPolicySettings().autoEnabled() {
