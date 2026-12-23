@@ -21,7 +21,9 @@
 | MySQL | `mysql:8.4.13` 及文件中的 SHA-256 镜像摘要 | `mysql84_data` 声明为 `external: true`，实际卷名 `immigration_mysql84_data`，容器目录 `/var/lib/mysql` |
 | 后端 | `immigration/immgration:v2.1.0` | 上传目录和独立的 `/app/ai-secrets` 卷可写，`MIGRATION_MODE: check` |
 | 前端 | `immigration/immigration_frontend:v2.1.0` | `BACKEND_URL=http://backend:8080` |
-| Nginx | `immigration/immgration_nginx:v2.0.2` | `/etc/ssl/cert:/etc/ssl/cert`，当前为读写挂载 |
+| Nginx | `immigration/immgration_nginx:v2.4.1` | `/etc/ssl/cert:/etc/ssl/cert`，官网和后台各用一套证书 |
+
+2026-12-23 为独立后台启用 HTTPS。仅更新 Nginx，线上前后端保持 `v2.4.0`，与上表中部署模板的应用标签不同。更新入口时保留服务器正在使用的应用标签。入口镜像摘要和原配置分别见生产目录的 `releases/nginx-v2.4.1-admin-tls/` 和 `release-backups/nginx-v2.4.1-admin-tls/`。
 
 `v2.1.0` 同步发布文案助手的前后端，新增四项迁移与独立凭据卷。镜像摘要和对应提交记录在生产目录 `releases/v2.1.0-<短提交号>/images.txt`，同名备份位于 `release-backups/`。回退时可恢复上一版应用镜像和配置，保留新增表和凭据卷。
 
@@ -42,11 +44,28 @@
 
 ### 域名与代理
 
-- [Nginx 配置](nginx/nginx.conf)在容器内读取 `/etc/ssl/cert/northstarvisa.com.pem` 和 `/etc/ssl/cert/northstarvisa.com.key`。生产机使用宿主机同名目录，本地源码版使用 `./cert:/etc/ssl/cert:ro`。
+- [Nginx 配置](nginx/nginx.conf)从 `/etc/ssl/cert/` 加载官网 `northstarvisa.com.pem`、`northstarvisa.com.key` 和后台 `admin.northstarvisa.com.pem`、`admin.northstarvisa.com.key`。生产机使用宿主机同名目录。本地源码版从 `./cert` 只读挂载，启动前需备齐两组本地证书和私钥。
 - Nginx 将页面转发至 `frontend:3000`，将 `/api/` 与 `/uploads/` 转发至 `backend:8080`。官网 HTTPS 上的 `/admin` 和 `/admin/*` 返回 410。
-- 独立后台主机的 `/` 跳转到 `/admin`，仓库配置只为该主机监听 HTTP 80。登录响应的刷新 Cookie 带 `Secure` 标记。检查登录和刷新时注意实际访问协议及代理传入的 `Host`。
+- 独立后台登录地址为 [https://admin.northstarvisa.com/admin/login](https://admin.northstarvisa.com/admin/login)。HTTPS 根路径跳转到 `/admin`。80 端口只直接提供 HTTP-01 验证文件，其他请求以 308 跳到后台 HTTPS 并保留路径和查询参数。根域名启用 HSTS 并覆盖子域名，登录响应的刷新 Cookie 带 `Secure` 标记。
 - 更换域名时同步检查 Nginx 的主机名、跳转和证书，以及 [Nuxt 站点地址](frontend/nuxt.config.ts) 和 [robots.txt](frontend/server/routes/robots.txt.ts)。
 - 升级项目可见范围规则时，先更新后端，再替换所有前端实例。清除旧版本在 CDN 或反向代理中的公开 HTML、项目相关接口和站点地图缓存，确认代理遵守 `Cache-Control`。项目下架后核对详情 404、首页、列表、导航、对比和站点地图。动态 HTML 逐次渲染，发布后观察后端负载和首屏耗时。上传文件仍使用独立的缓存策略。
+
+### 后台证书续期
+
+首次签发、临时验证入口、安装部署脚本以及公网指纹核对见[后台免费 HTTPS 证书申请与续期](docs/admin-https.md)。
+
+生产宿主机的 Certbot 使用 [HTTP-01 验证](https://letsencrypt.org/zh-cn/docs/challenge-types/)和 `/etc/ssl/cert/acme-webroot`。保留公网 80 端口及 `/.well-known/acme-challenge/` 的静态文件路由。首次部署新主机时先用可用的 HTTP 入口提供该路径，签发并安装两组证书后再启动完整 HTTPS 配置。
+
+`certbot.timer` 定期检查。续签成功后，`/etc/letsencrypt/renewal-hooks/deploy/immigration-admin` 执行[部署脚本](scripts/deploy-admin-cert.sh)，核对域名、证书链和密钥配对，复制后台完整证书链及私钥，检查并重载 Nginx。脚本由 root 管理，权限 `700`，只处理后台域名。迁机时受限备份并恢复 `/etc/letsencrypt/` 和 `/etc/ssl/cert/`，保留符号链接和权限。官网证书单独维护。
+
+在宿主机用 root 执行下列检查。当前 Certbot 版本的续期演练不会调用部署脚本。需要单独验证部署脚本时，最后一条命令使用现有正式证书并重载入口。
+
+```bash
+systemctl list-timers certbot.timer
+certbot certificates --cert-name admin.northstarvisa.com
+certbot renew --cert-name admin.northstarvisa.com --dry-run --no-random-sleep-on-renew
+RENEWED_LINEAGE=/etc/letsencrypt/live/admin.northstarvisa.com /etc/letsencrypt/renewal-hooks/deploy/immigration-admin
+```
 
 ### 文案助手的部署与恢复
 
@@ -61,7 +80,7 @@
 - 本地嵌入模型（初值 `AI_POLICY_EMBED_MODEL`）默认留空，选填时仅访问后端所在网络命名空间的 `http://127.0.0.1:11434/api/embed`，超时回退到全文检索。详见[复核设计](docs/plans/policy-knowledge.md)。
 - 首页写权限仅支持七个展示区块。维护政策监测须同时具备 `ai:policy`、`ai:policy-publish`、`ai:manage`。配置迁移后缺行或损坏应从最近的有效快照恢复，不能通过删除记录或重置为初始状态恢复服务。
 - 两份 Compose 均将独立卷 `ai_secrets` 挂至后端 `/app/ai-secrets`。直接从 `backend/` 运行时使用 `backend/ai-secrets/`。第一次保存凭据时生成 `master.key`。数据库保存密文，密钥另行受限备份，不放入镜像、上传目录、仓库或前端。不要删除密钥卷或在没有对应密钥时恢复旧库后直接启用。镜像替换或跨主机恢复后核对卷、目录权限和密钥配对。
-- 后台可通过 HTTP 或 HTTPS 录入 Token、测试、保存和启用。独立后台主机在仓库中默认监听 HTTP。后台使用 HTTP 时登录凭据和新录入的 Token 以明文传输。网关使用 HTTP 时，每次调用的 Token 和请求材料以明文传输。设置页会分别提示风险，不拦截操作。条件允许时建议两段都使用 HTTPS。
+- 线上后台通过 HTTPS 录入 Token、测试、保存和启用。模型网关的传输协议独立配置。网关使用 HTTP 时，每次调用的 Token 和请求材料以明文传输。设置页会分别提示后台和网关的 HTTP 风险。
 - `000040_add_ai_use_proxy.up.sql` 为 `ai_model_settings` 增加 `use_proxy`，已有连接默认直连，并保留启用状态、密文和配置版本。先迁移，再更新后端和后台，最后按需[选择渠道和网络](#模型渠道与网络配置)。回退镜像前先停用新渠道，保留该列。执行 down 会丢失代理选择，再升级后应重新选择并测试。
 - 在「系统设置 → AI 模型设置」用固定虚构材料测试后启用，先用虚构内容完成三个场景的验收。单次模型请求默认 10 秒，可设为 1–120 秒，升级保留原值。
 - 更新[后台 Nginx 配置](nginx/nginx.conf)时一并部署代理变更，检查配置并确认已生效。连接测试、技能试跑、任务单步、政策草稿提取和单次来源检查的后端响应写入时限均为 125 秒。后台 Nginx 对这五条路径设置 `proxy_read_timeout 128s`，[浏览器每次等待上限](frontend/utils/ai-timeout.ts)为 130 秒，包含响应体读取时间，超时不自动重试。若另有代理，核对这些路径的读取超时，避免在模型返回前被中断。其他接口时限不变。

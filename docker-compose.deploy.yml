@@ -72,7 +72,7 @@ services:
       - backend
 
   nginx:
-    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/immgration_nginx:v2.0.2
+    image: crpi-aejpgd9d8unswtqu.cn-shenzhen.personal.cr.aliyuncs.com/immigration/immgration_nginx:v2.4.1
     container_name: immigration-nginx
     restart: unless-stopped
     volumes:
