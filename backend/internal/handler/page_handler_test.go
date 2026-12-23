@@ -20,6 +20,8 @@ import (
 
 // handlerMockPageRepo implements repository.PageRepository.
 type handlerMockPageRepo struct {
+	// nav 是传入页面编辑事务的导航仓储。
+	nav                 repository.NavigationRepository
 	findAllFn           func(repository.PageFilter) ([]model.Page, int64, error)
 	findByIDFn          func(id uint64) (*model.Page, error)
 	findBySlug          func(slug string) (*model.Page, error)
@@ -85,7 +87,7 @@ func (m *handlerMockPageRepo) Edit(id uint64, change repository.PageChange) (*mo
 		return nil, err
 	}
 	next := *page
-	if err := change(&next, m, nil); err != nil {
+	if err := change(&next, m, m.nav); err != nil {
 		return nil, err
 	}
 	return &next, m.save(&next)
@@ -122,7 +124,7 @@ func TestPageHandler_GetPage_Success(t *testing.T) {
 		},
 	}
 
-	pageSvc := service.NewPageService(mockRepo, nil)
+	pageSvc := testPageService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Page: pageSvc}}
 
 	w := httptest.NewRecorder()
@@ -152,7 +154,7 @@ func TestPageHandler_GetPage_NotFound(t *testing.T) {
 		},
 	}
 
-	pageSvc := service.NewPageService(mockRepo, nil)
+	pageSvc := testPageService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Page: pageSvc}}
 
 	w := httptest.NewRecorder()
@@ -188,7 +190,7 @@ func TestPageHandler_GetRelatedPages(t *testing.T) {
 		}
 		return []model.Page{{ID: 2, Title: "Related", Slug: "related"}}, nil
 	}}
-	h := &Handler{svc: &service.Service{Page: service.NewPageService(mockRepo, nil)}}
+	h := &Handler{svc: &service.Service{Page: testPageService(t, mockRepo)}}
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -217,7 +219,7 @@ func TestPageHandler_GetRelatedPages_EmptyArray(t *testing.T) {
 	mockRepo := &handlerMockPageRepo{findRelatedBySlugFn: func(string, int) ([]model.Page, error) {
 		return []model.Page{}, nil
 	}}
-	h := &Handler{svc: &service.Service{Page: service.NewPageService(mockRepo, nil)}}
+	h := &Handler{svc: &service.Service{Page: testPageService(t, mockRepo)}}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = makeGetRequest("/api/v1/related-pages?slug=current-news")
@@ -233,7 +235,7 @@ func TestPageHandler_GetRelatedPages_NotFound(t *testing.T) {
 	mockRepo := &handlerMockPageRepo{findRelatedBySlugFn: func(string, int) ([]model.Page, error) {
 		return nil, gorm.ErrRecordNotFound
 	}}
-	h := &Handler{svc: &service.Service{Page: service.NewPageService(mockRepo, nil)}}
+	h := &Handler{svc: &service.Service{Page: testPageService(t, mockRepo)}}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = makeGetRequest("/api/v1/related-pages?slug=missing")
@@ -249,7 +251,7 @@ func TestPageHandler_GetRelatedPages_RepositoryError(t *testing.T) {
 	mockRepo := &handlerMockPageRepo{findRelatedBySlugFn: func(string, int) ([]model.Page, error) {
 		return nil, errors.New("query failed")
 	}}
-	h := &Handler{svc: &service.Service{Page: service.NewPageService(mockRepo, nil)}}
+	h := &Handler{svc: &service.Service{Page: testPageService(t, mockRepo)}}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = makeGetRequest("/api/v1/related-pages?slug=current-news")
@@ -272,7 +274,7 @@ func TestPageHandler_CreatePage_BindsPinned(t *testing.T) {
 		},
 	}
 
-	pageSvc := service.NewPageService(mockRepo, nil)
+	pageSvc := testPageService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Page: pageSvc}}
 
 	w := httptest.NewRecorder()
@@ -307,7 +309,7 @@ func TestPageHandler_CreatePage_IgnoresServerManagedFields(t *testing.T) {
 		},
 	}
 
-	pageSvc := service.NewPageService(mockRepo, nil)
+	pageSvc := testPageService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Page: pageSvc}}
 
 	w := httptest.NewRecorder()
@@ -359,7 +361,7 @@ func TestPageHandler_UpdatePage_BindsPinned(t *testing.T) {
 		},
 	}
 
-	pageSvc := service.NewPageService(mockRepo, nil)
+	pageSvc := testPageService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Page: pageSvc}}
 
 	w := httptest.NewRecorder()
@@ -395,7 +397,7 @@ func TestStage1NoRevision(t *testing.T) {
 		findByIDFn: func(id uint64) (*model.Page, error) { copy := row; return &copy, nil },
 		updateFn:   func(p *model.Page) error { row = *p; return nil },
 	}
-	h := &Handler{svc: &service.Service{Page: service.NewPageService(m, nil)}}
+	h := &Handler{svc: &service.Service{Page: testPageService(t, m)}}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = makePostRequest("/api/v1/admin/pages/5", map[string]any{"title": "old", "slug": "title", "content": "<p>old</p>", "status": "draft"})
@@ -422,7 +424,7 @@ func TestPageEditAndStatusContract(t *testing.T) {
 		},
 		updateFn: func(p *model.Page) error { row = *p; writes++; return nil },
 	}
-	h := &Handler{svc: &service.Service{Page: service.NewPageService(repo, nil)}}
+	h := &Handler{svc: &service.Service{Page: testPageService(t, repo)}}
 	r := gin.New()
 	r.GET("/pages", h.ListPages)
 	r.GET("/admin/pages", h.AdminListPages)

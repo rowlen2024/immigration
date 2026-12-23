@@ -63,7 +63,7 @@ func TestCaseHandlerCreateBindsPinned(t *testing.T) {
 		c.ID = 99
 		return nil
 	}}
-	h := &Handler{svc: &service.Service{Case: service.NewCaseService(repo, nil)}}
+	h := &Handler{svc: &service.Service{Case: testCaseService(t, repo)}}
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -93,7 +93,7 @@ func TestCaseHandlerUpdateBindsPinned(t *testing.T) {
 			return nil
 		},
 	}
-	h := &Handler{svc: &service.Service{Case: service.NewCaseService(repo, nil)}}
+	h := &Handler{svc: &service.Service{Case: testCaseService(t, repo)}}
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

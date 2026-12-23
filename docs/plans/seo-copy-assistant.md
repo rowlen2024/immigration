@@ -79,7 +79,7 @@ flowchart TD
 | 发现候选 | [本地全文索引](../../backend/internal/service/writing/hints.go)以中文双字和独立代码检索标题、计划、事项、地区、对象、事件、适用条件、例外与结论，采用 BM25 评分。[按问题轮流分配](../../backend/internal/service/writing/search.go)最多 12 个候选，单计划概览可在余量内补充最多 4 项提示 | 同名、同一金额或语义相似不能直接作为依据。已发布版本总数超过 4,096 时停止检索并报错，避免在不完整集合上作判断 |
 | 核对选材和补查 | 策划最多选 8 个引用。提纲、成稿、修订稿可触发补查。按原始材料限定范围，重新校验政策编号、[版本与冲突](../../backend/internal/service/policy/evidence/match.go)、来源和核验期限。概览须写明适用范围，不推定读者符合 | 缺少必要事件日、同名地区未消歧、撤回、过期、冲突时保留缺口。后继版本即使撤回，旧版本也不会自动恢复。超过 8 项明确依据时标记覆盖不完整并阻止自动采用 |
 | 审核成稿 | [独立审核](../../backend/internal/service/writing/prompt.go)接收每项证据全部短引、章节与机关，每项至多 3 份。服务按[原句和位置](../../backend/internal/service/writing/location.go)复验，覆盖标题、正文与只读块 | 同一题的不同收费分别核对。仅有引用编号、相同数字或同段其他结论不能证明原句。漏掉条件或例外时拒绝绑定 |
-| 修订和复审 | 对照原问中的金额、时间、资格、先后顺序和首审缺口，区分未召回、未选择、范围或时点不适用、已选未回答 | 删除核心答案、改成导读或问句仍不通过。待核稿的缺证问题由服务在权限复验后查询已采集原文，进入[待补队列](../../backend/internal/service/policy_research.go)。原文命中不授予引用资格 |
+| 修订和复审 | 对照原问中的金额、时间、资格、先后顺序和首审缺口，区分未召回、未选择、范围或时点不适用、已选未回答 | 删除核心答案、改成导读或问句仍不通过。待核稿的缺证问题由服务在权限复验后查询已采集原文，进入[待补队列](../../backend/internal/service/policy/research.go)。原文命中不授予引用资格 |
 
 [检索范围](../../backend/internal/repository/writing_repo.go)包含发布、替代和撤回状态。服务按请求构建索引，不依赖预先命中计划名或按编号截取前若干条。目录允许发现历史或未来事件的资料，正式引用仍须核对原文明确的办理日和有效区间。模型自行增加的地区、办理事件或日期不能扩大原始授权范围。
 
@@ -139,10 +139,10 @@ flowchart TD
 
 ```powershell
 go build ./...
-go test ./internal/service -run '^TestWriting' -skip MySQL -count=1 -v
+go test ./internal/service/... -run '^TestWriting' -skip MySQL -count=1 -v
 ```
 
-发布、撤回和采用前的真实数据库复验另见 [TestWritingEvidenceMySQL](../../backend/internal/service/writing_evidence_test.go)。从仓库根目录运行 `node scripts/test-mysql.mjs 8.4`，仅使用[独立测试实例](../database-testing.md)。
+发布、撤回和采用前的真实数据库复验另见 [TestWritingEvidenceMySQL](../../backend/internal/service/policy/writing_evidence_test.go)。从仓库根目录运行 `node scripts/test-mysql.mjs 8.4`，仅使用[独立测试实例](../database-testing.md)。
 
 ## 后续优化方向
 

@@ -8,7 +8,7 @@
 
 原文件按上传内容保存在后端工作目录的 `uploads/`，超过 5 MiB 也保留原件。大图可能比旧版多占用原图空间。[Nginx](../nginx/nginx.conf) 的请求体上限为 `50m`，包含表单开销。成功返回 HTTP 201，`data.url` 指向原文件，`size_bytes` 为原文件大小，可以读取图片尺寸时附带 `width`、`height`。
 
-上传与回填共用[变体生成逻辑](../backend/internal/service/media_thumbnail.go)。每个规格从原图单独生成一份 WebP，不再生成 JPEG。普通图片编码质量为 85，`lg` 为 90，二维码和网站图标使用无损 WebP 编码。无损编码仍可能包含缩放或裁剪。GIF 沿用原件，避免动画丢帧。SVG、ICO 等格式不生成变体。生成失败时记录警告并保留原件，媒体登记失败时尝试清除该次上传的文件。
+上传与回填共用[变体生成逻辑](../backend/internal/service/media/thumbnail.go)。每个规格从原图单独生成一份 WebP，不再生成 JPEG。普通图片编码质量为 85，`lg` 为 90，二维码和网站图标使用无损 WebP 编码。无损编码仍可能包含缩放或裁剪。GIF 沿用原件，避免动画丢帧。SVG、ICO 等格式不生成变体。生成失败时记录警告并保留原件，媒体登记失败时尝试清除该次上传的文件。
 
 下表列出像素上限。小图不放大。`fill` 居中裁剪到目标比例，`fit` 等比缩放。未生成的规格标为“—”。
 
@@ -30,7 +30,7 @@
 - [媒体记录](../backend/internal/model/media.go)的 `variants` 是规格名到 URL 字符串的映射，例如 `{"sm":"/uploads/123.jpg_sm.webp"}`。项目的 `cover_image_variants` 等业务字段包含实测的 `{ url, width, height }`。`original` 保存可读原图的信息，不产生额外文件。
 - 仅解析 `/uploads/文件名` 和官网域名下的同路径地址，保留查询参数和片段。后端按文件状态缓存图片头信息，JPEG 宽高考虑 EXIF 旋转方向。找不到可读原图时省略变体。以 `123.jpg` 为例，优先返回 `123.jpg_sm.webp`，保留原扩展名以区分同名图片。缺少 WebP 时兼容旧 `123_sm.jpg`，发现同名前缀冲突时跳过旧图。外链、SVG 等沿用原地址。
 - [ResponsiveImage](../frontend/components/ResponsiveImage.vue) 读取接口返回的地址和尺寸。缺少目标规格时使用主图，加载失败时移除 `srcset` 和 `sizes` 并回退原图一次。[图片工具](../frontend/utils/image.ts) 按宽度去重，默认排除裁剪比例不同的候选。项目头图使用固定画框，可以跨裁剪比例选图。原图不参与宽度选择。
-- [文章和案例正文](../backend/internal/service/richtext_images.go)在返回详情或文章预览时为可识别图片补充尺寸，仅使用等比变体作为候选。保留原始 `src`、已有的尺寸、说明和加载设置，不回写正文。
+- [文章和案例正文](../backend/internal/service/media/richtext_images.go)在返回详情或文章预览时为可识别图片补充尺寸，仅使用等比变体作为候选。保留原始 `src`、已有的尺寸、说明和加载设置，不回写正文。
 - [后台 ImageInput](../frontend/components/admin/ImageInput.vue) 直接上传时传入用途，选择媒体后优先预览 `sm`，网站图标使用主图。主图也加载失败时隐藏预览。验收时在桌面与手机宽度核对实际请求、裁剪范围及回退。
 - [正文编辑器](../frontend/components/RichEditor.vue) 插图时先填写替代文本，再上传。装饰图可勾选使用空文本。点选已插入的图片可以编辑说明。历史内容图的语义由编辑核实，不批量套用文章标题。
 
@@ -90,8 +90,8 @@ cd /root/workspace/immigration &&
 
 `GET /api/v1/admin/media/unused` 需要 `media:read`，返回按已知引用位置扫描出的候选项。确认后用 `POST /api/v1/admin/media/cleanup` 提交非空 `ids` 数组，检查 `data.deleted` 和 `data.failed`。批量清理和单项 `DELETE /api/v1/admin/media/:id` 均需 `media:write`。
 
-**批量清理会重新扫描。** [媒体服务](../backend/internal/service/media_svc.go)在预览和提交时分别读取项目封面、案例照片与正文、页面封面与正文、律师照片、评价头像、首页与站点配置、导航链接。主文件和已登记变体只要有一项被引用，或多条媒体记录共用文件，该媒体就不会进入清理候选。任一来源查询失败会终止本次扫描，清理不会开始。提交时已被引用或已不存在的 ID 计入 `data.failed`。单项删除仍是显式删除，不做闲置判定。
+**批量清理会重新扫描。** [媒体服务](../backend/internal/service/media/service.go)在预览和提交时分别读取项目封面、案例照片与正文、页面封面与正文、律师照片、评价头像、首页与站点配置、导航链接。主文件和已登记变体只要有一项被引用，或多条媒体记录共用文件，该媒体就不会进入清理候选。任一来源查询失败会终止本次扫描，清理不会开始。提交时已被引用或已不存在的 ID 计入 `data.failed`。单项删除仍是显式删除，不做闲置判定。
 
-[文件删除](../backend/internal/service/media_files.go)逐条处理。先将现有文件移入同一上传目录下的临时子目录 `.cleanup-*`，删除数据库记录成功后才移除暂存文件。暂存或数据库写入失败时尝试还原该条记录的文件。进程意外退出或文件系统故障可能遗留暂存文件，应结合服务日志和数据库记录核对后恢复或清理。
+[文件删除](../backend/internal/service/media/files.go)逐条处理。先将现有文件移入同一上传目录下的临时子目录 `.cleanup-*`，删除数据库记录成功后才移除暂存文件。暂存或数据库写入失败时尝试还原该条记录的文件。进程意外退出或文件系统故障可能遗留暂存文件，应结合服务日志和数据库记录核对后恢复或清理。
 
 批量提交只在开始时复查一次，未锁定其他业务的内容编辑操作。清理期间避免同时编辑这些内容。站外引用、未写入数据库的编辑内容和模板中硬编码的路径不在扫描范围内。

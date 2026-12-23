@@ -22,6 +22,8 @@ import (
 	"mygo-immigration/backend/internal/testdb"
 
 	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/service/policy"
+	"mygo-immigration/backend/internal/service/site"
 )
 
 // settingsMigrationFixture 将两次配置迁移放入各自独立的升级与回退流程。
@@ -134,7 +136,7 @@ func TestPolicySettingsMigration(t *testing.T) {
 		JOIN home_configs h ON h.config_key = 'ai_policy_settings' WHERE s.id = 1`
 	repos := repository.New(db)
 	defer repository.SetDefaultDB(nil)
-	svc := service.NewPolicyService(repos.Policies)
+	svc := policy.New(repos.Policies)
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
 	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "25")
 	t.Setenv("AI_POLICY_SOURCE_URLS", "https://www.immd.gov.hk/hks/")
@@ -218,14 +220,14 @@ func TestSiteSettingsMigration(t *testing.T) {
 	f := newSettingsMigrationFixture(t, "000049_create_site_settings", "ck_site_settings_rollback_safe")
 	repos := repository.New(f.db)
 	defer repository.SetDefaultDB(nil)
-	svc := service.New(repos, &config.Config{}).HomeConfig
+	svc := service.New(repos, &config.Config{}).Site
 	// equal 在改动前后核对 JSON、操作者及记录时间。
 	const equal = `SELECT s.config_value = h.config_value AND s.created_at = h.created_at
         AND s.updated_at = h.updated_at FROM site_settings s
         JOIN home_configs h ON h.config_key = 'site' WHERE s.id = 1`
 	f.migrate()
 	cfg, err := svc.GetSiteConfig()
-	if err != nil || cfg.Revision != 0 || cfg.SiteName != service.DefaultSiteConfig().SiteName {
+	if err != nil || cfg.Revision != 0 || cfg.SiteName != site.DefaultConfig().SiteName {
 		t.Fatal("未配置时应读取默认值", err)
 	}
 	f.rollback(false)

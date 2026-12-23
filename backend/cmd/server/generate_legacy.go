@@ -15,7 +15,7 @@ import (
 
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/media"
 
 	"gorm.io/gorm"
 )
@@ -53,11 +53,11 @@ func loadVariantBatch(repos *repository.Repository) (*variantBatch, error) {
 		}
 		// Originals can never be used as output files, even if unreferenced.
 		b.owners[strings.ToLower(m.Filename)] = ""
-		if _, original := service.ParseUploadImage(m.URL); original != "" {
+		if _, original := media.ParseUploadImage(m.URL); original != "" {
 			b.owners[strings.ToLower(original)] = ""
 		}
 		for _, raw := range urls {
-			_, name := service.ParseUploadImage(raw)
+			_, name := media.ParseUploadImage(raw)
 			if name == "" {
 				continue
 			}
@@ -104,7 +104,7 @@ func (b *variantBatch) scanUploads(refs imageRefs) (*uploadInventory, error) {
 	}
 	for _, file := range files {
 		name := file.Name()
-		if service.SupportsImageVariants(name) {
+		if media.SupportsImageVariants(name) {
 			key := strings.ToLower(name)
 			claimName(index.files, key, name)
 			claimName(index.bases, strings.ToLower(variantBase(name)), name)
@@ -149,16 +149,16 @@ const legacyPrefix = "legacy_"
 
 // Only mark a JPEG for later retirement when this exact URL belonged to
 // the matching size. Never adopt an unregistered file merely by its suffix.
-func registerWebP(urls map[string]string, spec service.VariantSpec, original string) error {
+func registerWebP(urls map[string]string, spec media.VariantSpec, original string) error {
 	key := legacyPrefix + spec.Name
 	webp, jpg := spec.Filename(original), spec.LegacyFilename(variantBase(original))
 	if raw, ok := urls[key]; ok {
-		if _, file := service.ParseUploadImage(raw); file != jpg {
+		if _, file := media.ParseUploadImage(raw); file != jpg {
 			return fmt.Errorf("旧变体标记 %s 指向其他文件", key)
 		}
 	}
 	if current := urls[spec.Name]; current != "" {
-		_, file := service.ParseUploadImage(current)
+		_, file := media.ParseUploadImage(current)
 		switch file {
 		case jpg:
 			urls[key] = "/uploads/" + url.PathEscape(jpg)
@@ -203,7 +203,7 @@ func (b *variantBatch) pruneJPEG(out io.Writer, dryRun bool) error {
 	if err != nil {
 		return err
 	}
-	specs, _ := service.GetContextSpecs(service.UploadContextGeneral)
+	specs, _ := media.GetContextSpecs(media.UploadContextGeneral)
 	processed, failed := 0, 0
 	for _, name := range slices.Sorted(maps.Keys(b.records)) {
 		row := b.records[name]
@@ -247,10 +247,10 @@ func (b *variantBatch) pruneJPEG(out io.Writer, dryRun bool) error {
 	return nil
 }
 
-func (b *variantBatch) retirableFile(row variantRecord, spec service.VariantSpec, index *uploadInventory) (os.FileInfo, error) {
-	_, original := service.ParseUploadImage(row.media.URL)
-	_, old := service.ParseUploadImage(row.urls[legacyPrefix+spec.Name])
-	_, current := service.ParseUploadImage(row.urls[spec.Name])
+func (b *variantBatch) retirableFile(row variantRecord, spec media.VariantSpec, index *uploadInventory) (os.FileInfo, error) {
+	_, original := media.ParseUploadImage(row.media.URL)
+	_, old := media.ParseUploadImage(row.urls[legacyPrefix+spec.Name])
+	_, current := media.ParseUploadImage(row.urls[spec.Name])
 	base := variantBase(original)
 	if original == "" || original != row.media.Filename || index.files[strings.ToLower(original)] != original ||
 		index.bases[strings.ToLower(base)] != original ||

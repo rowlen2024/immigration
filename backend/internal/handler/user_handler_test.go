@@ -11,11 +11,13 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/identity"
+	"mygo-immigration/backend/internal/servicetest"
 
 	"github.com/gin-gonic/gin"
 )
 
-// userHandlerMockUserRepo implements repository.UserRepository.
+// userHandlerMockUserRepo 为后台用户请求提供可控的账号读取与写入行为。
 type userHandlerMockUserRepo struct {
 	findByUsername func(username string) (*model.User, error)
 	findAll        func(filter repository.UserFilter) ([]model.User, int64, error)
@@ -69,6 +71,18 @@ func (m *userHandlerMockUserRepo) Delete(id uint64) error {
 	return nil
 }
 
+// newTestUserHandler 复用服务层完整的权限和事务依赖，账号读写经当前用例的替身执行。
+func newTestUserHandler(t *testing.T, users repository.UserRepository) *Handler {
+	t.Helper()
+	repos := servicetest.DryRun(t)
+	return &Handler{
+		svc: &service.Service{
+			User: identity.NewUserService(users, repos.RBAC, repos.Tx),
+			RBAC: identity.NewRBACService(repos.RBAC, users),
+		},
+	}
+}
+
 func TestUserHandler_AdminListUsers_Success(t *testing.T) {
 	mockRepo := &userHandlerMockUserRepo{
 		findAll: func(filter repository.UserFilter) ([]model.User, int64, error) {
@@ -79,8 +93,7 @@ func TestUserHandler_AdminListUsers_Success(t *testing.T) {
 		},
 	}
 
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -108,8 +121,7 @@ func TestUserHandler_AdminGetUser_Success(t *testing.T) {
 		},
 	}
 
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -121,12 +133,23 @@ func TestUserHandler_AdminGetUser_Success(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Errorf("expected status 200, got %d", w.Code)
 	}
+	// 无个人权限覆盖时也要保留该字段，编辑页按此判断资料是否加载完整。
+	var body struct {
+		// Data 按字段检查后台编辑页面消费的响应形状。
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Data["user"]) == 0 || len(body.Data["permission_overrides"]) == 0 {
+		t.Fatal("用户详情缺少账号或权限覆盖信息")
+	}
+
 }
 
 func TestUserHandler_AdminGetUser_InvalidID(t *testing.T) {
 	mockRepo := &userHandlerMockUserRepo{}
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -148,8 +171,7 @@ func TestUserHandler_AdminCreateUser_Success(t *testing.T) {
 		},
 	}
 
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -192,8 +214,7 @@ func TestUserHandler_AdminUpdateUser_Success(t *testing.T) {
 		},
 	}
 
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -212,8 +233,7 @@ func TestUserHandler_AdminUpdateUser_Success(t *testing.T) {
 
 func TestUserHandler_AdminUpdateUser_InvalidID(t *testing.T) {
 	mockRepo := &userHandlerMockUserRepo{}
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -238,8 +258,7 @@ func TestUserHandler_AdminChangeMyPassword_Success(t *testing.T) {
 		},
 	}
 
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -255,8 +274,7 @@ func TestUserHandler_AdminChangeMyPassword_Success(t *testing.T) {
 }
 
 func TestUserHandler_AdminChangeMyPassword_Unauthorized(t *testing.T) {
-	userSvc := service.NewUserService(&userHandlerMockUserRepo{})
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, &userHandlerMockUserRepo{})
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -271,8 +289,7 @@ func TestUserHandler_AdminChangeMyPassword_Unauthorized(t *testing.T) {
 }
 
 func TestUserHandler_AdminChangeMyPassword_InvalidRequest(t *testing.T) {
-	userSvc := service.NewUserService(&userHandlerMockUserRepo{})
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, &userHandlerMockUserRepo{})
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -289,13 +306,18 @@ func TestUserHandler_AdminChangeMyPassword_InvalidRequest(t *testing.T) {
 
 func TestUserHandler_AdminDeleteUser_Success(t *testing.T) {
 	mockRepo := &userHandlerMockUserRepo{
+		findByID: func(id uint64) (*model.User, error) {
+			return &model.User{
+				ID:       id,
+				Username: "editor",
+			}, nil
+		},
 		delete: func(id uint64) error {
 			return nil
 		},
 	}
 
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -311,8 +333,7 @@ func TestUserHandler_AdminDeleteUser_Success(t *testing.T) {
 
 func TestUserHandler_AdminDeleteUser_InvalidID(t *testing.T) {
 	mockRepo := &userHandlerMockUserRepo{}
-	userSvc := service.NewUserService(mockRepo)
-	h := &Handler{svc: &service.Service{User: userSvc}}
+	h := newTestUserHandler(t, mockRepo)
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

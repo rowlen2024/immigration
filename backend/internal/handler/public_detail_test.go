@@ -74,9 +74,9 @@ func TestPublicDetailErrors(t *testing.T) {
 			return &model.Project{ID: 1, Slug: slug, Status: 1, CompareConfig: &model.CompareConfig{CompareWith: []byte(`["one","two"]`)}}, nil
 		}
 		h := &Handler{svc: &service.Service{
-			Page:    service.NewPageService(pages, nil),
-			Project: service.NewProjectService(projects, nil),
-			Case:    service.NewCaseService(&detailCaseRepo{err: tc.mainErr}, nil),
+			Page:    testPageService(t, pages),
+			Project: testProjectService(t, projects),
+			Case:    testCaseService(t, &detailCaseRepo{err: tc.mainErr}),
 		}}
 		r := gin.New()
 		r.GET("/pages/*slug", h.GetPage)

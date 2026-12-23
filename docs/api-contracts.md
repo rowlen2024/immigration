@@ -109,7 +109,7 @@
 ### SEO 建议与类目材料
 
 - 单独 `seo` 使用 `subject` 和 `seo:{title,description,excerpt?,partial?}`。[校验](../backend/internal/seo/input.go)限制标题 128 字、描述 512 字，普通页面和新闻摘录最多 4000 字。类目仅支持单独 SEO，主题最多 128 字，简介最多 1200 字。正文联动使用审核通过的稿件与新标题，最多取 4000 字，超出时标记部分覆盖。
-- 类目附带项目资料时，先传 `{category_id}` 到 `POST /admin/project-categories/seo-context`，返回 `{context_revision,items,partial}`。[预览服务](../backend/internal/service/ai_material.go)只读未软删除的已发布关联项目，按关联排序值和项目 ID 升序，最多 12 条、合计 2400 字。每项只有 `ref,name,country,tagline,target_crowd`。跳过不安全材料或达到上限时可能标记 `partial=true`。创建任务时成对提交 `category_id,context_revision`，由服务端重新读取、核对，不上传项目全文。
+- 类目附带项目资料时，先传 `{category_id}` 到 `POST /admin/project-categories/seo-context`，返回 `{context_revision,items,partial}`。[预览服务](../backend/internal/service/ai/assistant/material.go)只读未软删除的已发布关联项目，按关联排序值和项目 ID 升序，最多 12 条、合计 2400 字。每项只有 `ref,name,country,tagline,target_crowd`。跳过不安全材料或达到上限时可能标记 `partial=true`。创建任务时成对提交 `category_id,context_revision`，由服务端重新读取、核对，不上传项目全文。
 - [SEO 结果](../backend/internal/seo/result.go)包含 `request_id,status,reason,focus,warnings,basis`，可带 `context_basis,issues`。仅 `suggested` 返回 `suggestion{title,description}` 与 `apply{title,description,both}`，每种组合用 `allowed,reason` 指示能否采用。`keep,needs_input,needs_review` 只作提示。单独 SEO 不代表已审核全文。
 
 ### 采用、保存与工作台
@@ -123,7 +123,7 @@
 
 ### 技能版本与试跑
 
-[六项初版](../backend/internal/service/ai_writing_skills.go)各自从 v1 起版。通用规范依赖其余五项的生效版本，每项专项规则只依赖通用规范。当前发布必测套件版本为 1。每份样例只调用一个阶段，样例中的虚构事实不进入真实写作请求。
+[六项初版](../backend/internal/service/ai/assistant/writing_skills.go)各自从 v1 起版。通用规范依赖其余五项的生效版本，每项专项规则只依赖通用规范。当前发布必测套件版本为 1。每份样例只调用一个阶段，样例中的虚构事实不进入真实写作请求。
 
 | 技能键 | 作用 | 必测材料 |
 | --- | --- | --- |
@@ -134,7 +134,7 @@
 | `writing-revise` | 自动修订 | 普通页和新闻各 1 条 |
 | `writing-seo` | SEO 优化 | 普通页、新闻、类目各 1 条 |
 
-以下路径相对 `/admin/ai-writing/skills`。[版本管理](../backend/internal/service/ai_skills.go)中草稿操作须传 `active_version,draft_revision`，试跑、发布、回滚还要回传 `dependencies,model_settings_version,suite_version`。变更规则、依赖或配置后旧凭证不能发布。
+以下路径相对 `/admin/ai-writing/skills`。[版本管理](../backend/internal/service/ai/assistant/skills.go)中草稿操作须传 `active_version,draft_revision`，试跑、发布、回滚还要回传 `dependencies,model_settings_version,suite_version`。变更规则、依赖或配置后旧凭证不能发布。
 
 | 方法与相对路径 | 行为 |
 | --- | --- |
@@ -145,7 +145,7 @@
 | `POST /:key/rollback` | 传 `reviewed=true,note,target_version`。用历史规则创建新的生效版本，保留已有团队草稿。基准版本过期的草稿须重新保存后才能试跑和发布 |
 | `GET /:key/versions`、`GET /:key/versions/:version` | 按版本倒序，`page,per_page` 默认 1、20，最多 100，分页信息在顶层 `pagination`。单版详情另含规则 |
 
-[试跑](../backend/internal/service/ai_trials.go)使用技能详情中的 `samples`，每项包含 `id,name,stage,scene,input`。六项技能共 22 个必测组合。`sample_id` 必须属于当前技能，且阶段和场景与选项相符。未知或已移除的样例 ID 返回 400，不调用模型。
+[试跑](../backend/internal/service/ai/assistant/trials.go)使用技能详情中的 `samples`，每项包含 `id,name,stage,scene,input`。六项技能共 22 个必测组合。`sample_id` 必须属于当前技能，且阶段和场景与选项相符。未知或已移除的样例 ID 返回 400，不调用模型。
 
 试跑响应包含版本信息、`target,stage,scene,test_id,passed,message,latency_ms,tests` 和 `sample_kind`。正文阶段读取纯文本 `preview`，SEO 阶段读取 `result`。`required` 表示必测样例，只有草稿的必测结果会更新发布凭证。`custom` 表示自定义临时材料，`passed=false` 仅表示不计入必测。对比生效版与草稿时，每份材料分别请求两次，可停止后续请求或手动继续。
 
@@ -157,7 +157,7 @@
 
 | 方法与相对路径 | 请求与结果 |
 | --- | --- |
-| `GET /ai-writing/knowledge/settings`、`PUT /ai-writing/knowledge/settings` | [监测配置](../backend/internal/service/policy_settings.go)读取和保存均返回 `source_urls,source_prefixes` 字符串数组、`monitor_enabled,auto_review` 布尔值、非负整数 `model_daily_limit`、模型名 `embed_model` 和修订号 `revision`。PUT 须完整提交这七项，空数组、空模型名、false、0 有效。请求体上限 64 KiB，字段缺失或格式不符返回 400，地址或模型不合规返回 422，修订号冲突返回 409 |
+| `GET /ai-writing/knowledge/settings`、`PUT /ai-writing/knowledge/settings` | [监测配置](../backend/internal/service/policy/settings.go)读取和保存均返回 `source_urls,source_prefixes` 字符串数组、`monitor_enabled,auto_review` 布尔值、非负整数 `model_daily_limit`、模型名 `embed_model` 和修订号 `revision`。PUT 须完整提交这七项，空数组、空模型名、false、0 有效。请求体上限 64 KiB，字段缺失或格式不符返回 400，地址或模型不合规返回 422，修订号冲突返回 409 |
 | `GET /ai-writing/sources` | 返回来源配置、`id,revision,trusted,monitoring,status,difference` 和可用的 `attempted_at,checked_at,changed_at,next_check_at`。另含 `directory,parent_id,confirmed,pending,confirmed_at,success_count,failure_count,last_error,intake`，列表提供 `intake_state,intake_reason,attempts,next_attempt_at` 等诊断，`next_check_at` 为最早可检查时间 |
 | `POST /ai-writing/sources`、`PUT /ai-writing/sources/:id` | 必传 `title,url,interval_hours,enabled`。可选 `directory` 表示公告栏目，`intake` 表示独立原文可自动入库，两者互斥，默认关闭，更新时须保留原选择。标题 1–180 字，间隔 24–720 小时，表单默认 168。更新须带当前 `revision`。已有来源不能换 URL |
 | `POST /ai-writing/sources/:id/check` | 传当前 `revision`，同一来源两次尝试间隔至少 5 分钟。读取一次来源并记录状态、时间和差异。状态有 `unchecked,baseline,unchanged,changed,failed` |
@@ -174,17 +174,17 @@
 
 [AI 政策监测](../frontend/pages/admin/ai-policy-settings.vue)位于「系统设置 → AI 政策监测」，也可从政策知识库进入。菜单、直达页和后端读写均需 `ai:policy`、`ai:policy-publish`、`ai:manage`，无需网站权限。独立按钮「保存监测设置」只提交监测配置。首次保存前 `ai_policy_settings` 表的单例为 SQL NULL、版本 0，沿用六项 `AI_POLICY_*` 有效环境值。保存后以数据库快照为准。缺行、快照损坏或修订号不符都会报错并阻止启动，不得恢复环境授权。冲突保留编辑内容，重新加载前确认放弃。
 
-[来源检查](../backend/internal/service/policy_fetch.go)要求 `source_urls` 精确核准完整地址，或 `source_prefixes` 核准以 `/` 结尾的具体子目录。只请求公网 HTTPS，拒绝重定向、内网和歧义路径。页码 `#page=N` 只作引文定位。网页和文本最多 4 MiB，PDF 最多 16 MiB，规范化正文最多 2 MiB。一般请求限 30 秒，PDF 或以 `/file` 结尾的请求限 95 秒，PDF 解析另限 15 秒。手动检查写响应期限 125 秒，Nginx 读取期限 128 秒。失败保留上次成功原文，记录原因，禁止用于新核验。栏目首次检查记录已有链接，后续变化进入待核。同站核准栏目下每次最多新增 10 个来源，超过 500 条链接的栏目须拆小。
+[来源检查](../backend/internal/service/policy/fetch.go)要求 `source_urls` 精确核准完整地址，或 `source_prefixes` 核准以 `/` 结尾的具体子目录。只请求公网 HTTPS，拒绝重定向、内网和歧义路径。页码 `#page=N` 只作引文定位。网页和文本最多 4 MiB，PDF 最多 16 MiB，规范化正文最多 2 MiB。一般请求限 30 秒，PDF 或以 `/file` 结尾的请求限 95 秒，PDF 解析另限 15 秒。手动检查写响应期限 125 秒，Nginx 读取期限 128 秒。失败保留上次成功原文，记录原因，禁止用于新核验。栏目首次检查记录已有链接，后续变化进入待核。同站核准栏目下每次最多新增 10 个来源，超过 500 条链接的栏目须拆小。
 
-[定期检查](../backend/internal/service/policy_sources.go)默认关闭，须配置 `monitor_enabled=true` 并启用对应来源。首次计划按资源错峰，数据库跨实例每五分钟最多放行一个自动任务。临时故障间隔从一天倍增至正常周期，403 和 404 按正常周期再查。手动操作冷却中返回 429。参数无效返回 400，地址未核准或材料不适合提取等业务校验返回 422。来源配置和手动操作使用相同修订号。
+[定期检查](../backend/internal/service/policy/sources.go)默认关闭，须配置 `monitor_enabled=true` 并启用对应来源。首次计划按资源错峰，数据库跨实例每五分钟最多放行一个自动任务。临时故障间隔从一天倍增至正常周期，403 和 404 按正常周期再查。手动操作冷却中返回 429。参数无效返回 400，地址未核准或材料不适合提取等业务校验返回 422。来源配置和手动操作使用相同修订号。
 
-[自动维护](../backend/internal/service/policy_maintenance.go)跟随监测开关，显式 `auto_review=false` 停用。已核原件未变且全部短引定位正确时刷新核验，期限从最早的成功采集日计算，受适用期限制。新原文或事实变化需独立提取和验证。`model_daily_limit` 默认 10，按请求占额，设为 0 停用自动模型。独立入库成功状态包括 `published,linked,irrelevant`。`verify,auto_verify,auto_update,auto_create,auto_pause,auto_resume,auto_block` 分别记录人工核验、系统核验、系统发布变更、自动新增、暂停、恢复和阻断，系统操作 `actor_id=0`。
+[自动维护](../backend/internal/service/policy/maintenance.go)跟随监测开关，显式 `auto_review=false` 停用。已核原件未变且全部短引定位正确时刷新核验，期限从最早的成功采集日计算，受适用期限制。新原文或事实变化需独立提取和验证。`model_daily_limit` 默认 10，按请求占额，设为 0 停用自动模型。独立入库成功状态包括 `published,linked,irrelevant`。`verify,auto_verify,auto_update,auto_create,auto_pause,auto_resume,auto_block` 分别记录人工核验、系统核验、系统发布变更、自动新增、暂停、恢复和阻断，系统操作 `actor_id=0`。
 
 [政策列表](../backend/internal/repository/policy_repo.go)可返回 `blocked=true`。`state` 仍表示编辑流程。已出现实质疑点的依据暂停使用，查询不回退到已被替代的旧版。写作、采用及保存按有效版本和核验状态复查。仅刷新核验日期不使原有写作凭证失效。已结束或被取代的历史规则仅在明确过去事件日、处于当时适用区间且当时核验有效时可引用，撤回或阻断的资料不适用。
 
 [政策抽取](../backend/internal/service/policy/extraction/service.go)按一次模型调用计量，手填材料同样最多 12000 字。抽取和检查均不直接改稿。[复核项](../backend/internal/dto/policy_source.go)含 `page_id,title,page_type,status,reason,updated_at`，可有 `event_date,version,suggestion`。建议依据真实引用及旧版与新版结论、条件、例外和日期生成，不自动更改页面。发起修订仍需编辑权限和写作任务预算。
 
-[复核范围](../backend/internal/service/policy_impact.go)适用于普通页面和新闻。已审稿只改搜索标题或描述，且页面类型、文章标题和正文仍与审核依据一致时，保留原引用，`status=review` 并提示“仅 SEO 待核”。品牌、标点同样要核对。恢复已审原稿时不再仅因中间编辑挂起复核。原政策撤回、失效或结论更新时优先说明政策影响，同时提示核对 SEO。按政策或版本查询只判断该范围的引用。正文变化或旧记录无法确认范围时整稿待核，未跟踪的页面仍为 `untracked`。封面、排序及单独发布状态不改变正文审核依据。
+[复核范围](../backend/internal/service/policy/impact.go)适用于普通页面和新闻。已审稿只改搜索标题或描述，且页面类型、文章标题和正文仍与审核依据一致时，保留原引用，`status=review` 并提示“仅 SEO 待核”。品牌、标点同样要核对。恢复已审原稿时不再仅因中间编辑挂起复核。原政策撤回、失效或结论更新时优先说明政策影响，同时提示核对 SEO。按政策或版本查询只判断该范围的引用。正文变化或旧记录无法确认范围时整稿待核，未跟踪的页面仍为 `untracked`。封面、排序及单独发布状态不改变正文审核依据。
 
 ### 政策知识库管理
 
@@ -239,7 +239,7 @@
 
 | 路径或场景 | 公开行为 |
 | --- | --- |
-| [项目列表](../backend/internal/handler/project_handler.go)与 [选项](../backend/internal/service/options.go) | 省略 `status`、传入 `0` 或重复传参都不能扩大范围。先筛选已发布项目，再计数、排序与分页 |
+| [项目列表](../backend/internal/handler/project_handler.go)与 [选项](../backend/internal/service/project/options.go) | 省略 `status`、传入 `0` 或重复传参都不能扩大范围。先筛选已发布项目，再计数、排序与分页 |
 | [项目详情](../backend/internal/repository/project_repo.go) | 未发布、已删除和不存在均返回 404。关联资讯只含已发布文章。内嵌对比配置按保存顺序过滤并去重，不足两个可见项目时省略 `compare_config` |
 | `/projects/compare` | 排除不可见项目和对应列。剩余不足两个项目时返回 400。原有最多五个 slug 的限制不变 |
 | 首页和导航 | 隐藏下架项目的结构化链接、轮播、精选项及对应导航分支。公开读取不会写回过滤结果，重新发布后原配置可再次生效 |
@@ -264,7 +264,7 @@
 
 ### 项目删除
 
-[ProjectService.Delete](../backend/internal/service/project_svc.go) 先检查导航引用。应用入口注入根仓储的实例事务，收集案例和评价 ID，清理子资源及项目。事务成功后才更新首页精选引用，项目、案例和评价在同一批快照上比对并写入。案例和评价单独删除也先完成删除再清理，清理失败记日志，后续后台读取可重试修复。独立构造的服务仍兼容包级事务及 `ErrTxNotReady` 回退，不能把事务失败当作未初始化重试。保留软删除字段，硬删除带 `gorm.DeletedAt` 的记录用 `Unscoped()`。同步检查[删除与回滚用例](../backend/internal/service/project_delete_integration_test.go)和[事务复用测试](../backend/internal/repository/tx_test.go)。
+[ProjectService.Delete](../backend/internal/service/project/service.go) 先检查导航引用。应用入口注入根仓储的实例事务，收集案例和评价 ID，清理子资源及项目。事务成功后才更新首页精选引用，项目、案例和评价在同一批快照上比对并写入。案例和评价单独删除也先完成删除再清理，清理失败记日志，后续后台读取可重试修复。独立构造的服务仍兼容包级事务及 `ErrTxNotReady` 回退，不能把事务失败当作未初始化重试。保留软删除字段，硬删除带 `gorm.DeletedAt` 的记录用 `Unscoped()`。同步检查[删除与回滚用例](../backend/internal/service/integration/project_delete_test.go)和[事务复用测试](../backend/internal/repository/tx_test.go)。
 
 ## 其他列表与搜索
 
@@ -289,7 +289,7 @@
 
 | 路径 | 写入范围与注意事项 |
 | --- | --- |
-| `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project_svc.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
+| `PUT /admin/projects/:id` | [项目更新](../backend/internal/service/project/service.go)会覆盖名称、slug、状态等字段。提交完整编辑表单。类目归属 `category_ids` 单独处理，省略保留，传 `[]` 清空 |
 | `PUT /admin/projects/:id/unpublish` | 需 `projects:write`，无请求体。仅将项目状态改为草稿并更新项目及所属类目的时间，保留其他字段和关联。重复下架成功，不存在或已删除返回 404 |
 | `POST /admin/pages/:id/projects` | 需 `pages:write` 和 `projects:read`。向草稿或已发布新闻提交非空 `{ project_ids: [...] }`，在同一事务中去重并追加关联，保留原有关联和旧字段 `project_id`。无效项目使整批失败。两种新闻关联请求对不存在、已删除或非新闻页面均返回 404 |
 | 新建、整稿保存与单独发布页面 | 状态使用原值 `draft` 或 `published`，创建时省略默认草稿。发布时要求非空标题及净化后含文字或有效媒体来源的正文。支持默认、`default`、`fullwidth` 和 `landing` 模板。无效发布返回 400，可保存草稿或下架旧稿。AI 采用同样检查 |
@@ -321,6 +321,6 @@
 
 ## 项目对比与公开数据刷新
 
-- `GET /projects/compare?slugs=slug-a,slug-b&fields=country,investment_amount` 用逗号分隔参数。[服务](../backend/internal/service/project_svc.go)最多接收 5 个 slug，至少要查到两个项目。省略 `fields` 使用[默认字段](../backend/internal/config/compare_fields.go)，未知字段会跳过。
+- `GET /projects/compare?slugs=slug-a,slug-b&fields=country,investment_amount` 用逗号分隔参数。[服务](../backend/internal/service/project/service.go)最多接收 5 个 slug，至少要查到两个项目。省略 `fields` 使用[默认字段](../backend/internal/config/compare_fields.go)，未知字段会跳过。
 - `data.projects` 含 `title` 和 `slug`。每个 `data.rows` 元素含 `label`、`values` 和可选的 `items`。列索引对应响应中的项目顺序，按 slug 映射回界面选择顺序。两个页面入口与详情内嵌条件见[官网组件规范](public-ui.md)。
 - [usePublicDataFreshness](../frontend/composables/usePublicDataFreshness.ts) 在同一次 SSR 结束时合并查询并记录版本，客户端挂载、切换路由或重新聚焦时合并检查 `GET /public-versions?keys=…`。接口返回版本键到字符串的映射。版本变化时按数据键调用 `refreshNuxtData`。数据缓存键与版本键不同时传 `{ versionKey, dataKey }`，并确认服务端已[注册对应前缀](../backend/internal/service/service.go)。`public:page:<slug>` 同时覆盖文章和关联项目的 ID、名称、slug。版本字符串仅用于相等比较。

@@ -18,6 +18,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/publicversion"
 )
 
 // Repository 限定网站服务可使用的单例读取和原子更新操作。
@@ -28,17 +29,33 @@ type Repository interface {
 	ReplaceSite(previous *model.SiteSettings, value json.RawMessage, audit model.OperationLog) (bool, error)
 }
 
+// VersionReader 读取网站设置单例对应的公开版本。
+type VersionReader interface {
+	// SiteConfigVersion 按修订号区分同一秒的多次更新。
+	SiteConfigVersion() (repository.PublicVersion, error)
+}
+
 // Service 负责网站配置，不持有首页区块、政策设置或邮件发送依赖。
 type Service struct {
 	// repo 提供网站设置单例的读写操作。
 	repo Repository
+	// versions 提供公开设置版本，供客户端检查刷新。
+	versions VersionReader
 }
 
 // New 使用网站设置仓储构造独立的读写服务。
-func New(repo Repository) *Service {
+func New(repo Repository, versions VersionReader) *Service {
 	return &Service{
-		repo: repo,
+		repo:     repo,
+		versions: versions,
 	}
+}
+
+// RegisterPublicVersions 将网站设置与首页区块的刷新入口分开登记。
+func (s *Service) RegisterPublicVersions(reg publicversion.Registry) {
+	reg.Register("public:site-config", func(string) (repository.PublicVersion, error) {
+		return s.versions.SiteConfigVersion()
+	})
 }
 
 // ErrConflict 表示读取的修订号或提交时比较的数据库快照已过期。

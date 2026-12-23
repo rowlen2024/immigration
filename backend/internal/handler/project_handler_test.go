@@ -16,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/service/media"
 )
 
 // handlerMockProjectRepo implements repository.ProjectRepository.
@@ -139,7 +140,7 @@ func TestProjectHandler_ListProjects(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -162,7 +163,7 @@ func TestProjectHandler_ListProjects(t *testing.T) {
 }
 
 func TestProjectHandler_ListProjects_InvalidPagination(t *testing.T) {
-	h := &Handler{svc: &service.Service{Project: service.NewProjectService(&handlerMockProjectRepo{}, nil)}}
+	h := &Handler{svc: &service.Service{Project: testProjectService(t, &handlerMockProjectRepo{})}}
 
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
@@ -176,7 +177,7 @@ func TestProjectHandler_ListProjects_InvalidPagination(t *testing.T) {
 }
 
 func TestProjectHandler_GetProject_Success(t *testing.T) {
-	avatar := uploadTestImage(t, service.UploadContextTestimonial, 0)
+	avatar := uploadTestImage(t, media.UploadContextTestimonial, 0)
 	mockRepo := &handlerMockProjectRepo{
 		findBySlug: func(slug string) (*model.Project, error) {
 			return &model.Project{
@@ -186,7 +187,7 @@ func TestProjectHandler_GetProject_Success(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -225,11 +226,11 @@ func TestProjectHandler_PublicNewsCards(t *testing.T) {
 			Content: "full article", MetaDescription: "metadata", CreatedAt: time.Unix(1000, 0),
 		}
 	}
-	news[0].CoverImage = uploadTestImage(t, service.UploadContextPageCover, 0).URL
+	news[0].CoverImage = uploadTestImage(t, media.UploadContextPageCover, 0).URL
 	repo := &handlerMockProjectRepo{findBySlug: func(slug string) (*model.Project, error) {
 		return &model.Project{ID: 1, Slug: slug, Status: 1, News: news}, nil
 	}}
-	h := &Handler{svc: &service.Service{Project: service.NewProjectService(repo, nil)}}
+	h := &Handler{svc: &service.Service{Project: testProjectService(t, repo)}}
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = makeGetRequest("/api/v1/projects/news-demo")
@@ -267,7 +268,7 @@ func TestProjectHandler_GetProject_NotFound(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -307,7 +308,7 @@ func TestProjectHandler_CompareProjects_Success(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -345,7 +346,7 @@ func TestProjectHandler_CompareProjects_NoSlugs(t *testing.T) {
 
 func TestProjectHandler_CompareProjects_TooMany(t *testing.T) {
 	mockRepo := &handlerMockProjectRepo{}
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -369,7 +370,7 @@ func TestProjectHandler_CompareProjects_ThreeWay(t *testing.T) {
 			}, nil
 		},
 	}
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -409,7 +410,7 @@ func TestProjectHandler_AdminListProjects_Success(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -441,7 +442,7 @@ func TestProjectHandler_CreateProject_Success(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -479,7 +480,7 @@ func TestProjectHandler_CreateProject_InvalidJSON(t *testing.T) {
 
 func TestProjectHandler_CreateProject_MissingFields(t *testing.T) {
 	mockRepo := &handlerMockProjectRepo{}
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -527,7 +528,7 @@ func TestProjectHandler_UpdateProject_Success(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -574,7 +575,7 @@ func TestProjectHandler_UnpublishProject(t *testing.T) {
 				}
 				return tc.err
 			}}
-			h := &Handler{svc: &service.Service{Project: service.NewProjectService(repo, nil)}}
+			h := &Handler{svc: &service.Service{Project: testProjectService(t, repo)}}
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
 			c.Request = httptest.NewRequest(http.MethodPut, "/api/v1/admin/projects/"+tc.id+"/unpublish", nil)
@@ -617,7 +618,7 @@ func TestProjectHandler_DeleteProject_Success(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()
@@ -639,7 +640,7 @@ func TestProjectHandler_ListProjects_ServiceError(t *testing.T) {
 		},
 	}
 
-	projectSvc := service.NewProjectService(mockRepo, nil)
+	projectSvc := testProjectService(t, mockRepo)
 	h := &Handler{svc: &service.Service{Project: projectSvc}}
 
 	w := httptest.NewRecorder()

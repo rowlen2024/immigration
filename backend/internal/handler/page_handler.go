@@ -8,10 +8,10 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
-	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	pagesvc "mygo-immigration/backend/internal/service/page"
 )
 
 func (h *Handler) ListPages(c *gin.Context) {
@@ -168,11 +168,11 @@ func pageWriteReply(c *gin.Context, data any, err error) {
 	switch {
 	case err == nil:
 		c.JSON(http.StatusOK, dto.Success(data))
-	case errors.Is(err, service.ErrPageConflict):
-		c.JSON(http.StatusConflict, dto.Error(409, service.ErrPageConflict.Error()))
+	case errors.Is(err, pagesvc.ErrPageConflict):
+		c.JSON(http.StatusConflict, dto.Error(409, pagesvc.ErrPageConflict.Error()))
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(http.StatusNotFound, dto.Error(404, "page not found"))
-	case errors.Is(err, service.ErrPageInput):
+	case errors.Is(err, pagesvc.ErrPageInput):
 		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
 	default:
 		logging.Logger.Error("failed to update page", "error", err)

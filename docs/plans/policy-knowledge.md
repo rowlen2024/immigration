@@ -72,16 +72,16 @@ flowchart TD
 
 ### 本地回放
 
-[全清单回放](../../backend/internal/service/policy_maintenance_replay_test.go)按清单最后核验日 2026-12-20 模拟完整、已核准且未变化的材料，覆盖 94 个资源、165 处引用。113 条中有 109 条现行、1 条待生效，110 条全部核验，3 条已结束的政策保留历史。自动模型请求 0 次，新增内容版本 0 个。测试使用引文合成材料，不能据此推断官网抓取成功率、语义识别准确率或实际人工介入率。
+[全清单回放](../../backend/internal/service/policy/maintenance_replay_test.go)按清单最后核验日 2026-12-20 模拟完整、已核准且未变化的材料，覆盖 94 个资源、165 处引用。113 条中有 109 条现行、1 条待生效，110 条全部核验，3 条已结束的政策保留历史。自动模型请求 0 次，新增内容版本 0 个。测试使用引文合成材料，不能据此推断官网抓取成功率、语义识别准确率或实际人工介入率。
 
 ### 本地工程验收
 
 | 项目 | 验证内容 |
 |---|---|
-| [自动维护](../../backend/internal/service/policy_automation_test.go) | 首次绑定、共享原件分别核对、无变化免调用、采集即阻断、变更发布、未来切换、同范围撤回保护、月检时限、暂停与迟到响应、额度恢复 |
-| [模型对照](../../backend/internal/service/policy_official_ai_test.go) | 假网关下验证两次独立请求、来源及数字与参数、明确替代关系、错误输入、分钟与每日预算、系统身份 |
-| [写作和文章](../../backend/internal/service/policy_effective_consumers_test.go) | 已有凭证、时点选择、阻断与撤回、文章建议、保留页面内容 |
-| [迁移](../../backend/internal/database/ai_migration_test.go)和[显式重建](../../backend/internal/service/policy_rebuild_mysql_test.go) | 普通升级保留配置与原文、重复执行保留任务、下行迁移、显式替换清除旧任务、失败回滚与旧页面待核 |
+| [自动维护](../../backend/internal/service/policy/automation_test.go) | 首次绑定、共享原件分别核对、无变化免调用、采集即阻断、变更发布、未来切换、同范围撤回保护、月检时限、暂停与迟到响应、额度恢复 |
+| [模型对照](../../backend/internal/service/ai/assistant/policy_official_ai_test.go) | 假网关下验证两次独立请求、来源及数字与参数、明确替代关系、错误输入、分钟与每日预算、系统身份 |
+| [写作和文章](../../backend/internal/service/policy/effective_consumers_test.go) | 已有凭证、时点选择、阻断与撤回、文章建议、保留页面内容 |
+| [迁移](../../backend/internal/database/ai_migration_test.go)和[显式重建](../../backend/internal/service/policy/rebuild_mysql_test.go) | 普通升级保留配置与原文、重复执行保留任务、下行迁移、显式替换清除旧任务、失败回滚与旧页面待核 |
 | [浏览器](../../scripts/test-ai-policies.mjs) | 手机和桌面、来源入库选择、权限、状态筛选、异常、暂停恢复与并发冲突、修订建议 |
 
 2026-12-21 本地验收通过。运行 `node scripts/check.mjs --browser` 验证构建、SSR 与浏览器模拟，`node scripts/check.mjs` 复查默认全套测试和类型。`go build ./...`、`go vet ./...`、两份 Compose 示例配置和差异空白检查通过。`node scripts/test-mysql.mjs upgrade` 覆盖 MySQL 8.0.46、8.4.13 的独立容器全量测试，以及合成数据逻辑导出、恢复和重启。
@@ -109,6 +109,6 @@ flowchart TD
 
 ### 调度和检索
 
-- [来源调度验证](../../backend/internal/service/policy/source/schedule_test.go)覆盖 500 个合成地址的首轮分散与失败退避，[数据库时隙验证](../../backend/internal/service/policy_schedule_test.go)覆盖重启、过期积压和跨实例共用时隙。MySQL 8.4 全量演练中，94 个资源的首轮计划分布在北京时间 12 月 21 日 01 时 38 分至 12 月 27 日 20 时 40 分之间，滑动一小时最多 5 个。数据库领取时隙的最小间隔为五分钟。该结果来自计划计算和临时库时隙测试，未实际持续运行一周。
+- [来源调度验证](../../backend/internal/service/policy/source/schedule_test.go)覆盖 500 个合成地址的首轮分散与失败退避，[数据库时隙验证](../../backend/internal/service/policy/schedule_test.go)覆盖重启、过期积压和跨实例共用时隙。MySQL 8.4 全量演练中，94 个资源的首轮计划分布在北京时间 12 月 21 日 01 时 38 分至 12 月 27 日 20 时 40 分之间，滑动一小时最多 5 个。数据库领取时隙的最小间隔为五分钟。该结果来自计划计算和临时库时隙测试，未实际持续运行一周。
 - 新写与优化入口分别用 113 个现行标题回放，目标记录在两种模式下均为 113/113 排第一。20 个另拟问题分别在新写标题和已有正文中回放，两个入口各 20/20 首位命中、引用位置绑定并通过模拟复验。使用了首位选材、完整结论及模拟审核意见。这些问题用于研发验证，未调用付费模型，无法外推真实用户问题、AI 选材、错引率和人工介入比例。
 - 写作检索没有按当前清单的主键、特定标题或回放问题加分。原有领域别名仍用于统一同义词和检出冲突。官方主机和栏目授权控制访问范围，不参与相关性排序。超过 4,096 个发布版本时显式停止不完整检索，最多 12 个候选、8 项采用依据，超限须拆分核对。后续规模扩大时再评估持久索引及向量数据库。

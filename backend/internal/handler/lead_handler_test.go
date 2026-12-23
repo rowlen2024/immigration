@@ -10,6 +10,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/lead"
 
 	"github.com/gin-gonic/gin"
 )
@@ -22,7 +23,7 @@ func (handlerLeadNotifier) Notify(model.Lead) error {
 	return nil
 }
 
-// handlerMockLeadRepo implements repository.LeadRepository.
+// handlerMockLeadRepo 为咨询请求提供可控的仓储行为。
 type handlerMockLeadRepo struct {
 	findAll      func(filter repository.LeadFilter) ([]model.Lead, int64, error)
 	create       func(lead *model.Lead) error
@@ -63,7 +64,7 @@ func TestLeadHandler_CreateLead_Success(t *testing.T) {
 		},
 	}
 
-	leadSvc := service.NewLeadService(mockRepo, handlerLeadNotifier{})
+	leadSvc := lead.New(mockRepo, &handlerMockProjectRepo{}, handlerLeadNotifier{})
 	h := &Handler{svc: &service.Service{Lead: leadSvc}}
 
 	w := httptest.NewRecorder()
@@ -106,7 +107,7 @@ func TestLeadHandler_CreateLead_InvalidJSON(t *testing.T) {
 }
 
 func TestLeadHandler_CreateLead_MissingRequired(t *testing.T) {
-	leadSvc := service.NewLeadService(&handlerMockLeadRepo{}, handlerLeadNotifier{})
+	leadSvc := lead.New(&handlerMockLeadRepo{}, &handlerMockProjectRepo{}, handlerLeadNotifier{})
 	h := &Handler{svc: &service.Service{Lead: leadSvc}}
 
 	// Send a lead missing phone - the dto.LeadRequest has Phone with `binding:"required"`

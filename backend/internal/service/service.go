@@ -1,229 +1,140 @@
+// Package service 组装各业务服务及跨模块依赖。
 package service
 
 import (
-	"strconv"
+	"context"
+	"fmt"
 	"time"
 
 	"mygo-immigration/backend/internal/config"
-	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/mailer"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai/assistant"
+	"mygo-immigration/backend/internal/service/cases"
+	"mygo-immigration/backend/internal/service/dashboard"
+	"mygo-immigration/backend/internal/service/faq"
+	"mygo-immigration/backend/internal/service/homepage"
+	"mygo-immigration/backend/internal/service/identity"
+	"mygo-immigration/backend/internal/service/lawyer"
+	"mygo-immigration/backend/internal/service/lead"
+	"mygo-immigration/backend/internal/service/media"
+	"mygo-immigration/backend/internal/service/navigation"
+	"mygo-immigration/backend/internal/service/page"
+	"mygo-immigration/backend/internal/service/policy"
 	"mygo-immigration/backend/internal/service/policy/extraction"
+	"mygo-immigration/backend/internal/service/project"
+	"mygo-immigration/backend/internal/service/publicversion"
+	"mygo-immigration/backend/internal/service/search"
+	"mygo-immigration/backend/internal/service/site"
+	"mygo-immigration/backend/internal/service/sitemap"
+	"mygo-immigration/backend/internal/service/testimonial"
 	"mygo-immigration/backend/internal/service/writing"
 )
 
+// Service 提供应用各业务模块的统一访问入口。
 type Service struct {
+	// Auth 负责账号认证。
+	Auth *identity.AuthService
+	// User 负责后台用户和权限覆盖。
+	User *identity.UserService
+	// RBAC 负责角色及有效权限。
+	RBAC *identity.RBACService
+	// Project 负责项目详情、列表和地区。
+	Project *project.Service
+	// ProjectCategory 负责项目类目。
+	ProjectCategory *project.CategoryService
+	// Requirement 负责项目申请条件。
+	Requirement *project.RequirementService
+	// CostItem 负责项目费用明细。
+	CostItem *project.CostItemService
+	// TimelinePhase 负责项目办理阶段。
+	TimelinePhase *project.TimelinePhaseService
+	// CompareConfig 负责项目对比配置。
+	CompareConfig *project.CompareConfigService
+	// Advantage 负责项目优势。
+	Advantage *project.AdvantageService
+	// HomeConfig 负责官网首页区块。
+	HomeConfig *homepage.Service
+	// Site 负责独立网站设置。
+	Site *site.Service
+	// Nav 负责站点导航。
+	Nav *navigation.Service
+	// Page 负责页面、文章及项目关联。
+	Page *page.Service
+	// Case 负责案例管理和展示。
+	Case *cases.Service
+	// Testimonial 负责客户评价。
+	Testimonial *testimonial.Service
+	// Lawyer 负责律师资料。
+	Lawyer *lawyer.Service
+	// FAQ 负责常见问答。
+	FAQ *faq.Service
+	// Media 负责媒体文件和引用清理。
+	Media *media.Service
+	// Lead 负责咨询及邮件通知。
+	Lead *lead.Service
+	// Search 负责公开内容检索。
+	Search *search.Service
+	// Dashboard 负责后台概览。
+	Dashboard *dashboard.Service
+	// Sitemap 负责站点地图资源。
+	Sitemap *sitemap.Service
+	// PublicVersion 负责公开数据版本。
+	PublicVersion publicversion.Registry
+	// AI 负责模型设置、技能和调用计量。
+	AI *assistant.Service
+	// Policies 负责政策管理、知识库及自动维护。
+	Policies *policy.Service
+	// PolicyDrafts 负责人工发起的政策草稿提取。
+	PolicyDrafts *extraction.Service
 	// Writing 负责写作任务、审核与采用保存。
-	Writing  *writing.Service
-	repo     *repository.Repository
-	AI       *AIService
-	Policies *PolicyService
-	// PolicyDrafts 仅处理人工发起的政策草稿提取。
-	PolicyDrafts    *extraction.Service
-	Project         *ProjectService
-	ProjectCategory *ProjectCategoryService
-	Auth            *AuthService
-	User            *UserService
-	RBAC            *RBACService
-	FAQ             *FAQService
-	Page            *PageService
-	Case            *CaseService
-	Lead            *LeadService
-	Lawyer          *LawyerService
-	HomeConfig      *HomeConfigService
-	Media           *MediaService
-	Nav             *NavService
-	Search          *SearchService
-	Requirement     *RequirementService
-	CostItem        *CostItemService
-	TimelinePhase   *TimelinePhaseService
-	CompareConfig   *CompareConfigService
-	Advantage       *ProjectAdvantageService
-	Testimonial     *TestimonialService
-	PublicVersion   *PublicVersionService
+	Writing *writing.Service
 }
 
+// New 按依赖顺序组装模块，首页和网站设置分别注入引用清理和邮件通知。
 func New(repo *repository.Repository, cfg *config.Config) *Service {
+	home := homepage.New(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion)
+	settings := site.New(repo.HomeConfig, repo.PublicVersion)
 	svc := &Service{
-		repo:            repo,
-		AI:              newAIService(repo.AI, cfg),
-		Policies:        NewPolicyService(repo.Policies),
-		Project:         NewProjectService(repo.Project, repo.Nav),
-		ProjectCategory: &ProjectCategoryService{repo: repo.ProjectCategory, versionRepo: repo.PublicVersion},
-		Auth:            NewAuthService(repo.User, cfg),
-		RBAC:            NewRBACService(repo.RBAC, repo.User),
-		User:            NewUserService(repo.User, repo.RBAC),
-		FAQ:             NewFAQService(repo.FAQ),
-		Page:            NewPageService(repo.Page, repo.Nav),
-		Case:            NewCaseService(repo.Case, nil),
-		Lawyer:          NewLawyerService(repo.Lawyer),
-		HomeConfig:      newHomeConfigService(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion),
-		Media: &MediaService{
-			repo:            repo.Media,
-			projectRepo:     repo.Project,
-			caseRepo:        repo.Case,
-			pageRepo:        repo.Page,
-			lawyerRepo:      repo.Lawyer,
-			testimonialRepo: repo.Testimonial,
-			homeConfigRepo:  repo.HomeConfig,
-			navRepo:         repo.Nav,
-		},
-		Nav:           &NavService{repo: repo.Nav, projectRepo: repo.Project, pageRepo: repo.Page, categoryRepo: repo.ProjectCategory},
-		Search:        &SearchService{faqRepo: repo.FAQ, pageRepo: repo.Page},
-		Requirement:   &RequirementService{repo: repo.Requirement},
-		CostItem:      &CostItemService{repo: repo.CostItem},
-		TimelinePhase: &TimelinePhaseService{repo: repo.TimelinePhase},
-		CompareConfig: &CompareConfigService{repo: repo.CompareConfig},
-		Advantage:     &ProjectAdvantageService{repo: repo.ProjectAdvantage},
-		Testimonial:   &TestimonialService{repo: repo.Testimonial},
-		PublicVersion: NewPublicVersionService(),
+		Auth:            identity.NewAuthService(repo.User, cfg),
+		User:            identity.NewUserService(repo.User, repo.RBAC, repo.Tx),
+		RBAC:            identity.NewRBACService(repo.RBAC, repo.User),
+		Project:         project.New(project.NewDependencies(repo, home)),
+		ProjectCategory: project.NewCategory(repo.ProjectCategory, repo.PublicVersion),
+		Requirement:     project.NewRequirementService(repo.Requirement),
+		CostItem:        project.NewCostItemService(repo.CostItem),
+		TimelinePhase:   project.NewTimelinePhaseService(repo.TimelinePhase),
+		CompareConfig:   project.NewCompareConfig(repo.CompareConfig),
+		Advantage:       project.NewAdvantage(repo.ProjectAdvantage),
+		HomeConfig:      home,
+		Site:            settings,
+		Nav:             navigation.New(repo.Nav, repo.Project, repo.Page, repo.ProjectCategory, repo.PublicVersion),
+		Page:            page.New(repo.Page, repo.Nav, repo.PublicVersion),
+		Case:            cases.New(repo.Case, home, repo.PublicVersion),
+		Testimonial:     testimonial.New(repo.Testimonial, home, repo.PublicVersion),
+		Lawyer:          lawyer.New(repo.Lawyer, repo.PublicVersion),
+		FAQ:             faq.New(repo.FAQ, repo.PublicVersion),
+		Media:           media.New(repo),
+		Lead:            lead.New(repo.Lead, repo.Project, lead.NewEmailNotifier(settings, repo.Project, mailer.NewSMTPClient(cfg.SMTP))),
+		Search:          search.New(repo.FAQ, repo.Page),
+		Dashboard:       dashboard.New(repo.Project, repo.Page, repo.Lead, repo.Case),
+		Sitemap:         sitemap.New(repo.Project, repo.Page, repo.Case),
+		AI:              assistant.New(repo.AI, cfg),
+		Policies:        policy.New(repo.Policies),
 	}
-
-	svc.Writing = writing.New(writingDependencies(repo, svc.AI, svc.RBAC.EffectivePermissions, time.Now))
-
-	svc.PolicyDrafts = extraction.New(svc.AI, svc.RBAC.HasPermission, svc.Policies.draftSource)
-
-	// 网站设置服务构造完成后，注入联系咨询的邮件通知依赖。
-	svc.Lead = NewLeadService(repo.Lead, NewLeadEmailNotifier(svc.HomeConfig.siteService, repo.Project, mailer.NewSMTPClient(cfg.SMTP)))
-
-	// Wire home_config cleanup into entity services
-	svc.Case.homeConfigSvc = svc.HomeConfig
-	svc.Project.homeConfigSvc = svc.HomeConfig
-	svc.Testimonial.homeConfigSvc = svc.HomeConfig
-
-	// Wire projectRepo into LeadService for preloading project names
-	svc.Lead.projectRepo = repo.Project
-
-	svc.Project.deleteRepos = repo
-	svc.User.transaction = repo.Tx
-	svc.Project.regionRepo = repo.Project
-	svc.Project.categoryRepo = repo.ProjectCategory
-	svc.Project.versionRepo = repo.PublicVersion
-	svc.Page.versionRepo = repo.PublicVersion
-	svc.Case.versionRepo = repo.PublicVersion
-	svc.FAQ.versionRepo = repo.PublicVersion
-	svc.Nav.versionRepo = repo.PublicVersion
-	svc.Lawyer.versionRepo = repo.PublicVersion
-	svc.Testimonial.versionRepo = repo.PublicVersion
-
-	registerPublicVersionRegistrars(svc)
-
+	svc.PublicVersion = publicversion.New(
+		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,
+		svc.Lawyer, svc.HomeConfig, svc.Site, svc.Nav, svc.Testimonial,
+	)
+	svc.PolicyDrafts = extraction.New(svc.AI, svc.RBAC.HasPermission, svc.Policies.DraftSource)
+	svc.Writing = writing.New(assistant.WritingDependencies(repo, svc.AI, svc.RBAC.EffectivePermissions, time.Now))
 	return svc
 }
 
-func registerPublicVersionRegistrars(svc *Service) {
-	for _, registrar := range []PublicVersionRegistrar{
-		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,
-		svc.Lawyer, svc.HomeConfig, svc.Nav, svc.Testimonial,
-	} {
-		registrar.RegisterPublicVersions(svc.PublicVersion.registry)
+// CheckSettings 在启动和迁移时核对两个模块的持久化设置，不启动后台任务。
+func CheckSettings(ctx context.Context, repos *repository.Repository) error {
+	if err := policy.CheckSettings(ctx, repos.Policies); err != nil {
+		return fmt.Errorf("核对政策监测设置失败: %w", err)
 	}
-}
-
-// Stats returns dashboard statistics with month-over-month trends.
-func (s *Service) Stats() (*dto.DashboardStats, error) {
-	now := time.Now()
-	thisMonthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-	lastMonthStart := thisMonthStart.AddDate(0, -1, 0)
-	lastMonthEnd := thisMonthStart
-
-	projects, err := s.repo.Project.Count()
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count projects", "error", err)
-	}
-	pages, err := s.repo.Page.Count()
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count pages", "error", err)
-	}
-	leads, err := s.repo.Lead.Count()
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count leads", "error", err)
-	}
-	cases, err := s.repo.Case.Count()
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count cases", "error", err)
-	}
-	unread, err := s.repo.Lead.CountByStatus("new")
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count unread leads", "error", err)
-	}
-
-	projectsThis, err := s.repo.Project.CountByRange(thisMonthStart, now)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count projects this month", "error", err)
-	}
-	projectsLast, err := s.repo.Project.CountByRange(lastMonthStart, lastMonthEnd)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count projects last month", "error", err)
-	}
-	pagesThis, err := s.repo.Page.CountByRange(thisMonthStart, now)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count pages this month", "error", err)
-	}
-	pagesLast, err := s.repo.Page.CountByRange(lastMonthStart, lastMonthEnd)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count pages last month", "error", err)
-	}
-	leadsThis, err := s.repo.Lead.CountByRange(thisMonthStart, now)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count leads this month", "error", err)
-	}
-	leadsLast, err := s.repo.Lead.CountByRange(lastMonthStart, lastMonthEnd)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count leads last month", "error", err)
-	}
-	casesThis, err := s.repo.Case.CountByRange(thisMonthStart, now)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count cases this month", "error", err)
-	}
-	casesLast, err := s.repo.Case.CountByRange(lastMonthStart, lastMonthEnd)
-	if err != nil {
-		logging.Logger.Warn("stats: failed to count cases last month", "error", err)
-	}
-
-	calc := func(this, last int64) dto.Trend {
-		if last == 0 {
-			if this == 0 {
-				return dto.Trend{Direction: "neutral", Percent: 0, Label: "持平"}
-			}
-			return dto.Trend{Direction: "up", Percent: 100, Label: "本月新增"}
-		}
-		diff := float64(this-last) / float64(last) * 100
-		if diff >= 0 {
-			pct := int(diff + 0.5)
-			if pct == 0 {
-				return dto.Trend{Direction: "neutral", Percent: 0, Label: "持平"}
-			}
-			return dto.Trend{Direction: "up", Percent: pct, Label: fmtLabel("up", pct)}
-		}
-		pct := int(-diff + 0.5)
-		return dto.Trend{Direction: "down", Percent: pct, Label: fmtLabel("down", pct)}
-	}
-
-	pT := calc(projectsThis, projectsLast)
-	pgT := calc(pagesThis, pagesLast)
-	lT := calc(leadsThis, leadsLast)
-	cT := calc(casesThis, casesLast)
-
-	return &dto.DashboardStats{
-		TotalProjects: projects,
-		TotalPages:    pages,
-		TotalLeads:    leads,
-		TotalCases:    cases,
-		UnreadLeads:   unread,
-		Trends: []dto.Trend{
-			{Key: "projects", Direction: pT.Direction, Percent: pT.Percent, Label: pT.Label},
-			{Key: "pages", Direction: pgT.Direction, Percent: pgT.Percent, Label: pgT.Label},
-			{Key: "leads", Direction: lT.Direction, Percent: lT.Percent, Label: lT.Label},
-			{Key: "cases", Direction: cT.Direction, Percent: cT.Percent, Label: cT.Label},
-		},
-	}, nil
-}
-
-func fmtLabel(dir string, pct int) string {
-	if dir == "up" {
-		return "较上月 +" + strconv.Itoa(pct) + "%"
-	}
-	return "较上月 -" + strconv.Itoa(pct) + "%"
+	return site.Check(repos.HomeConfig)
 }

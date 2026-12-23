@@ -40,7 +40,7 @@ func TestAdminPageProjects(t *testing.T) {
 			return nil
 		},
 	}
-	h := &Handler{svc: &service.Service{Page: service.NewPageService(repo, nil)}}
+	h := &Handler{svc: &service.Service{Page: testPageService(t, repo)}}
 	r := gin.New()
 	r.GET("/admin/pages/:id/projects", h.AdminListPageProjects)
 	r.POST("/admin/pages/:id/projects", h.AddPageProjects)

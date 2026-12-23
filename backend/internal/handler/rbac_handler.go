@@ -4,12 +4,12 @@ import (
 	"net/http"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"mygo-immigration/backend/internal/service/identity"
 )
 
-func (h *Handler) PermissionResolver() *service.RBACService {
+func (h *Handler) PermissionResolver() *identity.RBACService {
 	return h.svc.RBAC
 }
 

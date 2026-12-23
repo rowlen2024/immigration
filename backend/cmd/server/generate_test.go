@@ -13,7 +13,7 @@ import (
 
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/media"
 
 	"gorm.io/datatypes"
 	"gorm.io/driver/mysql"
@@ -61,7 +61,7 @@ func TestImageRefsLocalAndRichText(t *testing.T) {
 		"/uploads/%2e%2e%2fescape.jpg", "/uploads/folder%5cfile.jpg",
 		"/uploads/a%00.jpg", "/uploads/b%0a.jpg", "/uploads/folder/other.jpg",
 	} {
-		refs.add(raw, service.UploadContextGeneral)
+		refs.add(raw, media.UploadContextGeneral)
 	}
 	if want := (imageRefs{"one.png": {fallbackImageContext}, "two.jpg": {fallbackImageContext}}); !reflect.DeepEqual(refs, want) {
 		t.Fatalf("references = %v, want %v", refs, want)
@@ -297,8 +297,8 @@ func TestGenerateVariantsProtectsUnreferencedMedia(t *testing.T) {
 
 func TestGenerateVariantsOnlyBackfillsMissingOrEmpty(t *testing.T) {
 	prepareBackfill(t)
-	specs, _ := service.GetContextSpecs(service.UploadContextFavicon)
-	if _, err := service.GenerateVariantFiles("uploads/test.png", "test", "uploads", specs); err != nil {
+	specs, _ := media.GetContextSpecs(media.UploadContextFavicon)
+	if _, err := media.GenerateVariantFiles("uploads/test.png", "test", "uploads", specs); err != nil {
 		t.Fatal(err)
 	}
 	kept, err := os.ReadFile("uploads/test.png_thumb.webp")

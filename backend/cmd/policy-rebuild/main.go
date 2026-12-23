@@ -12,7 +12,8 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service"
+
+	"mygo-immigration/backend/internal/service/policy"
 )
 
 func main() {
@@ -32,7 +33,7 @@ func run() error {
 	if flag.NArg() != 0 {
 		return errors.New("不支持额外参数")
 	}
-	plan, err := service.PreparePolicyRebuild("../docs/plans/policy-seeds/current.json", *snapshots)
+	plan, err := policy.PreparePolicyRebuild("../docs/plans/policy-seeds/current.json", *snapshots)
 	if err != nil {
 		return err
 	}

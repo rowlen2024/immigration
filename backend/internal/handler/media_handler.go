@@ -13,7 +13,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/model"
-	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/media"
 
 	"github.com/gin-gonic/gin"
 )
@@ -31,7 +31,7 @@ func (h *Handler) UploadMedia(c *gin.Context) {
 	if ctx == "" {
 		ctx = c.PostForm("context")
 	}
-	if !service.IsValidContext(ctx) {
+	if !media.IsValidContext(ctx) {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid context: "+ctx))
 		return
 	}

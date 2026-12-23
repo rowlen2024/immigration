@@ -63,7 +63,7 @@ git log --oneline f80fa77..806b22f
 
 ### A01 服务包与编排边界
 
-**复查结果**　[写作任务](../../../backend/internal/service/writing/service.go)、[政策提取](../../../backend/internal/service/policy/extraction/service.go)、[维护](../../../backend/internal/service/policy/maintenance/workflow.go)与[知识库](../../../backend/internal/service/policy/knowledge/index.go)现已分包。以下行数与问题描述对应原审查基准，链接指向迁移后的实现。详见[复验记录](phase3-knowledge.md)。
+**复查结果**　[写作任务](../../../backend/internal/service/writing/service.go)、[政策提取](../../../backend/internal/service/policy/extraction/service.go)、[维护](../../../backend/internal/service/policy/maintenance/workflow.go)与[知识库](../../../backend/internal/service/policy/knowledge/index.go)现已分包。完整目录见[服务模块索引](../../../backend/internal/service/README.md)。以下行数与问题描述对应原审查基准，链接指向迁移后的实现。详见[复验记录](phase3-knowledge.md)。
 
 原 [service.New](../../../backend/internal/service/service.go) 负责组装官网原有项目、页面、案例、咨询等服务。写作任务却有 `StartWriting`、`GetWriting`、`StepWriting`、`VerifyWriting`、`SaveWritingPage` 等方法直接挂在根 `Service` 上。[任务代码](../../../backend/internal/service/writing/task.go)、[材料和权限检查](../../../backend/internal/service/writing/material.go)、[保存](../../../backend/internal/service/writing/save.go)跨越账号、AI、项目、页面和政策。文件前缀不能限制 Go 包内私有成员互访。
 
@@ -72,14 +72,14 @@ git log --oneline f80fa77..806b22f
 | [writing_model.go](../../../backend/internal/service/writing/model.go) | 558 | 上下文、提示词、解析、模型执行、检索、技能试跑 |
 | [policy_maintenance.go](../../../backend/internal/service/policy/maintenance/verify.go) | 414 | 任务领取、重试、证据检查、版本发布与事务 |
 | [writing_retrieval.go](../../../backend/internal/service/writing/retrieval.go) | 406 | 文本规范化、匹配、排序、证据选择 |
-| [policy_sources.go](../../../backend/internal/service/policy_sources.go) | 380 | 来源管理、采集、队列与定时循环 |
+| [policy_sources.go](../../../backend/internal/service/policy/sources.go) | 380 | 来源管理、采集、队列与定时循环 |
 | [seo/facts.go](../../../backend/internal/seo/facts.go) | 512 | 事实边界和语义规则，需要区分复用部分与旧流程依赖 |
 
 应按业务变更原因拆分，保留现有单体部署。先提取稳定的纯规则和窄接口，再移动编排。成功标准是依赖和可独立验证的行为，文件行数只作观察。
 
 ### A02 定时政策核验和后台试连使用不同的网关配置
 
-代码事实。HTTP 入口经 [service.go 第 78 行](../../../backend/internal/service/service.go#L78)注入 `OpenAIProxyURL` 和 `Sub2APIInternalBaseURL`。[启动入口](../../../backend/cmd/server/root.go#L57)另起 [RunPolicyMonitor](../../../backend/internal/service/policy_sources.go#L334)，自行调用 [NewAIService](../../../backend/internal/service/ai_svc.go#L32)，默认客户端没有这两个预设。[目标校验](../../../backend/internal/aigateway/targets.go#L61)和[模型执行](../../../backend/internal/service/ai_svc.go#L149)会在占用额度前检查配置。
+代码事实。HTTP 入口经 [根服务组装](../../../backend/internal/service/service.go)注入 `OpenAIProxyURL` 和 `Sub2APIInternalBaseURL`。[启动入口](../../../backend/cmd/server/root.go#L57)另起 [RunPolicyMonitor](../../../backend/internal/service/policy/sources.go)，自行调用 [NewAIService](../../../backend/internal/service/ai/assistant/service.go)，默认客户端没有这两个预设。[目标校验](../../../backend/internal/aigateway/targets.go#L61)和[模型执行](../../../backend/internal/service/ai/assistant/service.go)会在占用额度前检查配置。
 
 | 渠道 | 后台配置、试连和编辑器 | 自动维护中需要模型的步骤 |
 |---|---|---|
@@ -87,11 +87,11 @@ git log --oneline f80fa77..806b22f
 | OpenAI 使用服务器代理 | 可读取服务器预设 | 无代理预设时目标校验失败 |
 | Sub2API 使用预设内网地址 | 可匹配获准目标 | 零值客户端无法匹配私网预设 |
 
-可能表现为人工使用正常、自动评估反复等待配置恢复。单纯抓取、无变化时核对原文不等于模型调用。[自动模型测试](../../../backend/internal/service/policy_official_ai_test.go#L233)直接替换客户端，不能证明生产组装一致。修复时保留目标限制、预设失效停止、无隐式直连、系统身份与个人配额分离。
+可能表现为人工使用正常、自动评估反复等待配置恢复。单纯抓取、无变化时核对原文不等于模型调用。[自动模型测试](../../../backend/internal/service/ai/assistant/policy_official_ai_test.go)直接替换客户端，不能证明生产组装一致。修复时保留目标限制、预设失效停止、无隐式直连、系统身份与个人配额分离。
 
 ### A03 技能依赖范围过大
 
-[activeWritingSkills](../../../backend/internal/service/ai_writing_skills.go#L37)读取并校验六项技能。[writingRun](../../../backend/internal/service/writing/material.go)将全套技能、模型版本、项目材料计入任务摘要。[政策自动评估](../../../backend/internal/service/policy_official_ai.go#L73)也依赖技能集合。发布无关创作技能可能使仅优化 SEO 的在途任务失效。这是现行[快照契约](../../api-contracts.md#正文审校和联动)的保守选择，缩小依赖前须先确认哪些规则实际影响每个阶段。
+[activeWritingSkills](../../../backend/internal/service/ai/assistant/writing_skills.go)读取并校验六项技能。[writingRun](../../../backend/internal/service/writing/material.go)将全套技能、模型版本、项目材料计入任务摘要。[政策自动评估](../../../backend/internal/service/ai/assistant/policy_official_ai.go)也依赖技能集合。发布无关创作技能可能使仅优化 SEO 的在途任务失效。这是现行[快照契约](../../api-contracts.md#正文审校和联动)的保守选择，缩小依赖前须先确认哪些规则实际影响每个阶段。
 
 ### A04 新旧审校实现并存
 
@@ -105,7 +105,7 @@ git log --oneline f80fa77..806b22f
 
 原列表每次请求都读取全部当前政策和原文，先定位引文再统计与分页。直接对政策表先分页会漏掉依赖实时授权、时间和引文的状态。
 
-**复查结果**　[后台入口](../../../backend/internal/service/policy_knowledge.go)现在使用[按变更刷新的索引](../../../backend/internal/service/policy/knowledge/index.go)。[仓储](../../../backend/internal/repository/policy_knowledge_index.go)先比较变更摘要，只加载受影响的政策和缺少定位结果的原文。首次构建仍需处理全部当前政策，热读仍有数据库聚合成本。[测量和失效测试](phase3-knowledge.md)区分了这两种开销。
+**复查结果**　[后台入口](../../../backend/internal/service/policy/knowledge.go)现在使用[按变更刷新的索引](../../../backend/internal/service/policy/knowledge/index.go)。[仓储](../../../backend/internal/repository/policy_knowledge_index.go)先比较变更摘要，只加载受影响的政策和缺少定位结果的原文。首次构建仍需处理全部当前政策，热读仍有数据库聚合成本。[测量和失效测试](phase3-knowledge.md)区分了这两种开销。
 
 ### 拆分时必须保留的行为
 
@@ -127,32 +127,32 @@ git log --oneline f80fa77..806b22f
 | 政策监测 | `/ai-writing/knowledge/settings` | 政策三权 / 政策三权 | 同表 `ai_policy_settings` 独立 JSON |
 | 模型连接 | `GET/PUT /ai-settings` 和 `POST /ai-settings/test` | 管理、试连均需 `ai:manage` | `ai_model_settings` 独立表 |
 
-[首页处理器](../../../backend/internal/handler/home_handler.go#L86)绑定通用 `map[string]json.RawMessage`，[HomeConfigService.Update](../../../backend/internal/service/home_config_svc.go#L735)只对 `project_showcase` 特判，未限制键名，其他键直接按提交名称保存。因此获准维护首页的账号实际上可覆盖 `site` 和 `ai_policy_settings`，绕开专用写权限、监测配置的修订号冲突检查及可信操作人记录。[默认 editor 授权](../../../backend/database/migrations/000024_create_rbac.up.sql#L92)有首页写和网站读、没有网站写。实际账号还受角色、自定义授权和个人覆盖影响。
+[首页处理器](../../../backend/internal/handler/home_handler.go#L86)绑定通用 `map[string]json.RawMessage`，[HomeConfigService.Update](../../../backend/internal/service/homepage/update.go)只对 `project_showcase` 特判，未限制键名，其他键直接按提交名称保存。因此获准维护首页的账号实际上可覆盖 `site` 和 `ai_policy_settings`，绕开专用写权限、监测配置的修订号冲突检查及可信操作人记录。[默认 editor 授权](../../../backend/database/migrations/000024_create_rbac.up.sql#L92)有首页写和网站读、没有网站写。实际账号还受角色、自定义授权和个人覆盖影响。
 
 | 受影响内容 | 证据和潜在后果 |
 |---|---|
 | SEO 与联系方式 | [站点字段](../../../backend/internal/dto/site_config.go#L4)包括标题、规范域名、联系电话和二维码，覆盖可改变全站显示或搜索信息 |
 | 统计与自定义脚本 | [官网布局](../../../frontend/layouts/default.vue#L30)使用统计 ID 和自定义代码，影响全站脚本 |
-| 咨询 | [邮件通知](../../../backend/internal/service/lead_notification.go#L80)使用后台收件地址，可能改变后续咨询的接收方 |
+| 咨询 | [邮件通知](../../../backend/internal/service/lead/notification.go)使用后台收件地址，可能改变后续咨询的接收方 |
 | 政策自动化 | 来源授权、监测开关、自动维护、每日模型预算和本地嵌入模型可能被更改，损坏记录也可能导致加载失败 |
 
-[基准接口契约第 294 行](../../api-contracts.md#L294)已记录任意键行为，[TestPolicySettingsMySQL](../../../backend/internal/service/policy_settings_test.go#L152)明确依赖该行为构造损坏记录。修改时需要调整测试夹具，继续验证损坏数据不能恢复旧环境授权。历史对照显示 `b78a27c` 已有通用写入，`cd72b03` 将政策监测放入同表后扩大了影响。
+[基准接口契约第 294 行](../../api-contracts.md#L294)已记录任意键行为，[TestPolicySettingsMySQL](../../../backend/internal/service/policy/settings_test.go)明确依赖该行为构造损坏记录。修改时需要调整测试夹具，继续验证损坏数据不能恢复旧环境授权。历史对照显示 `b78a27c` 已有通用写入，`cd72b03` 将政策监测放入同表后扩大了影响。
 
-**证据边界**　[首页读取及公开版本](../../../backend/internal/service/home_config_svc.go#L23)限定首页区块，公开站点 DTO 不含通知邮箱。政策加载仍有[字段完整性检查](../../../backend/internal/repository/policy_settings.go#L24)及[来源规则](../../../backend/internal/service/policy_settings.go#L46)。没有证据表明通过该入口能读取全部配置、取得模型凭据或任意访问网络。上轮的防御建议可对照 OWASP [逐请求授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)与[输入字段白名单](https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html)。
+**证据边界**　[首页读取及公开版本](../../../backend/internal/service/homepage/service.go)限定首页区块，公开站点 DTO 不含通知邮箱。政策加载仍有[字段完整性检查](../../../backend/internal/repository/policy_settings.go#L24)及[来源规则](../../../backend/internal/service/policy/settings.go)。没有证据表明通过该入口能读取全部配置、取得模型凭据或任意访问网络。上轮的防御建议可对照 OWASP [逐请求授权](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)与[输入字段白名单](https://cheatsheetseries.owasp.org/cheatsheets/Mass_Assignment_Cheat_Sheet.html)。
 
 ### C02 首页多区块缺少原子性
 
-[六处首页保存](../../../frontend/pages/admin/homepage.vue#L591)位于 591、683、762、807、873、931 行，使用 `hero_slides`、`case_showcase`、`testimonial_showcase`、`project_showcase`、`advantage_items`、`advantage_section`、`hero_trust` 七键。其中优势区一次提交两键。[服务层](../../../backend/internal/service/home_config_svc.go#L748)逐键读写，没有统一事务，后续写入失败可能留下半份修改。查询出错也按新增处理。应整批预校验、事务保存，保留未提交区块、排序及已有精选 ID。
+[六处首页保存](../../../frontend/pages/admin/homepage.vue#L591)位于 591、683、762、807、873、931 行，使用 `hero_slides`、`case_showcase`、`testimonial_showcase`、`project_showcase`、`advantage_items`、`advantage_section`、`hero_trust` 七键。其中优势区一次提交两键。[服务层](../../../backend/internal/service/homepage/update.go)逐键读写，没有统一事务，后续写入失败可能留下半份修改。查询出错也按新增处理。应整批预校验、事务保存，保留未提交区块、排序及已有精选 ID。
 
 ### C03 网站设置读错回默认值，整份保存无版本保护
 
-[GetSiteConfig 和 UpdateSiteConfig](../../../backend/internal/service/home_config_svc.go#L701)把任意查找错误视作未配置，读取可能显示默认值，写入可能错误尝试新增。站点记录整体替换。两个编辑同时打开旧表单，先改 SEO、后改联系方式，后者可能覆盖前者。可参考[监测配置的原子修订检查](../../../backend/internal/repository/policy_settings.go#L58)。另需验证[站点和首页版本](../../../backend/internal/service/public_version_helpers.go#L9)依赖最大更新时间和总行数，在短间隔连续写入下是否仍能正确刷新。
+[GetSiteConfig 和 UpdateSiteConfig](../../../backend/internal/service/site/config.go)把任意查找错误视作未配置，读取可能显示默认值，写入可能错误尝试新增。站点记录整体替换。两个编辑同时打开旧表单，先改 SEO、后改联系方式，后者可能覆盖前者。可参考[监测配置的原子修订检查](../../../backend/internal/repository/policy_settings.go#L58)。另需验证[站点和首页版本](../../../backend/internal/service/publicversion/query.go)依赖最大更新时间和总行数，在短间隔连续写入下是否仍能正确刷新。
 
 ### C04 共享存储掩盖配置生命周期差异
 
 [首页表](../../../backend/database/migrations/000011_create_media_and_config.up.sql#L16)适合可变展示区块。网站控制品牌、SEO、联系方式、H1、统计和通知。政策监测控制由环境初值切换到数据库、来源授权、撤销和任务预算。三者的操作者、验证、公开范围与撤回要求不同。即使拆表，仍须修正 C01 的入口授权。
 
-[模型独立表](../../../backend/internal/model/ai.go#L10)已有版本、渠道、密文、限额、操作人和时间，[配置服务](../../../backend/internal/service/ai_settings.go#L144)管理试连凭证。建议保留。未来统一配置的审计和冲突处理规范，政策监测和站点分别迁移。不得遗漏[媒体清理](../../../backend/internal/service/media_svc.go#L167)、[变体回填](../../../backend/cmd/server/generate.go#L109)、[历史站点修复 SQL](../../../scripts/sql/seo-site-config-fix.sql)、通知与公开版本等旧表使用方。
+[模型独立表](../../../backend/internal/model/ai.go#L10)已有版本、渠道、密文、限额、操作人和时间，[配置服务](../../../backend/internal/service/ai/assistant/settings.go)管理试连凭证。建议保留。未来统一配置的审计和冲突处理规范，政策监测和站点分别迁移。不得遗漏[媒体清理](../../../backend/internal/service/media/service.go)、[变体回填](../../../backend/cmd/server/generate.go#L109)、[历史站点修复 SQL](../../../scripts/sql/seo-site-config-fix.sql)、通知与公开版本等旧表使用方。
 
 ### C05 日常 SEO、脚本、通知授权粒度过粗
 
@@ -166,7 +166,7 @@ git log --oneline f80fa77..806b22f
 
 ### W01 旧列表切换状态可能覆盖新稿
 
-[页面列表](../../../frontend/pages/admin/pages.vue#L450)通过 [buildPagePayload](../../../frontend/pages/admin/pages.vue#L338)把旧正文、标题、SEO、标签、封面等一起 PUT。[普通更新](../../../backend/internal/service/page_svc.go#L211)按整份输入赋值，[仓储](../../../backend/internal/repository/page_repo.go#L167)虽锁行却未校验客户端底稿。B 完成核验并保存新稿后，A 在未刷新的列表下架可能写回旧正文，并标记新引用过期。该路径早于 AI 功能，新增审核流程放大了后果。可借鉴[项目下架契约](../../api-contracts.md#L292)，分别处理状态命令和普通编辑并发保护。
+[页面列表](../../../frontend/pages/admin/pages.vue#L450)通过 [buildPagePayload](../../../frontend/pages/admin/pages.vue#L338)把旧正文、标题、SEO、标签、封面等一起 PUT。[普通更新](../../../backend/internal/service/page/service.go)按整份输入赋值，[仓储](../../../backend/internal/repository/page_repo.go#L167)虽锁行却未校验客户端底稿。B 完成核验并保存新稿后，A 在未刷新的列表下架可能写回旧正文，并标记新引用过期。该路径早于 AI 功能，新增审核流程放大了后果。可借鉴[项目下架契约](../../api-contracts.md#L292)，分别处理状态命令和普通编辑并发保护。
 
 ### W02 已采用稿的保存和离开保护
 
@@ -174,7 +174,7 @@ git log --oneline f80fa77..806b22f
 
 ### W03 单独改 SEO 也可能要求全文复核
 
-[审核摘要](../../../backend/internal/service/snapshot/revision.go)包含正文和 SEO 字段，[仓储更新](../../../backend/internal/repository/page_repo.go#L176)会将变化标旧，[采用保存](../../../backend/internal/service/writing/save.go)只在采用正文时替换引用。[影响分类](../../../backend/internal/service/policy_impact.go#L34)将标旧记录归为待核。保守规则可防漏审，但纯品牌或标点修改也产生人工负担。应区分页面并发版本、正文证据状态和 SEO 事实审校，新增金额、日期、条件和否定关系仍需核对。
+[审核摘要](../../../backend/internal/service/snapshot/revision.go)包含正文和 SEO 字段，[仓储更新](../../../backend/internal/repository/page_repo.go#L176)会将变化标旧，[采用保存](../../../backend/internal/service/writing/save.go)只在采用正文时替换引用。[影响分类](../../../backend/internal/service/policy/impact.go)将标旧记录归为待核。保守规则可防漏审，但纯品牌或标点修改也产生人工负担。应区分页面并发版本、正文证据状态和 SEO 事实审校，新增金额、日期、条件和否定关系仍需核对。
 
 ### W04 两个入口的 SEO 采用语义不同
 
@@ -190,7 +190,7 @@ git log --oneline f80fa77..806b22f
 
 ### S01 服务异常与页面不存在混淆
 
-[文章](../../../backend/internal/handler/page_handler.go#L33)、[项目](../../../backend/internal/handler/project_handler.go#L45)、[案例](../../../backend/internal/handler/case_handler.go#L15)详情将服务错误统一返回 404。[文章关联查询失败](../../../backend/internal/service/page_svc.go#L44)、[项目对比配置检查失败](../../../backend/internal/service/project_svc.go#L99)也在此列。另一方向上，[文章 SSR](../../../frontend/pages/pages/[...slug].vue#L193)、[项目 SSR](../../../frontend/pages/projects/[slug].vue#L360)显式处理 404，其他主数据异常可能以正常状态渲染错误模板，[默认 robots](../../../frontend/composables/useSeo.ts#L123)允许索引。[巡检](../../../scripts/check-seo.py#L217)抽查状态可能漏掉空正文。可参考[类目页](../../../frontend/pages/projects/category/[slug].vue#L126)传递错误状态。区分不可见、主数据不可用和辅助推荐降级。
+[文章](../../../backend/internal/handler/page_handler.go#L33)、[项目](../../../backend/internal/handler/project_handler.go#L45)、[案例](../../../backend/internal/handler/case_handler.go#L15)详情将服务错误统一返回 404。[文章关联查询失败](../../../backend/internal/service/page/service.go)、[项目对比配置检查失败](../../../backend/internal/service/project/service.go)也在此列。另一方向上，[文章 SSR](../../../frontend/pages/pages/[...slug].vue#L193)、[项目 SSR](../../../frontend/pages/projects/[slug].vue#L360)显式处理 404，其他主数据异常可能以正常状态渲染错误模板，[默认 robots](../../../frontend/composables/useSeo.ts#L123)允许索引。[巡检](../../../scripts/check-seo.py#L217)抽查状态可能漏掉空正文。可参考[类目页](../../../frontend/pages/projects/category/[slug].vue#L126)传递错误状态。区分不可见、主数据不可用和辅助推荐降级。
 
 ### S02 文章首屏无条件读取项目候选
 
@@ -210,7 +210,7 @@ git log --oneline f80fa77..806b22f
 
 ### S06 公开文章读取仍与存储模型耦合
 
-补充记录。[公开仓储](../../../backend/internal/repository/page_repo.go#L18)已选列并过滤下架项目，但列表和详情复用含正文的查询，[页面服务](../../../backend/internal/service/page_svc.go#L36)仍直接返回 `model.Page`，与项目要求的专用公开 DTO 有差距。没有据此认定已泄露字段。先保护现有调用者需要的响应，分别核对列表、卡片、详情和后台，删字段或修改可见范围需要独立确认。
+补充记录。[公开仓储](../../../backend/internal/repository/page_repo.go#L18)已选列并过滤下架项目，但列表和详情复用含正文的查询，[页面服务](../../../backend/internal/service/page/service.go)仍直接返回 `model.Page`，与项目要求的专用公开 DTO 有差距。没有据此认定已泄露字段。先保护现有调用者需要的响应，分别核对列表、卡片、详情和后台，删字段或修改可见范围需要独立确认。
 
 ## 五、官网目标与后续投入
 
@@ -218,7 +218,7 @@ git log --oneline f80fa77..806b22f
 
 ### B01 有效咨询归因尚无闭环
 
-[咨询表单](../../../frontend/pages/contact.vue#L339)提交意向项目和固定 `source`，[请求 DTO](../../../backend/internal/dto/request.go#L8)与[保存逻辑](../../../backend/internal/service/lead_svc.go#L48)没有保存来源或落地页。[工作台对比](../../../frontend/utils/seo-writing-opportunities.ts#L117)可使用经授权、同页面和同平台的每日归因咨询量，缺失不补零。仓库内数据无法独立证明某篇文章带来的有效咨询数。外部平台是否另有数据尚未核实。
+[咨询表单](../../../frontend/pages/contact.vue#L339)提交意向项目和固定 `source`，[请求 DTO](../../../backend/internal/dto/request.go#L8)与[保存逻辑](../../../backend/internal/service/lead/service.go)没有保存来源或落地页。[工作台对比](../../../frontend/utils/seo-writing-opportunities.ts#L117)可使用经授权、同页面和同平台的每日归因咨询量，缺失不补零。仓库内数据无法独立证明某篇文章带来的有效咨询数。外部平台是否另有数据尚未核实。
 
 ### B02 自动化投入与实际收益需分开验证
 

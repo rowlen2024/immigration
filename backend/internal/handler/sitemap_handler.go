@@ -10,7 +10,7 @@ import (
 )
 
 func (h *Handler) GetSitemapResources(c *gin.Context) {
-	resources, err := h.svc.SitemapResources()
+	resources, err := h.svc.Sitemap.Resources()
 	if err != nil {
 		logging.Logger.Error("failed in GetSitemapResources", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))

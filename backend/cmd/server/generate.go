@@ -14,7 +14,7 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/media"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/net/html"
@@ -46,7 +46,7 @@ func init() {
 			batch.update = func(name string, variants map[string]string) error {
 				return updateVariantRecord(db, batch.records[name].media, variants)
 			}
-			batch.mark = service.New(repos, cfg).Media.MarkReferencedFiles
+			batch.mark = media.New(repos).MarkReferencedFiles
 			if pruneJPEG {
 				return batch.pruneJPEG(cmd.OutOrStdout(), dryRun)
 			}
@@ -71,7 +71,7 @@ const fallbackImageContext = "fallback"
 type imageRefs map[string][]string
 
 func (refs imageRefs) add(raw, context string) {
-	_, name := service.ParseUploadImage(raw)
+	_, name := media.ParseUploadImage(raw)
 	if name == "" {
 		return
 	}
@@ -86,11 +86,11 @@ func collectImageRefs(repos *repository.Repository) (imageRefs, error) {
 		name, context string
 		load          func() ([]string, error)
 	}{
-		{"projects.cover_image", service.UploadContextProject, repos.Project.FindAllCoverImages},
-		{"cases.photo_url", service.UploadContextCase, repos.Case.FindAllPhotoURLs},
-		{"pages.cover_image", service.UploadContextPageCover, repos.Page.FindAllCoverImages},
-		{"lawyers.photo_url", service.UploadContextLawyer, repos.Lawyer.FindAllPhotoURLs},
-		{"testimonials.avatar_url", service.UploadContextTestimonial, repos.Testimonial.FindAllAvatarURLs},
+		{"projects.cover_image", media.UploadContextProject, repos.Project.FindAllCoverImages},
+		{"cases.photo_url", media.UploadContextCase, repos.Case.FindAllPhotoURLs},
+		{"pages.cover_image", media.UploadContextPageCover, repos.Page.FindAllCoverImages},
+		{"lawyers.photo_url", media.UploadContextLawyer, repos.Lawyer.FindAllPhotoURLs},
+		{"testimonials.avatar_url", media.UploadContextTestimonial, repos.Testimonial.FindAllAvatarURLs},
 		{"cases.content", "", repos.Case.FindAllContents},
 		{"pages.content", "", repos.Page.FindAllContents},
 	} {
@@ -172,21 +172,21 @@ func configImageContext(section, key string) string {
 	switch strings.ToLower(key) {
 	case "image", "slide_image", "hero_image", "background_image":
 		if section == "advantage_section" {
-			return service.UploadContextGeneral
+			return media.UploadContextGeneral
 		}
-		return service.UploadContextHomepageSlide
+		return media.UploadContextHomepageSlide
 	case "og_image":
-		return service.UploadContextOGImage
+		return media.UploadContextOGImage
 	case "favicon", "site_favicon":
-		return service.UploadContextFavicon
+		return media.UploadContextFavicon
 	case "qr", "wechat", "contact_wechat", "contact_wechat_mp", "contact_wechat_video":
-		return service.UploadContextQRCode
+		return media.UploadContextQRCode
 	case "avatar", "avatar_url":
-		return service.UploadContextTestimonial
+		return media.UploadContextTestimonial
 	case "photo", "photo_url":
-		return service.UploadContextCase
+		return media.UploadContextCase
 	case "cover", "cover_image":
-		return service.UploadContextProject
+		return media.UploadContextProject
 	default:
 		return fallbackImageContext
 	}
@@ -195,16 +195,16 @@ func configImageContext(section, key string) string {
 // Filenames do not contain a context. Compatible uses (e.g. case and project)
 // can share files, but different crops of the same size key must not overwrite
 // each other. An explicit general use still requires all four of its sizes.
-func mergeSpecs(contexts []string) ([]service.VariantSpec, error) {
-	byName := make(map[string]service.VariantSpec)
+func mergeSpecs(contexts []string) ([]media.VariantSpec, error) {
+	byName := make(map[string]media.VariantSpec)
 	for _, context := range contexts {
 		if context == fallbackImageContext {
 			if len(contexts) > 1 {
 				continue
 			}
-			context = service.UploadContextGeneral
+			context = media.UploadContextGeneral
 		}
-		specs, ok := service.GetContextSpecs(context)
+		specs, ok := media.GetContextSpecs(context)
 		if !ok {
 			return nil, fmt.Errorf("未知图片用途 %q", context)
 		}
@@ -215,7 +215,7 @@ func mergeSpecs(contexts []string) ([]service.VariantSpec, error) {
 			byName[spec.Name] = spec
 		}
 	}
-	specs := make([]service.VariantSpec, 0, len(byName))
+	specs := make([]media.VariantSpec, 0, len(byName))
 	for _, name := range slices.Sorted(maps.Keys(byName)) {
 		specs = append(specs, byName[name])
 	}
@@ -240,7 +240,7 @@ func (b *variantBatch) generateVariants(out io.Writer, refs imageRefs, force, dr
 		}
 		slices.Sort(contexts)
 		label := name + " [" + strings.Join(contexts, ", ") + "]"
-		if !service.SupportsImageVariants(name) {
+		if !media.SupportsImageVariants(name) {
 			fmt.Fprintf(out, "SKIP %s 不支持该文件格式\n", label)
 			skipped++
 			continue
@@ -273,7 +273,7 @@ func (b *variantBatch) generateVariants(out io.Writer, refs imageRefs, force, dr
 	return nil
 }
 
-func (b *variantBatch) backfillImage(out io.Writer, name, base string, specs []service.VariantSpec, index *uploadInventory, force, dryRun bool) (string, error) {
+func (b *variantBatch) backfillImage(out io.Writer, name, base string, specs []media.VariantSpec, index *uploadInventory, force, dryRun bool) (string, error) {
 	src := filepath.Join("uploads", name)
 	info, err := os.Lstat(src)
 	if errors.Is(err, os.ErrNotExist) {
@@ -286,17 +286,17 @@ func (b *variantBatch) backfillImage(out io.Writer, name, base string, specs []s
 		return "", errors.New("原图必须是普通文件")
 	}
 	record, registered := b.records[name]
-	if _, original := service.ParseUploadImage(record.media.URL); registered && (record.media.ID == 0 || original != name) {
+	if _, original := media.ParseUploadImage(record.media.URL); registered && (record.media.ID == 0 || original != name) {
 		return "", errors.New("登记记录重复、已软删除或与原图不符")
 	}
 	next := make(map[string]string)
 	maps.Copy(next, record.urls)
 	changes := make(map[string]os.FileInfo)
-	var needed []service.VariantSpec
+	var needed []media.VariantSpec
 	for _, spec := range specs {
 		target := spec.Filename(name)
 		key := strings.ToLower(target)
-		_, existing := service.ParseUploadImage(record.urls[spec.Name])
+		_, existing := media.ParseUploadImage(record.urls[spec.Name])
 		if owner, known := b.owners[key]; index.used[key] || (known && (owner != name || existing != target)) {
 			return "", fmt.Errorf("%s 已被登记或引用为其他文件", target)
 		}
@@ -346,7 +346,7 @@ func (b *variantBatch) backfillImage(out io.Writer, name, base string, specs []s
 		return "OK", save()
 	}
 	return "OK", replaceVariants(changes, func(dir string) error {
-		_, err := service.GenerateVariantFiles(src, base, dir, needed)
+		_, err := media.GenerateVariantFiles(src, base, dir, needed)
 		return err
 	}, save)
 }

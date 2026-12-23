@@ -43,11 +43,6 @@ func (h *Handler) AdminGetUser(c *gin.Context) {
 		return
 	}
 
-	if h.svc.RBAC == nil {
-		c.JSON(http.StatusOK, dto.Success(user))
-		return
-	}
-
 	overrides, err := h.svc.RBAC.UserOverrides(id)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))

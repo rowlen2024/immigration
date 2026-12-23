@@ -17,6 +17,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
+	"mygo-immigration/backend/internal/service/identity"
 )
 
 func init() {
@@ -35,9 +36,9 @@ func (m *handlerMockUserRepo) FindByUsername(username string) (*model.User, erro
 func (m *handlerMockUserRepo) FindAll(filter repository.UserFilter) ([]model.User, int64, error) {
 	return nil, 0, nil
 }
-func (m *handlerMockUserRepo) Create(user *model.User) error                     { return nil }
-func (m *handlerMockUserRepo) Update(user *model.User) error                     { return nil }
-func (m *handlerMockUserRepo) FindByID(id uint64) (*model.User, error)           { return nil, nil }
+func (m *handlerMockUserRepo) Create(user *model.User) error           { return nil }
+func (m *handlerMockUserRepo) Update(user *model.User) error           { return nil }
+func (m *handlerMockUserRepo) FindByID(id uint64) (*model.User, error) { return nil, nil }
 func (m *handlerMockUserRepo) PatchUpdate(id uint64, updates map[string]interface{}) error {
 	return nil
 }
@@ -76,8 +77,8 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 	mockRepo := &handlerMockUserRepo{
 		findByUsername: func(username string) (*model.User, error) {
 			return &model.User{
-				Status: 1,
-			ID:           1,
+				Status:       1,
+				ID:           1,
 				Username:     "admin",
 				PasswordHash: hashed,
 				Role:         "admin",
@@ -85,7 +86,7 @@ func TestAuthHandler_Login_Success(t *testing.T) {
 		},
 	}
 
-	authSvc := service.NewAuthService(mockRepo, handlerTestConfig())
+	authSvc := identity.NewAuthService(mockRepo, handlerTestConfig())
 	h := &Handler{svc: &service.Service{Auth: authSvc}}
 
 	w := httptest.NewRecorder()
@@ -117,7 +118,7 @@ func TestAuthHandler_Login_Failure_InvalidCredentials(t *testing.T) {
 		},
 	}
 
-	authSvc := service.NewAuthService(mockRepo, handlerTestConfig())
+	authSvc := identity.NewAuthService(mockRepo, handlerTestConfig())
 	h := &Handler{svc: &service.Service{Auth: authSvc}}
 
 	w := httptest.NewRecorder()
@@ -179,7 +180,7 @@ func TestAuthHandler_Login_EmptyJSON(t *testing.T) {
 }
 
 func TestAuthHandler_RefreshToken_InvalidCookie(t *testing.T) {
-	authSvc := service.NewAuthService(&handlerMockUserRepo{}, handlerTestConfig())
+	authSvc := identity.NewAuthService(&handlerMockUserRepo{}, handlerTestConfig())
 	h := &Handler{svc: &service.Service{Auth: authSvc}}
 
 	w := httptest.NewRecorder()
@@ -202,8 +203,8 @@ func TestAuthHandler_RefreshToken_Success(t *testing.T) {
 	mockRepo := &handlerMockUserRepo{
 		findByUsername: func(username string) (*model.User, error) {
 			return &model.User{
-				Status: 1,
-			ID:           1,
+				Status:       1,
+				ID:           1,
 				Username:     "admin",
 				PasswordHash: hashed,
 				Role:         "admin",
@@ -212,7 +213,7 @@ func TestAuthHandler_RefreshToken_Success(t *testing.T) {
 	}
 
 	cfg := handlerTestConfig()
-	authSvc := service.NewAuthService(mockRepo, cfg)
+	authSvc := identity.NewAuthService(mockRepo, cfg)
 
 	// First, get a valid refresh token via login service call
 	pair, err := authSvc.Login("admin", "admin123")

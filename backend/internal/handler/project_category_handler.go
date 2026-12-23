@@ -6,10 +6,10 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
-	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/service/project"
 )
 
 func (h *Handler) AdminListProjectCategories(c *gin.Context) {
@@ -167,9 +167,9 @@ func respondProjectCategoryError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		c.JSON(http.StatusNotFound, dto.Error(404, "类目或类目项目不存在"))
-	case errors.Is(err, service.ErrProjectCategoryName), errors.Is(err, service.ErrProjectCategorySlug),
-		errors.Is(err, service.ErrProjectCategorySlugFrozen), errors.Is(err, service.ErrProjectCategorySlugTaken),
-		errors.Is(err, service.ErrProjectCategoryInUse):
+	case errors.Is(err, project.ErrProjectCategoryName), errors.Is(err, project.ErrProjectCategorySlug),
+		errors.Is(err, project.ErrProjectCategorySlugFrozen), errors.Is(err, project.ErrProjectCategorySlugTaken),
+		errors.Is(err, project.ErrProjectCategoryInUse):
 		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
 	default:
 		logging.Logger.Error("project category request failed", "error", err)

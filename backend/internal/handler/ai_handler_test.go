@@ -12,7 +12,8 @@ import (
 	"github.com/gin-gonic/gin"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/seo"
-	"mygo-immigration/backend/internal/service"
+
+	"mygo-immigration/backend/internal/service/page"
 )
 
 func TestAIWriteDeadline(t *testing.T) {
@@ -117,7 +118,7 @@ func TestWritingEditorOptionalPermissions(t *testing.T) {
 func TestAIReplyPageInput(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
-	err := fmt.Errorf("%w，缺少底稿版本，请刷新页面后重新编辑", service.ErrPageInput)
+	err := fmt.Errorf("%w，缺少底稿版本，请刷新页面后重新编辑", page.ErrPageInput)
 	aiReply(c, nil, err)
 	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), err.Error()) {
 		t.Fatalf("页面错误未返回给编辑器 %d %s", w.Code, w.Body.String())

@@ -4,19 +4,19 @@
 
 ## A01 写作、政策与组装
 
-[根服务](../../../backend/internal/service/service.go)组装具名的写作和政策提取服务。[写作依赖](../../../backend/internal/service/writing.go)只提供当前流程需要的账号、模型、材料和事务操作。任务、试跑、提示词、检索、审核与保存归 [writing](../../../backend/internal/service/writing/service.go)。[保存事务回归](../../../backend/internal/service/writing/save_test.go)覆盖锁内撤权、先锁政策再锁页面、失败重试及凭证一次性使用。页面和引用的真实事务回滚在 [MySQL 集成测试](../../../backend/internal/service/ai_editor_test.go)验证。
+[根服务](../../../backend/internal/service/service.go)组装具名的写作和政策提取服务。[写作依赖](../../../backend/internal/service/ai/assistant/writing.go)只提供当前流程需要的账号、模型、材料和事务操作。任务、试跑、提示词、检索、审核与保存归 [writing](../../../backend/internal/service/writing/service.go)。[保存事务回归](../../../backend/internal/service/writing/save_test.go)覆盖锁内撤权、先锁政策再锁页面、失败重试及凭证一次性使用。页面和引用的真实事务回滚在 [MySQL 集成测试](../../../backend/internal/service/ai/assistant/editor_test.go)验证。
 
-[草稿提取](../../../backend/internal/service/policy/extraction/service.go)在模型响应返回后再次检查来源授权及修订。[证据包](../../../backend/internal/service/policy/evidence/match.go)共享版本适用规则和引文定位。[维护流程](../../../backend/internal/service/policy/maintenance/verify.go)分别执行领取、事务外评估、重新加锁核对及提交。政策服务保留配置、监测循环和人工发布入口，AI 服务保留网关与计量。没有为已迁走的根服务方法保留兼容转发。
+[草稿提取](../../../backend/internal/service/policy/extraction/service.go)在模型响应返回后再次检查来源授权及修订。[证据包](../../../backend/internal/service/policy/evidence/match.go)共享版本适用规则和引文定位。[维护流程](../../../backend/internal/service/policy/maintenance/verify.go)分别执行领取、事务外评估、重新加锁核对及提交。[政策服务](../../../backend/internal/service/policy/service.go)负责配置、监测循环和人工发布入口，[AI 服务](../../../backend/internal/service/ai/assistant/service.go)负责网关与计量。没有为已迁走的根服务方法保留兼容转发。
 
 
 | 职责 | 移动后的实现与测试 | 保留的边界 |
 |---|---|---|
-| 来源检查计划 | [source](../../../backend/internal/service/policy/source/schedule.go) 及 [TestPolicySchedule](../../../backend/internal/service/policy/source/schedule_test.go) 负责首轮错峰、失败退避、手工与自动核验的时效。500 个合成地址覆盖全部 12 个时间段 | [保存入口与监测](../../../backend/internal/service/policy_sources.go) 保留周期校验、授权、采集和生命周期。[入口与数据库测试](../../../backend/internal/service/policy_schedule_test.go) 覆盖非法周期、重复领取与跨实例五分钟时隙 |
-| 模型任务领取 | [maintenance](../../../backend/internal/service/policy/maintenance/run.go) 及 [TestPolicyAutomaticRetry](../../../backend/internal/service/policy/maintenance/run_test.go) 处理 15 分钟租约、同材料三次上限、变更重置、限额和暂停时的退避 | [新公告入库](../../../backend/internal/service/policy/maintenance/intake.go) 和[存量维护](../../../backend/internal/service/policy/maintenance/verify.go) 先查询候选，再在事务内核对并领取。模型调用在事务外执行，提交前复查授权、租约、版本与材料。配置开关及并发回放留在[根包测试](../../../backend/internal/service/policy_automation_test.go) |
+| 来源检查计划 | [source](../../../backend/internal/service/policy/source/schedule.go) 及 [TestPolicySchedule](../../../backend/internal/service/policy/source/schedule_test.go) 负责首轮错峰、失败退避、手工与自动核验的时效。500 个合成地址覆盖全部 12 个时间段 | [保存入口与监测](../../../backend/internal/service/policy/sources.go) 保留周期校验、授权、采集和生命周期。[入口与数据库测试](../../../backend/internal/service/policy/schedule_test.go) 覆盖非法周期、重复领取与跨实例五分钟时隙 |
+| 模型任务领取 | [maintenance](../../../backend/internal/service/policy/maintenance/run.go) 及 [TestPolicyAutomaticRetry](../../../backend/internal/service/policy/maintenance/run_test.go) 处理 15 分钟租约、同材料三次上限、变更重置、限额和暂停时的退避 | [新公告入库](../../../backend/internal/service/policy/maintenance/intake.go) 和[存量维护](../../../backend/internal/service/policy/maintenance/verify.go) 先查询候选，再在事务内核对并领取。模型调用在事务外执行，提交前复查授权、租约、版本与材料。配置开关及并发回放留在[政策模块测试](../../../backend/internal/service/policy/automation_test.go) |
 
 子包不反向导入根服务。维护和知识库通过政策仓储读写，来源时效和证据匹配可直接单测。前后台 HTTP 契约及数据库结构保持不变。
 
-`go build ./...`、政策离线测试和独立库专项通过。调度、重试、跨日、摘录与来源周期入口的 `-race` 回归通过。独立库覆盖共享来源、在途撤权、重试、未来生效、暂停及撤回后入库、四种模拟模型渠道和资料重建。[全清单维护回放](../../../backend/internal/service/policy_maintenance_replay_test.go) 对 113 条政策、94 份来源、165 处引用执行核验，109 条正常，1 条待生效，3 条历史排除，自动核验 110 次，模型调用和新增版本均为 0。
+`go build ./...`、政策离线测试和独立库专项通过。调度、重试、跨日、摘录与来源周期入口的 `-race` 回归通过。独立库覆盖共享来源、在途撤权、重试、未来生效、暂停及撤回后入库、四种模拟模型渠道和资料重建。[全清单维护回放](../../../backend/internal/service/policy/maintenance_replay_test.go) 对 113 条政策、94 份来源、165 处引用执行核验，109 条正常，1 条待生效，3 条历史排除，自动核验 110 次，模型调用和新增版本均为 0。
 
 ## A06 知识库分页
 
@@ -24,14 +24,14 @@
 
 - [证据定位](../../../backend/internal/service/policy/evidence/quote.go) 按段折叠排版空白，仍做全文唯一性和 PDF 物理页定位。命中后只解码前 95、后 110 个字符，摘录单独复制。每条引用的来源判定由状态与证据共用，目录仍逐级复查。
 - [仓储层](../../../backend/internal/repository/policy_knowledge.go) 的缺证汇总只做一次计数，取消原来的首条明细查询。缺证列表复用同一筛选条件，展示时再关联来源。
-- [短引回归](../../../backend/internal/service/policy/evidence/quote_test.go)及[知识库回归](../../../backend/internal/service/policy_knowledge_test.go)覆盖多字节字符、敏感上下文、短引缺失与歧义、北京时间跨日、授权撤回和恢复、公告待处理、当前版撤回、旧凭证与批量失败回滚。[缺证回归](../../../backend/internal/service/policy_research_test.go) 核对重复计数和解决后的汇总。
+- [短引回归](../../../backend/internal/service/policy/evidence/quote_test.go)及[知识库回归](../../../backend/internal/service/policy/knowledge_test.go)覆盖多字节字符、敏感上下文、短引缺失与歧义、北京时间跨日、授权撤回和恢复、公告待处理、当前版撤回、旧凭证与批量失败回滚。[缺证回归](../../../backend/internal/service/policy/research_test.go) 核对重复计数和解决后的汇总。
 
 ### 当前列表的读取与失效
 
 - [索引](../../../backend/internal/service/policy/knowledge/index.go)每个政策服务只保存一份当前条目、来源元数据、按筛选条件排列的位置和仍被引用的摘录。无论是否命中，都在可重复读事务中核对配置、当前政策与来源摘要、栏目待办和缺证汇总。失效等待在事务外完成。读库失败不会返回旧列表。
 - [仓储](../../../backend/internal/repository/policy_knowledge_index.go)按复核日期和政策编号保持顺序。内容版只追加，撤回事件、维护记录、修订号和来源变化参与比较。没有变化时无需加载政策 JSON 或来源原文。来源变更后按编号刷新元数据，重新检查直接引用和祖先栏目。相同来源、原文摘要、完整网址及短引复用定位结果，保留 PDF 页码。新定位所需原文按来源去重，每批最多 32 份。
-- [逐项对照](../../../backend/internal/service/policy_knowledge_refresh_test.go)使用完整原文和实时内容版复算，覆盖北京时间跨日、七天到期、三十天滑窗、来源时效起止、栏目与上级待办、撤权与恢复、响应对象隔离和并发读取。[提交核验](../../../backend/internal/service/policy/maintenance/verify.go)在锁内重查原文与版本，不接受仅来自列表索引的核验事实。
-- [读取量测试](../../../backend/internal/service/policy_knowledge_scale_test.go)按 GORM 实际返回值计量。加一份无引用来源后，首次读取排除了它。更新一份共享原文后，实测重查 6 条引用政策，读取 1 份原文共 15,357 字节。仅修订号变化时不重读原文。
+- [逐项对照](../../../backend/internal/service/policy/knowledge_refresh_test.go)使用完整原文和实时内容版复算，覆盖北京时间跨日、七天到期、三十天滑窗、来源时效起止、栏目与上级待办、撤权与恢复、响应对象隔离和并发读取。[提交核验](../../../backend/internal/service/policy/maintenance/verify.go)在锁内重查原文与版本，不接受仅来自列表索引的核验事实。
+- [读取量测试](../../../backend/internal/service/policy/knowledge_scale_test.go)按 GORM 实际返回值计量。加一份无引用来源后，首次读取排除了它。更新一份共享原文后，实测重查 6 条引用政策，读取 1 份原文共 15,357 字节。仅修订号变化时不重读原文。
 
 ### 本轮同机对照
 
@@ -46,7 +46,7 @@
 
 ### 首轮优化历史测量
 
-[基准测试](../../../backend/internal/service/policy_knowledge_scale_test.go) 从[现行清单](../policy-seeds/current.json)复制共享来源和 PDF 页码，使用合成网址与正文，每条政策保存两版，按相对日期与合成状态覆盖全部筛选。十倍组复制十份独立的政策、引用及来源。夹具准备及逐页对照不计入耗时。基线以 Go `-overlay` 读取 `cea1d70` 的服务层和仓储层两份 `policy_knowledge.go`，优化版对应首次降低临时分配后的实现。每次使用新建的临时库，读取默认首屏五次。
+[基准测试](../../../backend/internal/service/policy/knowledge_scale_test.go) 从[现行清单](../policy-seeds/current.json)复制共享来源和 PDF 页码，使用合成网址与正文，每条政策保存两版，按相对日期与合成状态覆盖全部筛选。十倍组复制十份独立的政策、引用及来源。夹具准备及逐页对照不计入耗时。基线以 Go `-overlay` 读取 `cea1d70` 的服务层和仓储层两份 `policy_knowledge.go`，优化版对应首次降低临时分配后的实现。每次使用新建的临时库，读取默认首屏五次。
 
 | 版本 | 返回给服务的当前政策行 | 来源行 | 原文字节 | 平均耗时 ns/op | 累计分配 B/op | 分配次数/次 |
 |---|---:|---:|---:|---:|---:|---:|

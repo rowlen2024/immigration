@@ -60,7 +60,7 @@ ORDER BY status DESC, id;
 在 `backend/` 运行不依赖业务数据库的测试。
 
 ```bash
-go test ./cmd/server ./internal/service -run '^Test(PlanNavigationRegions|ApplyProjectRegion|ProjectCategorySlug|CategoryNav)' -count=1
+go test ./cmd/server ./internal/service/... -run '^Test(PlanNavigationRegions|ApplyProjectRegion|ProjectCategorySlug|CategoryNav)' -count=1
 ```
 
 在桌面和手机上核对页眉分组、同地区多个项目、无地区项目、页脚直链和类目内排序。下架项目时，公开导航会隐藏对应项目节点及其子树，后台仍保留配置。无可用导航时只使用通用入口，避免回退到写死的项目地址。

@@ -26,8 +26,8 @@
 ## 提交和发送流程
 
 - [请求结构](../backend/internal/dto/request.go) 要求 `name` 和 `phone`，可选 `email`、`interested_project`（项目 slug）和 `message`。前端还会校验姓名长度、电话和邮箱格式。表单附带的 `source` 未写入咨询记录。
-- [咨询服务](../backend/internal/service/lead_svc.go) 净化姓名和留言后入库。保存成功才启动 goroutine，按值复制记录并异步读取最新通知邮箱。收件地址为空时直接结束。
-- [通知器](../backend/internal/service/lead_notification.go) 按 slug 查询项目名称，未选择显示“未指定”，未匹配显示“未找到对应项目”。邮件主题为“北极星移民官网新咨询”，[HTML 模板](../backend/internal/service/templates/lead_notification.html) 展示咨询编号、姓名、电话、邮箱、意向项目、留言和提交时间。时间沿用记录时区，格式为 `YYYY-MM-DD HH:mm:ss`。姓名和留言还原一层 HTML 实体再由模板转义，留言保留换行。
+- [咨询服务](../backend/internal/service/lead/service.go) 净化姓名和留言后入库。保存成功才启动 goroutine，按值复制记录并异步读取最新通知邮箱。收件地址为空时直接结束。
+- [通知器](../backend/internal/service/lead/notification.go) 按 slug 查询项目名称，未选择显示“未指定”，未匹配显示“未找到对应项目”。邮件主题为“北极星移民官网新咨询”，[HTML 模板](../backend/internal/service/lead/templates/lead_notification.html) 展示咨询编号、姓名、电话、邮箱、意向项目、留言和提交时间。时间沿用记录时区，格式为 `YYYY-MM-DD HH:mm:ss`。姓名和留言还原一层 HTML 实体再由模板转义，留言保留换行。
 - [发送器](../backend/internal/mailer/smtp.go) 使用隐式 TLS、证书校验和 `AUTH PLAIN`。连接超时为 10 秒，建立连接后给后续 SMTP 交互共 10 秒。
 - 每次成功保存仅触发一次进程内任务。配置解析、项目查询、模板渲染或发信失败时，后端记录 `failed to send lead notification`、`lead_id` 和错误，咨询记录保留。没有持久化队列或自动重试，进程退出时未完成的任务可能丢失。
 
@@ -36,7 +36,7 @@
 在 `backend/` 执行以下测试，使用本地 TLS SMTP 服务和测试替身，无需连接运营邮箱。
 
 ```bash
-go test ./internal/config ./internal/mailer ./internal/service ./internal/handler -run '^Test(LoadSMTP|SMTPClient|Lead|SiteConfigNotificationEmail)' -count=1
+go test ./internal/config ./internal/mailer ./internal/service/... ./internal/handler -run '^Test(LoadSMTP|SMTPClient|Lead|SiteConfigNotificationEmail)' -count=1
 ```
 
 联调时使用测试环境和专用收件地址。分别验证填写、清空和格式错误的邮箱，检查提交成功后后台能查到记录。若未收信，先核对通知地址和容器环境变量是否生效，再按咨询编号检查日志。

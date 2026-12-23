@@ -34,7 +34,7 @@ func TestPublicProjectListForcesPublishedBeforePagination(t *testing.T) {
 			}
 			return nil, 0, nil
 		}}
-		h := &Handler{svc: &service.Service{Project: service.NewProjectService(repo, nil)}}
+		h := &Handler{svc: &service.Service{Project: testProjectService(t, repo)}}
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		if tc.admin {
@@ -63,7 +63,7 @@ func TestPublicProjectVisibility(t *testing.T) {
 			return []model.Project{one, hidden, two}, nil
 		},
 	}
-	h := &Handler{svc: &service.Service{Project: service.NewProjectService(repo, nil)}}
+	h := &Handler{svc: &service.Service{Project: testProjectService(t, repo)}}
 	r := gin.New()
 	r.GET("/projects/:slug", h.GetProject)
 	r.GET("/projects/compare", h.CompareProjects)

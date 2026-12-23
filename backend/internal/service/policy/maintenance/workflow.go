@@ -53,14 +53,14 @@ func (a Authorization) Allows(start Authorization) bool {
 	return a.Enabled && a.Revision == start.Revision && a.ModelDailyLimit == start.ModelDailyLimit
 }
 
-// Settings 让流程仅读取自动维护授权，其余配置原样传递给模型评估器。
+// Settings 限定维护流程只读取自动维护授权，其他配置仅供知识库组装。
 type Settings interface {
 	// Automation 返回当前快照的自动维护权限。
 	Automation() Authorization
 }
 
 // Assess 在事务外完成原文提取与独立核验。首次入库时原政策为空。
-type Assess[C Settings] func(context.Context, C, *policy.Rule, []Material, string) (Decision, error)
+type Assess func(context.Context, Authorization, *policy.Rule, []Material, string) (Decision, error)
 
 // Check 是一条政策版本对应的证据核验结果。
 type Check struct {

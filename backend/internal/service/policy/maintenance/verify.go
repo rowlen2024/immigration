@@ -193,7 +193,7 @@ func (w Workflow[C]) confirmOfficialSources(r *repository.PolicyRepo, lib Librar
 }
 
 // MaintainOne 在事务内领取任务或本地续核，只有需要重新判断事实时才调用模型。
-func (w Workflow[C]) MaintainOne(ctx context.Context, now time.Time, assess Assess[C]) error {
+func (w Workflow[C]) MaintainOne(ctx context.Context, now time.Time, assess Assess) error {
 	r := w.Request(ctx)
 	key, err := r.NextMaintenance(now, evidence.Day(now))
 	if err != nil || key.PolicyID == 0 {
@@ -215,7 +215,7 @@ func (w Workflow[C]) MaintainOne(ctx context.Context, now time.Time, assess Asse
 		return err
 	}
 	// 模型请求必须在发布锁外执行。评估期间被撤销的授权与租约在提交前重新检查。
-	decision, assessErr := assess(ctx, task.cfg, &task.p.Snapshot, task.check.Material, evidence.Day(now))
+	decision, assessErr := assess(ctx, task.cfg.Automation(), &task.p.Snapshot, task.check.Material, evidence.Day(now))
 	end := maxPolicyTime(now)
 	return r.Transaction(func(tx *repository.PolicyRepo) error {
 		return w.commitMaintenance(tx, task, now, end, decision, assessErr)

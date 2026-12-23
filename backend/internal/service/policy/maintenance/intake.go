@@ -106,7 +106,7 @@ type intakeTask[C Settings] struct {
 }
 
 // IntakeOne 领取一份公告，在事务外评估并在重新取得发布锁后确认原件或写入版本。
-func (w Workflow[C]) IntakeOne(ctx context.Context, now time.Time, assess Assess[C]) error {
+func (w Workflow[C]) IntakeOne(ctx context.Context, now time.Time, assess Assess) error {
 	r := w.Request(ctx)
 	id, err := r.NextIntake(now)
 	if err != nil || id == 0 {
@@ -180,7 +180,7 @@ func (w Workflow[C]) claimIntake(tx *repository.PolicyRepo, id uint64, now time.
 }
 
 // evaluate 在事务外提取新事实。匹配现有政策时，再单独验证新公告能否替代旧条款。
-func (task *intakeTask[C]) evaluate(ctx context.Context, r *repository.PolicyRepo, today string, assess Assess[C]) (Decision, error) {
+func (task *intakeTask[C]) evaluate(ctx context.Context, r *repository.PolicyRepo, today string, assess Assess) (Decision, error) {
 	materials := []Material{{
 		URL:   task.row.URL,
 		Title: task.row.Title,
@@ -189,13 +189,13 @@ func (task *intakeTask[C]) evaluate(ctx context.Context, r *repository.PolicyRep
 	var decision Decision
 	var assessErr error
 	if task.target.PolicyID == 0 {
-		decision, assessErr = assess(ctx, task.cfg, nil, materials, today)
+		decision, assessErr = assess(ctx, task.cfg.Automation(), nil, materials, today)
 		if assessErr == nil && decision.Action == "create" {
 			task.target, assessErr = replacementCandidate(r, decision.Rule)
 		}
 	}
 	if assessErr == nil && task.target.PolicyID != 0 {
-		decision, assessErr = assess(ctx, task.cfg, &task.target.Snapshot, materials, today)
+		decision, assessErr = assess(ctx, task.cfg.Automation(), &task.target.Snapshot, materials, today)
 		if assessErr == nil && (decision.Action != "update" || decision.Rule.Scope != task.target.Snapshot.Scope || decision.Rule.ValidFrom <= task.target.ValidFrom) {
 			assessErr = ai.ErrConflict
 		}

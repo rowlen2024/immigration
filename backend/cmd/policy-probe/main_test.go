@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"mygo-immigration/backend/internal/policyfetch"
-	"mygo-immigration/backend/internal/service"
+
+	"mygo-immigration/backend/internal/service/policy"
 )
 
 func TestProbeGroupPages(t *testing.T) {
@@ -46,7 +47,7 @@ func TestProbeUnapproved(t *testing.T) {
 	t.Setenv("AI_POLICY_SOURCE_PREFIXES", "")
 	sources := sourceList{"https://www.gov.hk/": {"https://www.gov.hk/": {"证据"}}}
 	var log, save bytes.Buffer
-	if probe(t.Context(), sources, true, service.ProbePolicySource, json.NewEncoder(&log), json.NewEncoder(&save)) == nil || save.Len() > 0 || !strings.Contains(log.String(), "未核准") {
+	if probe(t.Context(), sources, true, policy.ProbePolicySource, json.NewEncoder(&log), json.NewEncoder(&save)) == nil || save.Len() > 0 || !strings.Contains(log.String(), "未核准") {
 		t.Fatal(log.String())
 	}
 	if _, err := readSources(strings.NewReader(`[{"draft":{"sources":[{"url":"https://www.gov.hk/?a=1","quote":"q"}]}}]`)); err == nil {

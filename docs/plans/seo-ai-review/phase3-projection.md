@@ -2,7 +2,7 @@
 
 ## S06 公开文章响应与查询
 
-2026-12-22 以 `cea1d70` 为对照。第三阶段保留 [HTTP 契约](../../api-contracts.md#项目可见范围)，[页面服务](../../../backend/internal/service/page_svc.go)仅在内部将公开列表和详情改为[专用响应类型](../../../backend/internal/dto/page_response.go)。[公开查询](../../../backend/internal/repository/page_repo.go)已有明确选列，未改 SQL、表结构、权限或缓存键。没有缩减列表正文或新增查询接口。
+2026-12-22 以 `cea1d70` 为对照。第三阶段保留 [HTTP 契约](../../api-contracts.md#项目可见范围)，[页面服务](../../../backend/internal/service/page/service.go)仅在内部将公开列表和详情改为[专用响应类型](../../../backend/internal/dto/page_response.go)。[公开查询](../../../backend/internal/repository/page_repo.go)已有明确选列，未改 SQL、表结构、权限或缓存键。没有缩减列表正文或新增查询接口。
 
 ### 返回字段
 
@@ -10,17 +10,17 @@
 |---|---|---|
 | `GET /pages` | `id, project_id, title, slug, content, cover_image, tags, meta_title, meta_description, template, page_type, status, sort_order, is_pinned, created_at, updated_at`。封面存在可用规格时增加 `cover_image_variants`。保留原正文，沿用展示标签整理 | [公开处理器](../../../backend/internal/handler/page_handler.go)全量返回已发布且未删除的页面，先置顶，按排序值升序、编号降序。仓内未见官网直接读取该全量列表，仍保留现行字段 |
 | `GET /pages/*slug` | 同上，正文补图片尺寸和候选。有可见关联时增加 `projects`，每项仅含 `id, name, slug`，按编号升序。旧字段 `project_id` 与多项目关联分开处理，缺失或不可见时为 `null` | [官网文章](../../../frontend/pages/pages/[...slug].vue)按多段路径读取。保留缺参 400、不可见 404、主查询或关联查询失败 500 |
-| `GET /related-pages`、`GET /search`、`GET /projects/:slug` 的文章卡片 | `id, title, slug, cover_image, created_at` 加可选的 `cover_image_variants`。搜索可按正文匹配，卡片不返回正文 | 继续使用 [RelatedPage](../../../backend/internal/dto/related_page.go)。推荐先按可见项目、再按标签、最后按其他资讯补至 4 条。项目详情仅关联已发布文章。搜索处理器使用 [SearchService](../../../backend/internal/service/search_svc.go) |
+| `GET /related-pages`、`GET /search`、`GET /projects/:slug` 的文章卡片 | `id, title, slug, cover_image, created_at` 加可选的 `cover_image_variants`。搜索可按正文匹配，卡片不返回正文 | 继续使用 [RelatedPage](../../../backend/internal/dto/related_page.go)。推荐先按可见项目、再按标签、最后按其他资讯补至 4 条。项目详情仅关联已发布文章。搜索处理器使用 [SearchService](../../../backend/internal/service/search/service.go) |
 | 后台 `/admin/pages` 和 `/admin/pages/preview` | 列表保留 `base_revision` 和原正文，预览允许草稿并补充正文图片属性。后台保留失效项目编号 | [页面编辑](../../../frontend/pages/admin/pages.vue)、[工作台](../../../frontend/utils/seo-audit.ts)、[草稿预览](../../../frontend/pages/preview/page/[...slug].vue)仍走独立查询，需要 `pages:read` |
 
 公开列表和详情的主查询都取上述 16 列。旧项目编号通过仅匹配已发布且未删除项目的子查询返回，项目下架不影响文章本身。详情用文章主键关联 `project_news.page_id`，以 `project_news.project_id` 匹配可见项目。推荐种子仅读取 `id, tags`，同项目去重时额外选取排序所需的 `is_pinned`。图片变体由服务层生成。公开文章无显式 ID 列表参数，后台按 ID 追加项目和草稿查询仍使用原路径。
 
 ### 验证
 
-- [TestPagePublicFields](../../../backend/internal/service/public_cards_test.go) 在同一输入下对照原模型序列化值和字段白名单，覆盖带图正文、重复标签、空关联、列表、详情、卡片、后台和预览。[TestPublicPageQueries](../../../backend/internal/repository/page_order_test.go) 锁定主表和项目、搜索卡片的 SQL 选列与可见条件。两个用例在原实现和 DTO 实现上分别执行。
+- [TestPagePublicFields](../../../backend/internal/service/page/public_test.go) 在同一输入下对照原模型序列化值和字段白名单，覆盖带图正文、重复标签、空关联、列表、详情、卡片、后台和预览。[TestPublicPageQueries](../../../backend/internal/repository/page_order_test.go) 锁定主表和项目、搜索卡片的 SQL 选列与可见条件。两个用例在原实现和 DTO 实现上分别执行。
 - [处理器](../../../backend/internal/handler/page_handler_test.go)核对全量与分页的后台底稿版本以及公开端不含版本。[详情失败用例](../../../backend/internal/handler/public_detail_test.go)核对主数据与关联读取故障。
-- 在 `backend/` 执行 `go build ./...` 和 `go test ./internal/repository ./internal/handler ./internal/service ./internal/router -run 'Page|Search|PublicDetail|RichImages|Related|ProjectCard' -count=1` 通过。未连接业务库。
-- 根目录用 `node scripts/test-mysql.mjs 8.0` 启动独立 MySQL 8.0.46 容器，按名称选择两项快照和六项集成用例，全部通过。覆盖[关联资讯](../../../backend/internal/repository/page_related_integration_test.go)、[导航投影](../../../backend/internal/repository/public_projection_integration_test.go)、[项目上下架](../../../backend/internal/service/case_visibility_integration_test.go)、[后台关联与分页](../../../backend/internal/service/page_project_integration_test.go)、[公开版本](../../../backend/internal/service/page_version_integration_test.go)和[状态更新](../../../backend/internal/service/page_edit_integration_test.go)。
+- 在 `backend/` 执行 `go build ./...` 和 `go test ./internal/repository ./internal/handler ./internal/service/... ./internal/router -run 'Page|Search|PublicDetail|RichImages|Related|ProjectCard' -count=1` 通过。未连接业务库。
+- 根目录用 `node scripts/test-mysql.mjs 8.0` 启动独立 MySQL 8.0.46 容器，按名称选择两项快照和六项集成用例，全部通过。覆盖[关联资讯](../../../backend/internal/repository/page_related_integration_test.go)、[导航投影](../../../backend/internal/repository/public_projection_integration_test.go)、[项目上下架](../../../backend/internal/service/integration/case_visibility_test.go)、[后台关联与分页](../../../backend/internal/service/integration/page_project_test.go)、[公开版本](../../../backend/internal/service/integration/page_version_test.go)和[状态更新](../../../backend/internal/service/integration/page_edit_test.go)。
 
 本项可以单独回退页面服务和 DTO 改动，无数据库迁移或客户端切换。后续若裁剪列表正文，需另行核对外部调用者和确认契约。
 

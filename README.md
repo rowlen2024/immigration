@@ -110,7 +110,7 @@ npm run dev
 | 任务 | 入口 |
 | --- | --- |
 | 核对请求、权限、分页和筛选 | [接口契约](docs/api-contracts.md) · [路由](backend/internal/router) · [请求和响应 DTO](backend/internal/dto) |
-| 定位业务逻辑和 SQL | [Handler](backend/internal/handler) → [Service](backend/internal/service) → [Repository](backend/internal/repository) → [Model](backend/internal/model) |
+| 定位业务逻辑和 SQL | [Handler](backend/internal/handler) → [Service 模块索引](backend/internal/service/README.md) → [Repository](backend/internal/repository) → [Model](backend/internal/model) |
 | 维护官网与后台交互 | [页面](frontend/pages) · [公共逻辑](frontend/composables) · [官网组件](docs/public-ui.md) · [后台分页多选](docs/admin-paginated-select.md) |
 | 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
 | 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |

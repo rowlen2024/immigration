@@ -5,9 +5,9 @@ import (
 	"testing"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"mygo-immigration/backend/internal/service/site"
 )
 
 // TestSiteTrackingIDs 验证统计标识可以独立留空，不接受脚本、网址或带空格的标识。
@@ -44,7 +44,7 @@ func TestSiteTrackingIDs(t *testing.T) {
 			baidu: "<script>",
 		},
 	} {
-		values := service.SiteConfig{
+		values := site.Config{
 			PublicSiteConfig: dto.PublicSiteConfig{
 				GATrackingID:  sample.google,
 				BaiduTongjiID: sample.baidu,
@@ -95,7 +95,7 @@ func TestSiteConfigNotificationEmailBinding(t *testing.T) {
 			c.Request = makePostRequest("/api/v1/admin/site-config", map[string]string{
 				"notification_email": tt.email,
 			})
-			var cfg service.SiteConfig
+			var cfg site.Config
 			err := c.ShouldBindJSON(&cfg)
 			if (err == nil) != tt.valid {
 				t.Fatalf("邮箱绑定结果不符合契约：%q，%v", tt.email, err)

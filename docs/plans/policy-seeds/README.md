@@ -75,9 +75,9 @@ go run ./cmd/policy-rebuild -apply -database "<目标库名>" -reviewer "<审核
 
 维护清单时核对每条短引、适用区间、证据和复核日期。更新 `current.json` 后，按 UTF-8 无 BOM、LF 换行计算 SHA-256，并更新[校验代码](../../../backend/internal/service/policy/evidence/manifest.go)中的 `policySeedSHA256`。目录可用 `node scripts/import-policy-seeds.mjs --catalog` 生成。仓库只维护一份有效清单。
 
-[结构和审核流程测试](../../../backend/internal/service/policy_seeds_test.go)及[独立库重建测试](../../../backend/internal/service/policy_rebuild_mysql_test.go)覆盖编号、日期、权限、冲突、回滚、旧凭证失效、待复核和再执行保护。
+[结构和审核流程测试](../../../backend/internal/service/policy/seeds_test.go)及[独立库重建测试](../../../backend/internal/service/policy/rebuild_mysql_test.go)覆盖编号、日期、权限、冲突、回滚、旧凭证失效、待复核和再执行保护。
 
-另可在仓库根目录把 `POLICY_TEST_SNAPSHOTS` 设为已审核 JSONL 的绝对路径，再运行 `node scripts/test-mysql.mjs 8.4`。[整库验收](../../../backend/internal/service/policy_library_acceptance_test.go)在独立测试库事务中回放清单与快照，核对后台和写作标题检索、来源基线、首次检查时间分布及复核汇总，最后回滚。未设置该变量时跳过此项。
+另可在仓库根目录把 `POLICY_TEST_SNAPSHOTS` 设为已审核 JSONL 的绝对路径，再运行 `node scripts/test-mysql.mjs 8.4`。[整库验收](../../../backend/internal/service/policy/library_acceptance_test.go)在独立测试库事务中回放清单与快照，核对后台和写作标题检索、来源基线、首次检查时间分布及复核汇总，最后回滚。未设置该变量时跳过此项。
 
 ## 新增官方主机核验
 

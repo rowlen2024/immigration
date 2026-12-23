@@ -15,7 +15,9 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/service"
+
+	"mygo-immigration/backend/internal/service/ai"
+	pagesvc "mygo-immigration/backend/internal/service/page"
 )
 
 // An individual allow override must not reactivate a suspended user or role.
@@ -34,11 +36,11 @@ func aiReply(c *gin.Context, data any, err error) {
 		c.JSON(http.StatusOK, dto.Success(data))
 		return
 	}
-	if errors.Is(err, service.ErrPageInput) {
+	if errors.Is(err, pagesvc.ErrPageInput) {
 		pageWriteReply(c, nil, err)
 		return
 	}
-	var safe *service.AIError
+	var safe *ai.Error
 	if errors.As(err, &safe) {
 		c.JSON(safe.Code, dto.Error(safe.Code, safe.Message))
 		return
@@ -138,7 +140,7 @@ func aiRead(c *gin.Context, out any, required ...string) bool {
 // Only model calls need longer than the server's normal 15s write deadline.
 // Leave time for validation, result processing and writing a 504 on timeout.
 func extendAIWriteDeadline(c *gin.Context) {
-	const budget = (service.AIMaxTimeoutSeconds + 5) * time.Second
+	const budget = (ai.MaxTimeoutSeconds + 5) * time.Second
 	if err := http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(budget)); err != nil {
 		slog.Warn("无法延长模型请求写入时限", "route", c.FullPath(), "error", err)
 	}

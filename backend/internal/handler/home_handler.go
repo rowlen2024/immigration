@@ -11,10 +11,11 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
-	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
 	"github.com/gin-gonic/gin/binding"
+	"mygo-immigration/backend/internal/service/homepage"
+	"mygo-immigration/backend/internal/service/site"
 )
 
 func (h *Handler) GetHomeConfig(c *gin.Context) {
@@ -42,7 +43,7 @@ func (h *Handler) GetAdminHomeConfig(c *gin.Context) {
 }
 
 func (h *Handler) DashboardStats(c *gin.Context) {
-	stats, err := h.svc.Stats()
+	stats, err := h.svc.Dashboard.Stats()
 	if err != nil {
 		logging.Logger.Error("failed in DashboardStats", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
@@ -53,7 +54,7 @@ func (h *Handler) DashboardStats(c *gin.Context) {
 }
 
 func (h *Handler) GetPublicSiteConfig(c *gin.Context) {
-	cfg, version, err := h.svc.HomeConfig.GetPublicSiteConfig()
+	cfg, version, err := h.svc.Site.GetPublicSiteConfig()
 	if err != nil {
 		logging.Logger.Error("failed in GetPublicSiteConfig", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
@@ -66,7 +67,7 @@ func (h *Handler) GetPublicSiteConfig(c *gin.Context) {
 
 // GetSiteConfig 按当前账号的有效读权限返回后台配置。
 func (h *Handler) GetSiteConfig(c *gin.Context) {
-	cfg, err := h.svc.HomeConfig.GetAdminSiteConfig(c.GetStringSlice("permissions"))
+	cfg, err := h.svc.Site.GetAdminSiteConfig(c.GetStringSlice("permissions"))
 	if err != nil {
 		logging.Logger.Error("failed in GetSiteConfig", "error", err)
 		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
@@ -83,7 +84,7 @@ var gaTrackingID = regexp.MustCompile(`^G-[a-zA-Z0-9]+$`)
 var baiduTrackingID = regexp.MustCompile(`^[a-zA-Z0-9]+$`)
 
 // validateSiteValues 只校验本次提交的值，留空可停用通知和内置统计脚本。
-func validateSiteValues(values *service.SiteConfig) error {
+func validateSiteValues(values *site.Config) error {
 	if binding.Validator.ValidateStruct(values) != nil {
 		return errors.New("运营通知邮箱格式无效")
 	}
@@ -119,8 +120,8 @@ func (h *Handler) UpdateSiteConfig(c *gin.Context) {
 		return
 	}
 	delete(fields, "revision")
-	patch, err := service.ParseSitePatch(fields, c.GetStringSlice("permissions"))
-	if errors.Is(err, service.ErrSiteForbidden) {
+	patch, err := site.ParsePatch(fields, c.GetStringSlice("permissions"))
+	if errors.Is(err, site.ErrForbidden) {
 		c.JSON(http.StatusForbidden, dto.Error(403, err.Error()))
 		return
 	}
@@ -133,9 +134,9 @@ func (h *Handler) UpdateSiteConfig(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
 		return
 	}
-	next, err := h.svc.HomeConfig.PatchSiteConfig(patch, c.GetUint64("user_id"))
+	next, err := h.svc.Site.PatchSiteConfig(patch, c.GetUint64("user_id"))
 	if err != nil {
-		if errors.Is(err, service.ErrSiteConflict) {
+		if errors.Is(err, site.ErrConflict) {
 			c.JSON(http.StatusConflict, dto.Error(409, err.Error()))
 			return
 		}
@@ -157,7 +158,7 @@ func (h *Handler) UpdateHomeConfig(c *gin.Context) {
 	}
 
 	if err := h.svc.HomeConfig.Update(configs); err != nil {
-		if errors.Is(err, service.ErrInvalidHomeSection) {
+		if errors.Is(err, homepage.ErrInvalidHomeSection) {
 			c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
 			return
 		}

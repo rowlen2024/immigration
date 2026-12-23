@@ -16,7 +16,7 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/media"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/mysql"
@@ -86,12 +86,12 @@ func uploadTestImage(t *testing.T, context string, padding int) *dto.MediaUpload
 }
 
 func TestUploadMediaPreservesLargeOriginal(t *testing.T) {
-	data := uploadTestImage(t, service.UploadContextCase, 5<<20)
+	data := uploadTestImage(t, media.UploadContextCase, 5<<20)
 	var files map[string]string
 	if err := json.Unmarshal(data.Variants, &files); err != nil || len(files) != 3 {
 		t.Fatalf("unexpected variants: %v, %s", err, data.Variants)
 	}
-	public := service.ResolveImageVariants(data.URL, service.UploadContextCase)
+	public := media.ResolveImageVariants(data.URL, media.UploadContextCase)
 	for _, name := range []string{"thumb", "sm", "md"} {
 		if !strings.HasSuffix(files[name], "_"+name+".webp") || files[name] != public[name].URL {
 			t.Fatalf("missing or inconsistent %s: %s, %+v", name, data.Variants, public)

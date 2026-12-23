@@ -14,6 +14,8 @@ import (
 	"mygo-immigration/backend/internal/service"
 
 	"github.com/gin-gonic/gin"
+	"mygo-immigration/backend/internal/service/faq"
+	"mygo-immigration/backend/internal/servicetest"
 )
 
 // handlerMockFAQRepo implements repository.FAQRepository.
@@ -90,7 +92,7 @@ func TestFAQHandler_ListFAQs(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -119,7 +121,7 @@ func TestFAQHandler_ListFAQs_Empty(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -140,7 +142,7 @@ func TestFAQHandler_ListFAQs_ServiceError(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -167,7 +169,7 @@ func TestFAQHandler_AdminListFAQs_Success(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -196,7 +198,7 @@ func TestFAQHandler_AdminListFAQs_ServiceError(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -218,7 +220,7 @@ func TestFAQHandler_CreateFAQ_Success(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -251,7 +253,7 @@ func TestFAQHandler_CreateFAQ_InvalidJSON(t *testing.T) {
 }
 
 func TestFAQHandler_CreateFAQ_MissingFields(t *testing.T) {
-	faqSvc := service.NewFAQService(&handlerMockFAQRepo{})
+	faqSvc := faq.New(&handlerMockFAQRepo{}, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -275,7 +277,7 @@ func TestFAQHandler_UpdateFAQ_Success(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()
@@ -315,7 +317,7 @@ func TestFAQHandler_DeleteFAQ_Success(t *testing.T) {
 		},
 	}
 
-	faqSvc := service.NewFAQService(mockRepo)
+	faqSvc := faq.New(mockRepo, servicetest.DryRun(t).PublicVersion)
 	h := &Handler{svc: &service.Service{FAQ: faqSvc}}
 
 	w := httptest.NewRecorder()

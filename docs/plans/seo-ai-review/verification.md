@@ -14,12 +14,12 @@
 
 | 编号 | 复现条件 | 整改和复验入口 |
 | --- | --- | --- |
-| C02 | 首页读取失败仍能打开半份表单，清理失效精选时可能覆盖并发更新 | [路由测试](../../../backend/internal/service/config_routes_test.go)检查首页区块和依赖错误返回 500，不附版本。后台禁止保存。已删除关联在全部读取成功后才处理。[删除与清理测试](../../../backend/internal/service/home_testimonial_integration_test.go)覆盖快照冲突、第三项失败整批回滚、单项删除故障、层级删除和历史空记录 |
+| C02 | 首页读取失败仍能打开半份表单，清理失效精选时可能覆盖并发更新 | [路由测试](../../../backend/internal/service/integration/config_routes_test.go)检查首页区块和依赖错误返回 500，不附版本。后台禁止保存。已删除关联在全部读取成功后才处理。[删除与清理测试](../../../backend/internal/service/integration/home_testimonial_test.go)覆盖快照冲突、第三项失败整批回滚、单项删除故障、层级删除和历史空记录 |
 | C03 | 同一时间戳连续写七键，或 SSR 取数后、生成版本前编辑保存 | 七键内容参与版本。首页和网站设置用 `X-Public-Version` 传递本次响应版本，公开 JSON 不变。[浏览器验证](../../../scripts/test-ssr.mjs)在两次请求之间保存，接管时站名和首页内容都能刷新 |
 | W02、W04 | 工作台交接后只撤销 `ai:seo`，手工编辑内容丢失 | [工作台回归](../../../scripts/test-seo-workbench.mjs)覆盖页面和类目。禁用旧建议、清理待办，撤去建议时保留手改。有资源写权限才可按手工稿保存。恢复 AI 权限不能复用旧建议 |
-| A01、W05 | 追加预算重试多推进一次版本，在途取消返回 409 | 追加与领取只推进一次。[在途测试](../../../backend/internal/service/writing_cancel_test.go)用客户端重试前版本取消，旧步骤拒绝、迟到结果丢弃、已发出的调用只计一次 |
-| W03 | 仅 SEO 待核无法单独完成，恢复原稿后还会挂起 | [事务测试](../../../backend/internal/service/policy_review_scope_test.go)核对全页全部引用、改稿与恢复、旧稿、重复确认、过期及政策撤回。只有整页符合条件时提供人工确认，成功只写审核摘要、状态和操作记录。没有整稿证据的旧文仍须复查 |
-| S01 | 标题存在但未知模板或空富文本仍返回可索引的 200 | [发布测试](../../../backend/internal/service/page_svc_test.go)检查新建、整稿保存和状态发布，空草稿可保留，纯图片和视频可发布。存量异常或代理损坏的文章响应由 SSR 返回 502 及 noindex |
+| A01、W05 | 追加预算重试多推进一次版本，在途取消返回 409 | 追加与领取只推进一次。[在途测试](../../../backend/internal/service/ai/assistant/writing_cancel_test.go)用客户端重试前版本取消，旧步骤拒绝、迟到结果丢弃、已发出的调用只计一次 |
+| W03 | 仅 SEO 待核无法单独完成，恢复原稿后还会挂起 | [事务测试](../../../backend/internal/service/policy/review_scope_test.go)核对全页全部引用、改稿与恢复、旧稿、重复确认、过期及政策撤回。只有整页符合条件时提供人工确认，成功只写审核摘要、状态和操作记录。没有整稿证据的旧文仍须复查 |
+| S01 | 标题存在但未知模板或空富文本仍返回可索引的 200 | [发布测试](../../../backend/internal/service/page/service_test.go)检查新建、整稿保存和状态发布，空草稿可保留，纯图片和视频可发布。存量异常或代理损坏的文章响应由 SSR 返回 502 及 noindex |
 | S04 | 换首选域名后 XML 沿用旧域名，类目汇总有项目但详情已为空时进入推送 | [SSR 与真实 CLI 预演](../../../scripts/test-ssr.mjs)核对域名变更及恢复、robots.txt、类目下架与恢复。工作台和两张地图复查类目详情。[巡检](../../../scripts/test-check-seo.py)检查首页和各类抽样页面，[推送](../../../scripts/test-baidu-push.mjs)检查全部选中地址，禁止提交跳转、错误响应、noindex 或 canonical 不符的页面 |
 | A04 | 旧匹配路由、凭证和整套旧预览解析仍在 | [清理记录](phase3-compatibility.md)列明删除项和复用规则。两条旧 POST 路径返回 404 |
 | S05 | 官方接口的 HTTPS 证书主机名不匹配 | 本机解析到两个地址，均以空 POST 验证。详情见[百度推送](#s05-百度推送)。显式选择 HTTP 的传输风险仍在 |
@@ -122,7 +122,7 @@ foreach ($key in 'MIGRATION_TEST_DSN','PROJECT_CATEGORY_TEST_DSN','TESTIMONIAL_T
 }
 Push-Location backend
 try {
-    go test -mod=readonly -count=1 -json ./internal/service -run '^Test(Writing|PreserveOriginal|PolicySettingsValidation$|Official(Decision|Observation|Minute)|AIQuotasAndTickets$|AIConnection(BoundToTarget|Timeout)$|AIRouteSettings$)' -skip MySQL
+    go test -mod=readonly -count=1 -json ./internal/service/... -run '^Test(Writing|PreserveOriginal|PolicySettingsValidation$|Official(Decision|Observation|Minute)|AIQuotasAndTickets$|AIConnection(BoundToTarget|Timeout)$|AIRouteSettings$)' -skip MySQL
     if ($LASTEXITCODE) { throw '服务层回归失败' }
     go test -mod=readonly -count=1 -json ./internal/router -run '^TestPolicySourcePermissions$'
     if ($LASTEXITCODE) { throw '路由回归失败' }
@@ -150,9 +150,9 @@ if ($LASTEXITCODE) { throw '站点地图回归失败' }
 | 后端 | 在 `backend/` 执行 `go build ./...` 和相关 `go test -count=1`，并执行新包测试。并发变更在支持的平台补 `go test -race` | 缺少测试库时的跳过不算数据库验证。覆盖取消、重试以及事务失败 |
 | 前端 | 在 `frontend/` 执行 `npx nuxi typecheck` 和 `npm run build` | 检查正常、失败、无权、冲突、取消和离开。官网覆盖桌面、手机、键盘、减少动态效果 |
 | 基础和发布 | 根目录 `node scripts/check.mjs`，依赖变更加 `--install`，发布前加 `--build`，浏览器回归用 `--browser` | 分离构建产物。检查首屏 HTML、客户端导航和版本刷新。浏览器模拟与真实服务分别记录 |
-| 授权与保存 | 扩展 [政策路由](../../../backend/internal/router/policy_sources_test.go)、[首页服务](../../../backend/internal/service/home_config_svc_test.go)、[监测配置](../../../backend/internal/service/policy_settings_test.go)、[写作事务](../../../backend/internal/service/writing_evidence_test.go) | 跨入口拒绝、混合批次、撤权、生效范围、旧表单与保存失败回滚 |
+| 授权与保存 | 扩展 [政策路由](../../../backend/internal/router/policy_sources_test.go)、[首页服务](../../../backend/internal/service/homepage/service_test.go)、[监测配置](../../../backend/internal/service/policy/settings_test.go)、[写作事务](../../../backend/internal/service/policy/writing_evidence_test.go) | 跨入口拒绝、混合批次、撤权、生效范围、旧表单与保存失败回滚 |
 | 迁移 | 根目录按目标执行 `node scripts/test-mysql.mjs 8.4`、`8.0` 或 `upgrade`，用独立 Docker 实例与强制测试库 | 现有升级脚本主要对照媒体变体。另补站点和政策夹具、失败重试、已保存值保真、新写入后回退与再升级。禁止使用业务库 |
-| 模型与知识库 | [模拟代理](../../../backend/internal/aigateway/targets_test.go)、[模型设置](../../../backend/internal/service/ai_integration_test.go)、[自动核验](../../../backend/internal/service/policy_official_ai_test.go)、[维护任务](../../../backend/internal/service/policy_automation_test.go) | 测启动入口和真实组装，用模拟上游，核对未发请求不占额、已发取消或失败不退款、系统与个人区分 |
+| 模型与知识库 | [模拟代理](../../../backend/internal/aigateway/targets_test.go)、[模型设置](../../../backend/internal/service/ai/assistant/integration_test.go)、[自动核验](../../../backend/internal/service/ai/assistant/policy_official_ai_test.go)、[维护任务](../../../backend/internal/service/policy/automation_test.go) | 测启动入口和真实组装，用模拟上游，核对未发请求不占额、已发取消或失败不退款、系统与个人区分 |
 | 后台与公开端 | [后台模型与政策](../../../scripts/test-ai-admin.mjs)、[编辑器](../../../scripts/test-ai-editor.mjs)、[工作台](../../../scripts/test-seo-workbench.mjs)、[SSR](../../../scripts/test-ssr.mjs)、[公开字段](../../../backend/internal/router/public_projection_test.go) | 补充原场景不覆盖的双窗口、可控时钟、错误模板、动态页面和公开字段白名单 |
 | 上线后 | 仅在获准部署时按[部署说明](../../../DEPLOY.md)和[官网运维说明](../../seo.md#发布后验收)核对目标版本 | 记录实际镜像、迁移状态、后台入口、公开页面及异常。私密字段、令牌、客户资料、未脱敏正文和数据库连接信息不入库 |
 
@@ -199,15 +199,15 @@ if ($LASTEXITCODE) { throw '站点地图回归失败' }
 git apply --check --whitespace=error "<patch>"
 git apply --whitespace=error "<patch>"
 Set-Location backend
-go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$' ./internal/service ./internal/handler
+go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$' ./internal/service/... ./internal/handler
 ```
 
 ### A02 模型调用路径
 
-**本地通过，版本 `0ecab2389030`。** [启动入口](../../../backend/cmd/server/root.go)只组装一次服务，[HTTP 路由](../../../backend/internal/router/router.go)和[定时监测](../../../backend/internal/service/policy_sources.go)共用已配置的 AI 客户端。兼容入口仍可单独使用，显式服务端配置优先。未变更 HTTP 契约。
+**本地通过，版本 `0ecab2389030`。** [启动入口](../../../backend/cmd/server/root.go)只组装一次服务，[HTTP 路由](../../../backend/internal/router/router.go)和[定时监测](../../../backend/internal/service/policy/sources.go)共用已配置的 AI 客户端。兼容入口仍可单独使用，显式服务端配置优先。未变更 HTTP 契约。
 
-- 原版运行[选路测试](../../../backend/internal/service/ai_test.go) `TestPolicyMonitorRouteSettings`，兼容监测入口拒绝 OpenAI 代理、Sub2API 预设内网两类地址。修复后通过。
-- `node scripts/test-mysql.mjs 8.4` 强制使用独立测试库，完整 Go 测试通过。[四渠道集成测试](../../../backend/internal/service/policy_official_ai_test.go) `TestPolicyMonitorGatewayMySQL` 通过启动所用的 `service.New` 组装，保留真实选路校验，替换模型发送步骤。每种渠道依次收到试连 1、SEO 1、手动抽取 1、自动核验 2 次请求，均匹配预期渠道。编辑与系统用户 0 各计量 2 次，监测结果为 `irrelevant`。移除代理或内网预设时未新增调用，恢复后系统仍有完整额度。既有预算和在途撤权测试一并通过。
+- 原版运行[选路测试](../../../backend/internal/service/ai/assistant/ai_test.go) `TestPolicyMonitorRouteSettings`，兼容监测入口拒绝 OpenAI 代理、Sub2API 预设内网两类地址。修复后通过。
+- `node scripts/test-mysql.mjs 8.4` 强制使用独立测试库，完整 Go 测试通过。[四渠道集成测试](../../../backend/internal/service/ai/assistant/policy_official_ai_test.go) `TestPolicyMonitorGatewayMySQL` 通过启动所用的 `service.New` 组装，保留真实选路校验，替换模型发送步骤。每种渠道依次收到试连 1、SEO 1、手动抽取 1、自动核验 2 次请求，均匹配预期渠道。编辑与系统用户 0 各计量 2 次，监测结果为 `irrelevant`。移除代理或内网预设时未新增调用，恢复后系统仍有完整额度。既有预算和在途撤权测试一并通过。
 - 未验证生产网络和真实网关。发布后复查脱敏路径、系统用量及队列。异常时暂停自动模型步骤，保留待处理记录和原因，禁止放宽内网范围或自动切换直连。
 
 ### W02 已采用稿
@@ -216,7 +216,7 @@ go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$'
 
 - [Chrome 回归](../../../scripts/test-ai-editor.mjs)在基准构建复现采用 15 分钟后只有 1 次验签，取消编辑直接关闭。修复后 `npx nuxi typecheck`、`npm run build`、`node scripts/test-ai-editor.mjs` 通过，覆盖 11 组。14 分钟沿用原凭证，15 和 16 分钟各多 1 次复验，生成步骤均为 6 次，正文相同，各保存 1 次。
 - 受控时钟与模拟 API 覆盖 31 分钟和 120 分钟失效、403 撤权和 409 依据变化，均先停止写入并保留文稿。明确放弃证明后才按手工稿提交。关闭确认及浏览器刷新取消后文稿仍在。SEO 失败仅采用正文时，取消复验不会撤销任务，可再次复验。
-- [服务端用例](../../../backend/internal/service/ai_editor_test.go) `TestAIBodyAndSEOQuotaMySQL` 在隔离库直接设置凭证过期时间，确认旧凭证拒绝，复验不新增模型调用，换发后旧凭证仍拒绝，新凭证仅保存一次。未进行真实两小时等待。若需撤回前端改动，必须保留服务端校验和用户手改，不能自动转手工稿。
+- [服务端用例](../../../backend/internal/service/ai/assistant/editor_test.go) `TestAIBodyAndSEOQuotaMySQL` 在隔离库直接设置凭证过期时间，确认旧凭证拒绝，复验不新增模型调用，换发后旧凭证仍拒绝，新凭证仅保存一次。未进行真实两小时等待。若需撤回前端改动，必须保留服务端校验和用户手改，不能自动转手工稿。
 
 ### S05 百度推送
 
@@ -235,12 +235,12 @@ go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$'
 
 ### C01 C02 首页权限与事务
 
-[保存逻辑](../../../backend/internal/service/home_sections.go)按七键精确匹配，先完成提交范围、区块类型、精选 ID 及存在性校验，再由[仓储](../../../backend/internal/repository/home_config_repo.go)按固定顺序在一个事务内插入或更新。后台可保留下架项目，派生展示对象、历史 slug 及图片变体不落库。未扩大权限，站点和监测专用写入不经过该入口。
+[保存逻辑](../../../backend/internal/service/homepage/update.go)按七键精确匹配，先完成提交范围、区块类型、精选 ID 及存在性校验，再由[仓储](../../../backend/internal/repository/home_config_repo.go)按固定顺序在一个事务内插入或更新。后台可保留下架项目，派生展示对象、历史 slug 及图片变体不落库。未扩大权限，站点和监测专用写入不经过该入口。
 
 | 基准问题 | 已执行的检查 | 修复后实测 |
 |---|---|---|
-| C01 混合提交写入 2 项 | [TestStage1HomeBatch、TestHomeSaveForms](../../../backend/internal/service/home_sections_test.go) 与 [TestConfigRoutesMySQL](../../../backend/internal/service/config_routes_test.go) | 非首页键、大小写变体、重复顶层键及混合非法批次返回 400。配置全表快照一致，写入 0 项。合法六入口只改提交区块 |
-| C01 各入口的授权不能互相替代 | 真实 Gin 路由、测试 JWT、角色权限和用户级拒绝。配合 [TestPolicySettingsMySQL](../../../backend/internal/service/policy_settings_test.go) | 未登录 401。仅首页写、仅网站写、仅政策三权各自合法 PUT 为 200，跨域 PUT 为 403。缺任一政策权及个人拒绝首页写均为 403。公开站点和首页响应没有通知邮箱、监测字段、修订号或操作人。损坏记录由直接夹具构造，监测读取仍拒绝 |
+| C01 混合提交写入 2 项 | [TestStage1HomeBatch、TestHomeSaveForms](../../../backend/internal/service/homepage/update_test.go) 与 [TestConfigRoutesMySQL](../../../backend/internal/service/integration/config_routes_test.go) | 非首页键、大小写变体、重复顶层键及混合非法批次返回 400。配置全表快照一致，写入 0 项。合法六入口只改提交区块 |
+| C01 各入口的授权不能互相替代 | 真实 Gin 路由、测试 JWT、角色权限和用户级拒绝。配合 [TestPolicySettingsMySQL](../../../backend/internal/service/policy/settings_test.go) | 未登录 401。仅首页写、仅网站写、仅政策三权各自合法 PUT 为 200，跨域 PUT 为 403。缺任一政策权及个人拒绝首页写均为 403。公开站点和首页响应没有通知邮箱、监测字段、修订号或操作人。损坏记录由直接夹具构造，监测读取仍拒绝 |
 | C02 原 TestStage1Atomic 的第二次写失败仍保留 1 项 | 将模拟仓储的失败断言升级为 TestConfigRoutesMySQL 的第二次真实写入故障注入，另有 TestConcurrentConfigMySQL | 先写优势列表再写标题区，第二次失败返回 500，回滚后全表快照相同，重试 200。两条连接同时首次写同一区块均成功，最终为一份完整有效的配置 |
 | 六个保存入口与回显 | [首页管理](../../../frontend/pages/admin/homepage.vue)与[浏览器专项](../../../scripts/test-admin-projects.mjs) | 无读取权不取配置，只读可看不可编辑。验证读取失败重试、七键请求、数组排序与清空、去重、下架回显、优势双键失败重试 |
 
@@ -251,16 +251,16 @@ go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$'
 [配置服务](../../../backend/internal/service/site/config.go)仅在记录不存在时给默认值，既有无版本记录按 0 读取。保存核对提交版本，再以原始 JSON 快照为条件原子写入递增修订号及当前操作人。首次插入冲突由数据库唯一键裁决。
 
 - 原版 `TestStage1SiteRead` 错误返回默认配置，`TestStage1SiteConflict` 将站名改回旧值。两项现均通过。读取或写入前查询失败返回 500，旧表单无版本返回 400，过期返回 409，损坏值不会被覆盖。
-- [TestPublicSiteConfigMySQL、TestConcurrentConfigMySQL](../../../backend/internal/service/site_config_integration_test.go)固定时间验证连续两次保存都刷新官网版本。分别并发创建及更新，每轮只成功 1 次，另 1 次冲突。数据库同时保留最后操作人。独立通知邮箱回归通过。
+- [TestPublicSiteConfigMySQL、TestConcurrentConfigMySQL](../../../backend/internal/service/integration/site_config_test.go)固定时间验证连续两次保存都刷新官网版本。分别并发创建及更新，每轮只成功 1 次，另 1 次冲突。数据库同时保留最后操作人。独立通知邮箱回归通过。
 - [双窗口浏览器测试](../../../scripts/test-ai-policies.mjs)先改站名和 SEO，再从旧表单修改站名和联系方式。409 后仍保留输入，冲突字段需主动选择，合并不触发保存。明确保存后最新 SEO、手改站名、联系方式及通知邮箱均保留。监测部分成功重试不重复保存。[SSR 与客户端](../../../scripts/test-ssr.mjs)连续模拟同一秒的两个版本，检查首屏和已打开页面的站名。
 - 前后端需同步发布。发生兼容问题时保留版本保护，旧表单先保留内容再刷新。无法读取或无法确认版本时暂停网站写入。
 
 ### W01 页面编辑与状态
 
-[后台列表](../../../backend/internal/service/page_svc.go)在格式化标签和封面前生成与 AI 底稿一致的版本。[页面仓储](../../../backend/internal/repository/page_repo.go)在行锁内校验后写入。状态命令只写状态和必要的时间字段。采用任务仍以原有凭证绑定版本为准。
+[后台列表](../../../backend/internal/service/page/service.go)在格式化标签和封面前生成与 AI 底稿一致的版本。[页面仓储](../../../backend/internal/repository/page_repo.go)在行锁内校验后写入。状态命令只写状态和必要的时间字段。采用任务仍以原有凭证绑定版本为准。
 
 - [TestStage1NoRevision、TestPageEditAndStatusContract](../../../backend/internal/handler/page_handler_test.go)验证无版本旧稿从覆盖新稿的 200 变为 400，非法或多余的状态字段被拒。状态路由沿用 `pages:write`。
-- [TestPageEditAndStatusMySQL、TestPageEditConcurrentMySQL](../../../backend/internal/service/page_edit_integration_test.go)验证三条事务同时保存或发布同一版本，1 次成功，2 次冲突。旧列表、旧整稿均无法覆盖新稿。同状态和新版本合法发布或下架保留标题、正文、SEO、封面、标签、关联与政策引用。已删除记录不能恢复。正常正文修订仍使引用进入待复查状态。
+- [TestPageEditAndStatusMySQL、TestPageEditConcurrentMySQL](../../../backend/internal/service/integration/page_edit_test.go)验证三条事务同时保存或发布同一版本，1 次成功，2 次冲突。旧列表、旧整稿均无法覆盖新稿。同状态和新版本合法发布或下架保留标题、正文、SEO、封面、标签、关联与政策引用。已删除记录不能恢复。正常正文修订仍使引用进入待复查状态。
 - [页面管理](../../../scripts/test-admin-projects.mjs)、[富文本](../../../scripts/test-rich-editor.mjs)、[AI 编辑器](../../../scripts/test-ai-editor.mjs)、[工作台](../../../scripts/test-seo-workbench.mjs)验证请求字段、409 和 404 保稿、列表刷新、同时间不同版本拒绝交接。发生故障可暂停快捷发布，保留带版本的编辑路径。
 
 ### S01 详情错误与巡检
@@ -294,7 +294,7 @@ go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$'
 
 ### C05 网站分权
 
-原版仅改站名也会发送含版本在内的 30 项，包含脚本、通知、规范域名与 SEO。新版对各组分别验证只提交修改字段和版本。[真实路由测试](../../../backend/internal/service/config_routes_test.go)通过 JWT、角色和个人覆盖验证读写独立、按键投影、授权后整份兼容、撤权后旧表单整批 403、非法输入 400、并发 409 及读故障 500。拒绝的请求不改变三个配置表和审计。只改站名时审计只记录 `site_name` 及新版本，不包含值。
+原版仅改站名也会发送含版本在内的 30 项，包含脚本、通知、规范域名与 SEO。新版对各组分别验证只提交修改字段和版本。[真实路由测试](../../../backend/internal/service/integration/config_routes_test.go)通过 JWT、角色和个人覆盖验证读写独立、按键投影、授权后整份兼容、撤权后旧表单整批 403、非法输入 400、并发 409 及读故障 500。拒绝的请求不改变三个配置表和审计。只改站名时审计只记录 `site_name` 及新版本，不包含值。
 
 [迁移前后的有效授权](../../../backend/internal/database/site_permissions_migration_test.go)用合成账号验证，登记中断重试及回退保留后续明确授予的权限。
 
@@ -311,7 +311,7 @@ go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$'
 
 [两组迁移演练](../../../backend/internal/database/policy_settings_migration_test.go)分别覆盖建表中断、未配置、旧配置、无版本站点、毫秒时间、已保存的明确空值、重试、反向同步及旧程序重新保存后再升级。快照、操作人和时间相符。旧端版本更高、同版本异值及新端缺行会阻止回退。政策撤权后重试与回退均保留空来源、关闭和零额度。新单例丢失或损坏不能回到环境授权。
 
-- [站点服务](../../../backend/internal/service/site_config_integration_test.go)验证同秒更新、并发首写及后续写入、官网白名单、模拟收件人、新站点图片引用和审计失败回滚。[变体生成](../../../backend/cmd/server/generate_test.go)验证分享图、二维码和扫描故障。[监测回归](../../../backend/internal/service/policy_settings_test.go)验证环境初值、撤权、调度重读及不刷新官网缓存。
+- [站点服务](../../../backend/internal/service/integration/site_config_test.go)验证同秒更新、并发首写及后续写入、官网白名单、模拟收件人、新站点图片引用和审计失败回滚。[变体生成](../../../backend/cmd/server/generate_test.go)验证分享图、二维码和扫描故障。[监测回归](../../../backend/internal/service/policy/settings_test.go)验证环境初值、撤权、调度重读及不刷新官网缓存。
 - 在独立 MySQL 8.4.8 库运行 `migrate`、`migrate --check`。损坏的监测配置返回退出码 1，修复后为 0。[历史修订脚本](../../../scripts/sql/seo-site-config-fix.sql)在空站点连续执行两次，结果为修订号 1、审计 1 行、旧站点键 0 行。执行 `000049` 反向同步、重跑迁移，按[部署对照查询](../../../DEPLOY.md#配置迁移与回退)核实两份快照一致。
 - 早期联调发现旧表图片扫描遗漏、JSON 参数被展开为字节占位符、仅撤写后未保存地址误显，均已修复并复测。Go 构建、静态检查、隔离 MySQL 8.0.46 与 8.4.8 测试、前端类型检查、生产构建、SSR 及全套模拟浏览器回归通过。PDF 提取补入本机工具后通过，未提供实采文件，跳过 `TestPolicyLibraryAcceptanceMySQL`。
 - 未在生产核查历史配置、授权和在途任务。上线前须关闭旧授权表单并按[部署说明](../../../DEPLOY.md#配置迁移与回退)核对权限差异。普通后台仍按原有角色及个人覆盖计算，停用角色时应一并核对个人允许。旧程序不了解分组权限，不能在未复核前恢复网站设置访问。
@@ -325,18 +325,18 @@ go test -mod=readonly -count=1 -v -run '^(TestStage1.*|TestPublicDetailErrors)$'
 | 编号 | 基准及决定 | 验证和保留范围 |
 |---|---|---|
 | A01 依赖与计量 | [服务组装](../../../backend/internal/service/service.go)沿用原处理器入口。试连、技能试跑、写作、抽取及自动核验共用[连接策略](../../../backend/internal/service/ai/connection.go)和[限额](../../../backend/internal/service/ai/limits.go)。生成请求由[执行器](../../../backend/internal/service/ai/executor.go)调用网关，保留原计量和错误。政策处置及正文通过与否由各业务流程决定 | 原 `TestAIQuotasAndTickets` 的额度断言移至 [TestAIQuotas](../../../backend/internal/service/ai/limits_test.go)，票据、配置及网关测试保留。单个请求只走一份实现。技能草稿和试跑事务继续在原包编排 |
-| A01 网站与首页 | [网站设置](../../../backend/internal/service/site/config.go)与[字段授权](../../../backend/internal/service/site/permissions.go)独立，咨询邮件只读通知配置。项目删除后只调用精选清理。[七个首页区块](../../../backend/internal/service/homepage/sections.go)的写入校验独立 | 原网站权限测试随实现[迁移](../../../backend/internal/service/site/permissions_test.go)。[首页测试](../../../backend/internal/service/home_config_svc_test.go)注入仓储替身，另核对同秒版本、撤权、审计失败回滚、公开字段与站点通知 |
+| A01 网站与首页 | [网站设置](../../../backend/internal/service/site/config.go)与[字段授权](../../../backend/internal/service/site/permissions.go)独立，咨询邮件只读通知配置。项目删除后只调用精选清理。[七个首页区块](../../../backend/internal/service/homepage/sections.go)的写入校验独立 | 原网站权限测试随实现[迁移](../../../backend/internal/service/site/permissions_test.go)。[首页测试](../../../backend/internal/service/homepage/service_test.go)注入仓储替身，另核对同秒版本、撤权、审计失败回滚、公开字段与站点通知 |
 | A01 写作与政策 | 原 `writing_flow.go` 的状态机与五项原测试移到 [writing](../../../backend/internal/service/writing/flow_test.go)。批次、领取、计费、取消与结果版本在状态机处理。根包中的写作服务注入模型、权限、底稿、政策及事务依赖。网络等待时释放任务锁 | [提示词](../../../backend/internal/service/writing/prompt.go)、[解析](../../../backend/internal/service/writing/result.go)、[审核意见](../../../backend/internal/service/writing/review/issues_test.go)、[候选重排](../../../backend/internal/service/writing/retrieval/embedding_test.go)分开验证。保留原审核覆盖、定位和证据复验。原调度和自动重试用例随规则移包，见[政策迁移记录](phase3-knowledge.md)。人工发布、保存与撤回事务留在原业务入口 |
-| A03 场景技能 | 原版三个模式逐项切换六个技能，出现 6 个无关版本冲突。新写和优化各排除另一模式，仅 SEO 排除创作、优化、审核、修订。政策固定提示词只查通用、审核的可用性与版本 | [18 种组合](../../../backend/internal/service/writing_skill_scope_test.go)中，12 个相关变化冲突，其余 6 个继续，读取阶段模型请求为 0。模拟政策提取及自动核验，关闭四个无关技能仍可运行，关闭审核阻断第二轮，通用版本在途变化拒绝旧结果。编辑与系统各计 2 和 3 次。保留技能发布 22 组试跑约束 |
+| A03 场景技能 | 原版三个模式逐项切换六个技能，出现 6 个无关版本冲突。新写和优化各排除另一模式，仅 SEO 排除创作、优化、审核、修订。政策固定提示词只查通用、审核的可用性与版本 | [18 种组合](../../../backend/internal/service/ai/assistant/writing_skill_scope_test.go)中，12 个相关变化冲突，其余 6 个继续，读取阶段模型请求为 0。模拟政策提取及自动核验，关闭四个无关技能仍可运行，关闭审核阻断第二轮，通用版本在途变化拒绝旧结果。编辑与系统各计 2 和 3 次。保留技能发布 22 组试跑约束 |
 | A04 旧能力 | [生产调用和兼容清单](phase3-compatibility.md)核对后端 40 项、前端 49 项以及动态路径、自动导入、脚本、模拟与测试 | 本轮复查后删除独立匹配入口及旧解析，分句、表格和证据测试随现行写作保留 |
 | A05 任务容量 | [容量测量](../../../backend/internal/service/writing/capacity_test.go)每个任务使用独立 4000 字中文单批优化稿。1、32、256 个任务累计分配 61,688、927,936、7,210,464 字节，含输入、摘要与存储，未包含生成后候选和证据。这是一次本机分配采样，不能代表驻留峰值 | [任务测试](../../../backend/internal/service/writing/store_test.go)验证 32 个并发重试只建一个任务、跨账号隔离、个人 32 与全局 256 个上限、空闲 30 分钟和总寿命 2 小时及清理后重用。换进程返回 404，浏览器保留本地稿。当前保留有界内存，如需多实例、重启恢复或实际达到容量上限，再评估共享存储 |
 | A06 知识库 | [同机测量与逐页对照](phase3-knowledge.md)覆盖 113 和 1,130 项政策，两档 11 种筛选结果一致。减少重复查询和全文临时分配 | 首屏每请求累计分配分别下降 79.1% 和 79.2%。仍实时核对授权、日期、栏目、撤回和短引。首轮十倍样本每次读取约 14 MB 原文，后续按变更刷新见[本轮对照](phase3-knowledge.md#本轮同机对照) |
 
-**事务验证。** [TestAIBodyAndSEOQuotaMySQL](../../../backend/internal/service/ai_editor_test.go)在写入引用后注入故障，页面和引用同时回滚，原凭证重试成功，再次复用被拒。核对正文被替换、已过期凭证、停用账号、旧稿推进和分钟、日额度。政策撤回与检索证据见 [TestWritingEvidenceMySQL](../../../backend/internal/service/writing_evidence_test.go)。移包时保留原有顶层测试名，调用点和测试与各自实现一并回退。
+**事务验证。** [TestAIBodyAndSEOQuotaMySQL](../../../backend/internal/service/ai/assistant/editor_test.go)在写入引用后注入故障，页面和引用同时回滚，原凭证重试成功，再次复用被拒。核对正文被替换、已过期凭证、停用账号、旧稿推进和分钟、日额度。政策撤回与检索证据见 [TestWritingEvidenceMySQL](../../../backend/internal/service/policy/writing_evidence_test.go)。移包时保留原有顶层测试名，调用点和测试与各自实现一并回退。
 
 ### 3B 编辑、官网与收录
 
-- **W03** 用旧版分类函数回放品牌变化，原来只返回“页面已经改动”。[新测试](../../../backend/internal/service/policy_review_scope_test.go)分别更改品牌、标点、金额、日期、单位与否定，六项仍待核，正文未变且政策有效时，六项均明确仅查搜索标题和描述。封面、排序与状态更新不触发重审。政策变化保留修订建议，撤回优先提示。单项影响查询只对该政策下结论。已标旧、损坏摘要、重建记录和正文变化仍保守处理。未测量真实编辑工时。
+- **W03** 用旧版分类函数回放品牌变化，原来只返回“页面已经改动”。[新测试](../../../backend/internal/service/policy/review_scope_test.go)分别更改品牌、标点、金额、日期、单位与否定，六项仍待核，正文未变且政策有效时，六项均明确仅查搜索标题和描述。封面、排序与状态更新不触发重审。政策变化保留修订建议，撤回优先提示。单项影响查询只对该政策下结论。已标旧、损坏摘要、重建记录和正文变化仍保守处理。未测量真实编辑工时。
 - **W04** [工作台浏览器回归](../../../scripts/test-seo-workbench.mjs)拦截表单提交，页面、新闻只修改两个 SEO 字段，保留标题、正文、状态与底稿版本，不含 `ai_adoption`。31 秒过期、撤权或原文变化拒绝交接或保存。类目保留简介及项目关系。编辑器继续走[复验和保存](../../../backend/internal/service/writing/save.go)，`TestSEOAdoptionScopeMySQL` 分别验证仅标题、仅描述和两项一起采用，逐次核对正文与原引用，在途撤销所用技能不返回旧结果。
 - **W05、S06** [公开字段、查询及等待边界](phase3-projection.md)列出同契约 DTO、原响应对照和模拟慢响应。五条请求都在 129999 毫秒等待，130000 毫秒中止，各发一次。服务写入 125 秒、代理读取 128 秒，代理仅核对仓库配置。列表保留正文，后台底稿版本、草稿预览、关联项目和卡片字段分别检查。
 - **S02、S03、S04** [首屏测量、文案样例和 URL 决策](phase3-seo.md)覆盖桌面、手机、键盘、减少动态效果及站内切换。101 项模拟候选中，全宽、落地和人工已满均从 2 次请求降至 0，少读 6727 字节。需补位仍查两页。官网、预览和诊断共用元数据。原 JSON 含 `/pages/about`，XML 已排除。新地图只收录 `/about`，资源接口保留旧记录，独立巡检及推送模拟拦截异常地图。

@@ -20,7 +20,8 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policyfetch"
-	"mygo-immigration/backend/internal/service"
+
+	"mygo-immigration/backend/internal/service/policy"
 )
 
 func main() {
@@ -58,7 +59,7 @@ func run() error {
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer cancel()
-	return probe(ctx, sources, *retry, service.ProbePolicySource, json.NewEncoder(os.Stdout), save)
+	return probe(ctx, sources, *retry, policy.ProbePolicySource, json.NewEncoder(os.Stdout), save)
 }
 
 // resource URL -> 引用 URL -> 该地址的全部短引。

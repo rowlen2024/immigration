@@ -11,10 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/media"
 	"mygo-immigration/backend/internal/testdb"
 
 	"gorm.io/datatypes"
@@ -53,7 +52,7 @@ func TestVariantRecordMySQL(t *testing.T) {
 		if values == nil {
 			values = make(map[string]string)
 		}
-		if err := registerWebP(values, service.VariantSpec{Name: "sm"}, name); err != nil {
+		if err := registerWebP(values, media.VariantSpec{Name: "sm"}, name); err != nil {
 			t.Fatal(err)
 		}
 		if err := updateVariantRecord(tx, row.media, values); err != nil {
@@ -87,7 +86,7 @@ func TestProtectReferencedUploads(t *testing.T) {
 		}
 	})
 	batch := testBatch(t, `{"thumb":"/uploads/test.png_thumb.webp"}`)
-	batch.mark = service.New(repos, &config.Config{}).Media.MarkReferencedFiles
+	batch.mark = media.New(repos).MarkReferencedFiles
 	if err := batch.generateVariants(io.Discard, imageRefs{"test.png": {"favicon"}}, true, false); err == nil {
 		t.Fatal("force-overwrote a srcset reference")
 	}
