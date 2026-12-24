@@ -160,7 +160,7 @@ func TestPolicySEOLegacyMySQL(t *testing.T) {
 			if err := tx.First(&saved, ref.ID).Error; err != nil || !saved.Stale || saved.SavedDigest != ref.SavedDigest {
 				t.Fatal(kind, saved, err)
 			}
-			result, err := policies.ReviewPages(t.Context(), 0, 0, "review", 1, 100)
+			result, err := policies.ReviewPages(t.Context(), 0, 0, dto.PolicyReviewFilter{Status: "review"}, 1, 100)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -283,7 +283,7 @@ func TestPolicySEOConfirmMySQL(t *testing.T) {
 	// pending 只核对本篇记录，避免其他测试数据影响判断。
 	pending := func() *dto.PolicyPageReview {
 		t.Helper()
-		list, err := s.ReviewPages(ctx, 0, 0, "review", 1, 100)
+		list, err := s.ReviewPages(ctx, 0, 0, dto.PolicyReviewFilter{Status: "review"}, 1, 100)
 		must(err)
 		for _, item := range list.Items {
 			if item.PageID == page.ID {

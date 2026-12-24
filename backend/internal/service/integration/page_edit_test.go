@@ -28,6 +28,56 @@ import (
 	"mygo-immigration/backend/internal/servicetest"
 )
 
+// TestPageAuditSourcesMySQL 复查列表按编号取稿时，交接位置和底稿必须与编辑器完全一致。
+func TestPageAuditSourcesMySQL(t *testing.T) {
+	tx := servicetest.Open(t).Begin()
+	if tx.Error != nil {
+		t.Fatal(tx.Error)
+	}
+	defer tx.Rollback()
+	repos := repository.New(tx)
+	defer repository.SetDefaultDB(nil)
+	svc := page.New(repos.Page, repos.Nav, repos.PublicVersion)
+	prefix := fmt.Sprintf("audit-sources-%d", time.Now().UnixNano())
+	rows := make([]model.Page, 23)
+	for i := range rows {
+		rows[i] = model.Page{
+			Title:     fmt.Sprintf("文章 %d", i),
+			Slug:      fmt.Sprintf("%s-%d", prefix, i),
+			Content:   "<p>原稿</p>",
+			Tags:      []string{"旧标签 ", "旧标签"},
+			Status:    "published",
+			IsPinned:  i > 0,
+			SortOrder: i,
+		}
+	}
+	rows[21].Status = "draft"
+	if err := tx.Create(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Delete(&rows[22]).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 首篇未置顶，至少排在 20 篇置顶文章之后；请求顺序刻意与列表顺序相反。
+	items, err := svc.AuditSources([]uint64{rows[0].ID, rows[21].ID, rows[22].ID, rows[1].ID, rows[0].ID})
+	if err != nil || len(items) != 2 || items[0].ID != rows[0].ID || items[1].ID != rows[1].ID || items[0].Position < 21 {
+		t.Fatal("跨页定位未遵循请求顺序或已发布范围", items, err)
+	}
+	for _, item := range items {
+		offset := int(item.Position) - 1
+		list, _, err := svc.List(dto.PageListRequest{
+			Status: "published",
+			PaginationRequest: dto.PaginationRequest{
+				Page:    offset/20 + 1,
+				PerPage: 20,
+			},
+		})
+		if err != nil || offset < 0 || offset%20 >= len(list) || !reflect.DeepEqual(list[offset%20], item.AdminPage) {
+			t.Fatalf("文章 %d 的序号 %d 或底稿与编辑列表不符，错误 %v", item.ID, item.Position, err)
+		}
+	}
+}
+
 func TestPageEditAndStatusMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	if tx.Error != nil {

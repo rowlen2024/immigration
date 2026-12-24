@@ -170,6 +170,8 @@ type PageRepository interface {
 // 页面编辑专用。回调读取的是加锁后的页面，别名和导航检查共用同一事务。
 type PageEditRepository interface {
 	PageRepository
+	// FindAuditSources 按指定编号顺序读取已发布文章及其在编辑列表中的位置。
+	FindAuditSources(ids []uint64) ([]PageAuditRow, error)
 	Edit(id uint64, change PageChange) (*model.Page, error)
 	UpdateStatus(id uint64, status string, check func(model.Page) error) error
 }

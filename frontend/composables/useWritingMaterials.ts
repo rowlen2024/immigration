@@ -126,8 +126,13 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
     void previewProjects(false);
   });
 
-  /** 复审与优化都需要完整提交当前编辑器中的正文。 */
+  /** 原文审核、复审与优化都需要完整提交当前编辑器中的正文。 */
   const existing = computed(() => mode.value === 'optimize' || mode.value === 'review');
+  /** 核验未通过时可直接依据具体问题修订，不要求编辑另写一份意见。 */
+  const instructions = computed(() => {
+    if (!existing.value || !issues.value) return brief.value;
+    return '审核问题：' + issues.value + (brief.value ? ' 修订意见：' + brief.value : '');
+  });
   const source = computed(() => existing.value && editor.value && !props.sourceMode
     ? captureWritingDocument(editor.value, content.value) : undefined);
   const parts = computed(() => source.value ? writingParts(source.value) : []);
@@ -148,7 +153,7 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
       seo: { title, description, ...(seoOnly ? { excerpt, partial: prepared.value.partial } : {}) },
       ...(!seoOnly ? {
         reader: redact(reader.value),
-        brief: redact(issues.value && existing.value ? '审核问题：' + issues.value + ' 修订意见：' + brief.value : brief.value),
+        brief: redact(instructions.value),
         references: redact(references.value),
         ...(canReadProjects.value && projectIds.value.length ? { project_ids: [...projectIds.value] } : {}),
       } : {}),

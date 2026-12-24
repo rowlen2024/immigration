@@ -54,7 +54,7 @@ flowchart TD
 |---|---|---|
 | 来源登记、检查、确认、资料抽取、栏目和待补 | admin_policy、policy_sources、policy_discovery、policy_extract、AiPolicySources、AiPolicyExtract、ai-policies.ts | 保留路径、手工权限与分页。新增自动处理进度，不因人工确认共享基线而放行不同结论。测试获取失败、重复登记和版本竞争 |
 | `/admin/ai-writing/knowledge`、`/verify`、`/links`、`/research` 及新增控制、记录 | handler/policy_knowledge、dto/policy_knowledge、AiPolicyKnowledge、ai-policies.vue、test-ai-policies、test-ai-admin | 新增分类、汇总、维护状态及暂停或恢复操作。只读需政策权限，改变自动维护另需发布及管理权限。移除逐批授权和到期字段，手工验证只更新核验记录 |
-| `/admin/ai-policies`、版本、`/impact`、`/ai-writing/reviews`、政策匹配、写作、采用与保存 | policy_repo、policy_impact、writing_repo、policy_match、policy_writing、writing_hints、writing_material、writing_save、WritingReviews、AiPolicyImpact、SeoPolicyEvidence、useSeoWorkbench、useWritingTask、useWritingMaterials | 新增文章建议。已发布快照的原始内容保留，读取有效核验状态。旧客户端继续使用日期、状态、分页和凭证。验证未来与历史、变更阻断、错引及页面不自动保存 |
+| `/admin/ai-policies`、版本、`/impact`、`/ai-writing/reviews`、政策匹配、写作、采用与保存 | policy_repo、policy_impact、writing_repo、policy_match、policy_writing、writing_hints、writing_material、writing_save、useSeoReviews、AiPolicyImpact、SeoPolicyEvidence、useSeoWorkbench、useWritingTask、useWritingMaterials | 站内检查按当前页文章编号读取复查状态，也可按已发布待办分页。已发布快照的原始内容保留，读取有效核验状态。旧客户端继续使用日期、状态、分页和凭证。验证未来与历史、变更阻断、错引及页面不自动保存 |
 | 配置、重建、模型计量和测试 | service.New、cmd/server、迁移、policy-rebuild、ai_daily_usage、Compose、环境示例、README、DEPLOY、api-contracts、MySQL 测试、路由权限、模拟和脚本 | 官网页面接口不变。后台模型调用在管理员配置范围内执行。构建、隔离库、浏览器、SSR 和配置检查。无生产操作 |
 
 ## 六、验收范围

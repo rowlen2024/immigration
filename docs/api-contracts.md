@@ -171,7 +171,7 @@
 | `GET /ai-writing/knowledge/links`、`POST /ai-writing/knowledge/links/:id` | 查询待核链接和已关联目标。`state` 为 `waiting/retrying/attention`，附 `reason,attempts,next_attempt_at`。`action=monitor` 和 `title` 登记新来源并允许入库，`action=ignore` 终止当前栏目分配的任务。返回 `id` |
 | `GET /ai-writing/knowledge/research`、`POST /ai-writing/knowledge/research/:id/resolve` | 查询缺证检索词、出现次数及可用的公开原文片段。传 `occurrences` 确认当前次数，若期间又出现则返回 409。无匹配时仅累计匿名缺口，不保存客户原句。返回 `id` |
 | `POST /ai-writing/policy-drafts/extract` | 传完整 `scope` 和 `budget=1`。提供已脱敏 `material` 或成对的 `source_id,source_revision`。使用来源时可带不超过 280 字的 `anchor`。校验定位唯一、检查成功、版本及授权有效，模型只接收最多 12,000 字的合格段落。PDF 由服务从新引文重新定位页码。返回 `draft,gaps,calls`，供编辑确认后走原草稿、送审与发布接口 |
-| `GET /ai-writing/reviews` | 可按 `status=review/revise/untracked` 筛选普通页面和新闻。分别表示需要复核、建议修订和无完整记录。未跟踪的旧文须先补查。只有整页仅 SEO 待核时返回 `seo_review{base_revision,title,description}` |
+| `GET /ai-writing/reviews` | 可按 `status=review/revise/untracked` 筛选普通页面和新闻，分别表示需要复核、建议修订和无完整记录。无完整记录时先审核原文，无需预填修订意见。传 `published=true` 只查已发布文章，传 `ids=5,8,2` 限定当前页的 1–20 个正整数编号。各条件取交集后统计和分页，先返回有待核引用的文章，再列出未建记录的文章。按 `page_id` 对应站内检查行。省略两个新条件仍含草稿且不限制编号。只有整页仅 SEO 待核时返回 `seo_review{base_revision,title,description}` |
 | `POST /ai-writing/reviews/:id/confirm-seo` | 按页面 ID 人工确认当前搜索标题和描述，传 `{base_revision}`。事务重查整页底稿、正文及全部引用。成功仅更新审核摘要和审计记录，不改稿或调用模型。格式错误 400，缺权 403，页面不存在 404，过期、重复或另有待核原因 409 |
 | `GET /ai-policies/:id/impact` | 可传正整数 `version`，只列引用相应政策或版本的文章。按保存摘要、范围和事件日评估影响，可另有 `historical,unchanged`，按更新时间和页面编号倒序 |
 
@@ -286,6 +286,7 @@
 | `/pages/*slug`、`/admin/pages/preview?slug=…` | 公开详情使用路径，支持多段 slug，仅查询已发布页面。后台预览使用查询参数，需 `pages:read`，可读取草稿 |
 | `/pages/*slug`、`/projects/:slug`、`/cases/:slug` | 主记录不存在或不可见返回 404。主查询、构成详情的必要关联查询失败返回 500。官网首屏和站内跳转保留服务及网关错误，空详情兜底 502，错误页标记 `noindex`。独立的推荐请求失败仍展示正文 |
 | `/admin/pages` | 需 `pages:read`。全量和分页的每行增加不透明字符串 `base_revision`，与 AI 写作底稿版本一致。公开端与选项列表不返回此字段。页面、工作台使用读取该稿时的版本，不通过更新时间推测 |
+| `/admin/pages/audit-sources?ids=5,8,2` | 需 `pages:read`。待复查清单按当前页传入 1–20 个正整数编号，用逗号分隔。按首次出现顺序返回已发布且未删除的文章，跳过不存在的编号。响应 `data` 为数组，每项沿用后台页面列表字段，另含 `position`，表示仅筛选 `status=published` 时从 1 开始的序号。每页 20 条时序号 21 对应第 2 页。参数无效返回 400 |
 | `/related-pages?slug=…` | 当前页须为已发布资讯。[推荐查询](../backend/internal/repository/page_repo.go)先找关联同一项目的资讯，再用匹配标签和其他资讯依次补足，排除当前页和重复项，最多 4 条 |
 
 ## 保存项目和网站配置

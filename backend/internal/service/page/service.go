@@ -116,13 +116,33 @@ func (s *Service) List(req dto.PageListRequest) ([]dto.AdminPage, int64, error) 
 	}
 	items := make([]dto.AdminPage, len(pages))
 	for i, page := range pages {
-		// 必须使用数据库底稿计算版本，旧标签整理和封面变体均属于展示处理。
-		items[i] = dto.AdminPage{
-			BaseRevision: snapshot.Page(page),
-			Page:         pageListItem(page),
-		}
+		items[i] = adminPageItem(page)
 	}
 	return items, total, nil
+}
+
+// adminPageItem 先使用数据库底稿计算版本，再整理展示用的旧标签和封面变体。
+func adminPageItem(page model.Page) dto.AdminPage {
+	return dto.AdminPage{
+		BaseRevision: snapshot.Page(page),
+		Page:         pageListItem(page),
+	}
+}
+
+// AuditSources 为待复查清单提供与后台列表一致的底稿和打开编辑器所需的位置。
+func (s *Service) AuditSources(ids []uint64) ([]dto.PageAuditSource, error) {
+	rows, err := s.repo.FindAuditSources(ids)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]dto.PageAuditSource, len(rows))
+	for i, row := range rows {
+		items[i] = dto.PageAuditSource{
+			AdminPage: adminPageItem(row.Page),
+			Position:  row.Position,
+		}
+	}
+	return items, nil
 }
 
 // ListPublic 按仓储排序返回全部已发布文章，沿用列表包含正文的契约。

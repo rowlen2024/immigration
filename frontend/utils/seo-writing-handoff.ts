@@ -60,10 +60,10 @@ export function captureWritingHTML(html: string) {
   }
 }
 
-/** 人工审核提交的修订材料，交接本身不授权模型调用。 */
+/** 工作台交接的审核或修订材料，交接本身不授权模型调用。 */
 export interface RevisionRequest {
-  /** 编辑器打开后进入 AI 修订或手动修订。 */
-  action: 'ai' | 'manual';
+  /** 审核原文、按意见交给 AI 修订或手动修订。 */
+  action: 'audit' | 'ai' | 'manual';
   /** 需要解决的审核问题。 */
   issues: string;
   /** 审核人给出的修改意见。 */

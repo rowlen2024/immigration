@@ -14,6 +14,8 @@ func TestAdminProjectActionPermissions(t *testing.T) {
 	// 使用非法 ID 让有权请求在处理器的参数校验处返回 400，无需连接数据库。
 	const links = "/admin/pages/bad/projects"
 	const pageStatus = "/admin/pages/bad/status"
+	// auditSources 使用无效编号，确认有读取权限的请求会进入处理器。
+	const auditSources = "/admin/pages/audit-sources?ids=bad"
 	const unpublish = "/admin/projects/bad/unpublish"
 	for _, tc := range []struct {
 		method, path string
@@ -24,6 +26,8 @@ func TestAdminProjectActionPermissions(t *testing.T) {
 		{http.MethodPut, unpublish, []string{"projects:write"}, http.StatusBadRequest},
 		{http.MethodPut, pageStatus, []string{"pages:read", "projects:write"}, http.StatusForbidden},
 		{http.MethodPut, pageStatus, []string{"pages:write"}, http.StatusBadRequest},
+		{http.MethodGet, auditSources, []string{"pages:write"}, http.StatusForbidden},
+		{http.MethodGet, auditSources, []string{"pages:read"}, http.StatusBadRequest},
 		{http.MethodGet, links, []string{"pages:read"}, http.StatusForbidden},
 		{http.MethodGet, links, []string{"projects:read"}, http.StatusForbidden},
 		{http.MethodGet, links, []string{"projects:read", "pages:read"}, http.StatusBadRequest},

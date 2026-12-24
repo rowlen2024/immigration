@@ -24,6 +24,13 @@ export interface AuditRow {
 type Api = ReturnType<typeof useApi>;
 type Kind = AuditRow['kind'];
 type Resource = Exclude<Kind, 'home' | 'news'>;
+/** 一次只读一个来源的一页，普通页面与新闻共用后台分页。 */
+export interface AuditPage {
+  /** 具有独立分页的内容来源，首页单独展示。 */
+  resource: Resource | 'home';
+  /** 后台列表页码，从 1 开始。 */
+  page: number;
+}
 type Site = SeoDisplayConfig & { canonical_base?: string };
 type PublicCounts = Map<number, { slug: string; project_count: number }> | null;
 
@@ -124,8 +131,15 @@ async function readPage(api: Api, resource: Resource, page: number, signal: Abor
     || (list.page !== undefined && list.page !== page) || (list.perPage !== undefined && list.perPage !== pageSize)
     || list.items.length !== Math.min(pageSize, list.total - (page - 1) * pageSize)) throw new Error(changed);
 
+  checkSources(resource, list.items);
+  return list;
+}
+
+/** 分页与待复查定位共用后台原稿字段及版本校验。 */
+function checkSources(resource: Resource, items: Source[]) {
+  const { status } = lists[resource];
   const ids = new Set<number>();
-  for (const item of list.items) {
+  for (const item of items) {
     const id = Number(item?.id);
     if (!Number.isSafeInteger(id) || id <= 0 || String(id) !== String(item.id) || ids.has(id) || item.deleted_at
       || item.status !== (resource === 'project' ? 1 : status)
@@ -134,7 +148,6 @@ async function readPage(api: Api, resource: Resource, page: number, signal: Abor
       || fields[resource].some(name => typeof item[name] !== 'string')) throw new Error(changed);
     ids.add(id);
   }
-  return list;
 }
 
 function resourcePath(resource: Resource, slug: string) {
@@ -265,13 +278,72 @@ async function findConflicts(rows: AuditRow[], site: Site, signal: AbortSignal) 
   for (const [row, keys] of links) row.similar = [...keys];
 }
 
+/** 站内检查和复查清单使用相同的官网标题、描述和规范域名。 */
+async function readSite(api: Api, signal: AbortSignal) {
+  const site = await api<Site>('/site-config', {
+    signal,
+    retry: 0,
+    cache: 'no-store',
+  });
+  signal.throwIfAborted();
+  if (typeof site?.site_name !== 'string' || fields.home.some(name => site[name] !== undefined && typeof site[name] !== 'string')) {
+    throw new Error('站点设置读取失败，请重新检查。');
+  }
+  return {
+    ...site,
+    site_name: site.site_name,
+  };
+}
+
+/** 将后台来源转换为轻量检查行，页码始终使用编辑器的原列表页码。 */
+function sourceRow(site: Site, resource: Resource, source: Source, page: number, indexable: boolean | null) {
+  const kind = resource === 'page' && source.page_type === 'news' ? 'news' : resource;
+  return renderRow(site, {
+    kind,
+    id: Number(source.id),
+    path: resourcePath(resource, source.slug),
+    page,
+    indexable,
+    ...metadata(resource, source),
+    revision: auditRevision(kind, source),
+    baseRevision: source.base_revision,
+  });
+}
+
+/** 仅按当前清单的编号定位文章，跨页也不逐页查询站内检查。 */
+export async function loadReviewSources(api: Api, ids: number[], signal: AbortSignal) {
+  const [site, sources] = await Promise.all([
+    readSite(api, signal),
+    api<(Source & {
+      /** 在后台已发布文章中的序号，从 1 开始。 */
+      position: number;
+    })[]>('/admin/pages/audit-sources', {
+      query: {
+        ids: ids.join(','),
+      },
+      signal,
+      retry: 0,
+      cache: 'no-store',
+    }),
+  ]);
+  signal.throwIfAborted();
+  checkSources('page', sources);
+  const rows = sources.map(source => sourceRow(site, 'page', source, Math.ceil(source.position / pageSize), true));
+  await findConflicts(rows, site, signal);
+  return rows;
+}
+
+/** 指定分页时只请求该页，只有主动发起全站检查才跨页对照。 */
 export async function scanSeoAudit(
   api: Api, can: (code: string) => boolean, signal: AbortSignal, progress: (n: number) => void,
-): Promise<{ rows: AuditRow[]; siteUrl: string }> {
+  range?: AuditPage,
+) {
   signal.throwIfAborted();
-  const resources = (['page', 'category', 'project'] as const).filter(resource => can(lists[resource].permission));
-  const home = can('settings:read');
+  const resources = (['page', 'category', 'project'] as const)
+    .filter(resource => (!range || range.resource === resource) && can(lists[resource].permission));
+  const home = (!range || range.resource === 'home') && can('settings:read');
   const rows: AuditRow[] = [];
+  let count = home ? 1 : 0;
   if (!home && !resources.length) return { rows, siteUrl: '' };
   const checkAccess = () => {
     signal.throwIfAborted();
@@ -279,11 +351,8 @@ export async function scanSeoAudit(
       throw new Error('读取权限已变化，请重新检查。');
     }
   };
-  const site = await api<Site>('/site-config', { signal, retry: 0, cache: 'no-store' });
+  const site = await readSite(api, signal);
   checkAccess();
-  if (typeof site?.site_name !== 'string' || fields.home.some(name => site[name] !== undefined && typeof site[name] !== 'string')) {
-    throw new Error('站点设置读取失败，请重新检查。');
-  }
   if (home) {
     rows.push(renderRow(site, {
       kind: 'home', id: 0, path: '/', subject: site.site_name.trim() || '首页', page: 1,
@@ -297,7 +366,7 @@ export async function scanSeoAudit(
     const counts = resource === 'category' ? await publicCounts(api, signal) : null;
     let total: number | undefined;
     const seen = new Set<number>();
-    for (let page = 1; ; page++) {
+    for (let page = range?.page ?? 1; ; page++) {
       checkAccess();
       const list = await readPage(api, resource, page, signal);
       checkAccess();
@@ -307,21 +376,21 @@ export async function scanSeoAudit(
         const id = Number(source.id);
         if (seen.has(id)) throw new Error(changed);
         seen.add(id);
-        const kind = resource === 'page' && source.page_type === 'news' ? 'news' : resource;
-        const path = resourcePath(resource, source.slug);
         const indexable = resource === 'category' ? await categoryIndexable(api, source, counts, signal) : true;
-        rows.push(renderRow(site, {
-          kind, id, path, page, indexable, ...metadata(resource, source), revision: auditRevision(kind, source),
-          ...(resource === 'page' ? { baseRevision: source.base_revision } : {}),
-        }));
+        rows.push(sourceRow(site, resource, source, page, indexable));
       }
       progress(rows.length);
-      if (seen.size >= total) break;
+      if (range || seen.size >= total) break;
     }
+    count += total;
   }
   await findConflicts(rows, site, signal);
   checkAccess();
-  return { rows, siteUrl: canonicalOrigin(site.canonical_base) };
+  return {
+    rows,
+    total: count,
+    siteUrl: canonicalOrigin(site.canonical_base),
+  };
 }
 
 // 仅在预览或逐条生成时重取原始编辑字段，不用官网回退后的文字填充 SEO 原稿。

@@ -23,18 +23,22 @@ import (
 	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
-func (s *Service) ReviewPages(ctx context.Context, id, version uint64, status string, page, size int) (dto.PolicyList[dto.PolicyPageReview], error) {
+// ReviewPages 在同一事务中查询单项政策影响，或按工作台给定的文章范围复查全部引用。
+func (s *Service) ReviewPages(ctx context.Context, id, version uint64, filter dto.PolicyReviewFilter, page, size int) (dto.PolicyList[dto.PolicyPageReview], error) {
 	var out dto.PolicyList[dto.PolicyPageReview]
+	status := filter.Status
 	if id > 0 && status != "" || id == 0 && version > 0 || !slices.Contains([]string{"", "untracked", evidence.Review, evidence.Revise}, status) {
 		return out, ai.ErrBadRequest
 	}
 	q := repository.PolicyReviewsQuery{
-		PolicyID: id,
-		Version:  version,
-		Today:    evidence.Day(time.Now()),
-		Page:     page,
-		Size:     size,
-		Status:   status,
+		PolicyID:  id,
+		Version:   version,
+		Today:     evidence.Day(time.Now()),
+		Page:      page,
+		Size:      size,
+		Status:    status,
+		PageIDs:   filter.IDs,
+		Published: filter.Published,
 	}
 	err := s.repo.ForRequest(ctx).Transaction(func(r *repository.PolicyRepo) error {
 		if version != 0 {

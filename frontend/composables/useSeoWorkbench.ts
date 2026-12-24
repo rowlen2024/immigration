@@ -1,8 +1,8 @@
 import { useWritingTask, type WritingBlock, type WritingTask } from './useWritingTask';
 import { captureWritingHTML, setWritingHandoff, setRevisionHandoff, type RevisionRequest } from '~/utils/seo-writing-handoff';
-import { loadAuditSource, scanSeoAudit, type AuditRow } from '~/utils/seo-audit';
+import { loadAuditSource, loadReviewSources, scanSeoAudit, type AuditPage, type AuditRow } from '~/utils/seo-audit';
 import { prepareSeoInput, type SeoDraft, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
-import { policyExcerpt, type ReviewNote } from '~/utils/seo-review';
+import { policyExcerpt, scanReviewPage, type ArticleReview, type ReviewNote, type ReviewPage } from '~/utils/seo-review';
 import type { PolicyDetail } from '~/utils/ai-policies';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
@@ -31,6 +31,11 @@ interface Entry {
   task?: WritingTask;
 }
 interface Batch { session: number; entries: Entry[]; sent: number; full: boolean }
+
+/** 复查筛选及政策直达按文章编号查询，其他来源走各自的分页列表。 */
+function isReviewPage(request?: AuditPage | ReviewPage): request is ReviewPage {
+  return request?.resource === 'pending' || request?.resource === 'focus';
+}
 
 function validSuggestion(result: SeoResult) {
   if (!result || typeof result.reason !== 'string' || !Array.isArray(result.basis)
@@ -61,6 +66,20 @@ export function useSeoWorkbench() {
   const defaultSiteUrl = String(useRuntimeConfig().public.siteUrl || '');
   const siteUrl = ref(defaultSiteUrl);
   const rows = shallowRef<AuditRow[]>([]);
+  /** 对应独立分页的来源，优先打开页面和新闻。 */
+  const sources = computed<AuditPage['resource'][]>(() => {
+    const items: AuditPage['resource'][] = [];
+    if (can('pages:read')) items.push('page');
+    if (can('projects:read')) items.push('category', 'project');
+    if (can('settings:read')) items.push('home');
+    return items;
+  });
+  /** 指定来源时仅检查所在页，未指定时为用户主动发起的全站检查。 */
+  const range = shallowRef<AuditPage | ReviewPage>();
+  /** 复查条件分页时已取得的状态，避免对同一页重复请求。 */
+  const pending = shallowRef<ArticleReview[]>();
+  /** 单页模式采用后台返回的总条数。 */
+  const total = ref(0);
   const scanned = ref(false);
   const progress = ref(0);
   const message = ref('');
@@ -108,7 +127,7 @@ export function useSeoWorkbench() {
     if (writer.running.value) writer.cancel();
     work?.abort();
     work = null;
-    if (busy.value === 'scan') message.value = '站内检查已停止。点击「重新检查」可再次获取结果。';
+    if (busy.value === 'scan') message.value = '站内检查已停止。可重新检查或选择内容类型。';
     if (busy.value === 'generate') {
       const item = queue.value?.entries.find(e => e.phase === 'sending');
       if (item) {
@@ -124,6 +143,7 @@ export function useSeoWorkbench() {
     notes.value = {};
     saved.value = '';
     rows.value = [];
+    pending.value = undefined;
     scanned.value = false;
     cache.value = null;
     message.value = '权限或会话变化，请重新检查。';
@@ -160,24 +180,33 @@ export function useSeoWorkbench() {
     }
   }
 
-  const scan = () => perform('scan', async signal => {
+  /** 仅显式传入全站范围时才会拉取所有来源的全部分页。 */
+  const scan = (requested: AuditPage | ReviewPage | undefined) => perform('scan', async signal => {
+    range.value = requested;
     rows.value = [];
+    pending.value = undefined;
     scanned.value = false;
     progress.value = 0;
-    const data = await scanSeoAudit(api, can, signal, n => { if (!signal.aborted) progress.value = n; });
+    const data = isReviewPage(requested)
+      ? await scanReviewPage(api, signal, requested)
+      : await scanSeoAudit(api, can, signal, n => { if (!signal.aborted) progress.value = n; }, requested);
     if (signal.aborted || !valid(owner)) return;
     rows.value = data.rows;
-    siteUrl.value = data.siteUrl || defaultSiteUrl;
+    total.value = data.total ?? 0;
+    if ('reviews' in data) pending.value = data.reviews;
+    if ('siteUrl' in data) siteUrl.value = data.siteUrl || defaultSiteUrl;
     scanned.value = true;
     const latest = new Map(data.rows.map(r => [r.key, r]));
     for (const [key, note] of Object.entries(notes.value)) {
       const row = latest.get(key.slice(1));
+      // 本页之外的记录仍可继续处理，进入编辑器前另行复验底稿。
+      if (!row && requested) continue;
       if (!row || row.revision !== note.revision || !(key.startsWith('F') ? canWrite(row) : canGenerate(row))
         || (!can('ai:policy') && note.evidence.some(item => item.policy))) delete notes.value[key];
     }
     for (const e of queue.value?.entries || []) {
       const current = latest.get(e.row.key);
-      if (e.phase === 'saved') continue;
+      if (e.phase === 'saved' || (!current && requested)) continue;
       if (!current || current.revision !== e.row.revision || !canGenerate(current)) {
         e.phase = 'stale';
         e.message = '内容已更改或不可用，请重新选择。';
@@ -196,9 +225,15 @@ export function useSeoWorkbench() {
   /** 用范围区分同一篇文章的两项审核，避免将 SEO 建议用于正文复审。 */
   const noteKey = (row: AuditRow, full: boolean) => (full ? 'F' : 'S') + row.key;
 
+  /** 仅在底稿与记录一致时继续处理原有意见。 */
+  function reviewNote(row: AuditRow, full: boolean) {
+    const note = notes.value[noteKey(row, full)];
+    return note?.revision === row.revision ? note : undefined;
+  }
+
   /** 根据上次处理状态提示下一步。 */
   function reviewLabel(row: AuditRow, full: boolean, initial = full ? '审核全文' : '人工审核') {
-    const stage = notes.value[noteKey(row, full)]?.stage;
+    const stage = reviewNote(row, full)?.stage;
     if (stage === '待补证') return '补充依据';
     if (stage === '待修订') return '继续修订';
     if (stage === '待确认') return '核对建议';
@@ -213,13 +248,13 @@ export function useSeoWorkbench() {
       const draft = await loadAuditSource(api, row, signal);
       if (signal.aborted || !valid(owner)) return;
       const key = noteKey(row, full);
-      const prior = notes.value[key];
-      if (!prior || prior.revision !== row.revision) {
+      const prior = reviewNote(row, full);
+      if (!prior) {
         notes.value[key] = {
           revision: row.revision,
           title: draft.title,
           description: draft.description,
-          reason: reason || result?.reason || row.issues.join('、'),
+          reason: reason || result?.reason || (full ? '' : row.issues.join('、')),
           opinion,
           exclude: '',
           evidence: [],
@@ -284,7 +319,7 @@ export function useSeoWorkbench() {
       }
       // 再生成后批次和面板共用新结果，避免从“到编辑器核对”继续转交旧建议。
       const batch = queue.value;
-      const entry = batch?.entries.find(e => e.row.key === row.key && !e.parts && e.phase === 'done');
+      const entry = batch?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision && !e.parts && e.phase === 'done');
       if (entry && batch) {
         batch.sent += task.calls;
         entry.input = input;
@@ -302,23 +337,42 @@ export function useSeoWorkbench() {
     note.stage = result.suggestion ? '待确认' : result.status === 'keep' ? '审核中' : '待补证';
   }
 
-  /** 交接已核对的底稿和修订原因，编辑器再次确认发送材料与预算。 */
-  function revise(request: RevisionRequest) {
-    const { row, note } = panel.value!;
+  /** 先核对原稿版本。首次审核没有修订意见，也不改变待修订状态。 */
+  function openWriting(row: AuditRow, request: RevisionRequest, note?: ReviewNote) {
     return perform('open', async signal => {
+      if (!canWrite(row)) return;
       const draft = await loadAuditSource(api, row, signal);
       if (!await versionMatches(row, signal)) {
         message.value = '底稿版本已变化，请重新检查。';
         return;
       }
-      if (!await verifyEvidence(note, signal) || signal.aborted || !valid(owner)) return;
-      note.stage = '待修订';
+      if (note) {
+        if (!await verifyEvidence(note, signal) || signal.aborted || !valid(owner)) return;
+        if (request.action !== 'audit') note.stage = '待修订';
+      }
+      if (signal.aborted || !valid(owner)) return;
       setRevisionHandoff(row.id, draft.content, row.baseRevision!, request);
       await handoff.open(row);
     });
   }
 
-  /** 类目仍由原编辑器确认；文章只更新搜索字段，再复查全站关联冲突。 */
+  /** 从未建档的复查项直接预览原稿，清单中的状态说明不作为问题或依据。 */
+  function auditOriginal(row: AuditRow) {
+    return openWriting(row, {
+      action: 'audit',
+      issues: '',
+      opinion: '',
+      references: '',
+    });
+  }
+
+  /** 在审核面板继续处理当前文章。 */
+  function revise(request: RevisionRequest) {
+    const { row, note } = panel.value!;
+    return openWriting(row, request, note);
+  }
+
+  /** 类目仍由原编辑器确认，文章保存后按原来的检查范围复查。 */
   async function saveReview() {
     const { row, note } = panel.value!;
     let committed = false;
@@ -345,7 +399,7 @@ export function useSeoWorkbench() {
       if (signal.aborted || !valid(owner)) return;
       committed = true;
       delete notes.value[noteKey(row, false)];
-      const entry = queue.value?.entries.find(e => e.row.key === row.key && !e.parts);
+      const entry = queue.value?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision && !e.parts);
       if (entry) {
         entry.phase = 'saved';
         entry.input = entry.result = undefined;
@@ -354,11 +408,19 @@ export function useSeoWorkbench() {
       saved.value = '已保存，正在复查站内搜索文案…';
     });
     if (!committed) return;
-    await scan();
+    // 复查清单和批次中的文章可能不在浏览页内，只重读该条，不改变浏览位置。
+    let current: AuditRow | undefined;
+    if (scanned.value && (!range.value || rows.value.some(item => item.key === row.key))) {
+      await scan(range.value);
+      current = rows.value.find(item => item.key === row.key);
+    } else {
+      await perform('open', async signal => {
+        [current] = await loadReviewSources(api, [row.id], signal);
+      });
+    }
     if (!panel.value) return;
-    const current = rows.value.find(item => item.key === row.key);
     saved.value = !current ? '已保存，尚未取得最新检查结果，请重新检查。'
-      : '已保存并复查。' + (current.issues.length ? '仍有' + current.issues.join('、') : '未发现标题或描述问题。');
+      : '已保存并复查。' + (current.issues.length ? '仍有' + current.issues.join('、') : '当前检查范围内未发现标题或描述问题。');
   }
 
   async function prepare(selection: AuditRow[], full = false) {
@@ -507,6 +569,6 @@ export function useSeoWorkbench() {
   }
 
   return { loaded, allowed, loadPermissions, canEdit, canGenerate, canReview, canWrite, maximum, planned, rows, scanned, progress, busy, message, siteUrl, activeTask: writer.task,
-    panel, inspect, reviewLabel, rewrite, revise, saveReview, saved,
+    panel, inspect, reviewLabel, reviewNote, rewrite, revise, auditOriginal, saveReview, saved, sources, range, total, pending,
     scan, stop, queue, budget, ready, prepare, generate, openEditor, reset: () => { if (!busy.value) cache.value = null; } };
 }

@@ -223,7 +223,7 @@ function download() {
 .line, .info, .stats { display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; flex-wrap: wrap; }
 .info, .stats { justify-content: flex-start; }
 .info strong { font-weight: 600; }
-summary, .identity .el-button { color: var(--color-primary); cursor: pointer; }
+summary { color: var(--color-primary); cursor: pointer; }
 details p, code { display: block; margin-top: 5px; }
 .source :deep(.el-checkbox) { white-space: normal; height: auto; }
 .filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 10px; }

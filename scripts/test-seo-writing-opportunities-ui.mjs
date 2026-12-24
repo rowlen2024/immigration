@@ -7,6 +7,7 @@ export async function testWritingOpportunities(open) {
     const { p, tab, button } = t
     try {
       await tab('搜索表现')
+      await button('全站检查').click()
       const local = p.getByRole('region', { name: '搜索表现', exact: true }).last()
       const marker = '本地选题不允许外发'
       const leaks = []

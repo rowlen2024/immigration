@@ -55,6 +55,16 @@ type PolicyProposal struct {
 	Calls int         `json:"calls"`
 }
 
+// PolicyReviewFilter 限定待复查清单，省略所有条件时保留原有查询范围。
+type PolicyReviewFilter struct {
+	// Status 指定待核、待修订或未建记录中的一种。
+	Status string `form:"status"`
+	// IDs 用当前检查页的文章编号限定复查范围，批次大小与底稿定位接口一致。
+	IDs []uint64 `form:"ids" collection_format:"csv" binding:"omitempty,max=20,dive,gt=0"`
+	// Published 仅在站内检查限定已发布文章，原清单仍可查看草稿。
+	Published bool `form:"published"`
+}
+
 type PolicyPageReview struct {
 	PageID     uint64    `json:"page_id"`
 	Title      string    `json:"title"`

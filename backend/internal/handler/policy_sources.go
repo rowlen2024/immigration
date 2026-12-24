@@ -79,7 +79,7 @@ func (h *Handler) PolicyImpact(c *gin.Context) {
 			return
 		}
 	}
-	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), id, version, "", page, size)
+	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), id, version, dto.PolicyReviewFilter{}, page, size)
 	aiReply(c, data, err)
 }
 
@@ -88,7 +88,12 @@ func (h *Handler) PolicyReviews(c *gin.Context) {
 	if !ok {
 		return
 	}
-	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), 0, 0, c.Query("status"), page, size)
+	var filter dto.PolicyReviewFilter
+	if err := c.ShouldBindQuery(&filter); err != nil {
+		invalidAIRequest(c)
+		return
+	}
+	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), 0, 0, filter, page, size)
 	aiReply(c, data, err)
 }
 

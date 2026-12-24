@@ -34,6 +34,10 @@ type PolicyReviewsQuery struct {
 	Status            string
 	Page, Size        int
 	Today             string
+	// PageIDs 指定需要核对的文章，省略时查询整个清单。
+	PageIDs []uint64
+	// Published 为真时，统计和分类均仅考虑已发布的文章。
+	Published bool
 }
 
 type classifyPolicyPages func([]model.Page, []model.PagePolicyRef, []VersionState) []dto.PolicyPageReview
@@ -90,6 +94,17 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 	out := dto.PolicyList[dto.PolicyPageReview]{Items: []dto.PolicyPageReview{}}
 	offset := (q.Page - 1) * q.Size
 	refs := r.db.Model(&model.PagePolicyRef{}).Select("1").Where("page_id=pages.id")
+	// 每条查询都从相同的文章范围开始，避免已引用和未建记录的条件相互污染。
+	pages := func() *gorm.DB {
+		db := r.reviewPages()
+		if len(q.PageIDs) > 0 {
+			db = db.Where("pages.id IN ?", q.PageIDs)
+		}
+		if q.Published {
+			db = db.Where("pages.status = ?", "published")
+		}
+		return db
+	}
 	load := func(rows []model.Page) ([]dto.PolicyPageReview, error) {
 		if len(rows) == 0 {
 			return nil, nil
@@ -110,7 +125,7 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 		if q.Version != 0 {
 			refs = refs.Where("version=?", q.Version)
 		}
-		db := r.reviewPages().Where("EXISTS (?)", refs)
+		db := pages().Where("EXISTS (?)", refs)
 		if err := db.Count(&out.Total).Error; err != nil {
 			return out, err
 		}
@@ -134,7 +149,7 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 				OR (NOT f.historical AND f.event_date<>'' AND f.event_date<?)
 				OR `+withdrawnQuery+` OR EXISTS (SELECT 1 FROM ai_policy_versions n
 					WHERE n.policy_id=f.policy_id AND n.version>f.version AND n.valid_from<=COALESCE(NULLIF(f.event_date,''),?))))`, q.Today, q.Today, q.Today, q.Today)
-		db := r.reviewPages().Where("EXISTS (?)", changed)
+		db := pages().Where("EXISTS (?)", changed)
 		var rows []model.Page
 		// 人工复核必须绑定完整编辑底稿，包括状态、封面、标签和排序。
 		err := db.FindInBatches(&rows, 32, func(_ *gorm.DB, _ int) error {
@@ -158,7 +173,7 @@ func (r *PolicyRepo) ReviewPages(q PolicyReviewsQuery, classify classifyPolicyPa
 		}
 	}
 	if q.Status == "" || q.Status == "untracked" {
-		db := r.reviewPages().Where("NOT EXISTS (?)", refs)
+		db := pages().Where("NOT EXISTS (?)", refs)
 		var count int64
 		if err := db.Count(&count).Error; err != nil {
 			return out, err

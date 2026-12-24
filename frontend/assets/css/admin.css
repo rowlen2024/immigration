@@ -72,13 +72,27 @@
   transform: translateY(1px);
 }
 
+/* 让组件分别决定实心、描边和链接按钮的底色，避免深色文字叠在同色背景上。 */
 .admin-layout .el-button--primary {
-  --el-button-bg-color: var(--color-primary);
-  --el-button-border-color: var(--color-primary);
-  --el-button-hover-bg-color: var(--color-primary-hover);
-  --el-button-hover-border-color: var(--color-primary-hover);
-  --el-button-active-bg-color: var(--color-primary-hover);
-  --el-button-active-border-color: var(--color-primary-hover);
+  --el-color-primary-light-3: var(--color-primary-hover);
+  --el-color-primary-dark-2: var(--color-primary-hover);
+  --el-button-hover-link-text-color: var(--color-primary-hover);
+}
+
+/* 描边按钮在交互过程中保持深色文字，避免文字与背景同时反转时短暂同色。 */
+.admin-layout .el-button--primary.is-plain {
+  --el-button-hover-text-color: var(--color-primary-hover);
+  --el-button-hover-bg-color: var(--color-primary-light);
+  --el-button-active-text-color: var(--color-primary-hover);
+  --el-button-active-bg-color: var(--color-primary-light);
+}
+
+/* 禁用的描边和链接按钮直接取浅色变量作为文字颜色，实心按钮则使用独立配色。 */
+.admin-layout .el-button--primary.is-disabled {
+  --el-color-primary-light-5: var(--color-text-muted);
+  --el-button-disabled-text-color: var(--color-text-secondary);
+  --el-button-disabled-bg-color: var(--color-bg-gray);
+  --el-button-disabled-border-color: var(--color-border);
 }
 
 .admin-layout .el-input__wrapper,

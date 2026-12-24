@@ -139,6 +139,7 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 		}
 	}
 	want := map[uint64]string{}
+	ids := map[string]uint64{}
 	for _, status := range []string{"revise", "review", "historical", "unchanged", "untracked", "ordinary", "deleted"} {
 		p := model.Page{
 			Title:    status,
@@ -146,10 +147,16 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 			Slug:     uuid.NewString(),
 			PageType: "default",
 			Tags:     []string{},
+			Status:   "published",
+		}
+		// 草稿仍须出现在原清单中，限定已发布后才从统计和分页中排除。
+		if status == "revise" {
+			p.Status = "draft"
 		}
 		if err := tx.Create(&p).Error; err != nil {
 			t.Fatal(err)
 		}
+		ids[status] = p.ID
 		ref := model.PagePolicyRef{
 			PageID:      p.ID,
 			PolicyID:    head.ID,
@@ -183,7 +190,7 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	all, err := s.ReviewPages(ctx, head.ID, 0, "", 1, 20)
+	all, err := s.ReviewPages(ctx, head.ID, 0, dto.PolicyReviewFilter{}, 1, 20)
 	if err != nil || all.Total != 4 || len(all.Items) != 4 {
 		t.Fatal(all, err)
 	}
@@ -192,12 +199,12 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 			t.Error(item)
 		}
 	}
-	bound, err := s.ReviewPages(ctx, head.ID, 1, "", 2, 2)
+	bound, err := s.ReviewPages(ctx, head.ID, 1, dto.PolicyReviewFilter{}, 2, 2)
 	if err != nil || bound.Total != 3 || len(bound.Items) != 1 || bound.Items[0].Version != 1 {
 		t.Fatal(bound, err)
 	}
 	for _, status := range []string{"revise", "review", "untracked"} {
-		list, err := s.ReviewPages(ctx, 0, 0, status, 1, 100)
+		list, err := s.ReviewPages(ctx, 0, 0, dto.PolicyReviewFilter{Status: status}, 1, 100)
 		if err != nil || list.Total < 1 {
 			t.Fatalf("%s: %v %v", status, list, err)
 		}
@@ -214,12 +221,35 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 			t.Fatalf("缺少 %s 条目", status)
 		}
 	}
-	first, err := s.ReviewPages(ctx, 0, 0, "", 1, 1)
+	first, err := s.ReviewPages(ctx, 0, 0, dto.PolicyReviewFilter{}, 1, 1)
 	if err != nil || first.Total < 3 || len(first.Items) != 1 {
 		t.Fatal(first, err)
 	}
-	next, err := s.ReviewPages(ctx, 0, 0, "", 2, 1)
+	next, err := s.ReviewPages(ctx, 0, 0, dto.PolicyReviewFilter{}, 2, 1)
 	if err != nil || next.Total != first.Total || len(next.Items) != 1 || next.Items[0].PageID == first.Items[0].PageID {
 		t.Fatal(next, err)
+	}
+	filter := dto.PolicyReviewFilter{
+		IDs:       []uint64{ids["untracked"], ids["review"], ids["deleted"], ids["revise"], ids["ordinary"]},
+		Published: true,
+	}
+	// 先给出已引用的待核稿，再给出未建立记录的稿件，不受编号输入顺序影响。
+	for i, status := range []string{"review", "untracked"} {
+		part, err := s.ReviewPages(ctx, 0, 0, filter, i+1, 1)
+		if err != nil || part.Total != 2 || len(part.Items) != 1 || part.Items[0].PageID != ids[status] {
+			t.Fatalf("已发布清单第 %d 页范围错误，得到 %+v，错误 %v", i+1, part, err)
+		}
+	}
+	filter.IDs = []uint64{ids["untracked"]}
+	filter.Status = "review"
+	none, err := s.ReviewPages(ctx, 0, 0, filter, 1, 20)
+	if err != nil || none.Total != 0 || len(none.Items) != 0 {
+		t.Fatal("指定编号后意外返回其他文章", none, err)
+	}
+	filter.IDs = []uint64{ids["review"]}
+	filter.Status = "untracked"
+	none, err = s.ReviewPages(ctx, 0, 0, filter, 1, 20)
+	if err != nil || none.Total != 0 || len(none.Items) != 0 {
+		t.Fatal("未建记录统计超出指定编号范围", none, err)
 	}
 }

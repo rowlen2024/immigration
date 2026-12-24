@@ -7,7 +7,7 @@
     <div v-if="canWrite" class="modes" role="group" aria-label="优化范围">
       <button v-for="item in modes" :key="item.key" type="button" :aria-pressed="mode === item.key"
         :disabled="saving || running" @click="switchMode(item.key)">{{ item.label }}</button>
-      <button v-if="pageId" type="button" :aria-pressed="mode === 'review'" :disabled="saving || running" @click="switchMode('review')">手动修订与复审</button>
+      <button v-if="pageId" type="button" :aria-pressed="mode === 'review'" :disabled="saving || running" @click="switchMode('review')">{{ auditing ? '审核原文' : '手动修订与复审' }}</button>
     </div>
     <div v-else class="single-mode">仅优化 SEO</div>
     <div v-if="!attempt" class="pane">
@@ -25,16 +25,17 @@
             </details>
           </div>
           <template v-if="mode !== 'seo'">
-            <div v-if="mode === 'review'" class="note stack">
+            <p v-if="auditing" class="note">直接审核当前标题和正文，无需填写修订意见。AI 会核对政策依据，不改写文章。发现问题后，你可以按核验明细修订。</p>
+            <div v-else-if="mode === 'review'" class="note stack">
               <p>在下方表单修改文章标题和正文，然后回到这里提交复审。复审保留你的原文。</p>
               <button type="button" :disabled="!editor || sourceMode" @click="focusBody">去编辑正文</button>
             </div>
-            <label v-if="revising" class="field">审核问题
+            <label v-if="revising && !auditing" class="field">审核问题
               <el-input v-model="issues" type="textarea" :rows="2" aria-label="审核问题" />
             </label>
-            <label class="field">{{ revising ? '修订意见' : mode === 'create' ? '补充要求' : '优化要求' }}
+            <label v-if="!auditing" class="field">{{ revising ? '修订意见（选填）' : mode === 'create' ? '补充要求' : '优化要求' }}
               <el-input v-model="brief" type="textarea" :rows="2" :maxlength="revising ? 2000 : 1000" :aria-label="revising ? '修订意见' : '补充要求'"
-                :placeholder="pageType === 'news' ? '说明事件发生的日期和背景' : '例如，保留办理流程，精简重复的说明'" />
+                :placeholder="revising && issues ? '已带入审核问题，可在这里补充具体要求' : pageType === 'news' ? '说明事件发生的日期和背景' : '例如，保留办理流程，精简重复的说明'" />
             </label>
             <details :open="revising && !!references">
               <summary>{{ canReadProjects ? '读者、参考资料和关联项目' : '读者和参考资料' }}</summary>
@@ -70,8 +71,10 @@
           </template>
         </div>
         <aside class="stack">
-          <strong>{{ mode === 'review' ? '复审手动修订稿' : mode === 'seo' ? '生成搜索文案' : revising ? '按意见修订并审核' : '自动写作与审核' }}</strong>
-          <p v-if="mode === 'review'">重新检索政策依据并逐批审核。问题未解决会退回修订，通过后再生成 SEO 建议。</p>
+          <strong v-if="auditing">全文与政策依据</strong>
+          <strong v-else>{{ mode === 'review' ? '复审手动修订稿' : mode === 'seo' ? '生成搜索文案' : revising ? '按意见修订并审核' : '自动写作与审核' }}</strong>
+          <p v-if="auditing">通过后生成 SEO 建议。可保留现有 SEO，采用并保存后才会记录审核结果。</p>
+          <p v-else-if="mode === 'review'">重新检索政策依据并逐批审核。问题未解决会退回修订，通过后再生成 SEO 建议。</p>
           <p v-else>{{ mode === 'seo' ? '独立校验标题、描述及组合。' : '检索资料、写作和独立审校。必要时自动修订并复审一次，再生成 SEO。' }}</p>
           <p class="muted">{{ estimate }}。通过后台配置的 Sub2API 或 OpenAI 渠道发送，可能产生费用。HTTP 传输可能为明文。</p>
           <details>
@@ -111,7 +114,8 @@
         <progress v-if="task" :max="task.budget" :value="task.calls" aria-label="已用调用次数" />
       </div>
       <p v-if="task?.reason" class="note warning">{{ task.reason }}</p>
-      <p v-if="pendingReview" class="note warning">待核稿仅在本次编辑中保留。请根据核验明细补齐依据后重新生成。原稿未变更。</p>
+      <p v-if="pendingReview && auditing" class="note warning">原文未改动。下方「核验明细」列出了需要核对的内容。选择 AI 修订会自动带入问题，也可手动修订后再复审。</p>
+      <p v-else-if="pendingReview" class="note warning">待核稿仅在本次编辑中保留。请根据核验明细补齐依据后重新生成。原稿未变更。</p>
       <div v-if="pendingReview && pageId && canWrite && !running" class="row">
         <button type="button" :disabled="saving" @click="reviseAgain('ai')">让 AI 按意见修订</button>
         <button type="button" :disabled="saving" @click="reviseAgain('manual')">手动修订</button>
@@ -120,6 +124,9 @@
         :task="task" :blocks="baseline?.blocks ?? attempt.blocks" :subject="baseline?.subject ?? attempt.subject" :content="baseline?.content ?? attempt.content"
         :fields="attempt.fields" :seo-only="mode === 'seo'" />
       <p v-if="task?.state === 'failed' && task.body_approved" class="note warning">正文已通过，SEO 生成失败。可只重试 SEO，或采用正文后自行核对原 SEO。</p>
+      <p v-if="auditing && !applied && actions.length && !running && !stale && !expired" class="note">
+        选择「仅采用正文」保留当前 SEO。<template v-if="actions.length > 1">如需同时更新 SEO，请核对建议后选择「采用整稿」。</template>再点「保存」记录本次审核。
+      </p>
       <p v-if="expired && (!applied || category)" class="note warning">任务已过期，请重新生成。</p>
       <p v-if="applied && !category && !invalidated" class="muted">采用凭证最长有效 15 分钟。长时间校对后，保存时会重新核验，不调用模型。</p>
       <p v-if="error" role="alert" class="note warning">{{ error }}</p>
@@ -182,12 +189,14 @@ const labels = { plan: '分析需求和检索资料', create: '撰写文章', op
   revise: '修订正文', recheck: '复审核验', seo: '生成 SEO 文案' };
 /** 进入修订时保留首次原稿，仅用于展示差异，采用校验始终对照实际送审稿。 */
 const baseline = shallowRef<ReturnType<typeof snapshot>>();
-/** 区分日常优化与带意见的修订。 */
+/** 工作台发起的原文审核与手动复审共用只读审校流程，首次送审无需提供问题或意见。 */
+const auditing = ref(false);
+/** 标识通过工作台或复审入口准备的送审稿。 */
 const revising = computed(() => !!baseline.value || mode.value === 'review');
 const startLabel = computed(() => ({
   create: '开始生成',
   optimize: revising.value ? '确认让 AI 修订' : '开始优化',
-  review: '提交复审',
+  review: auditing.value ? '开始全文审核' : '提交复审',
   seo: '生成 SEO 文案',
 })[mode.value]);
 const estimate = computed(() => mode.value === 'seo' ? '调用 1 次' : mode.value === 'review' || parts.value.length > 1
@@ -195,6 +204,8 @@ const estimate = computed(() => mode.value === 'seo' ? '调用 1 次' : mode.val
 const stageTitle = computed(() => {
   const state = task.value;
   if (!state) return '';
+  if (auditing.value && state.state === 'needs_review') return '全文审核未通过';
+  if (auditing.value && state.state === 'done' && state.body_approved) return '全文审核通过';
   return ({ uploading: '接收长文', running: '任务执行中', ready: labels[state.stage], waiting: '等待额度',
     failed: '当前步骤未完成', needs_review: '待核稿', done: '候选稿已生成', cancelled: '已停止' })[state.state];
 });
@@ -223,7 +234,7 @@ const notice = ref('');
 const verifying = ref(false);
 const pendingReview = computed(() => task.value?.state === 'needs_review');
 /** 正文下方的返回入口只在手动修订尚未提交时展示。 */
-const editingRevision = computed(() => canWrite.value && mode.value === 'review' && !attempt.value);
+const editingRevision = computed(() => canWrite.value && mode.value === 'review' && !auditing.value && !attempt.value);
 /** 复审按钮与费用预览相邻，编辑正文后可直接返回核对。 */
 const reviewButton = ref<HTMLButtonElement>();
 /** 将编辑光标送到文章正文，保持现有选区。 */
@@ -271,7 +282,8 @@ function revise(request: RevisionRequest) {
   attempt.value = undefined;
   stale.value = invalidated.value = false;
   notice.value = '';
-  mode.value = request.action === 'manual' ? 'review' : 'optimize';
+  auditing.value = request.action === 'audit';
+  mode.value = request.action === 'ai' ? 'optimize' : 'review';
   issues.value = request.issues;
   brief.value = request.opinion;
   references.value = request.references;
@@ -393,9 +405,21 @@ const actions = computed<Action[]>(() => {
   }
   if (!bodyValid(state)) return [];
   const both = state.state === 'done' && candidate && result?.status === 'suggested' && !reason('both');
-  return both
-    ? [{ fields: ['body', 'title', 'description'], label: '采用整稿', primary: true, reason: '' }]
-    : [{ fields: ['body'], label: '仅采用正文', primary: true, reason: '' }];
+  // 原文审核允许只记录已通过的正文，更新搜索标题和描述需另行选择。
+  const choices: Action[] = [];
+  if (!both || auditing.value) choices.push({
+    fields: ['body'],
+    label: '仅采用正文',
+    primary: true,
+    reason: '',
+  });
+  if (both) choices.push({
+    fields: ['body', 'title', 'description'],
+    label: '采用整稿',
+    primary: !auditing.value,
+    reason: '',
+  });
+  return choices;
 });
 
 function applyBody(state: WritingTask) {
@@ -440,7 +464,9 @@ async function adopt(fields: WritingField[]) {
       signature: signature(), undo: handle?.undo, renewAt,
       proof: { task_id: state.task_id, adoption_revision: revision, base_revision: baseRevision.value, fields },
     };
-    notice.value = (body && fields.length === 1 ? '已填入文章标题和正文，请核对原 SEO。' : '已填入表单。') + '尚未保存。';
+    notice.value = auditing.value
+      ? (fields.length === 1 ? '已保留当前 SEO。' : '已填入 SEO 建议。') + '请点「保存」记录本次审核。'
+      : (body && fields.length === 1 ? '已填入文章标题和正文，请核对原 SEO。' : '已填入表单。') + '尚未保存。';
   } finally {
     writing = verifying.value = false;
   }
@@ -509,6 +535,10 @@ async function restart() {
 }
 async function switchMode(next: WritingInput['mode']) {
   if (mode.value === next || !await restart()) return;
+  if (auditing.value) {
+    auditing.value = false;
+    baseline.value = undefined;
+  }
   mode.value = next;
   if (next === 'review') baseline.value ??= snapshot();
   if (next === 'create' || next === 'seo') {
@@ -525,6 +555,11 @@ async function openSeo() {
 async function confirmSave() {
   const snapshot = signature();
   if (writing || verifying.value) return false;
+  // 首审通过但还未采用时，普通保存不会携带正文核验凭证。
+  if (auditing.value && !applied.value && task.value?.body_approved) {
+    if (!await confirm('尚未采用审核结果。要记录本次审核，请点「取消」，先选「仅采用正文」或「采用整稿」，再保存。确定只保存手工稿吗？')) return false;
+    return snapshot === signature();
+  }
   if (!await confirmDiscardCandidate()) return false;
   if (running.value) cancel();
   const current = applied.value;

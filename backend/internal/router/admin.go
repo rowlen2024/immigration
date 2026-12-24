@@ -86,6 +86,7 @@ func registerAdminPageRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	pages := admin.Group("/pages")
 	pages.GET("/preview", middleware.RBAC("pages:read"), h.PreviewPage)
 	pages.GET("/options", middleware.RBAC("pages:read"), h.AdminListPageOptions)
+	pages.GET("/audit-sources", middleware.RBAC("pages:read"), h.AdminPageAuditSources)
 	pages.GET("", middleware.RBAC("pages:read"), h.AdminListPages)
 	pages.POST("", middleware.RBAC("pages:write"), h.CreatePage)
 	pages.PUT("/:id", middleware.RBAC("pages:write"), h.UpdatePage)

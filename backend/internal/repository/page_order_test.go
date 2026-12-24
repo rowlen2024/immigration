@@ -3,6 +3,9 @@ package repository
 import (
 	"strings"
 	"testing"
+
+	"mygo-immigration/backend/internal/dto"
+	"mygo-immigration/backend/internal/model"
 )
 
 // TestPublicPageQueries 固定公开文章与搜索卡片的选列，核对旧项目字段和多项目关联的可见范围。
@@ -64,6 +67,74 @@ func TestPageRepoFindAllOrdersPinnedPagesFirst(t *testing.T) {
 	}
 	if strings.Index(sql, expected) > strings.Index(sql, "limit 10") {
 		t.Fatalf("页面列表必须先排序再分页，实际 SQL: %s", sql)
+	}
+}
+
+// TestPageAuditSourceQuery 确认排名范围与后台发布列表一致，正文只取本次指定的文章。
+func TestPageAuditSourceQuery(t *testing.T) {
+	db, recorder := newDryRunDB(t)
+	repo := &PageRepo{
+		db: db,
+	}
+	if _, err := repo.FindAuditSources([]uint64{5, 8, 2}); err != nil {
+		t.Fatal(err)
+	}
+	sql := lastSQL(t, recorder)
+	for _, fragment := range []string{
+		"select pages.*, ranked.position from pages",
+		"join (select id, row_number() over (order by is_pinned desc, sort_order asc, id desc) as position from pages where status = 'published' and pages.deleted_at is null) as ranked on ranked.id = pages.id",
+		"where pages.id in (5,8,2)",
+		"order by field(pages.id, 5,8,2)",
+	} {
+		if !strings.Contains(sql, fragment) {
+			t.Fatalf("定位查询缺失 %q，实际 SQL 为 %s", fragment, sql)
+		}
+	}
+}
+
+// TestPageReviewQueryScope 已引用的文章与未建记录的总数都必须在查询时限定范围。
+func TestPageReviewQueryScope(t *testing.T) {
+	db, recorder := newDryRunDB(t)
+	repo := &PolicyRepo{
+		db: db,
+	}
+	query := PolicyReviewsQuery{
+		Page:      1,
+		Size:      20,
+		Today:     "2026-12-24",
+		PageIDs:   []uint64{5, 8, 2},
+		Published: true,
+	}
+	// 空结果无需逐篇读取引用和分类。
+	classify := func([]model.Page, []model.PagePolicyRef, []VersionState) []dto.PolicyPageReview {
+		t.Fatal("无结果时意外触发分类")
+		return nil
+	}
+	if _, err := repo.ReviewPages(query, classify); err != nil {
+		t.Fatal(err)
+	}
+	if len(recorder.statements) != 2 {
+		t.Fatalf("期望一次查找和一次计数，收到 %v", recorder.statements)
+	}
+	for _, statement := range recorder.statements {
+		sql := normalizeSQL(statement)
+		for _, condition := range []string{"pages.id in (5,8,2)", "pages.status = 'published'", "pages.deleted_at is null"} {
+			if !strings.Contains(sql, condition) {
+				t.Fatalf("复查查询缺少 %s，实际 SQL 为 %s", condition, sql)
+			}
+		}
+	}
+	query.PageIDs = nil
+	query.Published = false
+	recorder.statements = nil
+	if _, err := repo.ReviewPages(query, classify); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range recorder.statements {
+		sql := normalizeSQL(statement)
+		if strings.Contains(sql, "pages.id in (") || strings.Contains(sql, "pages.status =") {
+			t.Fatalf("省略筛选意外缩小了复查范围，实际 SQL 为 %s", sql)
+		}
 	}
 }
 

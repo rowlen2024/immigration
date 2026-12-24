@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/snapshot"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -30,6 +32,13 @@ type handlerMockPageRepo struct {
 	findRelatedBySlugFn func(slug string, limit int) ([]model.Page, error)
 	findNewsProjectsFn  func(uint64, repository.PageProjectFilter) ([]model.Project, int64, error)
 	addNewsProjectsFn   func(uint64, []uint64) error
+	// findAuditSourcesFn 返回复查清单中已发布文章的编辑底稿和位置。
+	findAuditSourcesFn func([]uint64) ([]repository.PageAuditRow, error)
+}
+
+// FindAuditSources 将请求中的编号顺序交给测试核对。
+func (m *handlerMockPageRepo) FindAuditSources(ids []uint64) ([]repository.PageAuditRow, error) {
+	return m.findAuditSourcesFn(ids)
 }
 
 func (m *handlerMockPageRepo) FindByID(id uint64) (*model.Page, error) {
@@ -406,6 +415,68 @@ func TestStage1NoRevision(t *testing.T) {
 	h.UpdatePage(c)
 	if w.Code != 400 || row.Title != "new" || row.Content != "<p>new</p>" || row.Status != "published" {
 		t.Fatalf("status %d, title %s, body %s", w.Code, row.Title, row.Content)
+	}
+}
+
+// TestPageAuditSourcesContract 验证批次参数、跨页定位和底稿版本未经展示处理改写。
+func TestPageAuditSourcesContract(t *testing.T) {
+	row := model.Page{
+		ID:      5,
+		Title:   "原始标题",
+		Content: "<p>原始正文</p>",
+		Tags:    []string{" 旧标签 ", "旧标签"},
+		Status:  "published",
+	}
+	repo := &handlerMockPageRepo{
+		// 不存在的文章由仓储跳过，处理器须保留原始请求顺序。
+		findAuditSourcesFn: func(ids []uint64) ([]repository.PageAuditRow, error) {
+			if slices.Equal(ids, []uint64{8}) {
+				return nil, nil
+			}
+			if !slices.Equal(ids, []uint64{5, 8, 2}) {
+				t.Fatalf("编号顺序发生变化或无效参数进入仓储，收到 %v", ids)
+			}
+			return []repository.PageAuditRow{{
+				Page:     row,
+				Position: 21,
+			}}, nil
+		},
+	}
+	h := &Handler{
+		svc: &service.Service{
+			Page: testPageService(t, repo),
+		},
+	}
+	r := gin.New()
+	// path 只注册本次查询，权限在路由测试中覆盖。
+	const path = "/admin/pages/audit-sources"
+	r.GET(path, h.AdminPageAuditSources)
+	// request 模拟工作台传入的查询串并检查响应状态。
+	request := func(query string, want int) []byte {
+		t.Helper()
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path+query, nil))
+		if w.Code != want {
+			t.Fatalf("查询 %q 返回 %d，预期 %d，响应 %s", query, w.Code, want, w.Body.String())
+		}
+		return w.Body.Bytes()
+	}
+	for _, query := range []string{"", "?ids=", "?ids=1,a", "?ids=1,0", "?ids=-1", "?ids=1,,2", "?ids=1" + strings.Repeat(",2", 20)} {
+		request(query, http.StatusBadRequest)
+	}
+	var result struct {
+		// Data 是包含底稿和编辑位置的数组。
+		Data []dto.PageAuditSource `json:"data"`
+	}
+	if err := json.Unmarshal(request("?ids=5,8,2", http.StatusOK), &result); err != nil || len(result.Data) != 1 {
+		t.Fatal(result, err)
+	}
+	item := result.Data[0]
+	if item.Position != 21 || item.ID != 5 || item.Content != row.Content || !slices.Equal(item.Tags, []string{"旧标签"}) || item.BaseRevision != snapshot.Page(row) {
+		t.Fatalf("返回的底稿、排序位置或版本与页面列表不符，收到 %+v", item)
+	}
+	if err := json.Unmarshal(request("?ids=8", http.StatusOK), &result); err != nil || result.Data == nil || len(result.Data) != 0 {
+		t.Fatal("没有已发布记录时应返回空数组", result, err)
 	}
 }
 

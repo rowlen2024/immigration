@@ -64,6 +64,33 @@ func (r *PageRepo) FindAll(filter PageFilter) ([]model.Page, int64, error) {
 	return findPinnedList[model.Page](q, filter.Page, filter.PerPage)
 }
 
+// PageAuditRow 关联待复查文章与页面编辑器中的已发布列表。
+type PageAuditRow struct {
+	// Page 用于计算与后台页面列表相同的完整底稿版本。
+	model.Page
+	// Position 从 1 开始，包含排在该文之前的所有已发布文章。
+	Position int64
+}
+
+// FindAuditSources 按清单顺序只读取指定文章，未发布或已删除的记录不会进入排名。
+func (r *PageRepo) FindAuditSources(ids []uint64) ([]PageAuditRow, error) {
+	// 在按编号筛选前计算位置，否则得到的只是这批文章之间的相对次序。排序不携带正文。
+	positions := r.listQuery(PageFilter{Status: "published"}).
+		Select("id, ROW_NUMBER() OVER (ORDER BY " + pinnedListOrder + ") AS position")
+	var rows []PageAuditRow
+	err := r.db.Model(&model.Page{}).Select("pages.*, ranked.position").
+		Joins("JOIN (?) AS ranked ON ranked.id = pages.id", positions).
+		Where("pages.id IN ?", ids).
+		Order(clause.OrderBy{
+			Expression: clause.Expr{
+				SQL:                "FIELD(pages.id, ?)",
+				Vars:               []any{ids},
+				WithoutParentheses: true,
+			},
+		}).Find(&rows).Error
+	return rows, err
+}
+
 func (r *PageRepo) FindOptions(filter PageFilter) ([]PageOptionRow, int64, error) {
 	q := r.listQuery(filter).Select("id", "slug", "title")
 	return findPinnedList[PageOptionRow](q, filter.Page, filter.PerPage)

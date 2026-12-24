@@ -75,6 +75,11 @@ func (m *PageRepo) FindOptions(filter repository.PageFilter) ([]repository.PageO
 	return nil, 0, nil
 }
 
+// FindAuditSources 现有页面单元测试不应触发跨页定位。
+func (m *PageRepo) FindAuditSources([]uint64) ([]repository.PageAuditRow, error) {
+	panic("未预期的待复查文章查询")
+}
+
 // FindBySlugPublished 模拟按路径读取已发布页面。
 func (m *PageRepo) FindBySlugPublished(slug string) (*model.Page, error) {
 	if m.FindBySlugPublishedFn != nil {

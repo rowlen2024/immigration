@@ -99,6 +99,22 @@ func (h *Handler) AdminListPages(c *gin.Context) {
 	}
 }
 
+// AdminPageAuditSources 按复查清单提供的编号定位后台已发布文章。
+func (h *Handler) AdminPageAuditSources(c *gin.Context) {
+	var req dto.PageAuditSourceRequest
+	if err := c.ShouldBindQuery(&req); err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "请提供 1 至 20 个用逗号分隔的正整数文章编号"))
+		return
+	}
+	items, err := h.svc.Page.AuditSources(req.IDs)
+	if err != nil {
+		logging.Logger.Error("读取待复查文章底稿失败", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
+		return
+	}
+	c.JSON(http.StatusOK, dto.Success(items))
+}
+
 func (h *Handler) CreatePage(c *gin.Context) {
 	var req dto.CreatePageRequest
 	if err := c.ShouldBindJSON(&req); err != nil {

@@ -112,7 +112,7 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 		t.Fatal("复验未使用有效核验日")
 	}
 	must(work.revalidate(t))
-	pages, err := s.ReviewPages(ctx, head.ID, 1, "", 1, 10)
+	pages, err := s.ReviewPages(ctx, head.ID, 1, dto.PolicyReviewFilter{}, 1, 10)
 	must(err)
 	if len(pages.Items) != 1 || pages.Items[0].Status != evidence.Unchanged || pages.Items[0].Suggestion != "" {
 		t.Fatal(pages)
@@ -135,7 +135,7 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	if len(refreshed) != 0 {
 		t.Fatal("已暂停的版本仍能作为新写作依据", refreshed)
 	}
-	pages, err = s.ReviewPages(ctx, 0, 0, evidence.Review, 1, 100)
+	pages, err = s.ReviewPages(ctx, 0, 0, dto.PolicyReviewFilter{Status: evidence.Review}, 1, 100)
 	must(err)
 	if !slices.ContainsFunc(pages.Items, func(i dto.PolicyPageReview) bool { return i.PageID == page.ID && i.Suggestion == "" }) {
 		t.Fatal("工作台未列出被暂停的引用", pages)
@@ -161,7 +161,7 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	if !errors.Is(work.revalidate(t), ai.ErrConflict) {
 		t.Fatal("内容版本变化后旧依据仍可采用")
 	}
-	pages, err = s.ReviewPages(ctx, 0, 0, evidence.Revise, 1, 100)
+	pages, err = s.ReviewPages(ctx, 0, 0, dto.PolicyReviewFilter{Status: evidence.Revise}, 1, 100)
 	must(err)
 	if !slices.ContainsFunc(pages.Items, func(i dto.PolicyPageReview) bool {
 		return i.PageID == page.ID && strings.Contains(i.Suggestion, page.Content) && strings.Contains(i.Suggestion, rule.Conclusion) && strings.Contains(i.Reason, "结论")

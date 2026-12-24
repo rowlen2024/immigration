@@ -71,6 +71,15 @@ async function editor(options = {}) {
     const api = pathname.replace('/api/v1/admin/', '')
     if (api === 'me/permissions') return ok({ permissions: allowed })
     if (api === name && req.method() === 'GET') return ok([row], { page: 1, per_page: Number(searchParams.get('per_page') || 10), total: 1 })
+    // 站内检查只为当前展示的已发布文章获取复查状态。
+    if (api === 'ai-writing/reviews' && req.method() === 'GET') {
+      assert.equal(searchParams.get('ids'), String(row.id))
+      assert.equal(searchParams.get('published'), 'true')
+      return ok({
+        items: [],
+        total: 0,
+      })
+    }
     if (api === 'ai-writing/pages/4/revision') return ok({
       base_revision: scenario === 'new-version' ? 'newer' : 'base',
       updated_at: scenario === 'outdated' ? 'other' : row.updated_at,

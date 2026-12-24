@@ -12,7 +12,7 @@
       <p v-for="(issue, i) in task.seo?.issues" :key="i">{{ issue.quote ? '「' + issue.quote + '」' : '' }}{{ issue.reason }}</p>
     </div>
     <div v-if="tab === '核验明细'" class="detail">
-      <p v-if="!task.checks?.length" class="muted">暂无可展示的核验记录。</p>
+      <p v-if="!task.checks?.length && !task.issues?.length" class="muted">暂无可展示的核验记录。</p>
       <section v-for="(check, i) in task.checks" :key="i">
         <strong>{{ check.ref }} · {{ statuses[check.status] || check.status }}</strong>
         <p v-if="quote(check.ref)">「{{ quote(check.ref) }}」</p>
@@ -81,7 +81,8 @@ const statuses: Record<string, string> = {
   context: '无需政策核验', unverified: '缺少依据', conflict: '依据冲突', missing_condition: '缺少适用条件',
 };
 const tabs = computed(() => ['候选稿', ...(props.blocks.length ? ['原文', '修改对照'] : []), '核验明细']);
-const tab = ref('候选稿');
+// 审核未通过时先展示原句、问题及依据，便于决定如何修订。
+const tab = ref(props.task.state === 'needs_review' && !props.seoOnly ? '核验明细' : '候选稿');
 const original = computed(() => tab.value === '原文');
 const suggestion = computed(() => props.task.seo?.suggestion);
 // 仅全文优化有原文对照。原 SEO 留空时，按官网规则展示原文标题和摘要。
