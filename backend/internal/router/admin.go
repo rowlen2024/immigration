@@ -89,6 +89,7 @@ func registerAdminPageRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	pages.GET("", middleware.RBAC("pages:read"), h.AdminListPages)
 	pages.POST("", middleware.RBAC("pages:write"), h.CreatePage)
 	pages.PUT("/:id", middleware.RBAC("pages:write"), h.UpdatePage)
+	pages.PUT("/:id/seo", middleware.RBAC("pages:write"), h.UpdatePageSEO)
 	pages.PUT("/:id/status", middleware.RBAC("pages:write"), h.UpdatePageStatus)
 	pages.DELETE("/:id", middleware.RBAC("pages:write"), h.DeletePage)
 	pages.GET("/:id/projects", middleware.RBAC("pages:read"), middleware.RBAC("projects:read"), h.AdminListPageProjects)

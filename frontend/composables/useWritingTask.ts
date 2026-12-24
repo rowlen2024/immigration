@@ -13,7 +13,8 @@ export interface WritingBlock {
   table_header?: string;
 }
 export interface WritingInput {
-  mode: 'create' | 'optimize' | 'seo';
+  /** review 复核编辑器提交的手改原稿，正文审校阶段不允许改写内容。 */
+  mode: 'create' | 'optimize' | 'review' | 'seo';
   scene: 'seo-page' | 'seo-news' | 'seo-category';
   subject: string;
   reader?: string;

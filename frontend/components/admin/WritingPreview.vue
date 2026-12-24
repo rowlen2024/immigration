@@ -95,7 +95,9 @@ const quotes = computed(() => new Map(props.task.blocks?.map(item => [item.id, i
 const quote = (ref: string) => ref === 'H1' ? props.task.article_title : quotes.value.get(ref.replace(/\.(?:S\d+|H)$/, ''));
 const changes = computed(() => [
   [props.subject, props.task.article_title],
-  ...props.blocks.map((block, i) => [block.text, props.task.blocks?.[i]?.text]),
+  // 手改可能新增或删除段落，差异对照同时覆盖两版长度。
+  ...Array.from({ length: Math.max(props.blocks.length, props.task.blocks?.length || 0) },
+    (_, i) => [props.blocks[i]?.text || '', props.task.blocks?.[i]?.text ?? (props.task.blocks ? '' : undefined)]),
   [props.fields.title, suggestion.value?.title],
   [props.fields.description, suggestion.value?.description],
 ].filter(([before, after]) => after != null && before !== after));

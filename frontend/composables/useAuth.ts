@@ -17,9 +17,12 @@ export const useAdminSeoSession = () => {
   const session = useState('admin-seo-session', () => 0);
   const handoff = useState<unknown>('seo-handoff', () => null);
   const queue = useState<unknown>('seo-workbench-queue', () => null);
+  /** 审核意见和选取的依据随工作台一并撤销。 */
+  const notes = useState<unknown>('seo-review-notes', () => ({}));
   // 仅撤销工作台队列及尚未领取的建议，保留当前会话和已经打开的编辑表单。
   const discardWorkbench = () => {
     handoff.value = queue.value = null;
+    notes.value = {};
   };
   const current = () => import.meta.client ? localStorage.getItem('token') : null;
   const clear = () => {

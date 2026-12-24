@@ -97,6 +97,34 @@ func TestWritingFlowLongDraft(t *testing.T) {
 	}
 }
 
+// TestWritingFlowManualReview 验证逐批复核手改稿，未通过时不改写、不生成 SEO。
+func TestWritingFlowManualReview(t *testing.T) {
+	for _, result := range []Outcome{OK, Fixable, Blocked} {
+		f, err := NewFlow("review", 2, 4)
+		if err != nil || f.AddPart(f.Revision, 2) != nil {
+			t.Fatal(f, err)
+		}
+		executeWritingStep(t, &f, "plan", OK)
+		executeWritingStep(t, &f, "review", result)
+		if result != Blocked {
+			if f.Part != 2 || f.Approved {
+				t.Fatal(f)
+			}
+			executeWritingStep(t, &f, "review", OK)
+		}
+		if result != OK {
+			if f.State != "needs_review" || f.Approved || f.Stage != "review" {
+				t.Fatal(f)
+			}
+			continue
+		}
+		executeWritingStep(t, &f, "seo", OK)
+		if f.State != "done" || !f.Approved || f.Calls != 4 {
+			t.Fatal(f)
+		}
+	}
+}
+
 // TestWritingFlowQuotaAndCancellation 验证限频、取消与迟到计费。
 func TestWritingFlowQuotaAndCancellation(t *testing.T) {
 	now := time.Now()
@@ -238,6 +266,16 @@ func TestWritingFlowBudgetBounds(t *testing.T) {
 			mode:   "optimize",
 			parts:  2,
 			budget: 11,
+		},
+		{
+			mode:   "review",
+			parts:  2,
+			budget: 3,
+		},
+		{
+			mode:   "review",
+			parts:  1,
+			budget: 4,
 		},
 	} {
 		if _, err := NewFlow(tc.mode, tc.parts, tc.budget); err != ai.ErrBadRequest {

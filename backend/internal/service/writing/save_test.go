@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,6 +70,13 @@ func (s *adoptionStore) Update(id uint64, req dto.UpdatePageRequest) (*model.Pag
 
 // TestWritingAdoptionTransaction 模拟锁前依据有效、锁内被撤回，验证失败不能写入且重试必须重新核验。
 func TestWritingAdoptionTransaction(t *testing.T) {
+	t.Run("优化后采用", func(t *testing.T) { checkWritingAdoptionTransaction(t, "optimize") })
+	t.Run("手改复审后采用", func(t *testing.T) { checkWritingAdoptionTransaction(t, "review") })
+}
+
+// checkWritingAdoptionTransaction 验证两条路径均按送审稿件和复查后的依据保存。
+func checkWritingAdoptionTransaction(t *testing.T, mode string) {
+	t.Helper()
 	ctx := t.Context()
 	rule := policytest.Example()
 	rule.Program = "青岚人才计划"
@@ -93,6 +101,13 @@ func TestWritingAdoptionTransaction(t *testing.T) {
 		fmt.Sprintf(`{"article_title":%q,"blocks":[{"id":"B1","kind":"paragraph","text":%q}],"changes":[],"issues":[]}`, title, rule.Conclusion),
 		fmt.Sprintf(`{"checks":[{"ref":"H1","text":%q,"verdict":"context","evidence_ids":[],"reason":"标题列出主题"},{"ref":"B1.S1","text":%q,"verdict":"supported","evidence_ids":["K7V1"],"reason":"范围和原文吻合"}],"issues":[]}`, title, rule.Conclusion),
 	}
+	// 人工修订稿只需策划、审核和 SEO 三次调用，不能要求模型生成新的候选正文。
+	stages := []string{"plan", "optimize", "review"}
+	if mode == "review" {
+		replies = slices.Delete(replies, 1, 2)
+		stages = slices.Delete(stages, 1, 2)
+	}
+	budget := len(stages) + 1
 	svc := New(Dependencies{
 		Models: Models{
 			Settings: func(context.Context) (model.AISettings, error) { return model.AISettings{Enabled: true}, nil },
@@ -106,14 +121,25 @@ func TestWritingAdoptionTransaction(t *testing.T) {
 				}
 				return versions, nil
 			},
-			Complete: func(_ context.Context, run ai.Run, _ string, _ string, parse func(string) (string, error)) (string, error) {
+			Complete: func(_ context.Context, run ai.Run, _ string, material string, parse func(string) (string, error)) (string, error) {
 				run.Reserved()
+				if !strings.Contains(material, `"stage":"`+stages[0]+`"`) || !strings.Contains(material, `"brief":"复核适用例外"`) ||
+					!strings.Contains(material, `"materials":"青岚人才计划说明"`) {
+					t.Fatalf("未按阶段携带修订材料 %s", material)
+				}
+				if stages[0] == "plan" && run.Skill.SkillKey != "writing-optimize" {
+					t.Fatalf("旧稿策划使用错误技能 %s", run.Skill.SkillKey)
+				}
+				stages = stages[1:]
 				answer := replies[0]
 				replies = replies[1:]
 				return parse(answer)
 			},
 			Generate: func(_ context.Context, run ai.Run) (seo.Result, error) {
 				run.Reserved()
+				if len(stages) != 0 || run.Input.Subject != title || run.Input.Excerpt != rule.Conclusion || len(run.Input.Extra.Policies) != 1 {
+					t.Fatalf("SEO 未基于已审文章和依据 %+v", run.Input)
+				}
 				return seo.Result{Status: "keep"}, nil
 			},
 			RetryAt: func(uint64) time.Time { panic("不应触发限频") },
@@ -147,30 +173,38 @@ func TestWritingAdoptionTransaction(t *testing.T) {
 			})
 		},
 	})
-	task, err := svc.StartWriting(ctx, 3, dto.WritingInput{
+	input := dto.WritingInput{
 		ClientRequestID: uuid.NewString(),
-		Mode:            "optimize",
+		Mode:            mode,
 		Scene:           "seo-page",
 		Subject:         title,
+		Brief:           "复核适用例外",
+		References:      "青岚人才计划说明",
 		PageID:          live.page.ID,
 		BaseRevision:    snapshot.Page(live.page),
-		Budget:          4,
+		Budget:          budget,
 		Blocks: []dto.WritingBlock{{
 			ID:   "B1",
 			Kind: "paragraph",
 			Text: rule.Conclusion,
 		}},
-	})
+	}
+	task, err := svc.StartWriting(ctx, 3, input)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, rev := range []uint64{1, 3, 5, 7} {
+	var rev uint64 = 1
+	for i := 0; i < budget; i++ {
 		task, err = svc.StepWriting(ctx, 3, task.TaskID, rev, "continue", 0)
 		if err != nil || task.State == "failed" || task.State == "needs_review" {
 			t.Fatalf("阶段版本 %d 处理失败 %+v %v", rev, task, err)
 		}
+		rev += 2
 	}
-	adoption, err := svc.VerifyWriting(ctx, 3, task.TaskID, 9, []string{"body"})
+	if task.State != "done" || !task.BodyApproved || task.ArticleTitle != input.Subject || !slices.Equal(task.Blocks, input.Blocks) {
+		t.Fatalf("送审稿与通过核验的内容不一致 %+v", task)
+	}
+	adoption, err := svc.VerifyWriting(ctx, 3, task.TaskID, rev, []string{"body"})
 	if err != nil {
 		t.Fatal(err)
 	}

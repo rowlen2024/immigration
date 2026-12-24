@@ -16,6 +16,10 @@ func Writing(mode string) []string {
 	if mode == "seo" {
 		return []string{Common, "writing-seo"}
 	}
+	if mode == "review" {
+		// 手改稿复用旧稿策划，只审核提交内容，不执行自动修订。
+		return []string{Common, "writing-optimize", "writing-review", "writing-seo"}
+	}
 	return []string{Common, "writing-" + mode, "writing-review", "writing-revise", "writing-seo"}
 }
 

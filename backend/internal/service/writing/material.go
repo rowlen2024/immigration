@@ -53,10 +53,12 @@ func writingInput(in dto.WritingInput) seo.Input {
 }
 
 func validateWritingInput(in dto.WritingInput) error {
+	// 全文优化与手动修订后的复审均须提交完整的正文块。
+	usesBody := in.Mode == "optimize" || in.Mode == "review"
 	if _, err := uuid.Parse(in.ClientRequestID); err != nil || len(in.ClientRequestID) != 36 || in.PartCount < 1 || in.PartCount > 24 || len(in.ProjectIDs) > 12 ||
 		(in.PageID == 0) != (in.BaseRevision == "") || (in.CategoryID == 0) != (in.ContextRevision == "") ||
 		in.Scene == "seo-category" && (in.Mode != "seo" || in.PageID != 0 || len(in.ProjectIDs) > 0) || in.Scene != "seo-category" && in.CategoryID != 0 ||
-		in.Mode != "optimize" && (len(in.Blocks) > 0 || in.PartCount != 1) || in.Mode == "create" && in.PageID != 0 ||
+		!usesBody && (len(in.Blocks) > 0 || in.PartCount != 1) || in.Mode == "create" && in.PageID != 0 ||
 		in.Mode != "seo" && (strings.TrimSpace(in.Subject) == "" || in.SEO.Excerpt != "" || in.SEO.Partial) ||
 		in.Mode == "seo" && (in.Reader != "" || in.Brief != "" || in.References != "" || len(in.ProjectIDs) > 0) {
 		return ai.ErrBadRequest
@@ -67,7 +69,7 @@ func validateWritingInput(in dto.WritingInput) error {
 	if !evidence.Text(in.Reader, 255) || !evidence.Text(in.Brief, 2000) || !evidence.Text(in.References, 4000) || seo.Sensitive(in.Subject+in.Reader+in.Brief+in.References) {
 		return ai.ErrBlocked
 	}
-	if in.Mode == "optimize" {
+	if usesBody {
 		return validateWritingBlocks(nil, in.Blocks)
 	}
 	return nil
@@ -370,6 +372,10 @@ func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, st
 	role := stage
 	if role == "plan" {
 		role = w.in.Mode
+		// 复审沿用旧稿策划技能检索依据，后续直接使用审核技能。
+		if role == "review" {
+			role = "optimize"
+		}
 	}
 	if role == "recheck" {
 		role = "review"

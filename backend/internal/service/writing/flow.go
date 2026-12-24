@@ -17,7 +17,7 @@ import (
 // 一次推进最多发出一次模型调用。任务持有方串行修改流程，网络等待期间
 // 只保留已领用的步骤。取消或旧响应不得覆盖新版本。
 type Flow struct {
-	// mode 决定策划结束后进入创作还是优化。
+	// mode 决定策划结束后进入创作、优化或直接审校。
 	mode string
 	// Stage 为当前模型步骤。
 	Stage string
@@ -70,6 +70,11 @@ func NewFlow(mode string, parts, budget int) (Flow, error) {
 			return Flow{}, ai.ErrBadRequest
 		}
 		f.Stage = "seo"
+	case "review":
+		// 手动修订稿只检索一次、逐批审核，通过后再生成一次 SEO。
+		if parts < 1 || budget != parts+2 {
+			return Flow{}, ai.ErrBadRequest
+		}
 	case "create", "optimize":
 		// 全局策划与 SEO 各一次。每批至少写、审各一次，最多再修、审各一次。
 		if parts < 1 || mode == "create" && parts != 1 || budget < 4 ||
@@ -218,10 +223,14 @@ func (f *Flow) Finish(s Step, result Outcome) error {
 	case "create", "optimize":
 		f.Stage = "review"
 	case "review", "recheck":
-		if f.needsRevision {
+		switch {
+		case f.needsRevision && f.mode == "review":
+			// 汇总各批意见后交还编辑，手动修订稿未经授权不能进入自动改写。
+			f.State = "needs_review"
+		case f.needsRevision:
 			f.needsRevision = false
 			f.Stage = "revise"
-		} else {
+		default:
 			f.Approved = true
 			f.Stage = "seo"
 		}

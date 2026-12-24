@@ -53,6 +53,36 @@ async function open(permissions = perms, width = 1370) {
     test.requests.push(api)
     const ok = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
     if (req.method() === 'GET') {
+      if (api === 'admin/ai-policies') {
+        assert.equal(searchParams.get('state'), 'published')
+        assert.equal(searchParams.get('per_page'), '20')
+        return ok([{
+          id: 5,
+          title: '青岚准备资料说明',
+          current_version: 1,
+        }], { total: 1 })
+      }
+      if (api === 'admin/ai-policies/5') return ok({
+        id: 5,
+        current: {
+          state: test.policyState || 'active',
+          version: 1,
+          snapshot: {
+            title: '青岚准备资料说明',
+            conclusion: '按家庭情况准备材料。',
+            conditions: '适用本次申请',
+            exceptions: '不含续签',
+            valid_from: '2026-01-01',
+            sources: [{
+              authority: '青岚办公室',
+              title: '申请公告',
+              quote: '申请资料按家庭情况确定。',
+              url: 'https://example.org/private-link',
+            }],
+          },
+        },
+        draft: { title: '不得外发的内部草稿' },
+      })
       if (api === 'admin/ai-writing/reviews') {
         // 仅在人工复核场景替换默认的政策修订记录。
         const items = test.reviews ?? [{
@@ -83,6 +113,8 @@ async function open(permissions = perms, width = 1370) {
       })
       if (api === 'admin/projects/regions') return ok([])
       if (['admin/projects', 'admin/pages', 'admin/project-categories'].includes(api)) {
+        // 暂停文章响应，便于在检查中途核对进度并主动停止。
+        if (api === 'admin/pages' && test.pausePages) await test.pausePages.promise
         // 工作台出发前也会重读同一接口，只在编辑器首批列表返回时模拟交接超时。
         if (test.arrivalTime && api === 'admin/pages' && p.url() === base + '/admin/pages') {
           await p.clock.setFixedTime(test.arrivalTime)
@@ -90,6 +122,17 @@ async function open(permissions = perms, width = 1370) {
         const list = api.endsWith('/pages') ? test.pages : api.endsWith('/projects') ? [] : [test.category]
         return ok(list, { total: list.length, page: 1, per_page: Number(searchParams.get('per_page') || 20) })
       }
+    }
+    if (req.method() === 'PUT' && api === 'admin/pages/1/seo') {
+      // 只更新两项搜索字段，重读列表时用新版本重算重复项。
+      const body = req.postDataJSON()
+      if (test.conflict) return route.fulfill({ status: 409 })
+      test.writes.push({
+        api,
+        body,
+      })
+      Object.assign(test.pages[0], body, { base_revision: 'new-revision' })
+      return ok(null)
     }
     if (req.method() === 'PUT' && /^admin\/(pages|project-categories)\/\d+$/.test(api)) {
       test.writes.push({
@@ -123,15 +166,39 @@ async function open(permissions = perms, width = 1370) {
         calls: 0, part: 1, budget: input.budget, expires_at: new Date(Date.now() + 60000).toISOString(), body_approved: false }
       return ok(test.task)
     }
+    if (api.endsWith('/verify')) return ok({ adoption_revision: 'manual-review-proof' })
     if (api.endsWith('/cancel')) return ok({ ...test.task, state: 'cancelled' })
     if (api.endsWith('/step')) {
       if (test.delay) await sleep(test.delay)
       const input = test.calls.at(-1)
       const task = { ...test.task, revision: '3', calls: 1, state: 'done', seo: result }
+      if (test.needsInput) task.seo = {
+        status: test.needsInput,
+        basis: [],
+        reason: '缺少可用于标题的正文依据',
+        warnings: [],
+      }
+      if (input.mode === 'review') Object.assign(task, {
+        article_title: input.subject,
+        calls: 3,
+        body_approved: true,
+        blocks: input.blocks,
+        coverage: {
+          status: 'no_policy',
+          total: 2,
+          assessed: 2,
+        },
+      })
       if (input.mode === 'optimize') Object.assign(task, {
         article_title: '材料整理与准备', calls: 4, body_approved: true,
         blocks: input.blocks.map(b => ({ ...b, text: '按家庭情况整理材料。' })),
         coverage: { status: 'no_policy', total: 2, assessed: 2 },
+      })
+      if (test.unapproved) Object.assign(task, {
+        state: 'needs_review',
+        body_approved: false,
+        issues: ['请补充适用对象'],
+        seo: undefined,
       })
       return route.fulfill({ status: test.status, json: { code: test.status, data: task } }).catch(() => {})
     }
@@ -145,9 +212,52 @@ async function open(permissions = perms, width = 1370) {
     await p.getByText('没有可查看的内容').waitFor()
     return test
   }
-  await test.button('开始检查').click()
   await p.locator('.workbench .audit-row').first().waitFor()
   return test
+}
+
+// 从菜单进入只检查一次，切换待复查页签直接复用结果，停止后仍可重新检查。
+async function automaticAudit() {
+  const t = await open(['settings:read', 'pages:read', 'pages:write', 'ai:seo', 'ai:body'])
+  const { p, button, tab } = t
+  await tab('待复查文章')
+  await p.getByText('依据已变化').waitFor()
+  assert.ok(await p.locator('.reviews article input[type=checkbox]').isEnabled())
+  assert.equal(await button('检查可优化的文章').count(), 0)
+  await tab('站内检查')
+  assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions'), [
+    'site-config', 'admin/pages', 'admin/ai-writing/reviews',
+  ])
+
+  // 已读首页后暂缓文章请求，避免按固定时长等待进度提示。
+  t.pausePages = Promise.withResolvers()
+  await Promise.all([
+    p.waitForRequest('**/api/v1/admin/pages?*'),
+    button('重新检查').click(),
+  ])
+  await p.getByText(/已读取 1 条/).waitFor()
+  await tab('待复查文章')
+  assert.ok(await p.locator('.reviews article input[type=checkbox]').isDisabled())
+  assert.equal(await button('检查可优化的文章').count(), 0)
+  await button('停止').click()
+  t.pausePages.resolve()
+  await p.getByText(/站内检查已停止/).waitFor()
+  await tab('站内检查')
+  t.pages[0].meta_title = '重新检查后显示的新标题'
+  await button('重新检查').click()
+  await p.locator('.audit-row h3').filter({ hasText: t.pages[0].meta_title }).waitFor()
+  assert.equal(t.requests.filter(path => path === 'admin/pages').length, 3)
+
+  // 从政策影响清单直达时自动定位，切回站内检查也应沿用同一份结果。
+  t.requests.length = 0
+  await p.goto(base + '/admin/seo-workbench?review_page_id=1')
+  await button('预览这篇文章').waitFor()
+  await tab('站内检查')
+  await p.locator('.audit-row h3').filter({ hasText: t.pages[0].meta_title }).waitFor()
+  assert.equal(t.requests.filter(path => path === 'admin/pages').length, 1)
+  assert.equal(t.calls.length + t.writes.length, 0)
+  await p.close()
+  console.log('工作台自动检查、复查页签复用、检查进度、停止与手动重试通过')
 }
 
 // 首页只沿用基础读取权限。交接给网站编辑器时再检查 SEO 读写。
@@ -196,6 +306,11 @@ async function workflow() {
   const { p, button, tab } = t
   assert.equal(await p.locator('.audit-row').count(), 3)
   assert.equal(await p.locator('.audit-row').filter({ hasText: '标题重复' }).count(), 2)
+  // 重复提示只用于对照搜索字段，展开后标明未检查正文并列出关联页面。
+  const comparison = p.locator('.audit-row details').first()
+  await comparison.locator('summary').click()
+  await comparison.getByText(/未比对正文/).waitFor()
+  assert.match(await comparison.locator('.source').innerText(), /\/pages\/a\/2/)
   await tab('搜索表现')
   assert.ok(await button('导入 CSV').isDisabled())
   await p.getByText('我有权使用此文件中的搜索数据').click()
@@ -304,7 +419,6 @@ async function pageHandoff() {
           p.waitForResponse(r => r.url().endsWith('/admin/me/permissions')),
           button('返回 SEO 工作台').click(),
         ])
-        await button('开始检查').click()
         await p.getByText('选择本页可生成项').waitFor()
         assert.equal(await button('继续当前批次').count(), 0)
         assert.equal(await button('重新核对').count(), 0)
@@ -432,6 +546,164 @@ async function manualSEOReview() {
   console.log('仅 SEO 人工复核权限、取消、冲突后重新确认且不改稿不调用模型通过')
 }
 
+// 从待人工审核结果开始，覆盖补证、重新生成、并发冲突、只保存 SEO 与重算重复项。
+async function evidenceReview() {
+  const t = await open()
+  const { p, button } = t
+  await button(/标题重复或相似/).click()
+  assert.equal(await p.locator('.audit-row').count(), 2)
+  await p.locator('.audit-row .el-checkbox').first().click()
+  await button('预览发送材料').click()
+  t.needsInput = 'needs_review'
+  await button('确认生成 1 条').click()
+  await button('人工审核').click()
+  await button('退回补证').click()
+  await p.getByLabel('补证原因').fill('仅供内部核对')
+  await button('返回列表').click()
+  await button('补充依据').click()
+  assert.equal(await p.getByLabel('补证原因').inputValue(), '仅供内部核对')
+  assert.ok(await button('根据补充依据重新生成').isDisabled())
+  await p.getByText('从正文选取依据', { exact: true }).click()
+  await p.locator('.passages input').first().check()
+  await p.getByLabel('去掉无依据的表述').fill('申请说明')
+  assert.equal(t.calls.length, 1)
+  t.needsInput = ''
+  await button('根据补充依据重新生成').click()
+  await button('填入建议').click()
+  assert.equal(t.calls[1].seo.title, '青岚')
+  assert.equal(t.calls[1].seo.excerpt, '申请人可按家庭情况准备材料。')
+  assert.doesNotMatch(JSON.stringify(t.calls[1]), /内部核对/)
+  assert.ok(!t.requests.some(path => path.startsWith('admin/ai-policies')))
+  assert.equal(t.writes.length, 0)
+  t.conflict = true
+  await button('保存并复查').click()
+  await button('确定').click()
+  await p.locator('.review-panel').getByText(/页面已被修改/).waitFor()
+  assert.equal(await p.getByLabel('审核 SEO 标题').inputValue(), suggestion.title)
+  t.conflict = false
+  await button('保存并复查').click()
+  await button('确定').click()
+  await p.getByText(/已保存并复查/).waitFor()
+  assert.deepEqual(t.writes[0].body, {
+    base_revision: 'base',
+    meta_title: suggestion.title,
+    meta_description: suggestion.description,
+  })
+  assert.equal(t.pages[0].content, pages[0].content)
+  await button('返回列表').click()
+  await t.tab('站内检查')
+  assert.equal(await p.locator('.audit-row').count(), 0)
+  await p.close()
+  console.log('人工审核、正文补证、剔除无据说法、冲突保稿和保存复查通过')
+}
+
+// 需要补充材料和全文未通过时，检查列表是否直接给出可操作的下一步。
+async function batchReviewEntry(full) {
+  const t = await open([...perms, 'ai:body'])
+  const { p, button } = t
+  await p.locator('.audit-row .el-checkbox').first().click()
+  await button(full ? '预览全文优化' : '预览发送材料').click()
+  if (full) t.unapproved = true
+  else t.needsInput = 'needs_input'
+  await button('确认生成 1 条').click()
+  await button(full ? '人工审核' : '补充依据').click()
+  if (full) {
+    await p.locator('.review-panel').getByText('请补充适用对象').waitFor()
+    await p.getByLabel('修订意见').fill('明确限定为首次申请')
+    await button('提交并让 AI 修订').click()
+    await button('确认让 AI 修订').waitFor()
+    assert.equal(await p.getByLabel('审核问题').inputValue(), '请补充适用对象')
+    assert.equal(await p.getByLabel('修订意见').inputValue(), '明确限定为首次申请')
+  } else {
+    await p.locator('.review-panel').getByText('待补证').waitFor()
+    assert.ok(await button('根据补充依据重新生成').isDisabled())
+    await p.keyboard.press('Escape')
+    await p.locator('.review-panel').waitFor({ state: 'detached' })
+    await button('补充依据').waitFor()
+  }
+  assert.equal(t.calls.length, 1)
+  assert.equal(t.writes.length, 0)
+  await p.close()
+  console.log(full ? '批量待核全文携带问题和意见进入编辑器通过' : '批量缺材料直达补证面板和键盘返回通过')
+}
+
+// 模拟已发布政策撤回，恢复后仅发已预览的文字，不带网址和草稿。
+async function policyReview() {
+  const t = await open([...perms, 'ai:policy'], 390)
+  const { p, button } = t
+  await button('人工审核').first().click()
+  await button('退回补证').click()
+  await p.getByText('从政策知识库选择', { exact: true }).click()
+  await p.locator('.evidence .el-select').click()
+  await p.getByRole('option', { name: /青岚准备资料说明/ }).click()
+  await button('加入这条政策依据').click()
+  t.policyState = 'withdrawn'
+  await button('根据补充依据重新生成').click()
+  await p.locator('.review-panel').getByText(/所选政策版本/).waitFor()
+  assert.equal(t.calls.length, 0)
+  t.policyState = 'active'
+  await button('根据补充依据重新生成').click()
+  await button('填入建议').waitFor()
+  assert.match(t.calls[0].seo.excerpt, /不含续签/)
+  assert.doesNotMatch(JSON.stringify(t.calls[0]), /private-link|内部草稿/)
+  assert.ok(await p.getByRole('dialog', { name: '标题与描述' }).evaluate(el => el.scrollWidth <= el.clientWidth))
+  await button('保留原文').click()
+  assert.equal(t.writes.length, 0)
+  await p.close()
+  console.log('窄屏政策补证、撤回复验与保留原文通过')
+}
+
+// 人工和 AI 两种分支均须在编辑器内再次授权，未通过的候选不能采用。
+async function revisionReview(manual) {
+  const t = await open([...perms, 'ai:body'])
+  const { p, button, tab } = t
+  await tab('待复查文章')
+  await button('审核全文').click()
+  assert.equal(await p.getByLabel('修订意见').inputValue(), '按新公告更新文章中的材料清单')
+  await p.getByLabel('修订意见').fill('补充受理对象和申请时间')
+  await button('提交修订意见').click()
+  await button('返回列表').click()
+  await button('继续修订').click()
+  await button(manual ? '手动修订' : '让 AI 按意见修订').click()
+  const start = button(manual ? '提交复审' : '确认让 AI 修订')
+  await start.waitFor()
+  assert.equal(t.calls.length, 0)
+  if (manual) {
+    await button('去编辑正文').click()
+    await p.locator('.ProseMirror').fill('手动补充受理对象和申请时间。')
+    await button('返回助手核对并复审').click()
+    assert.ok(await start.evaluate(el => el === document.activeElement))
+  } else t.unapproved = true
+  await start.click()
+  if (!manual) {
+    await button('让 AI 按意见修订').waitFor()
+    assert.equal(await button('采用整稿').count(), 0)
+    assert.equal(t.calls[0].mode, 'optimize')
+    await button('让 AI 按意见修订').click()
+    assert.match(await p.getByLabel('审核问题').inputValue(), /补充适用对象/)
+    t.unapproved = false
+    await start.click()
+  }
+  await button('采用整稿').waitFor()
+  assert.match(t.calls[0].brief, /依据已变化.*补充受理对象和申请时间/)
+  if (manual) {
+    assert.equal(t.calls[0].mode, 'review')
+    assert.equal(t.calls[0].budget, 3)
+    assert.equal(t.calls[0].blocks[0].text, '手动补充受理对象和申请时间。')
+  }
+  await button('修改对照').click()
+  await p.locator('.candidate del').filter({ hasText: '申请人可按家庭情况准备材料。' }).waitFor()
+  await button('采用整稿').click()
+  await button('撤销采用').waitFor()
+  assert.equal(t.writes.length, 0)
+  await button('保存').click()
+  await p.getByText('更新成功').waitFor()
+  assert.equal(t.writes[0].body.ai_adoption.adoption_revision, 'manual-review-proof')
+  if (manual) assert.match(t.writes[0].body.content, /手动补充受理对象/)
+  await p.close()
+  console.log(manual ? '手动修订和原稿复审通过' : '意见交接、未通过后重新修订及凭证保存通过')
+}
+
 async function writingBatch() {
   const t = await open([...perms, 'ai:body'])
   const {p, tab, button} = t
@@ -509,7 +781,14 @@ try {
     await sleep(100)
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
+  await batchReviewEntry(false)
+  await batchReviewEntry(true)
+  await evidenceReview()
+  await policyReview()
+  await revisionReview(false)
+  await revisionReview(true)
   await homePermissions()
+  await automaticAudit()
   await workflow()
   await pageHandoff()
   await categoryHandoff('原文变化')

@@ -86,7 +86,7 @@ func (s *Service) StartWriting(ctx context.Context, uid uint64, in dto.WritingIn
 		in:        in,
 		candidate: make([][]dto.WritingBlock, in.PartCount),
 	}
-	if in.Mode == "optimize" {
+	if len(in.Blocks) > 0 {
 		w.original = [][]dto.WritingBlock{in.Blocks}
 	}
 	if seo.Sensitive(w.article()) {

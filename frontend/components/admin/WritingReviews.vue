@@ -8,11 +8,10 @@
         <el-option label="尚未建立引用" value="untracked" />
       </el-select>
       <el-button :loading="loading" :disabled="confirming !== undefined" @click="load(page)">刷新清单</el-button>
-      <el-button v-if="!scanned" :disabled="busy" @click="emit('scan')">检查可优化的文章</el-button>
-      <el-button v-else type="primary" :disabled="busy || !chosen.length" @click="emit('prepare', chosen)">预览全文优化（{{ chosen.length }}）</el-button>
+      <el-button type="primary" :disabled="busy || !chosen.length" @click="emit('prepare', chosen)">预览全文优化（{{ chosen.length }}）</el-button>
     </div>
-    <p>仅可批量处理站内检查中可收录、可编辑的已发布文章，每批最多 20 篇。仅 SEO 变动的文章可单独人工复核，无需生成全文。</p>
-    <p v-if="focusId" role="status">从政策影响清单打开文章 #{{ focusId }}。{{ target ? target.subject : '当前检查中尚未定位到可用记录。' }}
+    <p>站内检查完成后，可勾选允许收录且有编辑权限的已发布文章，每批最多 20 篇。仅 SEO 变动的文章可单独人工复核，无需生成全文。</p>
+    <p v-if="focusId && scanned" role="status">从政策影响清单打开文章 #{{ focusId }}。{{ target ? target.subject : '当前检查中尚未定位到可用记录。' }}
       <el-button v-if="target && canWrite(target)" link type="primary" :disabled="busy" @click="emit('prepare', [target])">预览这篇文章</el-button>
     </p>
     <p v-if="error" role="alert">{{ error }}</p>
@@ -25,9 +24,13 @@
         <small>{{ names[item.status] }} · {{ item.event_date || item.updated_at?.slice(0,10) }}</small>
         <p>{{ item.reason }}</p>
         <p v-if="item.suggestion" class="suggestion">{{ item.suggestion }}</p>
+        <el-button v-if="eligible(item)" link type="primary" :disabled="confirming !== undefined"
+          @click="inspect(item)">{{ reviewLabel(pages.get(item.page_id)!, true) }}</el-button>
         <template v-if="item.seo_review">
           <p>SEO 标题：{{ item.seo_review.title || '（未填写）' }}</p>
           <p>SEO 描述：{{ item.seo_review.description || '（未填写）' }}</p>
+          <el-button v-if="eligible(item)" plain :disabled="confirming !== undefined"
+            @click="emit('inspect', pages.get(item.page_id)!, false, item.reason, '')">核对标题与描述</el-button>
           <!-- 人工复核只更新审核依据，不要求编辑先清空批量任务。 -->
           <el-button v-if="hasPermission('pages:write')" type="primary" plain
             :loading="confirming === item.page_id" :disabled="confirming !== undefined"
@@ -42,8 +45,15 @@
 <script setup lang="ts">
 import type { AuditRow } from '~/utils/seo-audit';
 
-const props = defineProps<{ rows: AuditRow[]; scanned: boolean; busy: boolean; focusId: number; canWrite: (row: AuditRow) => boolean }>();
-const emit = defineEmits<{ scan: []; prepare: [rows: AuditRow[]] }>();
+const props = defineProps<{ rows: AuditRow[]; scanned: boolean; busy: boolean; focusId: number; canWrite: (row: AuditRow) => boolean;
+  /** 显示当前文章的下一步处理操作。 */
+  reviewLabel: (row: AuditRow, full: boolean) => string;
+}>();
+// 复查清单沿用工作台的检查结果，仅向工作台提交选中的文章。
+const emit = defineEmits<{ prepare: [rows: AuditRow[]];
+  /** 将清单中的修订建议和审核原因交给单篇审核面板。 */
+  inspect: [row: AuditRow, full: boolean, reason: string, opinion: string];
+}>();
 const api = useApi();
 // 待复查清单入口已校验阅读和复核权限，确认操作另外要求页面写入权限。
 const { hasPermission } = usePermissions();
@@ -77,6 +87,10 @@ const chosen = computed(() => selected.value.flatMap(id => pages.value.get(id) |
 function eligible(item: Review) {
   const row = pages.value.get(item.page_id);
   return row && props.canWrite(row);
+}
+/** 单条处理不占用批次，保留清单位置与筛选。 */
+function inspect(item: Review) {
+  emit('inspect', pages.value.get(item.page_id)!, true, item.reason, item.suggestion || '');
 }
 function toggle(id: number) {
   selected.value = selected.value.includes(id) ? selected.value.filter(i => i !== id) : [...selected.value, id].slice(0, 20);
@@ -131,6 +145,24 @@ async function load(current: number) {
 }
 onMounted(() => load(1));
 onBeforeUnmount(() => request?.abort());
+/** 只在当前清单内逐条处理，保留原有筛选和页码。 */
+function following(row: AuditRow, full: boolean) {
+  return items.value.slice(items.value.findIndex(item => item.page_id === row.id) + 1)
+    .filter(item => eligible(item) && (full || item.seo_review)).map(item => pages.value.get(item.page_id)!.key);
+}
+
+/** 打开清单中的下一篇时同时交回该篇的审核原因和修订提示。 */
+function inspectNext(row: AuditRow, full: boolean) {
+  const item = items.value.find(item => item.page_id === row.id);
+  if (item) emit('inspect', row, full, item.reason, full ? item.suggestion || '' : '');
+}
+
+defineExpose({
+  /** 保存搜索文案后同步更新待核清单。 */
+  refresh: () => load(page.value),
+  following,
+  inspectNext,
+});
 </script>
 
 <style scoped>

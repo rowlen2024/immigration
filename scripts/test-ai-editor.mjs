@@ -293,7 +293,6 @@ async function handoff() {
   const { page, button, btn, calls, panel, writes } = await editor({
     scenario: 'handoff', permissions: ['pages:read', 'pages:write', 'ai:body', 'ai:seo'],
   })
-  await btn('开始检查').click()
   await page.locator('.audit-row .el-checkbox').first().click()
   await btn('预览全文优化').click()
   await btn('确认生成 1 条').click()

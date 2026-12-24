@@ -116,12 +116,15 @@ const redirectOnly = /^(?:.{0,42}(?:详见|请参阅|请参考|请点击|点击�
 const qualification = /仅(?:限|适用|针对)|不含|另计|另收|除外|前提|条件是|不适用|无需|此前|但[是，,]|除非|^注[：:]|[：:]$/;
 const fact = /\d|[一二三四五六七八九十百千万]+[元天日周月年]/;
 
-function selectExcerpt(blocks: ReturnType<typeof readBlocks>, topics: string, maxExcerpt: number) {
+/** 按小节合并同一问答和相邻限制条件。手选时保留段内所有句子，自动摘录沿用跳转语过滤。 */
+function excerptGroups(blocks: ReturnType<typeof readBlocks>, manual: boolean) {
   const headings: string[] = [];
   const groups: { heading: string; body: string }[] = [];
   let previous = '';
   for (const block of blocks) {
-    const text = redact(block.text).split(/(?<=[。！？!?])/).filter(sentence => !redirectOnly.test(sentence.trim())).join('').trim();
+    /** 先脱敏，再决定是否排除跳转语。 */
+    const plain = redact(block.text);
+    const text = manual ? plain : plain.split(/(?<=[。！？!?])/).filter(sentence => !redirectOnly.test(sentence.trim())).join('').trim();
     if (block.level) {
       headings.length = block.level - 1;
       headings.push(text);
@@ -139,6 +142,25 @@ function selectExcerpt(blocks: ReturnType<typeof readBlocks>, topics: string, ma
     }
     previous = text;
   }
+  return groups;
+}
+
+/** 检查分散在不同节点的个人资料与密钥，自动摘录及人工补证遵循相同限制。 */
+function sensitiveBody(blocks: ReturnType<typeof readBlocks>) {
+  return blocks.some(block => sensitive(block.text)) || sensitive(blocks.map(block => block.text).join('\n'));
+}
+
+/** 列出可手选的完整段落，未执行自动排序或字数裁剪。发现敏感正文时停止提供摘录。 */
+export function seoEvidencePassages(html: string) {
+  /** 仅从可见节点提取正文，不保留链接地址和嵌入媒体。 */
+  const blocks = readBlocks(html);
+  if (sensitiveBody(blocks)) return undefined;
+  return [...new Set(excerptGroups(blocks, true).map(({ heading, body }) => heading ? heading + ' › ' + body : body))];
+}
+
+function selectExcerpt(blocks: ReturnType<typeof readBlocks>, topics: string, maxExcerpt: number) {
+  /** 自动摘录继续使用过滤跳转语后的段落。 */
+  const groups = excerptGroups(blocks, false);
   // 用当前两个 SEO 字段反查正文里的事实和限定，保留首段与同一问答对。
   const terms = [...new Set(Array.from(topics.matchAll(/(?=([\p{L}\p{N}]{2}))/gu), match => match[1]))];
   const seen = new Set<string>();
@@ -176,8 +198,7 @@ export function prepareSeoInput(draft: SeoDraft, options: { enhanced?: boolean }
   const fields = ['subject', 'title', 'description'] as const;
   const blocks = draft.content ? readBlocks(draft.content) : [];
   const blank = { payload, partial: false, coverage: { included: 0, total: 0, omitted: [] as string[] } };
-  if (fields.some(key => sensitive(draft[key])) || blocks.some(block => sensitive(block.text))
-    || sensitive(blocks.map(block => block.text).join('\n'))) {
+  if (fields.some(key => sensitive(draft[key])) || sensitiveBody(blocks)) {
     return { ...blank, error: '发现可能的个人信息或密钥，请删除后重试，或关闭含敏感信息的摘录。' };
   }
   for (const key of fields) payload[key] = redact(draft[key]);

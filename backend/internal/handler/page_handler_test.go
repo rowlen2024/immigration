@@ -429,6 +429,7 @@ func TestPageEditAndStatusContract(t *testing.T) {
 	r.GET("/pages", h.ListPages)
 	r.GET("/admin/pages", h.AdminListPages)
 	r.PUT("/admin/pages/:id", h.UpdatePage)
+	r.PUT("/admin/pages/:id/seo", h.UpdatePageSEO)
 	r.PUT("/admin/pages/:id/status", h.UpdatePageStatus)
 	request := func(method, path, body string, want int) []byte {
 		t.Helper()
@@ -479,6 +480,32 @@ func TestPageEditAndStatusContract(t *testing.T) {
 	request("PUT", path, status, 200)
 	request("PUT", path, status, 409)
 	if writes != 1 || row.Status != "draft" || row.Title != "新稿" || row.Content != "<p>正文</p>" {
+		t.Fatal(writes, row)
+	}
+	// 单独保存搜索文案必须锁定当前版本，旧稿及漏传的字段都不能覆盖现有内容。
+	const seoPath = "/admin/pages/5/seo"
+	var latest struct {
+		// Data 为后台列表返回的页面及底稿版本。
+		Data []dto.AdminPage `json:"data"`
+	}
+	if err := json.Unmarshal(request("GET", "/admin/pages", "", 200), &latest); err != nil {
+		t.Fatal(err)
+	}
+	fields := `{"base_revision":"` + latest.Data[0].BaseRevision + `",`
+	for _, bad := range []string{
+		`{"meta_title":"新标题","meta_description":"描述"}`,
+		fields + `"meta_title":"新标题"}`,
+		fields + `"meta_title":null,"meta_description":"描述"}`,
+		fields + `"meta_title":"` + strings.Repeat("字", 129) + `","meta_description":""}`,
+		fields + `"meta_title":"","meta_description":"` + strings.Repeat("字", 513) + `"}`,
+	} {
+		request("PUT", seoPath, bad, 400)
+	}
+	seo := fields + `"meta_title":"新标题","meta_description":"","content":"不得写入","status":"published"}`
+	request("PUT", "/admin/pages/6/seo", seo, 404)
+	request("PUT", seoPath, seo, 200)
+	request("PUT", seoPath, seo, 409)
+	if writes != 2 || row.MetaTitle != "新标题" || row.MetaDescription != "" || row.Status != "draft" || row.Title != "新稿" || row.Content != "<p>正文</p>" {
 		t.Fatal(writes, row)
 	}
 }

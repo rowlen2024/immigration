@@ -7,6 +7,7 @@
     <div v-if="canWrite" class="modes" role="group" aria-label="优化范围">
       <button v-for="item in modes" :key="item.key" type="button" :aria-pressed="mode === item.key"
         :disabled="saving || running" @click="switchMode(item.key)">{{ item.label }}</button>
+      <button v-if="pageId" type="button" :aria-pressed="mode === 'review'" :disabled="saving || running" @click="switchMode('review')">手动修订与复审</button>
     </div>
     <div v-else class="single-mode">仅优化 SEO</div>
     <div v-if="!attempt" class="pane">
@@ -15,7 +16,7 @@
           <label v-if="mode === 'create'" class="field">文章主题
             <el-input v-model="topic" maxlength="255" placeholder="例如，第一次申请时如何准备材料" aria-label="文章主题" />
           </label>
-          <div v-else-if="mode === 'optimize'" class="stack">
+          <div v-else-if="mode !== 'seo'" class="stack">
             <strong>{{ subject || '请填写下方页面标题' }}</strong>
             <p v-if="source">已读取 {{ source.coverage.included }} / {{ source.coverage.total }} 个文本块，含 {{ source.coverage.readOnly }} 个只读块。保留 {{ source.coverage.preservedMedia }} 个图片或嵌入节点。</p>
             <details v-if="source?.coverage.omitted.length">
@@ -24,15 +25,22 @@
             </details>
           </div>
           <template v-if="mode !== 'seo'">
-            <label class="field">{{ mode === 'create' ? '补充要求' : '优化要求' }} <small>选填</small>
-              <el-input v-model="brief" type="textarea" :rows="2" maxlength="1000" aria-label="补充要求"
+            <div v-if="mode === 'review'" class="note stack">
+              <p>在下方表单修改文章标题和正文，然后回到这里提交复审。复审保留你的原文。</p>
+              <button type="button" :disabled="!editor || sourceMode" @click="focusBody">去编辑正文</button>
+            </div>
+            <label v-if="revising" class="field">审核问题
+              <el-input v-model="issues" type="textarea" :rows="2" aria-label="审核问题" />
+            </label>
+            <label class="field">{{ revising ? '修订意见' : mode === 'create' ? '补充要求' : '优化要求' }}
+              <el-input v-model="brief" type="textarea" :rows="2" :maxlength="revising ? 2000 : 1000" :aria-label="revising ? '修订意见' : '补充要求'"
                 :placeholder="pageType === 'news' ? '说明事件发生的日期和背景' : '例如，保留办理流程，精简重复的说明'" />
             </label>
-            <details>
+            <details :open="revising && !!references">
               <summary>{{ canReadProjects ? '读者、参考资料和关联项目' : '读者和参考资料' }}</summary>
               <div class="stack">
                 <label class="field">目标读者<el-input v-model="reader" maxlength="200" aria-label="目标读者" /></label>
-                <label class="field">公开参考资料
+                <label class="field">{{ revising ? '政策依据与公开参考资料' : '公开参考资料' }}
                   <el-input v-model="references" type="textarea" :rows="4" maxlength="4000" aria-label="公开参考资料" placeholder="请填写可公开的纯文本，勿粘贴客户档案" />
                 </label>
                 <div v-if="canReadProjects" class="stack">
@@ -62,8 +70,9 @@
           </template>
         </div>
         <aside class="stack">
-          <strong>{{ mode === 'seo' ? '生成搜索文案' : '自动写作与审核' }}</strong>
-          <p>{{ mode === 'seo' ? '独立校验标题、描述及组合。' : '检索资料、写作和独立审校。必要时自动修订并复审一次，再生成 SEO。' }}</p>
+          <strong>{{ mode === 'review' ? '复审手动修订稿' : mode === 'seo' ? '生成搜索文案' : revising ? '按意见修订并审核' : '自动写作与审核' }}</strong>
+          <p v-if="mode === 'review'">重新检索政策依据并逐批审核。问题未解决会退回修订，通过后再生成 SEO 建议。</p>
+          <p v-else>{{ mode === 'seo' ? '独立校验标题、描述及组合。' : '检索资料、写作和独立审校。必要时自动修订并复审一次，再生成 SEO。' }}</p>
           <p class="muted">{{ estimate }}。通过后台配置的 Sub2API 或 OpenAI 渠道发送，可能产生费用。HTTP 传输可能为明文。</p>
           <details>
             <summary>查看发送内容</summary>
@@ -84,6 +93,7 @@
             </div>
             <small>仅发送脱敏文本，自动脱敏可能有遗漏。请移除个人资料和密钥。</small>
           </details>
+          <button v-if="revising" ref="reviewButton" type="button" class="primary" :disabled="!!blocked || saving" @click="start">{{ startLabel }}</button>
         </aside>
       </div>
       <p v-if="blocked && (mode !== 'create' || topic || baseError || sourceMode || content)" class="note warning" role="alert">
@@ -102,8 +112,12 @@
       </div>
       <p v-if="task?.reason" class="note warning">{{ task.reason }}</p>
       <p v-if="pendingReview" class="note warning">待核稿仅在本次编辑中保留。请根据核验明细补齐依据后重新生成。原稿未变更。</p>
+      <div v-if="pendingReview && pageId && canWrite && !running" class="row">
+        <button type="button" :disabled="saving" @click="reviseAgain('ai')">让 AI 按意见修订</button>
+        <button type="button" :disabled="saving" @click="reviseAgain('manual')">手动修订</button>
+      </div>
       <WritingPreview v-if="!running && task && (task.blocks?.length || task.seo || task.issues?.length || task.checks?.length)"
-        :task="task" :blocks="attempt.blocks" :subject="attempt.subject" :content="attempt.content"
+        :task="task" :blocks="baseline?.blocks ?? attempt.blocks" :subject="baseline?.subject ?? attempt.subject" :content="baseline?.content ?? attempt.content"
         :fields="attempt.fields" :seo-only="mode === 'seo'" />
       <p v-if="task?.state === 'failed' && task.body_approved" class="note warning">正文已通过，SEO 生成失败。可只重试 SEO，或采用正文后自行核对原 SEO。</p>
       <p v-if="expired && (!applied || category)" class="note warning">任务已过期，请重新生成。</p>
@@ -117,7 +131,7 @@
     <p v-if="notice" role="status" class="note" :class="{ warning: stale || invalidated }">{{ notice }}</p>
     <footer class="row between">
       <span class="muted">{{ published ? '手动保存后会更新官网。' : '采用仅填写表单，仍需手动保存。' }}</span>
-      <div class="row">
+      <div v-if="attempt || !revising" class="row">
         <button v-if="!attempt" type="button" class="primary" :disabled="!!blocked || saving" @click="start">{{ startLabel }}</button>
         <button v-else-if="running" type="button" @click="cancel">停止后续步骤</button>
         <template v-else>
@@ -140,7 +154,7 @@ import { MagicStick } from '@element-plus/icons-vue';
 import { useWritingTask, type WritingAdoption, type WritingField, type WritingInput, type WritingTask } from '~/composables/useWritingTask';
 import { useWritingMaterials, type WritingProps } from '~/composables/useWritingMaterials';
 import { insertWritingDocument } from '~/utils/seo-writing-document';
-import type { takeWritingHandoff } from '~/utils/seo-writing-handoff';
+import { reviewProblems, reviewReferences, type RevisionRequest, type takeWritingHandoff } from '~/utils/seo-writing-handoff';
 import type { SeoAction } from '~/utils/seo-input';
 import PaginatedMultiSelect from './PaginatedMultiSelect.vue';
 import WritingPreview from './WritingPreview.vue';
@@ -155,7 +169,7 @@ const content = defineModel<string>('content', { required: true });
 const title = defineModel<string>('title', { required: true });
 const description = defineModel<string>('description', { required: true });
 const { authorized, canWrite, canReadProjects, editor, baseRevision, checkingBase, baseError, readBase, mode,
-  topic, reader, brief, references, projectIds, projectNames, loadOptions, includeProjects, projects, loadingProjects, previewProjects,
+  topic, reader, brief, issues, references, projectIds, projectNames, loadOptions, includeProjects, projects, loadingProjects, previewProjects,
   includeExcerpt, enhanced, sendingExcerpt, source, parts, prepared, input, blocked } =
   useWritingMaterials(props, subject, content, title, description);
 const { task, running, error, unsupported, start: generate, resume, cancel, reset, verify } = useWritingTask();
@@ -166,8 +180,17 @@ const modes = [
 ] as const;
 const labels = { plan: '分析需求和检索资料', create: '撰写文章', optimize: '优化正文', review: '独立审校',
   revise: '修订正文', recheck: '复审核验', seo: '生成 SEO 文案' };
-const startLabel = computed(() => ({ create: '开始生成', optimize: '开始优化', seo: '生成 SEO 文案' })[mode.value]);
-const estimate = computed(() => mode.value === 'seo' ? '调用 1 次' : parts.value.length > 1
+/** 进入修订时保留首次原稿，仅用于展示差异，采用校验始终对照实际送审稿。 */
+const baseline = shallowRef<ReturnType<typeof snapshot>>();
+/** 区分日常优化与带意见的修订。 */
+const revising = computed(() => !!baseline.value || mode.value === 'review');
+const startLabel = computed(() => ({
+  create: '开始生成',
+  optimize: revising.value ? '确认让 AI 修订' : '开始优化',
+  review: '提交复审',
+  seo: '生成 SEO 文案',
+})[mode.value]);
+const estimate = computed(() => mode.value === 'seo' ? '调用 1 次' : mode.value === 'review' || parts.value.length > 1
   ? '共 ' + parts.value.length + ' 批，最多调用 ' + input.value.budget + ' 次' : '预计调用 4–6 次，最多 6 次');
 const stageTitle = computed(() => {
   const state = task.value;
@@ -199,6 +222,21 @@ const stale = ref(false);
 const notice = ref('');
 const verifying = ref(false);
 const pendingReview = computed(() => task.value?.state === 'needs_review');
+/** 正文下方的返回入口只在手动修订尚未提交时展示。 */
+const editingRevision = computed(() => canWrite.value && mode.value === 'review' && !attempt.value);
+/** 复审按钮与费用预览相邻，编辑正文后可直接返回核对。 */
+const reviewButton = ref<HTMLButtonElement>();
+/** 将编辑光标送到文章正文，保持现有选区。 */
+function focusBody() {
+  editor.value?.commands.focus();
+  editor.value?.view.dom.scrollIntoView({ block: 'center' });
+}
+/** 返回本次送审的材料预览，不自动启动审核。 */
+function focusReview() {
+  reviewButton.value?.scrollIntoView({ block: 'center' });
+  if (reviewButton.value?.disabled) panel.value?.focus();
+  else reviewButton.value?.focus();
+}
 const canCompleteSeo = computed(() => mode.value === 'seo' && !invalidated.value && applied.value?.proof.fields.length === 1);
 const wantsRetry = computed(() => !applied.value && !pendingReview.value && !unsupported.value
   && (task.value ? ['failed', 'waiting', 'running', 'uploading', 'ready'].includes(task.value.state) : !!error.value));
@@ -226,20 +264,48 @@ async function start() {
 }
 
 let handedOff = false;
+/** 切回可编辑的原稿，未通过的候选内容不会被填入表单。 */
+function revise(request: RevisionRequest) {
+  baseline.value ??= snapshot();
+  reset();
+  attempt.value = undefined;
+  stale.value = invalidated.value = false;
+  notice.value = '';
+  mode.value = request.action === 'manual' ? 'review' : 'optimize';
+  issues.value = request.issues;
+  brief.value = request.opinion;
+  references.value = request.references;
+  nextTick(() => panel.value?.focus());
+}
+
+/** 继续处理本轮核验问题，并保留编辑已经补充的资料。 */
+function reviseAgain(action: RevisionRequest['action']) {
+  revise({
+    action,
+    issues: reviewProblems(task.value!),
+    opinion: brief.value,
+    references: references.value || reviewReferences(task.value!),
+  });
+}
+
 watch([baseRevision, editor], () => {
   const offer = props.offer;
   if (handedOff || !offer || !baseRevision.value || !editor.value || attempt.value) return;
   handedOff = true;
   if (!offer.valid() || !canWrite.value || Date.now() >= offer.expires || props.pageId !== offer.pageId
-    || content.value !== offer.originalHTML || baseRevision.value !== offer.baseRevision || !source.value?.coverage.complete) {
+    || content.value !== offer.originalHTML || baseRevision.value !== offer.baseRevision) {
     notice.value = '工作台原稿、版本或权限已变化，请重新检查。';
+    return;
+  }
+  if ('request' in offer) {
+    revise(offer.request);
     return;
   }
   // 工作台和编辑器的节点身份不同。只接受同文、同版本和同序完整编号的一次性交接。
   const blocks = parts.value.flat();
   const incoming = offer.task.blocks ?? [];
   const prefix = incoming[0]?.id.match(/^W\d+\./)?.[0];
-  if (!prefix || incoming.length !== blocks.length || incoming.some((item, index) =>
+  if (!source.value?.coverage.complete || !prefix || incoming.length !== blocks.length || incoming.some((item, index) =>
     item.id !== prefix + (index + 1) || item.kind !== blocks[index].kind || (blocks[index].read_only && item.text !== blocks[index].text))) {
     notice.value = '无法对应工作台原稿结构，已保留当前正文。';
     return;
@@ -280,9 +346,10 @@ function bodyValid(state: WritingTask) {
     || !coverage || !['no_policy', 'supported'].includes(coverage.status) || coverage.assessed !== coverage.total) return false;
   if (mode.value === 'create') return true;
   if (!original.source?.coverage.complete || original.blocks.length !== state.blocks.length) return false;
+  if (mode.value === 'review' && state.article_title !== original.subject) return false;
   return state.blocks.every((block, i) => {
     const row = original.blocks[i];
-    return block.id === row.id && block.kind === row.kind && (!row.read_only || block.text === row.text);
+    return block.id === row.id && block.kind === row.kind && (mode.value !== 'review' && !row.read_only || block.text === row.text);
   });
 }
 
@@ -408,12 +475,14 @@ async function undo() {
 
 const confirm = (text: string) => notify.confirm(text, 'AI 文案助手').then(() => true, () => false);
 const pendingCandidate = computed(() => !!attempt.value && !applied.value && (!!task.value?.blocks?.length || !!task.value?.seo || running.value));
+/** 在提交复审前关闭编辑器也需保护手改的正文。 */
+const revisedDraft = computed(() => !!baseline.value && baseline.value.signature !== signature());
 let retained = false;
 function confirmDiscardCandidate() {
   return !pendingCandidate.value || confirm('未采用的候选稿只在本次编辑中保留。确定离开并停止后续步骤吗？');
 }
 async function confirmClose() {
-  if (applied.value || retained || props.handoffDirty) return confirm('已填入的文案尚未保存。确定离开并丢弃本次修改吗？');
+  if (applied.value || retained || props.handoffDirty || revisedDraft.value) return confirm('已填入的文案尚未保存。确定离开并丢弃本次修改吗？');
   return confirmDiscardCandidate();
 }
 function keepManualDraft() {
@@ -439,7 +508,13 @@ async function restart() {
   return true;
 }
 async function switchMode(next: WritingInput['mode']) {
-  if (mode.value !== next && await restart()) mode.value = next;
+  if (mode.value === next || !await restart()) return;
+  mode.value = next;
+  if (next === 'review') baseline.value ??= snapshot();
+  if (next === 'create' || next === 'seo') {
+    baseline.value = undefined;
+    issues.value = '';
+  }
 }
 async function openSeo() {
   await switchMode('seo');
@@ -453,7 +528,10 @@ async function confirmSave() {
   if (!await confirmDiscardCandidate()) return false;
   if (running.value) cancel();
   const current = applied.value;
-  if (!current) return snapshot === signature();
+  if (!current) {
+    if (revisedDraft.value && !await confirm('尚未采用复审结果。确认按手工稿保存吗？这不会记录正文审核通过。')) return false;
+    return snapshot === signature();
+  }
   if (invalidated.value || !authorized.value || !task.value || snapshot !== current.signature || (props.category && expired.value)) {
     if (!await confirm('稿件已修改或核验已失效。确认已人工复核，放弃 AI 证明并按手工稿保存吗？')) return false;
     if (snapshot !== signature()) return false;
@@ -483,7 +561,7 @@ function proof() {
   return !invalidated.value && !props.category && applied.value?.signature === signature() ? applied.value.proof : undefined;
 }
 function beforeUnload(event: BeforeUnloadEvent) {
-  if (!applied.value && !retained && !pendingCandidate.value && !props.handoffDirty) return;
+  if (!applied.value && !retained && !pendingCandidate.value && !props.handoffDirty && !revisedDraft.value) return;
   event.preventDefault();
   event.returnValue = true;
 }
@@ -492,7 +570,14 @@ onBeforeUnmount(() => {
   clearTimeout(expiryTimer);
   window.removeEventListener('beforeunload', beforeUnload);
 });
-defineExpose({ confirmSave, proof, confirmClose, openSeo });
+defineExpose({
+  confirmSave,
+  proof,
+  confirmClose,
+  openSeo,
+  editingRevision,
+  focusReview,
+});
 </script>
 
 <style scoped>

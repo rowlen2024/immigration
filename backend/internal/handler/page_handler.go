@@ -148,6 +148,21 @@ func (h *Handler) UpdatePage(c *gin.Context) {
 	pageWriteReply(c, updated, err)
 }
 
+// UpdatePageSEO 校验站内审核提交的标题、描述及版本，不接受整稿作为更新依据。
+func (h *Handler) UpdatePageSEO(c *gin.Context) {
+	id, err := parseIDParam(c, "id")
+	if err != nil || id == 0 {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid page id"))
+		return
+	}
+	var req dto.UpdatePageSEORequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "请提交底稿版本、SEO 标题（最多 128 字）和描述（最多 512 字）"))
+		return
+	}
+	pageWriteReply(c, nil, h.svc.Page.UpdateSEO(id, req.BaseRevision, *req.MetaTitle, *req.MetaDescription))
+}
+
 func (h *Handler) UpdatePageStatus(c *gin.Context) {
 	id, err := parseIDParam(c, "id")
 	if err != nil || id == 0 {

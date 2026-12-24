@@ -165,6 +165,10 @@ func (s *Service) writeOnce(ctx context.Context, w *writingWork, step Step, run 
 		w.proofs, w.gaps, err = w.resolvePlanProofs(repo)
 		w.overLimit = w.lookup.overLimit
 		w.lookup, w.searchHints = nil, nil
+		if w.in.Mode == "review" {
+			// 所有批次已上传，复审、生成 SEO 与采用时始终使用编辑提交的同一份正文。
+			w.title, w.candidate = w.in.Subject, w.original
+		}
 	}
 	if err == nil && step.Part == w.in.PartCount && (step.Stage == "create" || step.Stage == "optimize" || step.Stage == "revise") {
 		err = w.supplementProofs(repo)

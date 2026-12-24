@@ -174,6 +174,7 @@
         </el-form-item>
         <el-form-item label="内容" prop="content">
           <RichEditor ref="bodyEditor" v-model="form.content" body />
+          <el-button v-if="assistant?.editingRevision" type="primary" plain @click="assistant.focusReview()">返回助手核对并复审</el-button>
         </el-form-item>
         <el-form-item label="封面图片" prop="cover_image">
           <ImageInput v-model="form.cover_image" placeholder="封面图片URL" size-hint="推荐 360×240px (3:2 横向)" context="page-cover" />

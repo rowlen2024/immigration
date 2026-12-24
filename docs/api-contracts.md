@@ -43,7 +43,7 @@
 | --- | --- |
 | [模型设置](../frontend/pages/admin/ai-settings.vue)的 `GET/PUT /admin/ai-settings`、`POST /admin/ai-settings/test` | `ai:manage`。凭据只显示 `has_token`，试连使用固定样例 |
 | [技能管理](../backend/internal/router/admin_ai.go)的 `/admin/ai-writing/skills` 及子路径 | `ai:skills`，发布和回滚另需 `ai:publish` |
-| `/admin/ai-writing/tasks` 及子路径 | `ai:seo` 加页面的 `pages:write` 或类目的 `projects:write`。创作、全文优化另需 `ai:body`。带 `page_id` 另需 `pages:read`，带类目项目预览或关联项目另需 `projects:read` |
+| `/admin/ai-writing/tasks` 及子路径 | `ai:seo` 加页面的 `pages:write` 或类目的 `projects:write`。创作、全文优化和手改稿复审另需 `ai:body`。带 `page_id` 另需 `pages:read`，带类目项目预览或关联项目另需 `projects:read` |
 | `GET /admin/ai-writing/pages/:id/revision` | `ai:seo`、`pages:read`、`pages:write` |
 | `POST /admin/project-categories/seo-context` | `projects:read`、`projects:write`、`ai:seo` |
 | [政策管理](../backend/internal/router/admin_policy.go)的 `/admin/ai-policies` 及子路径 | `ai:policy`，退回、发布、撤回、恢复历史版本另需 `ai:policy-publish`，查看影响另需 `pages:read` |
@@ -91,13 +91,15 @@
 |---|---|
 | 单独 SEO | 通用规范、SEO |
 | 新写或优化正文 | 通用规范、本模式的创作或优化、审核、修订、SEO |
+| 手动修订后复审 | 通用规范、优化（仅用于旧稿策划）、审核、SEO |
 | 政策提取、自动提取与独立核验 | 固定政策提示词。通用规范和审核版本用于可用性检查和调用记录。独立核验前、结果返回时复查依赖，已发出的调用按实际次数计量 |
 
 以下写作材料限制与技能试跑、发布凭证分别校验。
 
 - `create` 从非空主题创作新稿，不传现有页面编号或正文块。`optimize` 优化现有正文，首批传 `blocks`，总批数 `part_count` 默认 1，最多 24。两者限普通页面和新闻，主题最多 255 字。可选 `reader,brief,references` 分别最多 255、2000、4000 字，可带当前 `seo.title,seo.description`。可传最多 12 个不同的 `project_ids`，按请求顺序读取已发布项目的安全摘要，合计最多 2400 字。
 - 每批 1–24 个 `{id,kind,text,read_only?,table_header?}`，含块间换行最多 4000 字。块 ID 全任务唯一。支持 `heading,paragraph,list_item,faq,table_row`，后两类必须只读。表格行通过 `table_header` 关联已提供的表头行。优化和修订均须保留原块数量、顺序、编号、类型和只读文字。图片、链接和编辑器结构不随整篇 HTML 外发。
-- 正文初始预算按批数 n 取 `2+2n` 至 `2+4n`，单批 4–6 次。[流程](../backend/internal/service/writing/flow.go)为策划 `plan`、逐批 `create/optimize`、独立 `review`，有可修正问题时再做一轮 `revise,recheck`。正文通过后执行一次 `seo`。单独 `mode=seo` 预算固定 1，不传创作材料、正文块或项目 ID 列表。
+- 新写与优化初始预算按批数 n 取 `2+2n` 至 `2+4n`，单批 4–6 次。[流程](../backend/internal/service/writing/flow.go)为策划 `plan`、逐批 `create/optimize`、独立 `review`，有可修正问题时再做一轮 `revise,recheck`。正文通过后执行一次 `seo`。单独 `mode=seo` 预算固定 1，不传创作材料、正文块或项目 ID 列表。
+- 手改稿复审使用 `mode=review`，场景、正文块、分页上传、底稿和可选材料沿用 `optimize`。初始预算固定为 `2+n`，依次策划检索、逐批审核，正文通过后才生成一次 SEO。候选标题及正文块沿用提交的 `subject,blocks`，不会进入生成正文或自动改写阶段。需要修改时返回 `needs_review`，重新提交新任务。采用和保存仍须复验。AI 按意见修订使用 `mode=optimize`。两者均可用 `brief` 传审核问题和意见，用 `references` 传参考资料，政策依据由任务独立检索核验。
 - [任务响应](../backend/internal/dto/writing.go)包含 `task_id,revision,state,stage,part,calls,budget,expires_at,body_approved`，可带 `resume_at,reason,article_title,blocks,changes,issues,checks,evidence,coverage,seo`。状态有 `uploading,ready,running,waiting,failed,needs_review,done,cancelled`。限频等待按 `resume_at` 继续，失败后的重试须明确发起。正文已通过而 SEO 失败时可单独复验正文。
 
 ### 按事实核对与复审
@@ -118,6 +120,7 @@
 
 - [新增](../backend/internal/dto/page_request.go)或[修改页面](../backend/internal/dto/update_request.go)可将复验结果原样放入可选 `ai_adoption`。凭证有效 15 分钟，受任务期限限制，成功保存后不可复用。服务端检查当前用户、页面、底稿版本、证据和净化后保存内容，冲突回滚。采用正文时在同一事务记录已用政策版本、适用时点、原句和保存稿摘要，无政策主张也保留审核记录。普通保存无须凭证。类目仍走原保存接口。
 - [工作台](../frontend/pages/admin/seo-workbench.vue)一批最多选择 20 项，按预算逐项创建任务，不提供批量写入。整稿优化只接收材料覆盖完整的页面和新闻。通过[站内交接](../frontend/utils/seo-writing-handoff.ts)送回编辑器的全文结果仅在当前会话短时保留，30 秒后交接失效，仍需由用户采用并保存。
+- [单篇审核](../frontend/components/admin/SeoReviewPanel.vue)的补证、修订意见与未保存修改仅驻留当前浏览器会话内存，按审核范围和底稿版本隔离。退回补证、记录意见不更改服务端的复查状态。按意见修订与手动复审沿用 30 秒交接，进入编辑器后另行确认调用。单独 SEO 补证使用已有 `seo.excerpt` 和 `partial=true`，只传选定文字。选政策需 `ai:policy`，通过 `GET /admin/ai-policies` 分页搜索，读取详情的 `current.state=active` 快照，发送或交接前重读核对。材料不能替代全文审核凭证。
 - 工作台的[单独 SEO 建议](../frontend/composables/useSeoHandoff.ts)在当前会话交接，30 秒内打开目标记录。填入前再核对权限、发布状态和材料。交接后失去 AI 权限会阻止继续采用和直接保存，保留手工修改。明确撤去建议后，仍有对应资源编辑权限时可手工保存。用户按手工编辑保存，不携带 `ai_adoption`，不会产生正文已审记录。编辑器内的任务采用仍需复验与凭证。
 - [搜索分析](../frontend/components/admin/SeoSearchData.vue)只在本机内存处理用户授权的 UTF-8 CSV，最多 4 MB、50,000 条，不向模型发送搜索词、咨询量或统计值。按词选题显示来源行号，同词仅取一个落地页。对比限同平台、同页面、同一统计维度，按词文件还限定同词。排除采用当天，前后各 1–365 天，点击率按合计点击除以合计曝光。仅按页数据支持另行授权的真实每日咨询量，咨询转化率按归因咨询量除以点击量。日期缺失不补零，窗口变化不证明改稿效果。
 
@@ -294,6 +297,7 @@
 | `POST /admin/pages/:id/projects` | 需 `pages:write` 和 `projects:read`。向草稿或已发布新闻提交非空 `{ project_ids: [...] }`，在同一事务中去重并追加关联，保留原有关联和旧字段 `project_id`。无效项目使整批失败。两种新闻关联请求对不存在、已删除或非新闻页面均返回 404 |
 | 新建、整稿保存与单独发布页面 | 状态使用原值 `draft` 或 `published`，创建时省略默认草稿。发布时要求非空标题及净化后含文字或有效媒体来源的正文。支持默认、`default`、`fullwidth` 和 `landing` 模板。无效发布返回 400，可保存草稿或下架旧稿。AI 采用同样检查 |
 | `PUT /admin/pages/:id` | 需 `pages:write`。普通整稿保存必须带打开表单时的 `base_revision`。创建无此要求。AI 采用沿用 `ai_adoption` 绑定的版本及凭证校验。缺少版本 400，已删除或不存在 404，版本冲突 409。冲突时保留用户输入，重新核对底稿，禁止套用新版本重放旧稿 |
+| `PUT /admin/pages/:id/seo` | 需 `pages:write`。提交 `base_revision,meta_title,meta_description`，三项必传。标题与描述上限为 128 和 512 字，显式空串保留官网回退行为。仅更新两个 SEO 字段，沿用页面编辑事务维护复查标记，不写入正文审核凭证。成功返回空数据，输入无效 400，页面不存在 404，锁内版本冲突 409。工作台保存成功后重新检查 |
 | `PUT /admin/pages/:id/status` | 需 `pages:write`。仅接收 `status`（`draft` 或 `published`）与 `base_revision`，缺失、重复、额外字段或非法状态返回 400。在行锁内校验，过期返回 409，记录不存在返回 404。版本匹配且目标已生效时原样成功，否则仅更新状态和更新时间。成功后刷新列表 |
 | `GET /home-config`、`GET /site-config` | 成功时以 `X-Public-Version` 返回同一快照的公开刷新版本。SSR 将其与内容一同序列化，JSON 白名单不变。首页七区块读取、结构或精选依赖查询错误返回 500，不附成功版本 |
 | `GET /admin/home-config` | 需 `homepage:read`。未配置的区块允许缺失。区块查询、解码或精选依赖读取出错时返回 500，后台禁止以空配置覆盖。清理失效引用须等全部读取成功并比对原快照。官网 `public:home` 纳入七键实际内容，同毫秒写入也可识别 |

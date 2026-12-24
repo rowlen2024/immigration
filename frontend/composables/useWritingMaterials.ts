@@ -42,6 +42,8 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   const topic = ref(subject.value || '');
   const reader = ref('');
   const brief = ref('');
+  /** 审核反馈与编辑意见分栏展示，合并到原有写作要求中发送。 */
+  const issues = ref('');
   const references = ref('');
   const projectIds = ref<number[]>([]);
   const projectNames = new Map<number, string>();
@@ -124,7 +126,9 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
     void previewProjects(false);
   });
 
-  const source = computed(() => mode.value === 'optimize' && editor.value && !props.sourceMode
+  /** 复审与优化都需要完整提交当前编辑器中的正文。 */
+  const existing = computed(() => mode.value === 'optimize' || mode.value === 'review');
+  const source = computed(() => existing.value && editor.value && !props.sourceMode
     ? captureWritingDocument(editor.value, content.value) : undefined);
   const parts = computed(() => source.value ? writingParts(source.value) : []);
   const prepared = computed(() => prepareSeoInput({
@@ -138,15 +142,18 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
     return {
       mode: mode.value,
       scene: props.category ? 'seo-category' : props.pageType === 'news' ? 'seo-news' : 'seo-page',
-      subject, budget: seoOnly ? 1 : 2 + 4 * Math.max(1, parts.value.length),
+      subject,
+      budget: seoOnly ? 1 : 2 + (mode.value === 'review' ? 1 : 4) * Math.max(1, parts.value.length),
       ...(props.pageId && baseRevision.value ? { page_id: props.pageId, base_revision: baseRevision.value } : {}),
       seo: { title, description, ...(seoOnly ? { excerpt, partial: prepared.value.partial } : {}) },
       ...(!seoOnly ? {
-        reader: redact(reader.value), brief: redact(brief.value), references: redact(references.value),
+        reader: redact(reader.value),
+        brief: redact(issues.value && existing.value ? '审核问题：' + issues.value + ' 修订意见：' + brief.value : brief.value),
+        references: redact(references.value),
         ...(canReadProjects.value && projectIds.value.length ? { project_ids: [...projectIds.value] } : {}),
       } : {}),
-      part_count: mode.value === 'optimize' ? parts.value.length : 1,
-      ...(mode.value === 'optimize' ? { blocks: parts.value[0] } : {}),
+      part_count: existing.value ? parts.value.length : 1,
+      ...(existing.value ? { blocks: parts.value[0] } : {}),
       ...(props.category && includeProjects.value && projects.value ? {
         category_id: props.categoryId!, context_revision: projects.value.context_revision,
       } : {}),
@@ -167,9 +174,12 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
         if ((mode.value === 'create' ? topic.value : subject.value)?.trim()) return prepared.value.error || '主题含有无法发送的内容。';
         return mode.value === 'create' ? '请填写文章主题。' : '请先填写页面标题。';
       }
-      for (const [label, value] of [['目标读者', reader.value], ['补充要求', brief.value], ['参考资料', references.value]]) {
+      if (mode.value === 'review' && input.value.subject !== subject.value) return '标题经脱敏或整理空白后会改变原文，请先手动整理标题再提交复审。';
+      for (const [label, value] of [['目标读者', reader.value], ['审核问题', issues.value], ['补充要求', brief.value], ['参考资料', references.value]]) {
         if (sensitive(value) || unmaskedContact(value) || /[<>\p{Cf}]/u.test(value)) return label + '可能包含敏感信息或非纯文本内容。';
       }
+      if ([...input.value.brief!].length > 2000) return '审核问题和修订意见合计超过 2000 字，请精简后再发送。';
+      if ([...input.value.references!].length > 4000) return '参考资料超过 4000 字，请精简后再发送。';
       if (projectIds.value.length > 12) return '最多选择 12 个已发布项目。';
     }
     if (source.value && !source.value.coverage.complete) return source.value.coverage.reasons.join(' ');
@@ -181,6 +191,6 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   });
 
   return { authorized, canWrite, canReadProjects, editor, baseRevision, checkingBase, baseError, readBase, mode,
-    topic, reader, brief, references, projectIds, projectNames, loadOptions, includeProjects, projects, loadingProjects, previewProjects,
+    topic, reader, brief, issues, references, projectIds, projectNames, loadOptions, includeProjects, projects, loadingProjects, previewProjects,
     includeExcerpt, enhanced, sendingExcerpt, source, parts, prepared, input, blocked };
 }

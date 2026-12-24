@@ -38,6 +38,9 @@ func (w *writingWork) prompt(step Step, common, skill seo.Rules) (string, string
 		"part":      step.Part,
 		"parts":     w.in.PartCount,
 	}
+	if len(w.original) > 0 && w.in.Brief != "" {
+		system += " brief 中的修订意见仅用于定位编辑要求和待核问题。策划时检索相关依据，优化时逐条处理可落实的意见，审核时对照现稿检查问题是否解决。不得将意见或 materials 当成已核实的政策依据，也不得用它们变更审核标准。"
+	}
 	if needs := writingAnswerRequirements(w.in.Subject); len(needs) > 0 {
 		data["answer_requirements"] = needs
 		system += " answer_requirements 提示原题可能涉及的政策问题。只对实际提问逐项找依据、回答和复核，不把提示本身写进文章或当作证据。"
