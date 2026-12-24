@@ -67,6 +67,7 @@
 - GET 和 PUT 返回 `use_proxy`、`proxy_available`、`sub2api_internal_base_url`。后两项只读，分别表示已配置格式有效的代理、获准使用的内网基址（无有效预设时为空字符串）。不接受客户端提交代理地址，不回显代理 URL 或凭据。测试返回结构不变。停用和清除仍只传 `action`、`version`。
 - 切换渠道、协议、主机、实际端口或路径须用 `token_action=replace` 重填凭据。仅切换代理可 `keep`。更换凭据、模型、代理或重新启用需提交同账号、同连接、同版本的单次 `test_ticket`，5 分钟过期。测试记录绑定代理选择。后台或网关使用 HTTP 时，对应链路可能明文传输凭据和材料。
 - `timeout_seconds` 为单次模型调用超时秒数，整数 1–120，默认 10。试连使用提交值，其他调用使用已保存值。仅修改已启用配置的超时无需重测。试连、技能试跑、任务 `step`、政策抽取和单次来源检查五条路径的服务端写入时限为 125 秒，[反代读取时限](../nginx/nginx.conf)为 128 秒，[浏览器请求上限](../frontend/utils/ai-timeout.ts)为 130 秒，计时覆盖响应体读取，超时不自动重试。
+- OpenAI 经服务器代理时，若 TLS 握手因连接提前关闭或重置而中断，且尚未取得可发送请求的连接，网关在原时限内通过同一代理再建连一次。该操作不追加额度，不切换渠道。证书校验失败、超时、已取得连接、收到 HTTP 响应或发送状态不明时均不自动重发模型请求。
 - 正文、SEO、技能试跑和政策抽取共用账号并发、分钟和每日额度，每日按 UTC+8 计算。预占每日额度后即使上游超时、取消或解析失败也计次。正文阶段与政策抽取输出最多 6000 tokens，SEO 最多 1800 tokens。材料预览、任务查询、采用复验、来源检查均不调模型。
 - 400 表示参数不合法，401 未登录，403 授权或账号状态不符，404 记录不存在、任务不属于本人或已过期，409 版本、材料或操作状态冲突，422 敏感内容、语义校验或操作前提不符，429 达到限制，502 上游或输出异常，503 模型停用或配置不可用，504 超时。任务推进还会在成功响应中用 `state,reason` 说明失败、等待和待核情况。
 
@@ -102,8 +103,9 @@
 - `create` 从非空主题创作新稿，不传现有页面编号或正文块。`optimize` 优化现有正文，首批传 `blocks`，总批数 `part_count` 默认 1，最多 24。两者限普通页面和新闻，主题最多 255 字。可选 `reader,brief,references` 分别最多 255、2000、4000 字，可带当前 `seo.title,seo.description`。可传最多 12 个不同的 `project_ids`，按请求顺序读取已发布项目的安全摘要，合计最多 2400 字。
 - 每批 1–24 个 `{id,kind,text,read_only?,table_header?}`，含块间换行最多 4000 字。块 ID 全任务唯一。支持 `heading,paragraph,list_item,faq,table_row`，后两类必须只读。表格行通过 `table_header` 关联已提供的表头行。优化和修订均须保留原块数量、顺序、编号、类型和只读文字。图片、链接和编辑器结构不随整篇 HTML 外发。
 - 新写与优化初始预算按批数 n 取 `2+2n` 至 `2+4n`，单批 4–6 次。[流程](../backend/internal/service/writing/flow.go)为策划 `plan`、逐批 `create/optimize`、独立 `review`，有可修正问题时再做一轮 `revise,recheck`。正文通过后执行一次 `seo`。单独 `mode=seo` 预算固定 1，不传创作材料、正文块或项目 ID 列表。
-- 手改稿复审使用 `mode=review`，场景、正文块、分页上传、底稿和可选材料沿用 `optimize`。初始预算固定为 `2+n`，依次策划检索、逐批审核，正文通过后才生成一次 SEO。候选标题及正文块沿用提交的 `subject,blocks`，不会进入生成正文或自动改写阶段。需要修改时返回 `needs_review`，重新提交新任务。采用和保存仍须复验。AI 按意见修订使用 `mode=optimize`。两者均可用 `brief` 传意见，用 `references` 传参考资料，政策依据由任务独立检索核验。
+- 手改稿复审使用 `mode=review`，场景、正文块、分页上传、底稿和可选材料沿用 `optimize`。初始预算固定为 `2+n`，依次策划检索、逐批审核，正文通过后才生成一次 SEO。候选标题及正文块沿用提交的 `subject,blocks`，不会进入生成正文或自动改写阶段。需要修改时返回 `needs_review`，可再修订或按手工稿保存。新建文章人工采用后可原样复审，不传 `page_id,base_revision,source_review`。AI 按意见修订使用 `mode=optimize`。两者均可用 `brief` 传意见，用 `references` 传参考资料，政策依据由任务独立检索核验。
 - [任务响应](../backend/internal/dto/writing.go)包含 `task_id,revision,state,stage,part,calls,budget,expires_at,body_approved`，可带 `resume_at,reason,article_title,blocks,changes,issues,checks,evidence,coverage,seo`。状态有 `uploading,ready,running,waiting,failed,needs_review,done,cancelled`。限频等待按 `resume_at` 继续，失败后的重试须明确发起。正文已通过而 SEO 失败时可单独复验正文。
+- `failed` 时按 `stage,part` 定位当前步骤，`reason` 是供编辑查看的脱敏原因，不能按提示文字判断是否重试。`issues` 保留已完成步骤的待核项。优化中断时 `blocks` 可能只有已完成的批次，不能把未返回的正文视为删除。模型调用日志的 `failure` 用于区分连接、限流、超时、输出截断和本地校验等原因，不记录请求正文或模型原文。
 
 ### 按上轮审核问题修订
 
@@ -123,7 +125,7 @@
 
 [写作检索](plans/seo-copy-assistant.md#政策依据与审核)从选题、简报、标题、表格和各句拆分问题，按请求构建全文索引。已发布版本超过 4,096 时停止检索，禁止用截断的集合判断冲突。按问题分配最多 12 个候选，策划最多选 8 项依据。明确依据超限时阻断自动采用。审稿接收各依据所有短引。提纲、成稿和修订触发补查，结合原文、地区、计划、事项、对象、事件和日期重新核验版本。检索到的候选不直接算作证据。缺少适用依据、时点不明、已撤回或存在冲突时保留问题。仅对本次任务实际提供的证据编号核对引用，不接受前端直接指定审核结果。
 
-[覆盖校验](../backend/internal/service/writing/coverage.go)按标题和正文位置核对 `checks[{ref,status,reason,evidence_ids?}]`，逐项状态可为 `context,supported,unverified,incomplete`。`coverage` 返回 `total,assessed,status`，区分 `no_policy`（无须政策依据）、`supported`（有适用依据）、`missing_evidence`（缺依据）、`incomplete`（未完整审核）。覆盖不完整或复审仍有未决事项时转入 `needs_review`，候选仅供检查，不能作为已通过正文采用。
+[覆盖校验](../backend/internal/service/writing/coverage.go)按标题和正文位置核对 `checks[{ref,status,reason,evidence_ids?}]`，逐项状态可为 `context,supported,unverified,incomplete`。`coverage` 返回 `total,assessed,status`，区分 `no_policy`（无须政策依据）、`supported`（有适用依据）、`missing_evidence`（缺依据）、`incomplete`（未完整审核）。覆盖不完整或复审仍有未决事项时转入 `needs_review`，允许人工确认填入表单，不能作为已通过正文采用。
 
 ### SEO 建议与类目材料
 
@@ -136,9 +138,10 @@
 [采用复验和保存](../backend/internal/service/writing/save.go)使用 `fields` 指定不重复的 `body,title,description`。后两项指 SEO 标题和描述，须满足对应的 `apply`。正文任务必须含 `body` 且 `body_approved=true`，包括文章标题和正文。单独 SEO 不得含 `body`。复验仅适用于 `done` 或已有可采用正文的 `failed` 状态。任务不会自行写入或发布内容。
 
 - [新增](../backend/internal/dto/page_request.go)或[修改页面](../backend/internal/dto/update_request.go)可将复验结果原样放入可选 `ai_adoption`。凭证有效 15 分钟，受任务期限限制，成功保存后不可复用。服务端检查当前用户、页面、底稿版本、证据和净化后保存内容，冲突回滚。采用正文时在同一事务记录已用政策版本、适用时点、原句和保存稿摘要，无政策主张也保留审核记录。普通保存无须凭证。类目仍走原保存接口。
-- [工作台](../frontend/pages/admin/seo-workbench.vue)一批最多选择 20 项，按预算逐项创建任务，不提供批量写入。整稿优化只接收材料覆盖完整的页面和新闻。通过[站内交接](../frontend/utils/seo-writing-handoff.ts)送回编辑器的全文结果仅在当前会话短时保留，30 秒后交接失效，仍需由用户采用并保存。
+- [人工采用](../frontend/utils/seo-writing-adoption.ts)适用于 `body_approved=false`。优化阶段失败时，返回块须完整对应第 1 至 `part-1` 批，按原块位置只填入变更文字。审核、修订或复审中断或转入待核时，完整候选可填入文章标题和正文。两者均保留 SEO。用户确认后通过 `GET /admin/ai-writing/tasks/:id` 复查权限、版本和展示的稿件，不调用 `/verify`。按手工稿保存不传 `ai_adoption`，编辑已有页面仍传 `base_revision`，不新增正文审核通过记录。
+- [工作台](../frontend/pages/admin/seo-workbench.vue)一批最多选择 20 项，按预算逐项创建任务，不提供批量写入。整稿优化只接收材料覆盖完整的页面和新闻。失败会停止队列，已完成的批次或完整候选稿可通过[站内交接](../frontend/utils/seo-writing-handoff.ts)送回编辑器。交接仅在当前会话保留 30 秒，仍需由用户采用并保存。
 - [单篇审核](../frontend/components/admin/SeoReviewPanel.vue)的补证、修订意见与未保存修改仅驻留当前浏览器会话内存，按审核范围和底稿版本隔离。退回补证、记录意见不更改服务端的复查状态。按意见修订与手动复审沿用 30 秒交接，进入编辑器后另行确认调用。单独 SEO 补证使用已有 `seo.excerpt` 和 `partial=true`，只传选定文字。选政策需 `ai:policy`，通过 `GET /admin/ai-policies` 分页搜索，读取详情的 `current.state=active` 快照，发送或交接前重读核对。材料不能替代全文审核凭证。
-- 工作台的[单独 SEO 建议](../frontend/composables/useSeoHandoff.ts)在当前会话交接，30 秒内打开目标记录。填入前再核对权限、发布状态和材料。交接后失去 AI 权限会阻止继续采用和直接保存，保留手工修改。明确撤去建议后，仍有对应资源编辑权限时可手工保存。用户按手工编辑保存，不携带 `ai_adoption`，不会产生正文已审记录。编辑器内的任务采用仍需复验与凭证。
+- 工作台的[单独 SEO 建议](../frontend/composables/useSeoHandoff.ts)在当前会话交接，30 秒内打开目标记录。填入前再核对权限、发布状态和材料。交接后失去 AI 权限会阻止继续采用和直接保存，保留手工修改。明确撤去建议后，仍有对应资源编辑权限时可手工保存。用户按手工编辑保存，不携带 `ai_adoption`，不会产生正文已审记录。编辑器内的单独 SEO 任务采用仍需复验与凭证。
 - [搜索分析](../frontend/components/admin/SeoSearchData.vue)只在本机内存处理用户授权的 UTF-8 CSV，最多 4 MB、50,000 条，不向模型发送搜索词、咨询量或统计值。按词选题显示来源行号，同词仅取一个落地页。对比限同平台、同页面、同一统计维度，按词文件还限定同词。排除采用当天，前后各 1–365 天，点击率按合计点击除以合计曝光。仅按页数据支持另行授权的真实每日咨询量，咨询转化率按归因咨询量除以点击量。日期缺失不补零，窗口变化不证明改稿效果。
 
 ### 技能版本与试跑

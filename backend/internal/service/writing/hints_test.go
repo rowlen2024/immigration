@@ -75,3 +75,16 @@ func TestWritingHintTimeAndPrivateCost(t *testing.T) {
 		t.Fatal("未注明事件日期时必须保留缺口")
 	}
 }
+
+func TestWritingUnmatchedReferencesStayOutOfEvidence(t *testing.T) {
+	w := exampleReviewWork()
+	w.lookup = &writingSearch{catalogue: []repository.WritingScope{
+		retrievalScope(7, "春山计划", "学费", "学员"),
+		retrievalScope(9, "春山计划", "注册", "学员"),
+	}}
+	w.plan.References = []writingReference{{Key: 7}, {Key: 9}}
+	proofs, gaps, err := w.resolvePlanProofs(unusedVersions{t: t})
+	if err != nil || len(proofs) != 0 || len(gaps) != 1 || !strings.Contains(gaps[0], "7、9") || !strings.Contains(gaps[0], "同一句") {
+		t.Fatalf("未匹配的目录只能合并为待核提示，不能选为证据：%v %v %v", proofs, gaps, err)
+	}
+}

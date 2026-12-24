@@ -227,6 +227,9 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 	t.Unlock()
 	// 工作副本只在这一轮调用完成、重新校验证据和权限后才提交。
 	daily := false
+	var failure string
+	run.Stage, run.Part = step.Stage, step.Part
+	run.Failed = func(reason string) { failure = reason }
 	run.DailyLimit = func() { daily = true }
 	run.Reserved = func() {
 		t.Lock()
@@ -262,7 +265,10 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 	} else {
 		if callErr != nil {
 			outcome = Failed
-			t.Reason = "本阶段未取得有效结果。已保留前序成果，请确认后再试。"
+			t.Reason = failure
+			if t.Reason == "" {
+				t.Reason = "本步结果未能通过复核，请检查材料与政策依据后再试。"
+			}
 		}
 		if err := f.Finish(step, outcome); err != nil {
 			return empty, err

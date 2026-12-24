@@ -2,12 +2,14 @@ package aigateway
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -96,6 +98,52 @@ type stubTransport func(*http.Request) (*http.Response, error)
 
 func (f stubTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
 
+func TestHandshakeReconnectBoundaries(t *testing.T) {
+	c := NewClient("http://proxy:7890", "")
+	for _, tc := range []struct {
+		name                      string
+		direct, connected, cancel bool
+		cause, want               error
+		attempts                  int
+	}{
+		{"代理握手断开", false, false, false, io.ErrUnexpectedEOF, ErrHandshake, 2},
+		{"直连", true, false, false, io.EOF, ErrTransport, 1},
+		{"证书不可信", false, false, false, errors.New("certificate rejected"), ErrTransport, 1},
+		{"连接状态不明", false, false, false, nil, ErrTransport, 1},
+		{"已经取得连接", false, true, false, io.EOF, ErrTransport, 1},
+		{"已取消", false, false, true, io.EOF, ErrTimeout, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			in := Request{Provider: "openai", BaseURL: OpenAIBase, UseProxy: !tc.direct, Timeout: time.Minute}
+			count := 0
+			var deadline time.Time
+			_, err := c.complete(ctx, in, stubTransport(func(req *http.Request) (*http.Response, error) {
+				count++
+				end, ok := req.Context().Deadline()
+				if !ok || count > 1 && !deadline.Equal(end) {
+					t.Fatal("重连改变了请求时限")
+				}
+				deadline = end
+				if trace := httptrace.ContextClientTrace(req.Context()); trace != nil && tc.cause != nil {
+					trace.TLSHandshakeDone(tls.ConnectionState{}, tc.cause)
+					if tc.connected {
+						trace.GotConn(httptrace.GotConnInfo{})
+					}
+				}
+				if tc.cancel {
+					cancel()
+				}
+				return nil, io.EOF
+			}))
+			if count != tc.attempts || !errors.Is(err, tc.want) {
+				t.Fatalf("建连 %d 次，错误 %v", count, err)
+			}
+		})
+	}
+}
+
 func TestCompletionTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Timeout: 120 * time.Second}
@@ -143,9 +191,9 @@ func testCompletionContract(t *testing.T, base string, review bool, expectedMax 
 		body string
 		want error
 	}{
-		{200, good, nil}, {200, strings.Replace(good, "stop", "length", 1), ErrResponse}, {200, "not json", ErrResponse},
+		{200, good, nil}, {200, strings.Replace(good, "stop", "length", 1), ErrTruncated}, {200, "not json", ErrResponse},
 		{200, strings.Replace(good, "sample", in.Token, 1), ErrResponse}, {200, strings.Repeat("a", 129<<10), ErrResponse},
-		{302, "", ErrResponse}, {401, in.Token, ErrAuth}, {403, "", ErrAuth}, {429, "", ErrBusy}, {504, "", ErrTimeout}, {500, "", ErrResponse},
+		{302, "", ErrRejected}, {400, in.Token, ErrRejected}, {401, in.Token, ErrAuth}, {403, "", ErrAuth}, {429, "", ErrBusy}, {504, "", ErrTimeout}, {500, in.Token, ErrUpstream},
 	} {
 		calls := 0
 		out, err := (Client{}).complete(context.Background(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
@@ -166,6 +214,9 @@ func testCompletionContract(t *testing.T, base string, review bool, expectedMax 
 		}))
 		if calls != 1 || !errors.Is(err, tc.want) {
 			t.Fatalf("status=%d calls=%d error=%v", tc.code, calls, err)
+		}
+		if err != nil && (strings.Contains(err.Error(), in.Token) || out.Content != "") {
+			t.Fatal("异常响应泄露了凭据或部分内容")
 		}
 		if err == nil && (out.Content != "sample" || out.Tokens == nil || *out.Tokens != 17) {
 			t.Fatalf("%+v", out)

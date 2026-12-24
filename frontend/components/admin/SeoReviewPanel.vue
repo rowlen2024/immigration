@@ -52,7 +52,7 @@
                 <el-input v-model="note.opinion" type="textarea" :rows="4" aria-label="修订意见"
                   placeholder="说明要修改的段落、需要补充的条件或应删除的无据说法" />
               </label>
-              <p v-if="hasOpinion">在编辑器核对原稿、意见、参考资料与调用次数后再执行。审核通过后由你采用并保存。</p>
+              <p v-if="hasOpinion">在编辑器核对原稿、意见、参考资料与调用次数后再执行。待核稿可由你人工确认后采用，按手工稿保存。</p>
               <details v-if="priorReferences">
                 <summary>上轮政策参考（修订时重新检索）</summary>
                 <p>{{ priorReferences }}</p>

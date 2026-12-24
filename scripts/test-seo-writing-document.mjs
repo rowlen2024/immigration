@@ -22,6 +22,7 @@ before(async () => {
         import { Heading } from '@tiptap/extension-heading'
         import { Link } from '@tiptap/extension-link'
         import { Bold } from '@tiptap/extension-bold'
+        import { TextStyle, Color } from '@tiptap/extension-text-style'
         import { Blockquote } from '@tiptap/extension-blockquote'
         import { HardBreak } from '@tiptap/extension-hard-break'
         import { Image } from '@tiptap/extension-image'
@@ -34,7 +35,7 @@ before(async () => {
           window.editor?.destroy()
           const editor = window.editor = new Editor({
             element: document.createElement('div'), content: html,
-            extensions: [Document, Text, Paragraph, Heading, Link, Bold, Blockquote, HardBreak, Image,
+            extensions: [Document, Text, Paragraph, Heading, Link, Bold, TextStyle, Color, Blockquote, HardBreak, Image,
               Youtube, BulletList, ListItem, Table, TableCell, TableRow, TableHeader],
           })
           const capture = (raw = editor.getHTML()) => captureWritingDocument(editor, raw)
@@ -167,6 +168,88 @@ test('按完整句和章节分批，重复上下文不计入审校覆盖，整�
   assert.equal(data.unique, 53)
   assert.equal(data.coverage.included, data.unique)
   assert.ok(data.coverage.complete && data.updated && data.rejected && data.undo)
+})
+
+test('旧稿普通段落和加粗段落的段首半角空格不影响修订，其他结构和文字仍严格比对', async () => {
+  const result = await page.evaluate(() => {
+    const raw = '<p> 申请条件</p><img src="/old.jpg"><p><strong> 办理流程</strong></p><p> <strong>申请材料</strong></p>'
+    const { editor, capture } = setup(raw)
+    const before = editor.getHTML()
+    const snapshot = capture(raw)
+    const blocks = snapshot.batches.flatMap(batch => batch.blocks)
+    const untouched = before === editor.getHTML()
+    const rejected = [
+      raw.replace('申请条件', '申请 条件'),
+      raw.replace(' 申请', '&nbsp;申请'),
+      raw.replace(' 申请', '　申请'),
+      raw.replace(' 办理流程', ' 办理流程 '),
+      raw.replace('<strong>', '<strong hidden>'),
+      raw.replace('<p>', '<p style="white-space:pre">'),
+      raw.replace('/old.jpg', '/other.jpg'),
+      raw.replace('申请条件', '<a href="/new">申请条件</a>'),
+    ].every(html => !capture(html).coverage.complete)
+    const applied = blocks.length === 3 && snapshot.apply([{
+      covered: blocks.map(block => block.id), edits: [{ ids: [blocks[1].id], after: ['新流程'] }],
+    }])
+    const preserved = editor.getHTML().includes('<strong>新流程</strong>') && editor.getHTML().includes('/old.jpg')
+    return { complete: snapshot.coverage.complete, untouched, rejected, preserved,
+      restored: !!applied && applied.undo() && editor.getHTML() === before }
+  })
+  assert.deepEqual(result, { complete: true, untouched: true, rejected: true, preserved: true, restored: true })
+})
+
+test('彩色段落和图片旁的空白占位行保留原样，文字、颜色或可见性变化仍拦截', async () => {
+  const result = await page.evaluate(() => {
+    const color = 'color: rgb(29, 33, 41)'
+    const space = '<p><span>&nbsp;</span></p>'
+    const raw = '<p><span style="' + color + '"><strong>条件</strong></span></p>' +
+      '<img src="/one.jpg" alt="" width="1620" height="1080">' +
+      '<p><span style="' + color + '">&nbsp;</span></p>' +
+      '<p><strong>标题</strong><span style="' + color + '">正文</span></p>' + space
+    const { editor, capture } = setup(raw)
+    const before = editor.getHTML()
+    const snapshot = capture(raw)
+    const blocks = snapshot.batches.flatMap(batch => batch.blocks)
+    const rejected = [
+      raw.replace('29, 33', '31, 33'),
+      raw.replace(color, color + '; display: none'),
+      raw.replace(color, color + '; font-size: 9px'),
+      raw.replace('<span>', '<span class="legacy">'),
+      raw.replace('<span>', '<span hidden>'),
+      raw.replace(space, '<p></p>'),
+      raw.replace(space, '<p><span>新增文字</span></p>'),
+      raw.replace('1620', '1600'),
+    ].every(html => !capture(html).coverage.complete)
+    const applied = blocks.length === 2 && snapshot.apply([{
+      covered: blocks.map(block => block.id), edits: [{ ids: [blocks[0].id], after: ['新条件'] }],
+    }])
+    return { coverage: snapshot.coverage, rejected, blocks: blocks.map(b => b.text),
+      preserved: editor.getHTML() === before.replace('条件', '新条件'),
+      restored: !!applied && applied.undo() && editor.getHTML() === before }
+  })
+  assert.deepEqual(result.coverage.reasons, [])
+  assert.equal(result.coverage.preservedMedia, 1)
+  assert.equal(result.coverage.readOnly, 1)
+  assert.deepEqual(result.blocks, ['条件', '标题正文'])
+  assert.ok(result.coverage.complete && result.rejected && result.preserved && result.restored)
+})
+
+test('编辑器回读后 25 块全覆盖时，空白文字不阻断提交，其他未识别节点仍拦截', async () => {
+  const data = await page.evaluate(() => {
+    // 直接使用编辑器序列化后的 HTML，隔离结构比对和未识别节点两种检查。
+    const { snapshot } = setup('<p>标题<strong>正文</strong></p>'.repeat(14) +
+      '<p><span style="color: rgb(29, 33, 41)">&nbsp;</span></p><img src="/first.jpg">' +
+      '<p>普通段落</p>'.repeat(11) + '<img src="/last.jpg"><p>&nbsp;</p><p><span>&nbsp;</span></p>')
+    const coverage = snapshot.coverage
+    const unknown = setup('<p>正文</p><p>&nbsp;<br>&nbsp;</p>').snapshot.coverage
+    return { coverage, batches: snapshot.batches.map(batch => batch.blocks.length), unknown }
+  })
+  assert.deepEqual(data.coverage, {
+    total: 25, included: 25, readOnly: 14, preservedMedia: 2, omitted: [], reasons: [], complete: true,
+  })
+  assert.deepEqual(data.batches, [24, 1])
+  assert.equal(data.unknown.complete, false)
+  assert.ok(data.unknown.reasons.some(reason => reason.includes('未识别')))
 })
 
 test('超长单句、隐藏文字、联系方式与不兼容的旧结构不可作为完整稿', async () => {

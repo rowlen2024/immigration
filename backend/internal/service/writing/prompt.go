@@ -191,6 +191,12 @@ func (w *writingWork) prompt(step Step, common, skill seo.Rules) (string, string
 				system += " 新稿通常用 6 至 12 个块，避免重复小标题，能简明说清就不扩写。"
 			}
 			if len(w.original) > 0 && (step.Stage == "optimize" || step.Stage == "revise") {
+				if w.in.PartCount > 1 {
+					system += " 只返回本批 blocks。保留本批未解决的问题，合并同类项，不重复抄录 evidence_gaps 和其他批次的待核清单。"
+				}
+				if step.Part > 1 {
+					system += " article_title 逐字照抄输入的 article_title，保留空格和标点。"
+				}
 				system += " 原稿已有的具体回答、数字、日期、条件、主体、否定和例外必须保留在对应位置。原文不能当作已核依据。缺证时原位保留原答供审查，在 issues 标记，不要把结论改成问题、模糊建议或待查清单。只有本次适用证据足以纠错时才能更正事实，不能新增无依据断言或保留虚假承诺。"
 			}
 			if step.Stage == "optimize" {

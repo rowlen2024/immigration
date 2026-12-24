@@ -1,4 +1,5 @@
 import { useWritingTask, type WritingBlock, type WritingTask } from './useWritingTask';
+import { manualCandidate } from '~/utils/seo-writing-adoption';
 import { captureWritingHTML, setWritingHandoff, setRevisionHandoff, type RevisionRequest } from '~/utils/seo-writing-handoff';
 import { loadAuditSource, loadReviewSources, scanSeoAudit, type AuditPage, type AuditRow } from '~/utils/seo-audit';
 import { prepareSeoInput, type SeoDraft, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
@@ -522,6 +523,16 @@ export function useSeoWorkbench() {
           if (task?.state !== 'done' || !task.seo || e.parts) {
             e.phase = 'error';
             e.message = writer.error.value || task?.reason || '没有收到完整结果，已停止本批。';
+            // 失败仍中止队列。仅交接可与本次原稿逐块对应的候选，不签发采用凭证。
+            if (e.parts && task?.state === 'failed') {
+              const candidate = manualCandidate(task, e.parts);
+              if (candidate) {
+                e.task = task;
+                e.message += candidate.kind === 'partial'
+                  ? ' 已优化前 ' + candidate.completed + ' 批，其余保留原文。全文未通过审核，可到编辑器人工核对。'
+                  : ' 已保留完整候选稿，全文未通过审核，可到编辑器人工核对。';
+              }
+            }
             break;
           }
           const result = task.seo;
@@ -559,14 +570,31 @@ export function useSeoWorkbench() {
     if (queue.value?.full && ready.value.length) budget.value = Math.min(budget.value, maximum.value);
   }
 
+  function canOpenResult(entry: Entry) {
+    return entry.phase === 'done' ? !!(entry.task || entry.result?.suggestion)
+      : entry.phase === 'error' && entry.task?.state === 'failed' && !entry.task.body_approved;
+  }
+
+  /** 撤销忽略或从编辑器返回时，保留失败状态和重新排队入口。 */
+  function restoreEntry(entry: Entry) {
+    if (entry.task?.state === 'failed' && !entry.task.body_approved) entry.phase = 'error';
+    else entry.phase = entry.task || entry.result ? 'done' : entry.message ? 'error' : 'ready';
+  }
+
+  function requeue(entry: Entry) {
+    entry.task = entry.result = undefined;
+    entry.message = '';
+    entry.phase = 'ready';
+  }
+
   function openEditor(row: AuditRow, entry?: Entry) {
     return perform('open', async signal => {
       if (!canEdit(row) || !valid(owner)) return;
       if (entry) {
-        if (!canGenerate(row) || entry.phase !== 'done' || (!entry.task && !entry.result?.suggestion)) return;
+        if (!canGenerate(row) || !canOpenResult(entry)) return;
         const draft = await loadAuditSource(api, row, signal);
         if (entry.task) {
-          if (!canWrite(row) || !row.baseRevision || !await versionMatches(row, signal) || Date.parse(entry.task.expires_at) <= Date.now()) {
+          if (!canWrite(row) || !row.baseRevision || !await versionMatches(row, signal) || !(Date.parse(entry.task.expires_at) > Date.now())) {
             entry.phase = 'stale';
             entry.message = '任务已过期、权限或原稿已变化，请重新检查。';
             return;
@@ -583,5 +611,5 @@ export function useSeoWorkbench() {
 
   return { loaded, allowed, loadPermissions, canEdit, canGenerate, canReview, canWrite, maximum, planned, rows, scanned, progress, busy, message, siteUrl, activeTask: writer.task,
     panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, pending,
-    scan, stop, queue, budget, ready, prepare, generate, openEditor, reset: () => { if (!busy.value) cache.value = null; } };
+    scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset: () => { if (!busy.value) cache.value = null; } };
 }

@@ -132,7 +132,7 @@ export function useWritingTask(onAccessDenied?: () => void) {
   }
 
   function reset() {
-    // 已完成正文但 SEO 失败的工作台候选稿仍需交给编辑器复核，不因切换条目撤销服务端授权。
+    // 失败任务的部分或完整候选稿仍可交给编辑器复核，不因切换条目撤销服务端授权。
     if (running.value || task.value?.state !== 'failed') cancel();
     first = undefined;
     uploads = [];
@@ -175,15 +175,37 @@ export function useWritingTask(onAccessDenied?: () => void) {
     }
   }
 
+  function readTask(state: WritingTask, signal: AbortSignal) {
+    return withAIRequestTimeout(stepSignal =>
+      api<WritingTask>(path(state), { signal: stepSignal, cache: 'no-store', retry: 0 }), signal);
+  }
+
+  /** 人工采用只重读任务，确认当前用户仍有权读取同一份候选稿。不推进步骤或申请审核凭证。 */
+  async function checkCandidate() {
+    const state = task.value;
+    if (!state?.blocks?.length) return false;
+    const latest = await execute('verify', signal => readTask(state, signal));
+    if (!latest || state !== task.value) return false;
+    if (latest.task_id !== state.task_id || latest.revision !== state.revision || latest.state !== state.state
+      || latest.stage !== state.stage || latest.part !== state.part || latest.body_approved !== state.body_approved
+      || latest.article_title !== state.article_title || latest.blocks?.length !== state.blocks.length
+      || state.blocks.some((block, i) => {
+        const row = latest.blocks![i];
+        return row.id !== block.id || row.kind !== block.kind || row.text !== block.text;
+      })) {
+      error.value = failures[409];
+      return false;
+    }
+    return true;
+  }
+
   function advance(resuming: boolean, extraBudget = 0) {
     return execute('advance', async (signal, active) => {
       const post = (url: string, body: unknown) => withAIRequestTimeout(stepSignal =>
         api<WritingTask>(url, { method: 'POST', body: body as Record<string, unknown>, retry: 0, signal: stepSignal }), signal);
       let state = task.value;
       if (resuming && state) {
-        const url = path(state);
-        state = await withAIRequestTimeout(stepSignal =>
-          api<WritingTask>(url, { signal: stepSignal, cache: 'no-store', retry: 0 }), signal);
+        state = await readTask(state, signal);
       } else if (first) {
         state = await post(root, first);
       } else if (!state) return;
@@ -276,5 +298,6 @@ export function useWritingTask(onAccessDenied?: () => void) {
 
   watch(auth.session, reset, { flush: 'sync' });
   onScopeDispose(reset);
-  return { task, running, error, unsupported, sourceRejected, start, resume, cancel, reset, verify, previewOriginal, startOriginal, recordOriginal };
+  return { task, running, error, unsupported, sourceRejected, start, resume, cancel, reset, verify, checkCandidate,
+    previewOriginal, startOriginal, recordOriginal };
 }

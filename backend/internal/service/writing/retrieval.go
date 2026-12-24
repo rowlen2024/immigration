@@ -314,7 +314,7 @@ func (w *writingWork) resolvePlanProofs(repo Versions) ([]writingProof, []string
 	w.questions = lookup.questions
 	var refs []writingReference
 	var eligible []repository.WritingScope
-	var gaps []string
+	var unmatched []string
 	for _, ref := range w.plan.References {
 		if !slices.ContainsFunc(lookup.catalogue, func(r repository.WritingScope) bool { return r.PolicyID == ref.Key }) ||
 			ref.EventDate != "" && !strings.Contains(w.article(), ref.EventDate) || ref.Historical && ref.EventDate == "" {
@@ -330,10 +330,14 @@ func (w *writingWork) resolvePlanProofs(repo Versions) ([]writingProof, []string
 			}
 		}
 		if !accepted {
-			gaps = appendDistinct(gaps, fmt.Sprintf("所选政策 %d 的适用范围或时点不符，请核对地区、计划、对象、事件和日期。", ref.Key))
+			unmatched = appendDistinct(unmatched, fmt.Sprint(ref.Key))
 			continue
 		}
 		refs = append(refs, ref)
+	}
+	var gaps []string
+	if len(unmatched) > 0 {
+		gaps = append(gaps, "无法确认所选政策 "+strings.Join(unmatched, "、")+" 的适用范围或时点。请逐项核对，在同一句写明地区、计划全称、适用对象和事项。涉及具体办理事件时，注明实际日期（YYYY-MM-DD）。")
 	}
 	// 提纲可帮助定位原题漏选的事项，不得以生成的地区、对象或日期扩大适用范围。
 	automatic := slices.Clone(lookup.automatic)

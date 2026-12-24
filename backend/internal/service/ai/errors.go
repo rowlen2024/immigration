@@ -26,6 +26,39 @@ type Error struct {
 // Error 返回可直接展示的错误消息。
 func (e *Error) Error() string { return e.Message }
 
+// callFailure 在 GatewayError 合并错误码之前区分上游失败和本地结果校验失败。
+// 日志与用户提示均只使用固定值，不能拼入 err.Error()、代理地址或模型输出。
+func callFailure(err error, received bool) (string, string) {
+	if received {
+		if errors.Is(err, ErrBlocked) {
+			return "output_blocked", "模型返回的内容未通过安全或长度校验，请检查材料是否需要脱敏或精简。"
+		}
+		return "output_invalid", "模型已回复，但结果格式或结构不符合本步要求。若反复失败，请联系管理员检查模型输出设置。"
+	}
+	switch {
+	case errors.Is(err, aigateway.ErrTimeout), errors.Is(err, context.DeadlineExceeded):
+		return "timeout", "模型请求超时，请稍后重试。"
+	case errors.Is(err, aigateway.ErrBusy):
+		return "rate_limit", "模型服务限制了本次调用，请稍后重试。"
+	case errors.Is(err, aigateway.ErrAuth):
+		return "auth", "模型服务未授权本次请求，请联系管理员检查模型凭据和访问权限。"
+	case errors.Is(err, aigateway.ErrTarget):
+		return "target", "无法确认模型服务地址，请联系管理员检查渠道配置。"
+	case errors.Is(err, aigateway.ErrHandshake):
+		return "proxy_tls", "代理线路连续两次在建立安全连接时中断，本步材料尚未发往模型。请联系管理员检查代理出口。"
+	case errors.Is(err, aigateway.ErrTransport):
+		return "transport", "模型服务连接或读取失败，请稍后重试。若持续失败，请联系管理员检查网络和代理。"
+	case errors.Is(err, aigateway.ErrRejected):
+		return "rejected", "模型服务未接受请求，请联系管理员检查模型和请求参数。"
+	case errors.Is(err, aigateway.ErrUpstream):
+		return "upstream", "模型服务暂时出错，请稍后重试。"
+	case errors.Is(err, aigateway.ErrTruncated):
+		return "truncated", "模型输出达到长度上限，未收到完整结果。请精简补充材料或联系管理员检查输出限制。"
+	default:
+		return "response_invalid", "未收到可用的模型响应，请联系管理员检查模型服务和接口协议。"
+	}
+}
+
 var (
 	// ErrConflict 表示快照或操作版本冲突。
 	ErrConflict = &Error{

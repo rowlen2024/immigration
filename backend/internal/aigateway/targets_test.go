@@ -155,7 +155,7 @@ func TestOpenAIProxyConnect(t *testing.T) {
 	defer proxy.Close()
 	c := NewClient(strings.Replace(proxy.URL, "://", "://user:p%40ss@", 1), "")
 	in := Request{Provider: "openai", BaseURL: OpenAIBase, UseProxy: true, Token: "api-secret", Timeout: 3 * time.Second}
-	if _, err := c.Complete(t.Context(), in); err != ErrResponse || attempts.Load() != 1 {
+	if _, err := c.Complete(t.Context(), in); !errors.Is(err, ErrTransport) || !errors.Is(err, ErrResponse) || attempts.Load() != 1 {
 		t.Fatalf("proxy error should be sanitized with no retry: calls=%d err=%v", attempts.Load(), err)
 	}
 }

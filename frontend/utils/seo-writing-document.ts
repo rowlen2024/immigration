@@ -43,12 +43,40 @@ function editable(row: Row, rows: Row[]) {
     && !node.firstChild.marks.some(mark => mark.type.name === 'link' || mark.type.name === 'code');
 }
 
+// 只在离线比对副本中对齐编辑器序列化产生的差异，不改原稿或编辑器文档。
+function normalizeSourceMarkup(content: DocumentFragment) {
+  // 编辑器输出颜色时自动补分号。保留完整属性，避免丢弃未识别的样式。
+  for (const span of content.querySelectorAll('span[style]')) {
+    const style = span.getAttribute('style')!;
+    if (/^color:[^;]+$/.test(style)) span.setAttribute('style', style + ';');
+  }
+  for (const paragraph of content.children) {
+    if (paragraph.tagName !== 'P' || paragraph.hasAttributes()) continue;
+    let first = paragraph.firstChild;
+    // 图片旁常用 <p><span>&nbsp;</span></p> 占位。仅展开没有属性、只包含空白的外层 span。
+    if (first instanceof HTMLSpanElement && !first.hasAttributes() && !first.nextSibling
+      && first.childNodes.length === 1 && first.firstChild instanceof Text && !first.firstChild.data.trim()) {
+      first.replaceWith(first.firstChild);
+      continue;
+    }
+    // 普通段首的半角空格会被折叠，词间空格及不换行空格必须保留。
+    if (first instanceof HTMLElement && first.tagName === 'STRONG' && !first.hasAttributes()) first = first.firstChild;
+    if (first instanceof Text && first.data.startsWith(' ')) {
+      first.data = first.data.replace(/^ +/, '');
+      // <p> <strong>正文</strong></p> 的空格单独占一个文本节点。
+      if (!first.data && first.nextSibling) first.remove();
+    }
+  }
+}
+
 function sameMarkup(html: string, rendered: string) {
   if (html === rendered) return true;
   const before = document.createElement('template');
   const after = document.createElement('template');
   before.innerHTML = html;
   after.innerHTML = rendered;
+  if (before.content.isEqualNode(after.content)) return true;
+  normalizeSourceMarkup(before.content);
   return before.content.isEqualNode(after.content);
 }
 
@@ -155,6 +183,8 @@ export function captureWritingDocument(editor: Editor, html: string) {
   let preservedMedia = 0;
   doc.descendants((node, pos) => {
     if (represented.has(pos)) return false;
+    // ProseMirror 的文字叶节点也属于 atom，纯空白占位行不包含待审文字。
+    if (node.isText && !node.textContent.trim()) return false;
     if (node.type.name === 'image' || node.type.name === 'youtube') {
       preservedMedia++;
       return false;

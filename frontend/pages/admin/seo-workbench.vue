@@ -167,9 +167,17 @@
               <p v-if="e.message" class="warning" role="alert">{{ e.message }}</p>
               <p v-if="e.phase === 'sending' && activeTask" role="status">{{ activeTask.reason || '正在处理第 ' + activeTask.part + ' 批' }} · 已调用 {{ activeTask.calls }} 次</p>
               <template v-if="e.task">
-                <p>已审核 {{ e.task.coverage?.assessed ?? 0 }} / {{ e.task.coverage?.total ?? 0 }} 处 · 本篇调用 {{ e.task.calls }} 次</p>
+                <p>
+                  <template v-if="e.task.coverage">已审核 {{ e.task.coverage.assessed }} / {{ e.task.coverage.total }} 处</template>
+                  <template v-else>暂无审核结果</template>
+                  · 本篇调用 {{ e.task.calls }} 次
+                </p>
                 <p v-for="(item, i) in e.task.issues" :key="i" class="warning">{{ item }}</p>
-                <details><summary>查看候选正文</summary><h3>{{ e.task.article_title }}</h3><p v-for="b in e.task.blocks" :key="b.id">{{ b.text }}</p></details>
+                <details>
+                  <summary>查看候选正文</summary>
+                  <h3>{{ e.task.stage === 'optimize' ? e.row.subject : e.task.article_title }}</h3>
+                  <p v-for="b in e.task.blocks" :key="b.id">{{ b.text }}</p>
+                </details>
               </template>
               <template v-if="e.result">
                 <p>{{ e.result.reason }}</p>
@@ -191,11 +199,11 @@
                   @click="openReview(e.row)">{{ reviewLabel(e.row, false, e.result?.status === 'needs_input' ? '补充依据' : '人工审核') }}</el-button>
                 <el-button v-if="e.phase === 'done' && e.task?.state === 'needs_review'" :disabled="!!busy"
                   type="primary" @click="openReview(e.row, true)">{{ reviewLabel(e.row, true, '人工审核') }}</el-button>
-                <el-button v-if="e.phase === 'done' && (e.task || e.result?.suggestion)" type="primary" :disabled="!!busy" @click="openEditor(e.row,e)">到编辑器核对</el-button>
-                <el-button v-if="e.phase === 'error'" :disabled="!!busy" @click="e.phase = 'ready'; e.message = ''">重新排队</el-button>
+                <el-button v-if="canOpenResult(e)" type="primary" :disabled="!!busy" @click="openEditor(e.row,e)">到编辑器核对</el-button>
+                <el-button v-if="e.phase === 'error'" :disabled="!!busy" @click="requeue(e)">重新排队</el-button>
                 <el-button v-if="['done','ready','error'].includes(e.phase)" :disabled="!!busy" @click="e.phase = 'ignored'">忽略此条</el-button>
-                <el-button v-if="e.phase === 'ignored'" :disabled="!!busy" @click="e.phase = e.task || e.result ? 'done' : e.message ? 'error' : 'ready'">撤销忽略</el-button>
-                <el-button v-if="e.phase === 'opened'" :disabled="!!busy" @click="e.phase = 'done'">重新核对</el-button>
+                <el-button v-if="e.phase === 'ignored'" :disabled="!!busy" @click="restoreEntry(e)">撤销忽略</el-button>
+                <el-button v-if="e.phase === 'opened'" :disabled="!!busy" @click="restoreEntry(e)">重新核对</el-button>
                 <small v-if="e.phase === 'opened'">已转交编辑器，保存状态请在原表单确认。</small>
               </div>
             </article>
@@ -222,7 +230,7 @@ import type { AuditPage, AuditRow } from '~/utils/seo-audit';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, progress, busy, message,
-  siteUrl, scan, stop, queue, budget, ready, prepare, generate, openEditor, reset,
+  siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
   panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, pending,
   canReview, canWrite, activeTask, maximum, planned } = useSeoWorkbench();
 /** 政策影响清单只会交接一个正整数文章编号。 */

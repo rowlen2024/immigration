@@ -5,16 +5,21 @@ package aigateway
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -24,6 +29,13 @@ var (
 	ErrBusy     = errors.New("模型服务限流")
 	ErrResponse = errors.New("模型服务返回异常")
 	ErrTimeout  = errors.New("模型请求超时")
+
+	// 只保留固定分类。调用方仍可用 errors.Is(err, ErrResponse) 统一处理。
+	ErrTransport = fmt.Errorf("%w：连接或读取失败", ErrResponse)
+	ErrHandshake = fmt.Errorf("%w：代理线路 TLS 握手中断", ErrTransport)
+	ErrRejected  = fmt.Errorf("%w：请求未被接受", ErrResponse)
+	ErrUpstream  = fmt.Errorf("%w：上游服务异常", ErrResponse)
+	ErrTruncated = fmt.Errorf("%w：输出达到长度上限", ErrResponse)
 )
 
 type Request struct {
@@ -178,6 +190,46 @@ func (c Client) Complete(ctx context.Context, in Request) (Response, error) {
 	return c.complete(ctx, in, nil)
 }
 
+// 仅当代理线路在 TLS 握手中断开，且尚未取得发送 POST 的连接时，允许重新建连一次。
+// 两次建连共用原时限和代理。证书错误、超时、已发送或无法确定发送状态的请求均不重试。
+func sendCompletion(ctx context.Context, transport http.RoundTripper, in Request, base string, body []byte) (*http.Response, error) {
+	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(body))
+		if err != nil {
+			return nil, ErrTarget
+		}
+		req.Header.Set("Authorization", "Bearer "+in.Token)
+		req.Header.Set("Content-Type", "application/json")
+		var interrupted, connected atomic.Bool
+		if in.Provider == "openai" && in.UseProxy {
+			trace := &httptrace.ClientTrace{
+				GotConn: func(httptrace.GotConnInfo) { connected.Store(true) },
+				TLSHandshakeDone: func(_ tls.ConnectionState, err error) {
+					interrupted.Store(errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || errors.Is(err, syscall.ECONNRESET))
+				},
+			}
+			req = req.WithContext(httptrace.WithClientTrace(ctx, trace))
+		}
+		res, err := client.Do(req)
+		if err == nil {
+			return res, nil
+		}
+		if ctx.Err() != nil {
+			return nil, ErrTimeout
+		}
+		if errors.Is(err, ErrTarget) {
+			return nil, ErrTarget
+		}
+		if !interrupted.Load() || connected.Load() {
+			return nil, ErrTransport
+		}
+		if attempt > 0 {
+			return nil, ErrHandshake
+		}
+	}
+}
+
 func (c Client) complete(ctx context.Context, in Request, transport http.RoundTripper) (Response, error) {
 	var empty Response
 	base, err := c.NormalizeTarget(in.Provider, in.BaseURL, in.UseProxy)
@@ -204,22 +256,9 @@ func (c Client) complete(ctx context.Context, in Request, transport http.RoundTr
 	}
 	ctx, cancel := context.WithTimeout(ctx, in.Timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/chat/completions", bytes.NewReader(body))
+	res, err := sendCompletion(ctx, transport, in, base, body)
 	if err != nil {
-		return empty, ErrTarget
-	}
-	req.Header.Set("Authorization", "Bearer "+in.Token)
-	req.Header.Set("Content-Type", "application/json")
-	client := http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		if ctx.Err() != nil {
-			return empty, ErrTimeout
-		}
-		if errors.Is(err, ErrTarget) {
-			return empty, ErrTarget
-		}
-		return empty, ErrResponse
+		return empty, err
 	}
 	defer res.Body.Close()
 	switch res.StatusCode {
@@ -231,14 +270,20 @@ func (c Client) complete(ctx context.Context, in Request, transport http.RoundTr
 	case 408, 504:
 		return empty, ErrTimeout
 	default:
-		return empty, ErrResponse
+		if res.StatusCode >= 500 {
+			return empty, ErrUpstream
+		}
+		return empty, ErrRejected
 	}
 	const limit = 128 << 10
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
 	if ctx.Err() != nil {
 		return empty, ErrTimeout
 	}
-	if err != nil || len(data) > limit {
+	if err != nil {
+		return empty, ErrTransport
+	}
+	if len(data) > limit {
 		return empty, ErrResponse
 	}
 	var payload struct {
@@ -257,6 +302,9 @@ func (c Client) complete(ctx context.Context, in Request, transport http.RoundTr
 		return empty, ErrResponse
 	}
 	choice := payload.Choices[0]
+	if choice.Finish == "length" {
+		return empty, ErrTruncated
+	}
 	if choice.Finish != "stop" || len(choice.Message.ToolCalls) > 0 || strings.TrimSpace(choice.Message.Content) == "" || (in.Token != "" && strings.Contains(choice.Message.Content, in.Token)) {
 		return empty, ErrResponse
 	}

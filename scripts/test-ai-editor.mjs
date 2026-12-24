@@ -31,6 +31,8 @@ const story = {
   updated_at: '2026-12-18T18:09:21Z', content: '<h2>续签材料</h2><p>请预先整理文件。</p><p><strong>原文</strong>不可改。</p>',
   meta_title: '青岚计划说明', meta_description: '本页介绍申请条件。',
 }
+const longParagraphs = [...Array(72).fill('<p>请预先整理文件。</p>'), '<p>最后一批正文。</p>']
+const longStory = { ...story, content: longParagraphs.join('') }
 const category = {
   id: 5, name: '创业移民', slug: 'start', status: 'published', project_count: 1,
   intro: '说明经营要求和资金安排。', seo_title: '', seo_description: '',
@@ -112,7 +114,14 @@ async function editor(options = {}) {
       }
       return ok(task)
     }
-    if (api === 'ai-writing/tasks/T1') return ok(task)
+    if (api === 'ai-writing/tasks/T1') {
+      assert.equal(req.method(), 'GET')
+      if (options.snapshot === 'expired') return fail(404)
+      if (options.snapshot === 'revoked') return fail(403)
+      if (options.snapshot === 'changed') return ok({ ...task, revision: String(Number(task.revision) + 1) })
+      if (options.snapshot === 'mismatch') return ok({ ...task, blocks: task.blocks.map((b, i) => i ? b : { ...b, text: '另一份文稿。' }) })
+      return ok(task)
+    }
     if (api === 'ai-writing/tasks/T1/cancel') return ok({ ...task, state: 'cancelled' })
     assert.equal(task.revision, input.revision)
     if (api === 'ai-writing/tasks/T1/verify') {
@@ -126,7 +135,10 @@ async function editor(options = {}) {
     if (api === 'ai-writing/tasks/T1/parts') {
       assert.equal(input.part, ++task.part)
       parts.push(...input.blocks)
-      if (task.part === request.part_count) task.state = 'ready'
+      if (task.part === request.part_count) {
+        task.state = 'ready'
+        task.part = 1
+      }
       return ok(task)
     }
     assert.equal(api, 'ai-writing/tasks/T1/step')
@@ -147,6 +159,33 @@ async function editor(options = {}) {
     if (scenario === 'seo-failure' && task.stage === 'seo' && !failed) {
       failed = true
       task.state = 'failed'
+      return ok(task)
+    }
+    if (scenario === 'batch-failure' && task.stage === 'optimize') {
+      if (task.part === 3 && !failed) {
+        failed = true
+        task.state = 'failed'
+        task.reason = '模型服务连接中断，请稍后重试。'
+        if (options.shortPrefix) task.blocks.pop()
+        return ok(task)
+      }
+      delete task.reason
+      if (task.part < request.part_count) {
+        task.state = 'ready'
+        task.article_title = '申请材料怎么准备'
+        task.issues = ['请核对政策适用日期。', '请补充申请人资格依据。']
+        // 本例全是短段落，每批 24 段，只返回已经完成的部分。
+        task.blocks = parts.slice(0, 24 * task.part).map((block, i) =>
+          i === 1 || i === 47 ? { ...block, text: '提前整理材料。' } : block)
+        task.part++
+        return ok(task)
+      }
+      delete task.issues
+      task.part = 1
+    }
+    if (scenario === 'review-failure' && task.stage === 'review') {
+      task.state = 'failed'
+      task.reason = '审校结果格式异常。'
       return ok(task)
     }
     if (['create', 'optimize'].includes(task.stage)) {
@@ -265,6 +304,171 @@ async function optimize() {
   assert.equal(writes.length, 0)
   await page.close()
   console.log('新闻、长文自动分批、修改对照、格式保真与整批撤销通过')
+}
+
+async function partialDraft() {
+  const { page, button, panel, edit, calls, writes, body } = await editor({ row: longStory, scenario: 'batch-failure', mobile: true })
+  await edit()
+  await button('开始优化').click()
+  await panel.getByText('优化正文 · 第 3 / 4 批未完成').waitFor()
+  await panel.getByRole('alert').filter({ hasText: '模型服务连接中断' }).waitFor()
+  await panel.getByText(/重试可能产生费用/).waitFor()
+  assert.equal(await button('继续任务').count(), 1)
+  assert.equal(await button('采用整稿').count(), 0)
+  assert.equal(await button('采用候选稿').count(), 0)
+  assert.ok(await button('采用已优化部分').isEnabled())
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  const prior = panel.getByText('请核对政策适用日期。')
+  const summary = panel.getByText('前序待核提示（2 条）')
+  assert.ok(await prior.isHidden())
+  await summary.press('Enter')
+  await prior.waitFor()
+  await summary.press('Enter')
+  assert.doesNotMatch(await panel.locator('article').innerText(), /申请材料怎么准备/)
+  assert.equal(await panel.locator('article').getByText('请预先整理文件。').count(), 46)
+  assert.equal(await panel.locator('article').getByText('提前整理材料。').count(), 2)
+  await button('原文').click()
+  await panel.locator('article').getByText('最后一批正文。').waitFor()
+  await button('修改对照').click()
+  assert.deepEqual(await panel.locator('del').allTextContents(), ['请预先整理文件。', '请预先整理文件。'])
+  assert.equal(calls.filter(c => c.api.endsWith('/step')).length, 4)
+  const before = calls.length
+  await button('继续任务').press('Enter')
+  await button('采用整稿').waitFor()
+  assert.equal(calls[before].api, 'ai-writing/tasks/T1')
+  assert.equal(calls[before + 1].api, 'ai-writing/tasks/T1/step')
+  assert.deepEqual(calls[before + 1].input, { revision: '8', action: 'retry' })
+  assert.equal(calls.filter(c => c.input?.action === 'retry').length, 1)
+  assert.equal(calls.filter(c => c.api === 'ai-writing/tasks').length, 1)
+  assert.equal(calls.filter(c => c.api.endsWith('/parts')).length, 3)
+  assert.equal(await summary.count(), 0)
+  assert.equal(await body.innerHTML(), longStory.content)
+  assert.equal(writes.length, 0)
+  await page.close()
+  console.log('长文失败定位、前序提示折叠、部分稿对照与原任务手动重试通过')
+}
+
+// 未完成的前缀和已生成的整篇候选均只能填入手工稿，不能取得已审核凭证。
+async function manualDrafts() {
+  for (const scenario of ['batch-failure', 'blocked', 'review-failure']) {
+    const partial = scenario === 'batch-failure'
+    const row = partial ? longStory : story
+    const { page, button, btn, panel, edit, calls, writes, body, field, input } = await editor({ row, scenario })
+    const use = button(partial ? '采用已优化部分' : '采用候选稿')
+    const box = page.locator('.el-message-box')
+    await edit()
+    await button('开始优化').click()
+    await use.waitFor()
+    assert.equal(await button('采用整稿').count(), 0)
+    assert.equal(await button('仅采用正文').count(), 0)
+    const before = calls.length
+    if (partial) {
+      // 先点抽屉的保存时，提示应明确指向正确的采用入口。
+      await btn('保存').click()
+      await box.getByText(/候选内容尚未填入.*采用已优化部分.*保存后将更新官网/).waitFor()
+      await box.getByText('取消', { exact: true }).click()
+      await box.waitFor({ state: 'hidden' })
+      assert.equal(writes.length, 0)
+      await use.click()
+      await box.getByText('取消', { exact: true }).click()
+      await box.waitFor({ state: 'hidden' })
+      assert.equal(calls.length, before)
+      assert.equal(await body.innerHTML(), row.content)
+    }
+    await use.click()
+    await box.getByText('确定', { exact: true }).click()
+    await button('撤销采用').waitFor()
+    assert.deepEqual(calls.slice(before).map(c => c.api), ['ai-writing/tasks/T1'])
+    assert.equal(writes.length, 0)
+    const expected = partial
+      ? longParagraphs.map((text, i) => i === 1 || i === 47 ? '<p>提前整理材料。</p>' : text).join('')
+      : row.content.replace('请预先整理文件。', '提前整理材料。')
+    const title = partial ? row.title : '申请材料怎么准备'
+    assert.equal(await field(0).inputValue(), title)
+    assert.equal(await body.innerHTML(), expected)
+    assert.equal(await input.inputValue(), row.meta_title)
+    assert.equal(await page.locator('.seo-editor textarea').inputValue(), row.meta_description)
+    if (scenario === 'review-failure') {
+      await button('撤销采用').click()
+      await button('开始优化').waitFor()
+      assert.equal(await field(0).inputValue(), row.title)
+      assert.equal(await body.innerHTML(), row.content)
+      assert.equal(writes.length, 0)
+    } else {
+      await btn('保存').click()
+      await box.getByText(/按手工稿保存/).waitFor()
+      assert.equal(writes.length, 0)
+      await box.getByText('确定', { exact: true }).click()
+      await panel.waitFor({ state: 'detached' })
+      assert.equal(writes.length, 1)
+      assert.equal(writes[0].title, title)
+      assert.equal(writes[0].content, expected)
+      assert.equal(writes[0].meta_title, row.meta_title)
+      assert.equal(writes[0].meta_description, row.meta_description)
+      assert.equal(writes[0].base_revision, row.base_revision)
+      assert.equal(writes[0].ai_adoption, undefined)
+    }
+    assert.equal(calls.filter(c => c.api.endsWith('/verify')).length, 0)
+    await page.close()
+  }
+  console.log('部分稿和完整待核稿确认、撤销、保留 SEO 与手工保存通过')
+}
+
+async function manualDraftGuards() {
+  const errors = { expired: /任务已失效/, changed: /依据已变化/, mismatch: /依据已变化/, revoked: /无权执行/ }
+  for (const options of [{ shortPrefix: true }, ...Object.keys(errors).map(snapshot => ({ snapshot }))]) {
+    const { page, button, panel, edit, calls, writes, body, field } = await editor({
+      row: longStory, scenario: 'batch-failure', ...options,
+    })
+    await edit()
+    await button('开始优化').click()
+    await button('继续任务').waitFor()
+    if (options.shortPrefix) {
+      assert.equal(await button('采用已优化部分').count(), 0)
+    } else {
+      await button('采用已优化部分').click()
+      await page.locator('.el-message-box').getByText('确定', { exact: true }).click()
+      await panel.getByText(errors[options.snapshot]).waitFor()
+      assert.equal(calls.at(-1).api, 'ai-writing/tasks/T1')
+    }
+    assert.equal(await button('采用候选稿').count(), 0)
+    assert.equal(await button('撤销采用').count(), 0)
+    assert.equal(await field(0).inputValue(), longStory.title)
+    assert.equal(await body.innerHTML(), longStory.content)
+    assert.equal(writes.length, 0)
+    await page.close()
+  }
+  console.log('部分稿缺块、任务过期、撤权、版本或正文变化拦截通过')
+}
+
+async function manualCreation() {
+  const { page, button, btn, panel, calls, writes, body, field } = await editor({ scenario: 'blocked' })
+  await btn('新建页面').click()
+  await panel.getByLabel('文章主题').fill('申请材料准备')
+  await button('开始生成').click()
+  await button('采用候选稿').press('Enter')
+  const box = page.locator('.el-message-box')
+  await box.getByText('确定', { exact: true }).click()
+  await button('撤销采用').waitFor()
+  assert.equal(await body.locator('h2').innerText(), '准备顺序')
+  assert.equal(await body.locator('li').innerText(), '保存原件。')
+  await field(0).fill('手动补充的标题')
+  await button('撤销采用').waitFor({ state: 'detached' })
+  await button('手动修订与复审').click()
+  assert.ok(await button('提交复审').isEnabled())
+  assert.equal(calls.filter(c => c.api === 'ai-writing/tasks').length, 1)
+  await field(1).fill('manual-draft')
+  await btn('保存').click()
+  await box.getByText(/按手工稿保存/).waitFor()
+  await box.getByText('确定', { exact: true }).click()
+  await panel.waitFor({ state: 'detached' })
+  assert.equal(writes.length, 1)
+  assert.equal(writes[0].title, '手动补充的标题')
+  assert.equal(writes[0].status, 'draft')
+  assert.equal(writes[0].ai_adoption, undefined)
+  assert.ok(!calls.some(c => c.api.endsWith('/verify')))
+  await page.close()
+  console.log('新稿人工采用、手改、复审入口与无凭证草稿保存通过')
 }
 
 async function independentSeo() {
@@ -401,7 +605,7 @@ async function blocked() {
   const { page, button, btn, edit, panel, writes, body } = await editor({ scenario: 'blocked', mobile: true })
   await edit()
   await button('开始优化').click()
-  await panel.getByText(/待核稿仅在/).waitFor()
+  await button('采用候选稿').waitFor()
   assert.equal(await button('采用整稿').count(), 0)
   await button('核验明细').click()
   await panel.getByText('请补齐资格依据。').waitFor()
@@ -578,6 +782,10 @@ try {
   await handoff()
   await creation()
   await optimize()
+  await partialDraft()
+  await manualDrafts()
+  await manualDraftGuards()
+  await manualCreation()
   await independentSeo()
   await guards()
   await seoOnly()

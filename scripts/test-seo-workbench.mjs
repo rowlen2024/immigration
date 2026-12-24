@@ -101,6 +101,7 @@ async function open(permissions = perms, width = 1370, articles = pages, reviews
     const req = route.request()
     const { origin, pathname, searchParams } = new URL(req.url())
     if (origin !== base) return route.abort()
+    if (pathname === '/old.jpg') return route.fulfill({ status: 204 })
     if (!pathname.startsWith('/api/')) return route.continue()
     const api = pathname.replace('/api/v1/', '')
     test.requests.push(api)
@@ -301,6 +302,15 @@ async function open(permissions = perms, width = 1370, articles = pages, reviews
       if (input.source_review && test.sourceStatus) return route.fulfill({ status: test.sourceStatus })
       test.task = { task_id: 'task-' + test.calls.length, state: 'ready', stage: input.mode === 'seo' ? 'seo' : 'plan', revision: '1',
         calls: 0, part: 1, budget: input.budget, expires_at: new Date(Date.now() + 60000).toISOString(), body_approved: false }
+      if (input.part_count > 1) test.task.state = 'uploading'
+      return ok(test.task)
+    }
+    if (req.method() === 'GET' && api === 'admin/ai-writing/tasks/' + test.task?.task_id) return ok(test.task)
+    if (api.endsWith('/parts')) {
+      const { part, blocks } = req.postDataJSON()
+      assert.equal(part, 2)
+      assert.equal(blocks[0].text, '尚未优化的末段。')
+      Object.assign(test.task, { state: 'ready', revision: '2' })
       return ok(test.task)
     }
     if (api.endsWith('/verify')) return ok({ adoption_revision: 'manual-review-proof' })
@@ -333,12 +343,18 @@ async function open(permissions = perms, width = 1370, articles = pages, reviews
       })
       if (test.unapproved) Object.assign(task, {
         state: 'needs_review',
+        stage: 'review',
         body_approved: false,
         issues: ['请补充适用对象'],
         seo: undefined,
         ...(test.longReview && longReview(task.blocks[0].id)),
         ...(test.expiredReview && { expires_at: new Date(Date.now() - 1000).toISOString() }),
       })
+      if (test.failSecondPart) Object.assign(task, {
+        state: 'failed', stage: 'optimize', part: 2, calls: 3, body_approved: false,
+        reason: '第二批模型响应超时。', coverage: undefined, seo: undefined,
+      })
+      test.task = task
       return route.fulfill({ status: test.status, json: { code: test.status, data: task } }).catch(() => {})
     }
     errors.push(req.method() + ' ' + api)
@@ -446,7 +462,10 @@ async function auditOriginal(needsRevision) {
   const articles = articleList()
   // 窄屏从首屏行内直接操作，桌面先用待复查筛选定位最后一页的文章。
   const target = articles[needsRevision ? 1 : 42]
-  target.content = needsRevision ? '<p>' + longText + '</p>' : '<p class="legacy"><strong> 旧格式原稿</strong></p><img src="/old.jpg">'
+  // 旧稿的段首空格、颜色样式和图片旁的占位段落在转入修订时会被编辑器重新序列化。
+  target.content = needsRevision
+    ? '<p> <strong>' + longText + '</strong></p><img src="/old.jpg"><p><span style="color: rgb(29, 33, 41)">&nbsp;</span></p><p><span>&nbsp;</span></p>'
+    : '<p class="legacy"><strong> 旧格式原稿</strong></p><img src="/old.jpg">'
   const t = await open([...perms, 'ai:body'], needsRevision ? 390 : 1370, articles, [firstReviewOf(target)])
   const { p, button } = t
   t.longReview = needsRevision
@@ -496,6 +515,8 @@ async function auditOriginal(needsRevision) {
     assert.ok(await issues.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
     await p.locator('.writing').getByText('查看发送内容').click()
     await p.locator('.writing .material').getByText(/上轮审核问题.*61\s*项/).waitFor()
+    assert.equal(await p.locator('.ProseMirror img[src="/old.jpg"]').count(), 1)
+    assert.ok(await button('确认让 AI 修订').isEnabled())
     assert.equal(await p.getByLabel('修订意见').inputValue(), '')
     assert.equal(t.calls.length, 0)
     await button('确认让 AI 修订').click()
@@ -1152,7 +1173,7 @@ async function policyReview() {
   console.log('窄屏政策补证、撤回复验与保留原文通过')
 }
 
-// 人工和 AI 两种分支均须在编辑器内再次授权，未通过的候选不能采用。
+// 人工和 AI 两种分支均须在编辑器内再次授权，未通过的候选不能作为已审核整稿采用。
 async function revisionReview(manual) {
   const t = await open([...perms, 'ai:body'], 1370, pages, [revisionOf(pages[0])])
   const { p, button } = t
@@ -1227,6 +1248,44 @@ async function writingBatch() {
   assert.ok(!t.requests.some(r => r.includes('suggestions')))
   await p.close()
   console.log('待复查清单、预算、全文任务和候选稿交接通过')
+}
+
+// 未审核通过的结果只能在编辑器中人工确认，失败的前序批次不得覆盖未生成的末段。
+async function manualBatchAdoption(partial) {
+  const articles = structuredClone(pages)
+  if (partial) articles[0].content = '<p>原文中的准备材料。</p>'.repeat(24) + '<p>尚未优化的末段。</p>'
+  const t = await open([...perms, 'ai:body'], 1370, articles)
+  const { p, button } = t
+  t.failSecondPart = partial
+  t.unapproved = !partial
+  if (partial) await p.getByText('选择本页可生成项').click()
+  else await p.locator('.audit-row .el-checkbox').first().click()
+  await button('预览全文优化').click()
+  await button(partial ? '确认生成 2 条' : '确认生成 1 条').click()
+  await button('到编辑器核对').waitFor()
+  assert.equal(await p.getByText('正文通过审核').count(), 0)
+  if (partial) {
+    await p.getByText(/已优化前 1 批，其余保留原文/).waitFor()
+    assert.equal(t.calls[0].part_count, 2)
+    assert.equal(t.calls.length, 1)
+    await button('忽略此条').first().click()
+    await button('撤销忽略').click()
+    await button('重新排队').waitFor()
+  }
+  await button('到编辑器核对').click()
+  await button(partial ? '采用已优化部分' : '采用候选稿').click()
+  await p.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
+  const paragraphs = p.locator('.ProseMirror p')
+  await paragraphs.filter({ hasText: '按家庭情况整理材料。' }).first().waitFor()
+  if (partial) {
+    assert.equal(await paragraphs.count(), 25)
+    assert.equal(await paragraphs.last().textContent(), '尚未优化的末段。')
+  }
+  assert.equal(t.calls.length, 1)
+  assert.equal(t.writes.length, 0)
+  assert.ok(!t.requests.some(path => path.endsWith('/verify')))
+  await p.close()
+  console.log(partial ? '失败后停止队列，交接已优化批次并保留其余原稿通过' : '待核完整候选稿交接与人工确认通过')
 }
 
 async function staleRevision() {
@@ -1308,6 +1367,8 @@ try {
   await categoryHandoff('正常保存')
   await manualSEOReview()
   await writingBatch()
+  await manualBatchAdoption(true)
+  await manualBatchAdoption(false)
   await staleRevision()
   await testWritingOpportunities(open)
   await guards()
