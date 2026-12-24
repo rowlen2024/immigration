@@ -27,7 +27,7 @@ func (s *Service) lockWriting(ctx context.Context, uid uint64, id string) (*Task
 	if err != nil {
 		return nil, err
 	}
-	if err := s.writingAccess(ctx, uid, t.Work.in); err != nil {
+	if err := s.writingAccess(ctx, uid, t.Work.in, t.Work.feedback); err != nil {
 		t.Unlock()
 		return nil, err
 	}
@@ -89,13 +89,34 @@ func (s *Service) StartWriting(ctx context.Context, uid uint64, in dto.WritingIn
 	if len(in.Blocks) > 0 {
 		w.original = [][]dto.WritingBlock{in.Blocks}
 	}
+	digest := snapshot.Digest(in)
+	if in.SourceReview != nil {
+		if id, err := s.tasks.existing(uid, in.ClientRequestID, digest); err != nil {
+			return empty, err
+		} else if id != "" {
+			return s.GetWriting(ctx, uid, id)
+		}
+		w.feedback, err = s.reviewSource(ctx, uid, in)
+		if err != nil {
+			return empty, err
+		}
+		if err := w.alignFeedback(); err != nil {
+			return empty, err
+		}
+	}
+	return s.registerWriting(ctx, uid, w, flow, digest)
+}
+
+// registerWriting 在对外提供任务编号之前校验材料、底稿、权限和模型配置。
+func (s *Service) registerWriting(ctx context.Context, uid uint64, w writingWork, flow Flow, digest [32]byte) (dto.WritingTask, error) {
+	var empty dto.WritingTask
 	if seo.Sensitive(w.article()) {
 		return empty, ai.ErrBlocked
 	}
-	if _, err = s.writingRun(ctx, uid, &w, flow.Stage); err != nil {
+	if _, err := s.writingRun(ctx, uid, &w, flow.Stage); err != nil {
 		return empty, err
 	}
-	t, created, err := s.tasks.Insert(uid, in.ClientRequestID, snapshot.Digest(in), w, flow)
+	t, created, err := s.tasks.Insert(uid, w.in.ClientRequestID, digest, w, flow)
 	if err != nil {
 		return empty, err
 	}
@@ -140,6 +161,9 @@ func (s *Service) AddWritingPart(ctx context.Context, uid uint64, id string, rev
 	}
 	next := *w
 	next.original = append(slices.Clone(w.original), blocks)
+	if err := next.alignFeedback(); err != nil {
+		return empty, err
+	}
 	if seo.Sensitive(next.article()) {
 		return empty, ai.ErrBlocked
 	}
@@ -162,6 +186,10 @@ func (s *Service) CancelWriting(ctx context.Context, uid uint64, id string, rev 
 	}
 	t.Adoption = nil
 	t.Reason = "后续处理已停止，已发出的调用可能计费。"
+	if t.Work.fromDatabase && t.Flow.Calls == 0 && t.Stop == nil {
+		// 更新参考资料或关闭预览不占用正式任务名额。
+		s.tasks.discard(t.ID)
+	}
 	return writingView(t), nil
 }
 
@@ -177,7 +205,10 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 	}
 	f := t.Flow
 	step, err := f.Begin(rev, action == "retry", extra, time.Now())
-	if err != nil || t.Saved {
+	// 原文记录独立于 SEO 建议。已登记的原文任务只能重试失败的 SEO 步骤。
+	retrySEO := t.Work.fromDatabase && t.Flow.Approved && step.Stage == "seo" &&
+		(t.Flow.State == "failed" || t.Flow.State == "waiting")
+	if err != nil || t.Saved && !retrySEO {
 		t.Unlock()
 		if err == nil {
 			err = ai.ErrConflict

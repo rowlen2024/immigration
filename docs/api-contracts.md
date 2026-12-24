@@ -44,6 +44,7 @@
 | [模型设置](../frontend/pages/admin/ai-settings.vue)的 `GET/PUT /admin/ai-settings`、`POST /admin/ai-settings/test` | `ai:manage`。凭据只显示 `has_token`，试连使用固定样例 |
 | [技能管理](../backend/internal/router/admin_ai.go)的 `/admin/ai-writing/skills` 及子路径 | `ai:skills`，发布和回滚另需 `ai:publish` |
 | `/admin/ai-writing/tasks` 及子路径 | `ai:seo` 加页面的 `pages:write` 或类目的 `projects:write`。创作、全文优化和手改稿复审另需 `ai:body`。带 `page_id` 另需 `pages:read`，带类目项目预览或关联项目另需 `projects:read` |
+| `POST /admin/ai-writing/pages/:id/original-review`、`POST /admin/ai-writing/tasks/:id/record-review` | 启用账号，`pages:read`、`pages:write`、`ai:seo`、`ai:body`。指定参考项目另需 `projects:read`，推进、读取和记录时均复核 |
 | `GET /admin/ai-writing/pages/:id/revision` | `ai:seo`、`pages:read`、`pages:write` |
 | `POST /admin/project-categories/seo-context` | `projects:read`、`projects:write`、`ai:seo` |
 | [政策管理](../backend/internal/router/admin_policy.go)的 `/admin/ai-policies` 及子路径 | `ai:policy`，退回、发布、撤回、恢复历史版本另需 `ai:policy-publish`，查看影响另需 `pages:read` |
@@ -76,12 +77,14 @@
 | 方法与相对路径 | 请求与结果 |
 | --- | --- |
 | `GET /pages/:id/revision` | 返回 `base_revision,updated_at`。已有页面以 `page_id,base_revision` 成对绑定底稿 |
-| `POST /tasks` | 必传 `client_request_id`（36 位 UUID）、`mode,scene,subject,budget`。返回任务，未调用模型 |
+| `POST /pages/:id/original-review` | 按页面 ID 准备已保存原文。必传 `client_request_id`（36 位 UUID）、`base_revision`，可传 `reader,references,project_ids`。返回 `{task,base_revision,subject,blocks,part_count,seo}`。初始任务为 `ready`，预览不调用模型 |
+| `POST /tasks` | 必传 `client_request_id`（36 位 UUID）、`mode,scene,subject,budget`。已有页面按上轮审核修订时可传 `source_review{task_id,revision}`。返回任务，未调用模型 |
 | `GET /tasks/:id` | 读取当前任务。请求中断时先查状态，避免重复计费 |
 | `POST /tasks/:id/parts` | 仅 `uploading` 可提交 `revision,part,blocks`。第一批随创建发送，从 2 起顺序追加，全部到齐转为 `ready` |
 | `POST /tasks/:id/step` | 传 `revision,action`。就绪或等待结束用 `continue`，失败后明确重试用 `retry`。仅重试可传 `extra_budget`，一次增补 1–6 次，总预算不超过 128。一次推进至多一次模型调用 |
 | `POST /tasks/:id/cancel` | 传 `revision`。可取消上传、就绪、运行、等待和失败任务。执行中也接受该步开始前客户端可见的版本。追加预算和领取重试合为一次版本推进，不能用更早的版本取消后续步骤。已发出的调用可能计费，迟到结果不能回填 |
 | `POST /tasks/:id/verify` | 传 `revision,fields`。返回 `task_id,adoption_revision,base_revision,fields`。每次验证生成新凭证，前一份失效 |
+| `POST /tasks/:id/record-review` | 按原文任务 ID 传 `{revision}`，成功返回 `{recorded:true}`。仅登记已审核的数据库原稿，重复请求复验后不重复写入。不接受手动复审、写作或优化任务 |
 
 [材料和上限](../backend/internal/service/writing/material.go)按模式区分。文本只传脱敏纯文字，服务端复查页面版本、项目范围、模型与本次任务绑定的技能快照、适用政策和当前权限。操作冲突时重新核对输入，客户端不得用旧结果覆盖新稿。
 
@@ -91,7 +94,7 @@
 |---|---|
 | 单独 SEO | 通用规范、SEO |
 | 新写或优化正文 | 通用规范、本模式的创作或优化、审核、修订、SEO |
-| 手动修订后复审 | 通用规范、优化（仅用于旧稿策划）、审核、SEO |
+| 已保存原文审核、手动修订后复审 | 通用规范、优化（仅用于旧稿策划）、审核、SEO |
 | 政策提取、自动提取与独立核验 | 固定政策提示词。通用规范和审核版本用于可用性检查和调用记录。独立核验前、结果返回时复查依赖，已发出的调用按实际次数计量 |
 
 以下写作材料限制与技能试跑、发布凭证分别校验。
@@ -99,8 +102,22 @@
 - `create` 从非空主题创作新稿，不传现有页面编号或正文块。`optimize` 优化现有正文，首批传 `blocks`，总批数 `part_count` 默认 1，最多 24。两者限普通页面和新闻，主题最多 255 字。可选 `reader,brief,references` 分别最多 255、2000、4000 字，可带当前 `seo.title,seo.description`。可传最多 12 个不同的 `project_ids`，按请求顺序读取已发布项目的安全摘要，合计最多 2400 字。
 - 每批 1–24 个 `{id,kind,text,read_only?,table_header?}`，含块间换行最多 4000 字。块 ID 全任务唯一。支持 `heading,paragraph,list_item,faq,table_row`，后两类必须只读。表格行通过 `table_header` 关联已提供的表头行。优化和修订均须保留原块数量、顺序、编号、类型和只读文字。图片、链接和编辑器结构不随整篇 HTML 外发。
 - 新写与优化初始预算按批数 n 取 `2+2n` 至 `2+4n`，单批 4–6 次。[流程](../backend/internal/service/writing/flow.go)为策划 `plan`、逐批 `create/optimize`、独立 `review`，有可修正问题时再做一轮 `revise,recheck`。正文通过后执行一次 `seo`。单独 `mode=seo` 预算固定 1，不传创作材料、正文块或项目 ID 列表。
-- 手改稿复审使用 `mode=review`，场景、正文块、分页上传、底稿和可选材料沿用 `optimize`。初始预算固定为 `2+n`，依次策划检索、逐批审核，正文通过后才生成一次 SEO。候选标题及正文块沿用提交的 `subject,blocks`，不会进入生成正文或自动改写阶段。需要修改时返回 `needs_review`，重新提交新任务。采用和保存仍须复验。AI 按意见修订使用 `mode=optimize`。两者均可用 `brief` 传审核问题和意见，用 `references` 传参考资料，政策依据由任务独立检索核验。
+- 手改稿复审使用 `mode=review`，场景、正文块、分页上传、底稿和可选材料沿用 `optimize`。初始预算固定为 `2+n`，依次策划检索、逐批审核，正文通过后才生成一次 SEO。候选标题及正文块沿用提交的 `subject,blocks`，不会进入生成正文或自动改写阶段。需要修改时返回 `needs_review`，重新提交新任务。采用和保存仍须复验。AI 按意见修订使用 `mode=optimize`。两者均可用 `brief` 传意见，用 `references` 传参考资料，政策依据由任务独立检索核验。
 - [任务响应](../backend/internal/dto/writing.go)包含 `task_id,revision,state,stage,part,calls,budget,expires_at,body_approved`，可带 `resume_at,reason,article_title,blocks,changes,issues,checks,evidence,coverage,seo`。状态有 `uploading,ready,running,waiting,failed,needs_review,done,cancelled`。限频等待按 `resume_at` 继续，失败后的重试须明确发起。正文已通过而 SEO 失败时可单独复验正文。
+
+### 按上轮审核问题修订
+
+- 已有页面的 `optimize` 和 `review` 可在创建任务时提交 `source_review`，只含 `task_id`（上轮任务 UUID）和 `revision`（无前导零的正整数字符串）。省略时保留原行为。使用引用时 `brief` 只填人工意见，可留空或填满 2000 字。自动审核明细和旧证据不占用 `brief` 或 `references`。
+- [引用校验](../backend/internal/service/writing/source_review.go)要求本人未过期的 `needs_review` 任务，场景、页面和底稿版本一致。失效或非本人返回 404，状态、版本或内容不匹配返回 409。原任务涉及项目资料时，后续任务仍复查 `projects:read`。不允许以请求体传入核验结果或采用证明。
+- AI 修订对照上轮输入的标题和全文，允许空白、编号和分批变化。多批正文在最后一次 `/parts` 收齐时核对，失败不推进该批。手改复审允许修改标题和正文，无法可靠定位的旧问题只作全文核对线索。任务创建后保留独立的问题快照，上轮过期不影响继续或重试已创建任务。
+- 策划阶段只送去重后的问题摘要。优化、审核、自动修订和复审按批传递完整的相关位置及全篇问题。只读块仍须核验。任务编号和版本不发往模型，旧审核结果不能替代本轮证据、全文审核或保存复验。预算和采用流程不变。
+
+### 已保存原文审核
+
+- [准备原稿](../backend/internal/service/writing/original.go)从数据库读取未删除的普通页面或新闻，核对整页版本，按页面类型确定场景。请求不接受标题、正文、SEO、批次或预算。可选读者、公开资料及参考项目与手改复审采用相同限制。预览中的 `seo` 为脱敏后的现有搜索标题和描述。
+- [提取正文](../backend/internal/service/writing/original_content.go)直接解析已保存的 HTML，按顺序提取只读文本块，保留表头引用，忽略图片及链接目标等属性。段首空格、旧版格式无需经编辑器重新序列化。遇到敏感文字、隐藏内容、无法完整读取的表格或超限正文时整篇拒绝，返回 422。每批最多 24 块、4000 字，最多 24 批。
+- 工作台确认后使用预览任务的最新 `revision` 调用 `/step`。预算为批数加 2，覆盖检索策划、逐批审核及通过后的 SEO 建议。使用既有任务查询、取消和重试机制，不能追加正文或通过 `/verify` 取得改稿凭证。关闭或更新未调用的预览会取消并释放任务名额。
+- [记录审核](../backend/internal/service/writing/original_record.go)要求全文通过且覆盖完整，任务已完成或仅最后的 SEO 建议生成失败。工作台自动提交记录请求，失败可单独重试。服务端复验当前授权、任务、版本和依据，事务内锁定页面并重新提取原文，逐批核对通过的标题和正文，只更新审核摘要和政策引用。版本或依据变化返回 409。正文、SEO、发布状态和页面更新时间保持不变。未通过时仅展示问题，选择修订后再交接给编辑器。
 
 ### 按事实核对与复审
 

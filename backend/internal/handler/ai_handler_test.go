@@ -76,6 +76,10 @@ func TestAIBinding(t *testing.T) {
 		{`{"subject":"主题","id":5}`, &seo.Input{}, false},
 		{`{"subject":"主题","page_type":"news"}`, &seo.Input{}, true},
 		{`{"category_id":1,"context_revision":"v1"}`, &dto.WritingInput{}, true},
+		{`{"source_review":{"task_id":"demo","revision":"1"}}`, &dto.WritingInput{}, true},
+		{`{"source_review":{"task_id":"demo","revision":"1","issues":["绕过审核"]}}`, &dto.WritingInput{}, false},
+		{`{"source_review":{"task_id":"demo","revision":"1","revision":"2"}}`, &dto.WritingInput{}, false},
+		{`{"source_review":null}`, &dto.WritingInput{}, false},
 		{`{"policy_context":{"checks":[{"conclusion":"示例"}]}}`, &dto.WritingInput{}, false},
 		{`{"scene":"seo-page","blocks":[{"id":"B1","kind":"paragraph","text":"检查","read_only":false}],"subject":"示例"}`, &dto.WritingInput{}, true},
 		{`{"blocks":[{"id":"B1","id":"B2"}]}`, &dto.WritingInput{}, false},
@@ -96,6 +100,40 @@ func TestAIBinding(t *testing.T) {
 		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
 		if ok := aiRead(c, tc.out); ok != tc.ok || (!ok && w.Code != 400) {
 			t.Errorf("unexpected binding for %T", tc.out)
+		}
+	}
+}
+
+// 原文审核由服务端准备材料，客户端不能替换标题、正文或冒用通过结果。
+func TestOriginalReviewRequest(t *testing.T) {
+	h := &Handler{}
+	const input = `"client_request_id":"test","base_revision":"base"`
+	for _, tc := range []struct {
+		body   string
+		record bool
+		status int
+	}{
+		{`{"client_request_id":"test"}`, false, 400},
+		{`{` + input + `,"blocks":[]}`, false, 400},
+		{`{` + input + `,"subject":"另一个标题"}`, false, 400},
+		{`{` + input + `,"content":"另一篇文章"}`, false, 400},
+		{`{` + input + `,"project_ids":[1]}`, false, 403},
+		{`{"revision":"1","body_approved":true}`, true, 400},
+		{`{"revision":"1","page_id":2}`, true, 400},
+		{`{"revision":"01"}`, true, 400},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Params = gin.Params{{Key: "id", Value: "1"}}
+		c.Set("permissions", []string{"pages:read", "pages:write", "ai:seo", "ai:body"})
+		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
+		if tc.record {
+			h.RecordOriginalReview(c)
+		} else {
+			h.StartOriginalReview(c)
+		}
+		if w.Code != tc.status {
+			t.Errorf("原文审核参数 %s 应返回 %d，实际 %d", tc.body, tc.status, w.Code)
 		}
 	}
 }

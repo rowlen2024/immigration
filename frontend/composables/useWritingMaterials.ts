@@ -1,9 +1,9 @@
 import type { Editor } from '@tiptap/core';
 import type { WritingInput } from './useWritingTask';
-import type { PaginatedSelectRequest, PaginatedSelectResult } from '~/types/paginated-select';
+import { useWritingProjects } from './useWritingProjects';
 import { prepareSeoInput, redact, sensitive, unmaskedContact } from '~/utils/seo-input';
 import { captureWritingDocument, emptyWritingDocument } from '~/utils/seo-writing-document';
-import { writingParts } from '~/utils/seo-writing-handoff';
+import { writingParts, type RevisionSource } from '~/utils/seo-writing-handoff';
 import { LEGACY_ABOUT_SLUG } from '~/utils/seo-indexing';
 
 interface ProjectPreview {
@@ -42,11 +42,21 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   const topic = ref(subject.value || '');
   const reader = ref('');
   const brief = ref('');
-  /** 审核反馈与编辑意见分栏展示，合并到原有写作要求中发送。 */
+  /** 无全文任务的列表建议仍可手动补充审核原因。 */
   const issues = ref('');
+  const sourceReview = shallowRef<RevisionSource>();
+  const sourceProblem = ref('');
+  watch(sourceReview, (review, _, onCleanup) => {
+    sourceProblem.value = '';
+    if (!review) return;
+    const ms = Date.parse(review.expires_at) - Date.now();
+    const expire = () => { sourceProblem.value = '上轮审核任务已过期或不可用，请重新审核当前稿。'; };
+    if (!review.task_id || !review.revision || !(ms > 0)) return expire();
+    const timer = setTimeout(expire, ms);
+    onCleanup(() => clearTimeout(timer));
+  }, { flush: 'sync' });
   const references = ref('');
-  const projectIds = ref<number[]>([]);
-  const projectNames = new Map<number, string>();
+  const { projectIds, projectNames, loadOptions } = useWritingProjects(canReadProjects);
   const includeProjects = ref(false);
   const projects = shallowRef<ProjectPreview>();
   const projectError = ref('');
@@ -92,16 +102,6 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   watch(authorized, ok => { if (ok) void readBase(); });
   onScopeDispose(() => lifetime.abort());
 
-  async function loadOptions({ page, perPage, keyword }: PaginatedSelectRequest): Promise<PaginatedSelectResult<number>> {
-    if (!canReadProjects.value) return { items: [], total: 0 };
-    // 后台选项包含草稿，用只列已发布项目的选项接口，任务创建时服务端再验权限和可见性。
-    const data = await read(signal => api<{ items: { id: number; name: string }[]; total: number }>('/projects/options', {
-      query: { page, per_page: perPage, name: keyword }, retry: 0, signal,
-    }));
-    for (const row of data.items) projectNames.set(row.id, row.name);
-    return { items: data.items.map(row => ({ value: row.id, label: row.name })), total: data.total };
-  }
-
   async function previewProjects(enabled: boolean) {
     includeProjects.value = enabled;
     projects.value = undefined;
@@ -120,17 +120,14 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
     }
   }
   watch(canReadProjects, ok => {
-    if (ok) return;
-    projectIds.value = [];
-    projectNames.clear();
-    void previewProjects(false);
+    if (!ok) void previewProjects(false);
   });
 
-  /** 原文审核、复审与优化都需要完整提交当前编辑器中的正文。 */
+  /** 手动复审与优化都需要完整提交当前编辑器中的正文。 */
   const existing = computed(() => mode.value === 'optimize' || mode.value === 'review');
-  /** 核验未通过时可直接依据具体问题修订，不要求编辑另写一份意见。 */
+  /** 引用审核任务时，brief 全部留给人工意见。 */
   const instructions = computed(() => {
-    if (!existing.value || !issues.value) return brief.value;
+    if (!existing.value || sourceReview.value || !issues.value) return brief.value;
     return '审核问题：' + issues.value + (brief.value ? ' 修订意见：' + brief.value : '');
   });
   const source = computed(() => existing.value && editor.value && !props.sourceMode
@@ -144,6 +141,7 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   const input = computed<WritingInput>(() => {
     const { subject, title, description, excerpt } = prepared.value.payload;
     const seoOnly = mode.value === 'seo';
+    const review = existing.value && sourceReview.value;
     return {
       mode: mode.value,
       scene: props.category ? 'seo-category' : props.pageType === 'news' ? 'seo-news' : 'seo-page',
@@ -154,6 +152,7 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
       ...(!seoOnly ? {
         reader: redact(reader.value),
         brief: redact(instructions.value),
+        ...(review ? { source_review: { task_id: review.task_id, revision: review.revision } } : {}),
         references: redact(references.value),
         ...(canReadProjects.value && projectIds.value.length ? { project_ids: [...projectIds.value] } : {}),
       } : {}),
@@ -175,6 +174,7 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
     }
     if (mode.value === 'create' && props.pageId) return '已有页面请使用「优化全文」，如需全新稿件请新建页面。';
     if (!seo) {
+      if (existing.value && sourceProblem.value) return sourceProblem.value;
       if (!input.value.subject) {
         if ((mode.value === 'create' ? topic.value : subject.value)?.trim()) return prepared.value.error || '主题含有无法发送的内容。';
         return mode.value === 'create' ? '请填写文章主题。' : '请先填写页面标题。';
@@ -183,7 +183,8 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
       for (const [label, value] of [['目标读者', reader.value], ['审核问题', issues.value], ['补充要求', brief.value], ['参考资料', references.value]]) {
         if (sensitive(value) || unmaskedContact(value) || /[<>\p{Cf}]/u.test(value)) return label + '可能包含敏感信息或非纯文本内容。';
       }
-      if ([...input.value.brief!].length > 2000) return '审核问题和修订意见合计超过 2000 字，请精简后再发送。';
+      if ([...brief.value].length > 2000) return '修订意见超过 2000 字，请精简后再发送。';
+      if ([...input.value.brief!].length > 2000) return '审核原因与意见共 ' + [...input.value.brief!].length + ' 字，请精简至 2000 字以内。';
       if ([...input.value.references!].length > 4000) return '参考资料超过 4000 字，请精简后再发送。';
       if (projectIds.value.length > 12) return '最多选择 12 个已发布项目。';
     }
@@ -196,6 +197,6 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   });
 
   return { authorized, canWrite, canReadProjects, editor, baseRevision, checkingBase, baseError, readBase, mode,
-    topic, reader, brief, issues, references, projectIds, projectNames, loadOptions, includeProjects, projects, loadingProjects, previewProjects,
+    topic, reader, brief, issues, sourceReview, sourceProblem, references, projectIds, projectNames, loadOptions, includeProjects, projects, loadingProjects, previewProjects,
     includeExcerpt, enhanced, sendingExcerpt, source, parts, prepared, input, blocked };
 }

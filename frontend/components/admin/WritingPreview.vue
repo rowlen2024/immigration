@@ -28,8 +28,8 @@
       </div>
       <p v-if="!changes.length" class="muted">原文和候选稿文字一致。</p>
     </div>
-    <div v-else class="grid" :class="{ single: seoOnly }">
-      <article v-if="!seoOnly">
+    <div v-else class="grid" :class="{ single: seoOnly || savedOriginal }">
+      <article v-if="!seoOnly && !savedOriginal">
         <h3>{{ original ? subject : task.article_title }}</h3>
         <component v-for="block in original ? blocks : task.blocks" :key="block.id"
           :is="block.kind === 'heading' ? 'h4' : 'p'" :class="{ item: block.kind === 'list_item' }">
@@ -44,7 +44,7 @@
           <p>{{ formatSeoDescription(pair.description, site) }}</p>
           <p v-if="!site" class="muted">站点信息暂不可用，未展示品牌后缀。</p>
         </template>
-        <p v-else-if="task.body_approved" class="muted">尚无可用 SEO。单独采用正文后，请核对原 SEO。</p>
+        <p v-else-if="task.body_approved && !savedOriginal" class="muted">尚无可用 SEO。单独采用正文后，请核对原 SEO。</p>
         <p v-if="task.seo?.reason">{{ task.seo.reason }}</p>
         <p v-for="warning in task.seo?.warnings" :key="warning" class="warning">{{ warning }}</p>
         <details v-if="task.seo?.basis?.length || task.seo?.context_basis?.length">
@@ -75,14 +75,18 @@ const props = defineProps<{
   content: string;
   fields: SeoFields;
   seoOnly: boolean;
+  /** 已保存版本的审核只展示核验明细及 SEO 建议，没有改写稿。 */
+  savedOriginal?: boolean;
 }>();
 const statuses: Record<string, string> = {
   supported: '已有依据', no_policy: '无需政策核验', missing_evidence: '缺少依据', incomplete: '核验未完成',
   context: '无需政策核验', unverified: '缺少依据', conflict: '依据冲突', missing_condition: '缺少适用条件',
 };
-const tabs = computed(() => ['候选稿', ...(props.blocks.length ? ['原文', '修改对照'] : []), '核验明细']);
+const tabs = computed(() => props.savedOriginal
+  ? ['核验明细', ...(props.task.seo ? ['SEO 建议'] : [])]
+  : ['候选稿', ...(props.blocks.length ? ['原文', '修改对照'] : []), '核验明细']);
 // 审核未通过时先展示原句、问题及依据，便于决定如何修订。
-const tab = ref(props.task.state === 'needs_review' && !props.seoOnly ? '核验明细' : '候选稿');
+const tab = ref(props.savedOriginal || (props.task.state === 'needs_review' && !props.seoOnly) ? '核验明细' : '候选稿');
 const original = computed(() => tab.value === '原文');
 const suggestion = computed(() => props.task.seo?.suggestion);
 // 仅全文优化有原文对照。原 SEO 留空时，按官网规则展示原文标题和摘要。
@@ -92,8 +96,9 @@ const pair = computed(() => !original.value && suggestion.value ? suggestion.val
   meta_title: props.fields.title,
   meta_description: props.fields.description,
 }));
-const quotes = computed(() => new Map(props.task.blocks?.map(item => [item.id, item.text])));
-const quote = (ref: string) => ref === 'H1' ? props.task.article_title : quotes.value.get(ref.replace(/\.(?:S\d+|H)$/, ''));
+const quotes = computed(() => new Map((props.savedOriginal ? props.blocks : props.task.blocks)?.map(item => [item.id, item.text])));
+const quote = (ref: string) => ref === 'H1'
+  ? (props.savedOriginal ? props.subject : props.task.article_title) : quotes.value.get(ref.replace(/\.(?:S\d+|H)$/, ''));
 const changes = computed(() => [
   [props.subject, props.task.article_title],
   // 手改可能新增或删除段落，差异对照同时覆盖两版长度。

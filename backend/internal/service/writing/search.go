@@ -140,6 +140,11 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 		index = newWritingIndex(rows, w.searchHints)
 	}
 	reader := evidence.SearchText(w.in.Reader)
+	var feedback string
+	if !draft && w.feedback != nil {
+		// 仅为原稿命中的候选事项辅助排序，不用旧审核意见新增范围或办理日期。
+		feedback = evidence.SearchText(strings.Join(w.feedback.overview, "\n"))
+	}
 	var groups, weak [][]writingHit
 	explicit := map[writingReference]bool{}
 	// 问题位置按选题、简报、章节、原句、参考资料排序。同一主题重复出现
@@ -202,6 +207,9 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 				score += 4
 			}
 			if evidence.ContainsTerm(reader, s.SubjectType) {
+				score++
+			}
+			if feedback != "" && evidence.ContainsTerm(feedback, s.Topic) {
 				score++
 			}
 			auto := complete && s.EventType == "当前" && !writingTimeHint.MatchString(p.raw+"\n"+root.raw) &&

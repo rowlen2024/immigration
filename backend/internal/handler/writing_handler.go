@@ -17,6 +17,37 @@ func (h *Handler) WritingRevision(c *gin.Context) {
 	out, err := h.svc.Writing.WritingPageRevision(c.Request.Context(), c.GetUint64("user_id"), id)
 	aiReply(c, out, err)
 }
+
+// StartOriginalReview 准备数据库底稿，模型调用仍由用户确认后分步发起。
+func (h *Handler) StartOriginalReview(c *gin.Context) {
+	id, err := parseIDParam(c, "id")
+	if err != nil || id == 0 {
+		invalidAIRequest(c)
+		return
+	}
+	var in dto.OriginalReviewInput
+	if !aiRead(c, &in, "client_request_id", "base_revision") {
+		return
+	}
+	if len(in.ProjectIDs) > 0 && !slices.Contains(c.GetStringSlice("permissions"), "projects:read") {
+		c.AbortWithStatusJSON(403, dto.Error(403, "当前账号未获此项授权"))
+		return
+	}
+	out, err := h.svc.Writing.StartOriginalReview(c.Request.Context(), c.GetUint64("user_id"), id, in)
+	aiReply(c, out, err)
+}
+
+// RecordOriginalReview 只登记通过复核的原文及其政策依据。
+func (h *Handler) RecordOriginalReview(c *gin.Context) {
+	var in writingVersion
+	rev := in.read(c, &in)
+	if rev == 0 {
+		return
+	}
+	err := h.svc.Writing.RecordOriginalReview(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev)
+	aiReply(c, gin.H{"recorded": true}, err)
+}
+
 func (h *Handler) StartWriting(c *gin.Context) {
 	var in dto.WritingInput
 	if !aiRead(c, &in, "client_request_id", "mode", "subject", "scene", "budget") {

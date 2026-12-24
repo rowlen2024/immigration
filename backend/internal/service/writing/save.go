@@ -27,7 +27,7 @@ import (
 
 // allowsWritingFields 按任务审核结果判断能否采用所选字段。
 func allowsWritingFields(t *Task[writingWork], fields []string) bool {
-	if t.Saved || len(fields) == 0 || len(fields) > 3 || t.Flow.State != "done" && t.Flow.State != "failed" {
+	if t.Work.fromDatabase || t.Saved || len(fields) == 0 || len(fields) > 3 || t.Flow.State != "done" && t.Flow.State != "failed" {
 		return false
 	}
 	for i, field := range fields {
@@ -153,18 +153,16 @@ var writingRedactions = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)(?:微信号?|wx|QQ号?|电话|手机号?|邮箱)\s*[:：]?\s*[\w.+@-]{5,}`),
 }
 
-func writingOriginalMatches(actual, expected, stored string) bool {
-	normalized := strings.Join(strings.Fields(actual), " ")
-	if normalized == expected {
-		return true
-	}
-	if actual != stored {
-		return false
-	}
+func redactWritingField(normalized string) string {
 	for _, rule := range writingRedactions {
 		normalized = rule.ReplaceAllString(normalized, "")
 	}
-	return strings.Join(strings.Fields(normalized), " ") == expected
+	return strings.Join(strings.Fields(normalized), " ")
+}
+
+func writingOriginalMatches(actual, expected, stored string) bool {
+	normalized := strings.Join(strings.Fields(actual), " ")
+	return normalized == expected || actual == stored && redactWritingField(normalized) == expected
 }
 
 func (w *writingWork) matchesPageVersion(p *model.Page, fields []string, previous *model.Page) bool {

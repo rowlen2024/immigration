@@ -60,26 +60,45 @@ export function captureWritingHTML(html: string) {
   }
 }
 
-/** 工作台交接的审核或修订材料，交接本身不授权模型调用。 */
+/** 工作台只交接修订材料，交接本身不授权模型调用。 */
 export interface RevisionRequest {
-  /** 审核原文、按意见交给 AI 修订或手动修订。 */
-  action: 'audit' | 'ai' | 'manual';
-  /** 需要解决的审核问题。 */
-  issues: string;
+  /** 按意见交给 AI 修订或手动修订。 */
+  action: 'ai' | 'manual';
+  /** 来自待复查列表、尚无全文任务的修订原因。 */
+  issues?: string;
+  /** 全文审核问题仅作本地展示，发送时按任务版本读取。 */
+  sourceReview?: RevisionSource;
   /** 审核人给出的修改意见。 */
   opinion: string;
   /** 仅用于辅助检索和写作的公开资料，不充当复审凭证。 */
   references: string;
+  /** 原稿审核后继续修订时保留本次填写的读者和已选项目。 */
+  reader?: string;
+  projects?: { id: number; name: string }[];
 }
 
-/** 复审未通过时，保留具体问题位置以便下一轮修订逐条核对。 */
-export function reviewProblems(task: WritingTask) {
-  const unresolved = (task.checks || []).filter(check => !['context', 'supported'].includes(check.status));
-  return [...new Set([task.reason, ...(task.issues || []), ...unresolved.map(check => check.ref + ' ' + check.reason)])]
-    .filter(Boolean).join('\n');
+export type RevisionSource = ReturnType<typeof revisionSource>;
+
+/** 按原因归并展示，保留每个未决位置。上轮候选、证据与采用凭证不交给新任务。 */
+export function revisionSource(task: WritingTask) {
+  const groups = new Map<string, Set<string>>();
+  for (const check of task.checks || []) {
+    if (check.status !== 'unverified' && check.status !== 'incomplete') continue;
+    const reason = check.reason || (check.status === 'incomplete' ? '未完整审核' : '缺少依据');
+    if (!groups.has(reason)) groups.set(reason, new Set());
+    groups.get(reason)!.add(check.ref);
+  }
+  const issues = [...new Set(task.issues)].filter(Boolean);
+  if (!issues.length && !groups.size && task.reason) issues.push(task.reason);
+  return {
+    task_id: task.task_id, revision: task.revision, expires_at: task.expires_at,
+    issues,
+    groups: Array.from(groups, ([reason, refs]) => ({ reason, refs: [...refs] })),
+    count: issues.length + [...groups.values()].reduce((sum, refs) => sum + refs.size, 0),
+  };
 }
 
-/** 只转交检索线索和适用范围，正式依据由新任务在服务端重新检索。 */
+/** 仅供回看上轮政策线索，新任务在服务端重新检索。 */
 export function reviewReferences(task: WritingTask) {
   return (task.evidence || []).map(item => [
     item.title + ' v' + item.version, item.jurisdiction, item.program, item.topic, item.subject_type,

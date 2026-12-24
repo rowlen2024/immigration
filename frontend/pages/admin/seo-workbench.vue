@@ -202,9 +202,12 @@
           </template>
         </el-tab-pane>
       </el-tabs>
-      <SeoReviewPanel v-if="panel" :key="panel.row.key" v-bind="panel" :related="related(panel.row)" :task="currentTask"
+      <OriginalReview v-if="original" :key="original.row.key" v-bind="original" :check="checkOriginal" :busy="!!busy" :message="message"
+        @close="original = undefined" @denied="accessDenied" @recorded="originalRecorded" @revise="revise" />
+      <SeoReviewPanel v-else-if="panel" :key="panel.row.key" v-bind="panel" :related="related(panel.row)" :task="currentTask"
         :busy="busy" :saved="saved" :message="message" :has-next="!!nextRow"
-        @close="panel = undefined" @next="nextReview" @save="saveAndCheck" @stop="stop" @rewrite="rewrite" @revise="revise" />
+        @close="panel = undefined" @next="nextReview" @save="saveAndCheck" @stop="stop" @rewrite="rewrite" @revise="revise"
+        @audit="auditOriginal(panel.row, panel.note)" />
     </template>
   </div>
 </template>
@@ -214,13 +217,13 @@ import { ElMessageBox } from 'element-plus';
 import SeoSearchData from '~/components/admin/SeoSearchData.vue';
 import { reviewNames, type ArticleReview } from '~/utils/seo-review';
 import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
-import { reviewProblems } from '~/utils/seo-writing-handoff';
+import OriginalReview from '~/components/admin/OriginalReview.vue';
 import type { AuditPage, AuditRow } from '~/utils/seo-audit';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, progress, busy, message,
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, openEditor, reset,
-  panel, inspect, reviewLabel, reviewNote, rewrite, revise, auditOriginal, saveReview, saved, sources, range, total, pending,
+  panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, pending,
   canReview, canWrite, activeTask, maximum, planned } = useSeoWorkbench();
 /** 政策影响清单只会交接一个正整数文章编号。 */
 const focusId = Number(useRoute().query.review_page_id);
@@ -329,11 +332,24 @@ function openReview(row: AuditRow, full = false) {
   remaining.value = order.slice(order.findIndex(item => item.key === row.key) + 1).map(item => item.key);
   const entry = entries.find(e => e.row.key === row.key && e.row.revision === row.revision && !!e.task === full);
   const review = tab.value === 'audit' ? reviewFor(row) : undefined;
-  const problems = entry?.task ? reviewProblems(entry.task) : '';
   // “尚无记录”是状态，首次审核不把它作为问题交给文案助手。
-  if (full && review && !review.suggestion && !problems && !reviewNote(row, full)) return auditOriginal(row);
+  if (full && review && !review.suggestion && entry?.task?.state !== 'needs_review' && !reviewNote(row, full)) return auditOriginal(row);
   const reason = (full && review?.status !== 'untracked' || !full && review?.seo_review) ? review?.reason : '';
-  return inspect(row, full, [reason, problems].filter(Boolean).join('\n'), full ? review?.suggestion : '', full ? undefined : entry?.result);
+  return inspect(row, full, reason, full ? review?.suggestion : '', full ? undefined : entry?.result);
+}
+
+/** 原文通过不会改变底稿版本。清除此前的待修订提示，保留手写意见和单独的 SEO 笔记。 */
+async function originalRecorded() {
+  const current = original.value;
+  if (!current) return;
+  if (current.note) {
+    const prior = reviewFor(current.row);
+    current.note.reason = '';
+    if (current.note.opinion === prior?.suggestion) current.note.opinion = '';
+    current.note.stage = '审核中';
+  }
+  if (pending.value) await refreshReviews();
+  else await loadStatuses();
 }
 
 /** 继续当前审核范围，不重新创建批次。 */

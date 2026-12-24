@@ -57,10 +57,13 @@ type writingReport struct {
 	Issues review.Issues       `json:"issues"`
 }
 type writingWork struct {
+	// fromDatabase 只在服务端读取并分批的原文审核中置位，编辑器复审不能直接记入原稿。
+	fromDatabase    bool
 	in              dto.WritingInput
 	stamp           [32]byte
 	projects        ai.CategoryPreview
 	original        [][]dto.WritingBlock
+	feedback        *reviewFeedback
 	plan            writingPlan
 	scopes          []repository.WritingScope
 	searchHints     map[repository.WritingScope]writingHint

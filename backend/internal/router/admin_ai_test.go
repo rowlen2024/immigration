@@ -19,6 +19,8 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		{"PUT", "/ai-settings", []string{"ai:manage"}},
 		{"POST", "/ai-settings/test", []string{"ai:manage"}},
 		{"GET", "/ai-writing/pages/3/revision", []string{"pages:read", "pages:write", "ai:seo"}},
+		{"POST", "/ai-writing/pages/3/original-review", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-writing/tasks/demo/record-review", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/ai-writing/tasks", []string{"ai:seo"}},
 		{"GET", "/ai-writing/tasks/demo", []string{"ai:seo"}},
 		{"POST", "/ai-writing/tasks/demo/parts", []string{"ai:seo"}},

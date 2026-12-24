@@ -80,7 +80,31 @@ func (store *Store[W]) sweep() {
 	}
 	if len(store.tasks) > 0 {
 		time.AfterFunc(time.Minute, store.sweep)
+	} else {
+		store.tasks = nil
 	}
+}
+
+// discard 释放未发起调用的原文预览。保留空索引到下一轮清理，避免重复启动定时器。
+func (store *Store[W]) discard(id string) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	delete(store.tasks, id)
+}
+
+// existing 在读取有时效的上轮材料前识别创建重试。并发创建仍由 Insert 最终去重。
+func (store *Store[W]) existing(owner uint64, client string, digest [32]byte) (string, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	for _, item := range store.tasks {
+		if item.owner == owner && item.client == client {
+			if item.digest != digest {
+				return "", ai.ErrConflict
+			}
+			return item.ID, nil
+		}
+	}
+	return "", nil
 }
 
 // Insert 在同一把索引锁内去重并检查容量，重试不再占用新名额。
@@ -104,7 +128,7 @@ func (store *Store[W]) Insert(owner uint64, client string, digest [32]byte, work
 	if count >= 32 || len(store.tasks) >= 256 {
 		return nil, false, ai.ErrRateLimited
 	}
-	if len(store.tasks) == 0 {
+	if store.tasks == nil {
 		store.tasks = make(map[string]*Task[W])
 		time.AfterFunc(time.Minute, store.sweep)
 	}

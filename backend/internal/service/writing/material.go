@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -55,6 +56,14 @@ func writingInput(in dto.WritingInput) seo.Input {
 func validateWritingInput(in dto.WritingInput) error {
 	// 全文优化与手动修订后的复审均须提交完整的正文块。
 	usesBody := in.Mode == "optimize" || in.Mode == "review"
+	if ref := in.SourceReview; ref != nil {
+		rev, err := strconv.ParseUint(ref.Revision, 10, 64)
+		id, idErr := uuid.Parse(ref.TaskID)
+		if !usesBody || in.PageID == 0 || err != nil || rev == 0 || strconv.FormatUint(rev, 10) != ref.Revision ||
+			idErr != nil || id.String() != ref.TaskID {
+			return ai.ErrBadRequest
+		}
+	}
 	if _, err := uuid.Parse(in.ClientRequestID); err != nil || len(in.ClientRequestID) != 36 || in.PartCount < 1 || in.PartCount > 24 || len(in.ProjectIDs) > 12 ||
 		(in.PageID == 0) != (in.BaseRevision == "") || (in.CategoryID == 0) != (in.ContextRevision == "") ||
 		in.Scene == "seo-category" && (in.Mode != "seo" || in.PageID != 0 || len(in.ProjectIDs) > 0) || in.Scene != "seo-category" && in.CategoryID != 0 ||
@@ -115,7 +124,7 @@ func writingText(parts [][]dto.WritingBlock) string {
 }
 
 // writingAccess 按当前场景复查账号和内容操作权限。
-func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingInput) error {
+func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingInput, feedback *reviewFeedback) error {
 	if uid == 0 || !s.deps.ActiveUser(ctx, uid) {
 		return ErrDenied
 	}
@@ -135,7 +144,7 @@ func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingI
 	if in.PageID != 0 {
 		needs = append(needs, "pages:read")
 	}
-	if in.CategoryID != 0 || len(in.ProjectIDs) > 0 {
+	if in.CategoryID != 0 || len(in.ProjectIDs) > 0 || feedback != nil && feedback.requiresProjects {
 		needs = append(needs, "projects:read")
 	}
 	for _, code := range needs {
@@ -148,7 +157,7 @@ func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingI
 
 // WritingPageRevision 读取已授权页面的底稿版本和更新时间。
 func (s *Service) WritingPageRevision(ctx context.Context, uid, id uint64) (map[string]any, error) {
-	if err := s.writingAccess(ctx, uid, dto.WritingInput{Mode: "seo", PageID: id}); err != nil {
+	if err := s.writingAccess(ctx, uid, dto.WritingInput{Mode: "seo", PageID: id}, nil); err != nil {
 		return nil, err
 	}
 	page, err := s.deps.Page(ctx, id)
@@ -337,7 +346,7 @@ func (w *writingWork) revalidate(repo Versions) error {
 // writingRun 绑定模型、场景技能与材料，在每次执行和采用前复核依赖。
 func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, stage string) (ai.Run, error) {
 	var run ai.Run
-	if err := s.writingAccess(ctx, uid, w.in); err != nil {
+	if err := s.writingAccess(ctx, uid, w.in, w.feedback); err != nil {
 		return run, err
 	}
 	if w.in.PageID != 0 {

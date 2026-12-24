@@ -25,6 +25,7 @@ import (
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/policy/evidence"
+	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/service/writing"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -41,13 +42,13 @@ type writingProbe struct {
 	reply string
 }
 
-// probeWritingPolicy 完成一次真实选证；未命中时由模型明确返回空候选。
-func probeWritingPolicy(t *testing.T, repos *repository.Repository, subject string, id uint64) *writingProbe {
+// newWritingProbe 为新稿和原文审核共用生产仓储和模拟模型。
+func newWritingProbe(t *testing.T, repos *repository.Repository, subject string, id uint64) *writingProbe {
 	t.Helper()
 	probe := &writingProbe{}
 	deps := writing.BindRepositories(repos, writing.Dependencies{
 		Permissions: func(uint64) ([]string, error) {
-			return []string{"ai:seo", "ai:body", "pages:write"}, nil
+			return []string{"ai:seo", "ai:body", "pages:write", "pages:read"}, nil
 		},
 		Category: func(context.Context, uint64, uint64) (ai.CategoryPreview, error) {
 			t.Fatal("公开政策材料不应调用类目预览")
@@ -106,6 +107,13 @@ func probeWritingPolicy(t *testing.T, repos *repository.Repository, subject stri
 		return parse(probe.reply)
 	}
 	probe.service = writing.New(deps)
+	return probe
+}
+
+// probeWritingPolicy 完成一次真实选证；未命中时由模型明确返回空候选。
+func probeWritingPolicy(t *testing.T, repos *repository.Repository, subject string, id uint64) *writingProbe {
+	t.Helper()
+	probe := newWritingProbe(t, repos, subject, id)
 	task, err := probe.service.StartWriting(t.Context(), 7, dto.WritingInput{
 		ClientRequestID: uuid.NewString(),
 		Mode:            "create",
@@ -258,5 +266,72 @@ func TestWritingEvidenceMySQL(t *testing.T) {
 	scopes(0)
 	if err := p.revalidate(t); err != ai.ErrConflict {
 		t.Fatalf("withdrawn receipt: %v", err)
+	}
+}
+
+// TestWritingOriginalReviewMySQL 验证已发布的旧稿不重存，保留原始空格、图片、SEO 和更新时间。
+func TestWritingOriginalReviewMySQL(t *testing.T) {
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	defer repository.SetDefaultDB(nil)
+	ctx := t.Context()
+	repos := repository.New(tx)
+	article := model.Page{
+		Title:           "交流活动如何准备",
+		Slug:            uuid.NewString(),
+		Status:          "published",
+		PageType:        "news",
+		Content:         `<p><strong> 先把活动记录按时间整理好。</strong></p><img src="/uploads/example.jpg">`,
+		MetaTitle:       "活动记录",
+		MetaDescription: "交流活动的准备工作",
+	}
+	if err := tx.Create(&article).Error; err != nil {
+		t.Fatal(err)
+	}
+	load := func() model.Page {
+		t.Helper()
+		page, err := repos.Page.WritingPage(ctx, article.ID, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return page
+	}
+	before := load()
+	base := snapshot.Page(before)
+	p := newWritingProbe(t, repos, before.Title, 0)
+	preview, err := p.service.StartOriginalReview(ctx, 7, article.ID, dto.OriginalReviewInput{
+		ClientRequestID: uuid.NewString(),
+		BaseRevision:    base,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p.task = preview.Task
+	p.step(t, "")
+	p.step(t, `{"checks":[{"ref":"H1","text":"交流活动如何准备","verdict":"context","evidence_ids":[],"reason":"活动标题"},{"ref":"B1.S1","text":"先把活动记录按时间整理好。","verdict":"context","evidence_ids":[],"reason":"普通建议"}],"issues":[]}`)
+	p.step(t, "")
+	rev, err := strconv.ParseUint(p.task.Revision, 10, 64)
+	if err != nil || !p.task.BodyApproved || p.task.State != "done" {
+		t.Fatalf("原文未通过审核 %+v %v", p.task, err)
+	}
+	var first uint64
+	for i := 0; i < 2; i++ {
+		if err := p.service.RecordOriginalReview(ctx, 7, p.task.TaskID, rev); err != nil {
+			t.Fatal(err)
+		}
+		page := load()
+		if snapshot.Page(page) != base || page.Content != article.Content || !page.UpdatedAt.Equal(before.UpdatedAt) {
+			t.Fatalf("记录审核结果修改了页面 %+v", page)
+		}
+		refs, versions, err := repos.Policies.ReviewData([]uint64{article.ID}, 0, 0)
+		if err != nil || len(refs) != 1 || refs[0].PolicyID != 0 || refs[0].Version != 0 ||
+			refs[0].BodyDigest != fmt.Sprintf("%x", page.BodyDigest()) || i > 0 && refs[0].ID != first {
+			t.Fatalf("无政策主张的审核记录缺失或重复替换 %+v %v", refs, err)
+		}
+		first = refs[0].ID
+		items := evidence.ClassifyPages(repository.PolicyReviewsQuery{Today: evidence.Day(time.Now())}, []model.Page{page}, refs, versions)
+		if len(items) != 1 || items[0].Status != evidence.Unchanged {
+			t.Fatalf("复查清单未识别完整审核 %+v", items)
+		}
 	}
 }
