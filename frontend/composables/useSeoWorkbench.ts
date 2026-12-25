@@ -1,9 +1,9 @@
 import { useWritingTask, type WritingBlock, type WritingTask } from './useWritingTask';
 import { manualCandidate } from '~/utils/seo-writing-adoption';
 import { captureWritingHTML, setWritingHandoff, setRevisionHandoff, type RevisionRequest } from '~/utils/seo-writing-handoff';
-import { loadAuditSource, loadReviewSources, scanSeoAudit, type AuditPage, type AuditRow } from '~/utils/seo-audit';
+import { loadAuditSource, scanArticles, scanSeoAudit, type AuditPage, type AuditRow, type RelatedPage } from '~/utils/seo-audit';
 import { prepareSeoInput, type SeoDraft, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
-import { policyExcerpt, scanReviewPage, type ArticleReview, type ReviewNote, type ReviewPage } from '~/utils/seo-review';
+import { policyExcerpt, emptyFilters, type ArticleReview, type ReviewNote, type WorkbenchSummary } from '~/utils/seo-review';
 import type { PolicyDetail } from '~/utils/ai-policies';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
@@ -32,11 +32,6 @@ interface Entry {
   task?: WritingTask;
 }
 interface Batch { session: number; entries: Entry[]; sent: number; full: boolean }
-
-/** 复查筛选及政策直达按文章编号查询，其他来源走各自的分页列表。 */
-function isReviewPage(request?: AuditPage | ReviewPage): request is ReviewPage {
-  return request?.resource === 'pending' || request?.resource === 'focus';
-}
 
 function validSuggestion(result: SeoResult) {
   if (!result || typeof result.reason !== 'string' || !Array.isArray(result.basis)
@@ -75,11 +70,12 @@ export function useSeoWorkbench() {
     if (can('settings:read')) items.push('home');
     return items;
   });
-  /** 指定来源时仅检查所在页，未指定时为用户主动发起的全站检查。 */
-  const range = shallowRef<AuditPage | ReviewPage>();
-  /** 复查条件分页时已取得的状态，避免对同一页重复请求。 */
-  const pending = shallowRef<ArticleReview[]>();
-  /** 单页模式采用后台返回的总条数。 */
+  /** 文章按组合条件在后端分页，其他来源在完整检查结果内翻页。 */
+  const range = shallowRef<AuditPage>();
+  const filters = shallowRef(emptyFilters());
+  const summary = shallowRef<WorkbenchSummary>();
+  const reviews = shallowRef<ArticleReview[]>();
+  const comparisons = shallowRef(new Map<number, RelatedPage[]>());
   const total = ref(0);
   const scanned = ref(false);
   const progress = ref(0);
@@ -147,7 +143,10 @@ export function useSeoWorkbench() {
     notes.value = {};
     saved.value = '';
     rows.value = [];
-    pending.value = undefined;
+    summary.value = undefined;
+    reviews.value = undefined;
+    comparisons.value.clear();
+    filters.value = emptyFilters();
     scanned.value = false;
     cache.value = null;
     message.value = '权限或会话变化，请重新检查。';
@@ -189,21 +188,31 @@ export function useSeoWorkbench() {
     }
   }
 
-  /** 仅显式传入全站范围时才会拉取所有来源的全部分页。 */
-  const scan = (requested: AuditPage | ReviewPage | undefined) => perform('scan', async signal => {
+  /** 仅显式传入全站范围时才拉取所有来源的分页。 */
+  const scan = (requested?: AuditPage, refresh = false) => perform('scan', async signal => {
+    if (requested?.resource !== range.value?.resource) summary.value = undefined;
     range.value = requested;
     rows.value = [];
-    pending.value = undefined;
+    reviews.value = undefined;
+    comparisons.value = new Map();
     scanned.value = false;
     progress.value = 0;
-    const data = isReviewPage(requested)
-      ? await scanReviewPage(api, signal, requested)
-      : await scanSeoAudit(api, can, signal, n => { if (!signal.aborted) progress.value = n; }, requested);
+    const data = requested?.resource === 'page'
+      ? await scanArticles(api, signal, requested.page, filters.value, refresh)
+      : await scanSeoAudit(api, can, signal, n => { if (!signal.aborted) progress.value = n; },
+        requested && { resource: requested.resource });
     if (signal.aborted || !valid(owner)) return;
     rows.value = data.rows;
     total.value = data.total ?? 0;
-    if ('reviews' in data) pending.value = data.reviews;
-    if ('siteUrl' in data) siteUrl.value = data.siteUrl || defaultSiteUrl;
+    if ('reviews' in data) {
+      range.value = { resource: 'page', page: data.page };
+      summary.value = data.summary;
+      reviews.value = data.reviews;
+      comparisons.value = data.related;
+    } else {
+      siteUrl.value = data.siteUrl || defaultSiteUrl;
+      summary.value = undefined;
+    }
     scanned.value = true;
     const latest = new Map(data.rows.map(r => [r.key, r]));
     for (const [key, note] of Object.entries(notes.value)) {
@@ -422,14 +431,12 @@ export function useSeoWorkbench() {
       saved.value = '已保存，正在复查站内搜索文案…';
     });
     if (!committed) return;
-    // 复查清单和批次中的文章可能不在浏览页内，只重读该条，不改变浏览位置。
-    let current: AuditRow | undefined;
-    if (scanned.value && (!range.value || rows.value.some(item => item.key === row.key))) {
-      await scan(range.value);
-      current = rows.value.find(item => item.key === row.key);
-    } else {
+    // 跨页批次、筛选结果移除当前文章时仍要给出最新的全局 SEO 对照结果。
+    if (scanned.value && (!range.value || range.value.resource === 'page')) await scan(range.value);
+    let current = rows.value.find(item => item.key === row.key);
+    if (!current && panel.value) {
       await perform('open', async signal => {
-        [current] = await loadReviewSources(api, [row.id], signal);
+        [current] = (await scanArticles(api, signal, 1, { ...emptyFilters(), focusId: row.id })).rows;
       });
     }
     if (!panel.value) return;
@@ -610,6 +617,6 @@ export function useSeoWorkbench() {
   }
 
   return { loaded, allowed, loadPermissions, canEdit, canGenerate, canReview, canWrite, maximum, planned, rows, scanned, progress, busy, message, siteUrl, activeTask: writer.task,
-    panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, pending,
+    panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, filters, summary, reviews, comparisons,
     scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset: () => { if (!busy.value) cache.value = null; } };
 }

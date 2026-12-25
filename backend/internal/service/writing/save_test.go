@@ -96,6 +96,7 @@ func checkWritingAdoptionTransaction(t *testing.T, mode string) {
 	}
 	locked := *live
 	locked.version.Withdrawn = true
+	var historyErr error
 	replies := []string{
 		`{"question":"适用范围","outline":["核对适用条件"],"references":[{"key":7}]}`,
 		fmt.Sprintf(`{"article_title":%q,"blocks":[{"id":"B1","kind":"paragraph","text":%q}],"changes":[],"issues":[]}`, title, rule.Conclusion),
@@ -170,6 +171,17 @@ func checkWritingAdoptionTransaction(t *testing.T, mode string) {
 					locked.events = append(locked.events, "替换引用")
 					return nil
 				},
+				AddReviewEvent: func(event model.ArticleReviewEvent) error {
+					want := model.ArticleReviewEvent{
+						PageID: locked.page.ID, ActorID: 3, Digest: fmt.Sprintf("%x", locked.page.ReviewDigest()),
+						Action: "adopt", Result: "approved", Total: 2, Assessed: 2,
+					}
+					if event != want {
+						t.Fatalf("整稿采用记录不符 %+v", event)
+					}
+					locked.events = append(locked.events, "登记历史")
+					return historyErr
+				},
 			})
 		},
 	})
@@ -221,7 +233,12 @@ func checkWritingAdoptionTransaction(t *testing.T, mode string) {
 		t.Fatalf("锁内政策撤回后仍继续写入 %v %v", locked.events, err)
 	}
 	locked.version.Withdrawn = false
-	if err := save(); err != nil || !slices.Equal(locked.events, []string{"政策锁", "页面锁", "复核", "保存", "替换引用"}) {
+	historyErr = fmt.Errorf("历史写入失败，必须回滚整稿和引用")
+	if err := save(); err != historyErr {
+		t.Fatalf("记录失败后未回滚 %v", err)
+	}
+	historyErr = nil
+	if err := save(); err != nil || !slices.Equal(locked.events, []string{"政策锁", "页面锁", "复核", "保存", "替换引用", "登记历史"}) {
 		t.Fatalf("采用顺序错误 %v %v", locked.events, err)
 	}
 	if err := save(); err != ai.ErrConflict {

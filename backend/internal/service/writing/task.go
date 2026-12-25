@@ -294,6 +294,9 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 	}
 	// 仅在最终复核仍缺证、且账号和任务状态重新通过校验后记一次。
 	if callErr == nil && f.State == "needs_review" && step.Part == w.in.PartCount && (step.Stage == "review" || step.Stage == "recheck") {
+		if err := s.recordPendingReview(ctx, uid, &w, t.Expires); err != nil {
+			t.Reason += "本次待核结果未写入审查历史，请保留当前核验结果。"
+		}
 		s.deps.QueueResearch(ctx, w.researchQuestions())
 	}
 	t.Flow, t.Work = f, w

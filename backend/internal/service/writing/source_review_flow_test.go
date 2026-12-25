@@ -34,12 +34,26 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 	note := strings.Repeat("请对照校历核验。", 10)
 	var sourceID, brief string
 	var calls []string
+	var events []model.ArticleReviewEvent
+	var historyErr error
 	svc := New(Dependencies{
 		ActiveUser:    func(context.Context, uint64) bool { return true },
 		Permissions:   func(uint64) ([]string, error) { return []string{"ai:seo", "ai:body", "pages:write", "pages:read"}, nil },
 		Page:          func(context.Context, uint64) (model.Page, error) { return page, nil },
 		Policies:      func(context.Context) Policies { return &adoptionStore{} },
 		QueueResearch: func(context.Context, []string) {},
+		Transaction: func(_ context.Context, save func(SaveTx) error) error {
+			return save(SaveTx{
+				LockPage: func(uint64) (model.Page, error) { return page, nil },
+				AddReviewEvent: func(event model.ArticleReviewEvent) error {
+					if historyErr != nil {
+						return historyErr
+					}
+					events = append(events, event)
+					return nil
+				},
+			})
+		},
 		Models: Models{
 			Settings: func(context.Context) (model.AISettings, error) { return model.AISettings{Enabled: true}, nil },
 			Skills:   func(context.Context, []string) (map[string]model.AISkillVersion, error) { return nil, nil },
@@ -143,6 +157,16 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 	if source.State != "needs_review" || source.BodyApproved {
 		t.Fatal("原文应停在待核")
 	}
+	original := model.ArticleReviewEvent{
+		PageID: page.ID, ActorID: 3, Digest: fmt.Sprintf("%x", page.ReviewDigest()),
+		Action: "original", Result: "evidence", Total: 26, Assessed: 26, Missing: 25,
+	}
+	if !slices.Equal(events, []model.ArticleReviewEvent{original}) {
+		t.Fatalf("原文两批应合并登记一次 %+v", events)
+	}
+	if _, err := svc.StepWriting(ctx, 3, sourceID, rev(source), "continue", 0); err != ai.ErrConflict {
+		t.Fatalf("不可重复执行已完成的待核任务 %v", err)
+	}
 	for _, brief = range []string{"", strings.Repeat("保留标题", 500)} {
 		task, err := svc.StartWriting(ctx, 3, dto.WritingInput{
 			ClientRequestID: uuid.NewString(), Mode: "optimize", Scene: "seo-news", Subject: page.Title,
@@ -168,5 +192,23 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 				t.Fatal("复审通过后未正常生成 SEO")
 			}
 		}
+	}
+	candidate := original
+	candidate.Action, candidate.Result, candidate.Missing = "candidate", "revise", 0
+	if !slices.Equal(events, []model.ArticleReviewEvent{original, candidate}) {
+		t.Fatalf("仅记录最终待核结果，通过未采用不能计入 %+v", events)
+	}
+	brief = ""
+	historyErr = fmt.Errorf("模拟数据库错误")
+	preview, err = svc.StartOriginalReview(ctx, 3, page.ID, dto.OriginalReviewInput{
+		ClientRequestID: uuid.NewString(), BaseRevision: snapshot.Page(page),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed := finish(preview.Task, "plan review review")
+	if failed.State != "needs_review" || !strings.Contains(failed.Reason, "未写入审查历史") ||
+		strings.Contains(failed.Reason, historyErr.Error()) || len(failed.Checks) != 26 || len(events) != 2 {
+		t.Fatalf("记录失败应保留完整结论、返回明确提示 %s %s", failed.State, failed.Reason)
 	}
 }

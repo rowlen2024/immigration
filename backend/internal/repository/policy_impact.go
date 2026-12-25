@@ -80,6 +80,12 @@ func (r *PolicyRepo) SaveSEOReview(page model.Page, actor uint64) error {
 	}).Error; err != nil {
 		return err
 	}
+	if err := r.AddReviewEvent(model.ArticleReviewEvent{
+		PageID: page.ID, ActorID: actor, Digest: fmt.Sprintf("%x", page.ReviewDigest()),
+		Action: "seo", Result: "approved",
+	}); err != nil {
+		return err
+	}
 	return r.db.Create(&model.OperationLog{
 		OperatorID: &actor,
 		Action:     "confirm_seo",

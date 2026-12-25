@@ -1,6 +1,7 @@
 import type { useApi } from '../composables/useApi';
 import { categoryMetadata, formatSeoDescription, formatSeoTitle, homeMetadata, pageMetadata, projectMetadata, type SeoDisplayConfig } from './seo-display';
 import type { SeoDraft } from './seo-input';
+import type { ArticleReview, WorkbenchFilters, WorkbenchSummary } from './seo-review';
 import { ABOUT_PATH, LEGACY_ABOUT_PATH, canonicalOrigin, categoryIndexStatus, type CategoryDetail } from './seo-indexing';
 
 export interface AuditRow {
@@ -24,7 +25,7 @@ export interface AuditRow {
 type Api = ReturnType<typeof useApi>;
 type Kind = AuditRow['kind'];
 type Resource = Exclude<Kind, 'home' | 'news'>;
-/** 一次只读一个来源的一页，普通页面与新闻共用后台分页。 */
+/** 站内检查来源，普通页面与新闻共用后台分页。 */
 export interface AuditPage {
   /** 具有独立分页的内容来源，首页单独展示。 */
   resource: Resource | 'home';
@@ -310,16 +311,37 @@ function sourceRow(site: Site, resource: Resource, source: Source, page: number,
   });
 }
 
-/** 仅按当前清单的编号定位文章，跨页也不逐页查询站内检查。 */
-export async function loadReviewSources(api: Api, ids: number[], signal: AbortSignal) {
-  const [site, sources] = await Promise.all([
+/** 仅回传对照所需字段，不给批次与编辑器交接额外的文章。 */
+export type RelatedPage = Pick<AuditRow, 'path' | 'title' | 'description'>;
+
+interface WorkbenchPage {
+  page: number;
+  total: number;
+  summary: WorkbenchSummary;
+  items: {
+    source: Source & { position: number };
+    issues: string[];
+    related: RelatedPage[];
+    review?: ArticleReview;
+  }[];
+}
+
+/** 后端先查重、筛选再分页。编辑交接仍需原始发布顺序中的页码。 */
+export async function scanArticles(api: Api, signal: AbortSignal, page: number, filters: WorkbenchFilters, refresh = false) {
+  const [site, data] = await Promise.all([
     readSite(api, signal),
-    api<(Source & {
-      /** 在后台已发布文章中的序号，从 1 开始。 */
-      position: number;
-    })[]>('/admin/pages/audit-sources', {
+    api<WorkbenchPage>('/admin/seo-workbench/articles', {
       query: {
-        ids: ids.join(','),
+        page,
+        per_page: pageSize,
+        q: filters.keyword || undefined,
+        kind: filters.kind || undefined,
+        state: filters.state || undefined,
+        reasons: filters.reasons.join(',') || undefined,
+        issues: filters.issues.join(',') || undefined,
+        indexable: filters.indexable || undefined,
+        focus_id: filters.focusId,
+        refresh: refresh || undefined,
       },
       signal,
       retry: 0,
@@ -327,16 +349,31 @@ export async function loadReviewSources(api: Api, ids: number[], signal: AbortSi
     }),
   ]);
   signal.throwIfAborted();
-  checkSources('page', sources);
-  const rows = sources.map(source => sourceRow(site, 'page', source, Math.ceil(source.position / pageSize), true));
-  await findConflicts(rows, site, signal);
-  return rows;
+  const { items, summary, total } = data;
+  if (!Array.isArray(items) || !Number.isSafeInteger(total) || total < 0 || !Number.isSafeInteger(data.page)
+    || data.page < 1 || items.length !== Math.min(pageSize, total - (data.page - 1) * pageSize)
+    || !Number.isSafeInteger(summary.all) || summary.all < total) throw new Error(changed);
+  checkSources('page', items.map(item => item.source));
+  const related = new Map<number, RelatedPage[]>();
+  const reviews: ArticleReview[] = [];
+  const rows = items.map(({ source, issues, related: others, review }) => {
+    if (!Number.isSafeInteger(source.position) || source.position < 1) throw new Error(changed);
+    const row = sourceRow(site, 'page', source, Math.ceil(source.position / pageSize), true);
+    if (review) {
+      if (review.page_id !== row.id) throw new Error(changed);
+      reviews.push(review);
+    }
+    if (others?.length) related.set(row.id, others);
+    row.issues = issues || [];
+    return row;
+  });
+  return { rows, summary, total, page: data.page, reviews, related };
 }
 
-/** 指定分页时只请求该页，只有主动发起全站检查才跨页对照。 */
+/** 指定来源时可只取某页或跨页汇总，省略来源时才跨所有可读来源对照。 */
 export async function scanSeoAudit(
   api: Api, can: (code: string) => boolean, signal: AbortSignal, progress: (n: number) => void,
-  range?: AuditPage,
+  range?: { resource: AuditPage['resource']; page?: number },
 ) {
   signal.throwIfAborted();
   const resources = (['page', 'category', 'project'] as const)
@@ -380,7 +417,7 @@ export async function scanSeoAudit(
         rows.push(sourceRow(site, resource, source, page, indexable));
       }
       progress(rows.length);
-      if (range || seen.size >= total) break;
+      if (range?.page || seen.size >= total) break;
     }
     count += total;
   }

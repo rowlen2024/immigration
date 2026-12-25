@@ -48,8 +48,7 @@ func (s *Service) RecordOriginalReview(ctx context.Context, uid uint64, id strin
 	c := w.coverage
 	if !w.fromDatabase || w.in.Mode != "review" || w.in.PageID == 0 || f.Revision != rev ||
 		!f.Approved || f.Stage != "seo" || (f.State != "done" && f.State != "failed") ||
-		c == nil || (c.Status != "supported" && c.Status != "no_policy") ||
-		c.Total == 0 || c.Assessed != c.Total || len(w.checks) != c.Total {
+		!w.completeReview() || c.Status == "missing_evidence" {
 		return ai.ErrConflict
 	}
 	if _, err := s.writingRun(ctx, uid, w, f.Stage); err != nil {
@@ -78,7 +77,7 @@ func (s *Service) RecordOriginalReview(ctx context.Context, uid uint64, id strin
 		if len(refs) == 0 || (refs[0].PolicyID == 0) != (c.Status == "no_policy") || !time.Now().Before(t.Expires) {
 			return ai.ErrConflict
 		}
-		if err := tx.ReplaceRefs(page.ID, refs); err != nil {
+		if err := w.recordApproval(tx, uid, page.ID, "original", refs); err != nil {
 			return err
 		}
 		if !time.Now().Before(t.Expires) {

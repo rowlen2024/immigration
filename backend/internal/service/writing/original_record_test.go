@@ -49,7 +49,7 @@ func TestWritingOriginalRecord(t *testing.T) {
 		`{"question":"适用范围","outline":["核对适用条件"],"references":[{"key":7}]}`,
 		fmt.Sprintf(`{"checks":[{"ref":"H1","text":%q,"verdict":"context","evidence_ids":[],"reason":"标题列出主题"},{"ref":"B1.S1","text":%q,"verdict":"supported","evidence_ids":["K7V1"],"reason":"原文与依据吻合"}],"issues":[]}`, page.Title, rule.Conclusion),
 	}
-	var saveErr error
+	var saveErr, historyErr error
 	var transactions int
 	svc := New(Dependencies{
 		ActiveUser: func(context.Context, uint64) bool { return enabled },
@@ -99,6 +99,17 @@ func TestWritingOriginalRecord(t *testing.T) {
 					}
 					locked.events = append(locked.events, "替换引用")
 					return saveErr
+				},
+				AddReviewEvent: func(event model.ArticleReviewEvent) error {
+					want := model.ArticleReviewEvent{
+						PageID: page.ID, ActorID: 3, Digest: fmt.Sprintf("%x", page.ReviewDigest()),
+						Action: "original", Result: "approved", Total: 2, Assessed: 2,
+					}
+					if event != want {
+						t.Fatalf("原文通过记录不符 %+v", event)
+					}
+					locked.events = append(locked.events, "登记历史")
+					return historyErr
 				},
 			})
 		},
@@ -192,8 +203,11 @@ func TestWritingOriginalRecord(t *testing.T) {
 	saveErr = errors.New("模拟事务写入失败")
 	record(saveErr)
 	saveErr = nil
+	historyErr = errors.New("历史写入失败，必须回滚引用")
+	record(historyErr)
+	historyErr = nil
 	record(nil)
-	if !slices.Equal(locked.events, []string{"政策锁", "页面锁", "复核", "替换引用"}) {
+	if !slices.Equal(locked.events, []string{"政策锁", "页面锁", "复核", "替换引用", "登记历史"}) {
 		t.Fatal("记录顺序不正确", locked.events)
 	}
 	before := transactions

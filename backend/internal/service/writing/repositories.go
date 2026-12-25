@@ -29,14 +29,16 @@ func BindRepositories(repo *repository.Repository, deps Dependencies) Dependenci
 	}
 	deps.Transaction = func(ctx context.Context, save func(SaveTx) error) error {
 		return repo.Tx(func(tx *repository.Repository) error {
+			policies := tx.Policies.ForRequest(ctx)
 			return save(SaveTx{
-				LockPolicies: tx.Policies.LockRelease,
+				LockPolicies: policies.LockRelease,
 				LockPage: func(id uint64) (model.Page, error) {
 					return tx.Page.WritingPage(ctx, id, true)
 				},
-				Versions:    tx.Policies.ForRequest(ctx),
-				Pages:       page.New(tx.Page, tx.Nav, tx.PublicVersion),
-				ReplaceRefs: tx.Page.ReplaceWritingRefs,
+				Versions:       policies,
+				Pages:          page.New(tx.Page, tx.Nav, tx.PublicVersion),
+				ReplaceRefs:    tx.Page.ReplaceWritingRefs,
+				AddReviewEvent: policies.AddReviewEvent,
 			})
 		})
 	}

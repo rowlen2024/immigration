@@ -26,10 +26,13 @@ import (
 	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/service/policy/knowledge"
 	"mygo-immigration/backend/internal/service/policy/maintenance"
+	"mygo-immigration/backend/internal/service/workbenchseo"
 )
 
 // Service 负责政策授权、来源、知识库及版本的业务入口。
 type Service struct {
+	// seo 仅缓存可公开的标题、描述及查重结果。复查状态按当前授权和依据实时计算。
+	seo workbenchseo.Cache
 	// knowledge 仅共享当前数据库的只读列表，不参与核验写入。
 	knowledge *knowledge.List
 	// maintenance 编排事务内的政策复核以及事务外的模型评估。

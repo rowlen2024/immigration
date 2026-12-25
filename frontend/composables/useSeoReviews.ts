@@ -1,8 +1,8 @@
 import type { AuditRow } from '~/utils/seo-audit';
 import { fetchReviews, type ArticleReview } from '~/utils/seo-review';
 
-/** 站内检查仅为本页文章关联复查状态，状态查询失败时仍允许检查 SEO。 */
-export function useSeoReviews(visible: ComputedRef<AuditRow[]>, pending: ShallowRef<ArticleReview[] | undefined>, refresh: () => Promise<void>) {
+/** 文章列表直接使用服务端判定，混合来源的全站检查只补查当前页待办。 */
+export function useSeoReviews(visible: ComputedRef<AuditRow[]>, reviews: ShallowRef<ArticleReview[] | undefined>, refresh: () => Promise<void>) {
   /** 与后台页面管理共用的请求客户端。 */
   const api = useApi();
   /** 提交前确认当前核对的文章和搜索文案。 */
@@ -22,7 +22,7 @@ export function useSeoReviews(visible: ComputedRef<AuditRow[]>, pending: Shallow
     return row.kind === 'page' || row.kind === 'news' ? statuses.value.get(row.id) : undefined;
   }
 
-  /** 首次加载用站内当前页的编号，按待办筛选时直接沿用同一页结果。 */
+  /** 全站模式保留状态查询的取消和重试。 */
   async function load() {
     request?.abort();
     request = new AbortController();
@@ -33,7 +33,7 @@ export function useSeoReviews(visible: ComputedRef<AuditRow[]>, pending: Shallow
     loading.value = !!ids.length;
     if (!ids.length) return;
     try {
-      const items = pending.value ?? (await fetchReviews(api, signal, 1, undefined, ids)).items;
+      const items = reviews.value ?? (await fetchReviews(api, signal, ids)).items;
       if (!signal.aborted) statuses.value = new Map(items.map(item => [item.page_id, item]));
     } catch {
       if (!signal.aborted) failed.value = true;
@@ -41,7 +41,7 @@ export function useSeoReviews(visible: ComputedRef<AuditRow[]>, pending: Shallow
       if (!signal.aborted) loading.value = false;
     }
   }
-  watch([visible, pending], load, { immediate: true });
+  watch([visible, reviews], load, { immediate: true });
   onBeforeUnmount(() => request?.abort());
 
   /** 服务端锁定所见底稿并重判是否还有其他待核原因，只记录复核，不改写原稿。 */
@@ -66,7 +66,7 @@ export function useSeoReviews(visible: ComputedRef<AuditRow[]>, pending: Shallow
       confirming.value = undefined;
     }
     if (signal.aborted) return;
-    if (pending.value) await refresh();
+    if (reviews.value) await refresh();
     else await load();
   }
   return {

@@ -100,7 +100,7 @@ const props = defineProps<{
   busy: boolean;
   message: string;
 }>();
-const emit = defineEmits<{ close: []; denied: []; recorded: []; revise: [request: RevisionRequest] }>();
+const emit = defineEmits<{ close: []; denied: []; recorded: []; pending: []; revise: [request: RevisionRequest] }>();
 const { hasPermission } = usePermissions();
 const canReadProjects = computed(() => hasPermission('projects:read'));
 const { projectIds, projectNames, loadOptions } = useWritingProjects(canReadProjects);
@@ -165,6 +165,7 @@ async function start() {
     await startOriginal(preview.value);
   }
   if (approved.value) await record();
+  else if (needsRevision.value) emit('pending');
 }
 
 /** 记结果与模型调用分开，失败时只重试记录。 */

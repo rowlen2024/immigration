@@ -26,7 +26,7 @@
           <details v-if="related.length" open>
             <summary>对照重复或相似页面（{{ related.length }}）</summary>
             <p>这里只比对搜索文案。请先核实文章是否各有用途，保留原文不会删除页面。</p>
-            <blockquote v-for="item in related" :key="item.key">
+            <blockquote v-for="item in related" :key="item.path">
               <strong>{{ item.title }}</strong>
               <p>{{ item.description }}</p>
               <small>{{ item.path }}</small>
@@ -153,7 +153,7 @@ const props = defineProps<{
   /** 当前文章或类目的原始编辑字段。 */
   draft: SeoDraft;
   /** 对照结果只在本地展示。 */
-  related: AuditRow[];
+  related: Pick<AuditRow, 'path' | 'title' | 'description'>[];
   /** 是否转入全文修订流程。 */
   full: boolean;
   /** 关闭后仍在本次会话保留的审核进度。 */

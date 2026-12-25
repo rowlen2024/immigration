@@ -15,7 +15,7 @@ function loadModule(name) {
   const code = outputText.replace(/from '\.\/(richtext|seo-display|seo-indexing)'/g, (_, dep) => "from '" + loadModule(dep) + "'")
   return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 }
-const { scanSeoAudit, loadAuditSource, auditRevision } = await import(loadModule('seo-audit'))
+const { scanArticles, scanSeoAudit, loadAuditSource, auditRevision } = await import(loadModule('seo-audit'))
 
 const pages = '/admin/pages'
 const projects = '/admin/projects'
@@ -96,6 +96,58 @@ test('按权限读取，首页、文章、项目、类目均按官网展示；�
   data[projects][0].name = '超过二十个字符的项目名称不应在后面再附加标语'
   assert.equal((await scan()).siteUrl, '')
   assert.ok(!(await scan()).rows.at(-1).title.includes(project.tagline))
+})
+
+test('工作台按筛选结果分页，复验时使用原始位置，跨页问题由后端确定', async () => {
+  const { api, data, calls } = fixture()
+  data[pages] = Array.from({ length: 21 }, (_, i) => ({ ...page, ...displayNews, slug: 'item-' + i, id: i + 1 }))
+  const source = { ...data[pages][20], position: 21 }
+  const review = { page_id: 21, status: 'approved', reason: '已审查通过' }
+  const related = [{ title: '新闻速递', description: '另一篇', path: '/pages/item-0' }]
+  const item = { source, review, related, issues: ['标题重复'] }
+  const summary = { all: 21, pending: 20, approved: 1, issues: { 标题重复: 2 } }
+  const result = { page: 1, items: [item], summary, total: 1 }
+  const filters = { keyword: '21', kind: 'news', state: 'approved', indexable: 'true', reasons: [], issues: ['标题重复', '标题相似'] }
+  const request = async (url, opts) => {
+    if (url === site) return api(url, opts)
+    assert.equal(url, '/admin/seo-workbench/articles')
+    assert.deepEqual(opts.query, {
+      page: 2, per_page: 20, q: '21', kind: 'news', state: 'approved', issues: '标题重复,标题相似',
+      reasons: undefined, indexable: 'true', focus_id: undefined, refresh: true,
+    })
+    assert.equal(opts.retry, 0)
+    assert.equal(opts.cache, 'no-store')
+    return result
+  }
+  const scan = () => scanArticles(request, signal(), 2, filters, true)
+  const output = await scan()
+  assert.equal(output.page, 1)
+  assert.equal(output.total, 1)
+  assert.deepEqual(output.summary, summary)
+  assert.deepEqual(output.reviews, [review])
+  assert.deepEqual(output.related.get(21), related)
+  assert.deepEqual(output.rows[0].issues, ['标题重复'])
+  assert.equal(output.rows[0].page, 2)
+  assert.deepEqual(calls, [site])
+  assert.equal((await loadAuditSource(api, output.rows[0], signal())).content, source.content)
+  review.page_id = 20
+  await assert.rejects(scan(), /变更/)
+  review.page_id = 21
+  source.position = 0
+  await assert.rejects(scan(), /变更/)
+  source.position = 21
+  result.items = []
+  await assert.rejects(scan(), /变更/)
+})
+
+test('项目来源跨页检查，不读取其他来源', async () => {
+  const { api, data, calls } = fixture()
+  data[projects] = Array.from({ length: 21 }, (_, i) => ({ ...project, slug: 'project-' + i, id: i + 1 }))
+  const { rows, total } = await scanSeoAudit(api, all, signal(), () => {}, { resource: 'project' })
+  assert.deepEqual(calls, [site, projects, projects])
+  assert.equal(total, 21)
+  assert.equal(rows[20].page, 2)
+  assert.ok(rows[0].similar.includes('project:21'))
 })
 
 test('五类页面与官网同一组展示样例，项目标题在 20 字符处停止追加标语', async () => {

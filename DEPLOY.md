@@ -207,7 +207,9 @@ docker compose -f docker-compose.yml pull backend frontend
 
 ### 3. 核对迁移并更新应用
 
-本版[000051](backend/database/migrations/000051_page_policy_body_digest.up.sql)为 `page_policy_refs` 增加 `body_digest`。先提醒编辑保存本地草稿、结束在途任务。任务和采用凭证仅保存在单个进程，重启后失效。按下述步骤先迁移、后切换后端和前端，同步更新[巡检和推送脚本](docs/seo.md#生产定时巡检与推送)。检查仅改 SEO 的待复核提示、旧记录和政策撤回，确认两种站点地图只保留 `/about`。原有记录默认空摘要，首次仅改 SEO 时按锁定的整稿摘要确认是否可补录，无需全表重算。
+全局复查工作台需要 [000052](backend/database/migrations/000052_article_review_events.up.sql)。该迁移新增审查事件表，保留旧政策引用，不从模型调用日志推算既往审查过程。备份后先执行迁移和只读检查，再更新后端与前端。上线后用具备复查权限的账号检查「已审查通过」、跨页搜索、审查历史和按日统计，旧记录没有历史时间属于预期。回滚应用时可保留此表。只有确认历史已备份且不再写入后才能执行 [000052 down](backend/database/migrations/000052_article_review_events.down.sql)，它会删除审查历史。
+
+[000051](backend/database/migrations/000051_page_policy_body_digest.up.sql) 为 `page_policy_refs` 增加 `body_digest`。先提醒编辑保存本地草稿、结束在途任务。任务和采用凭证仅保存在单个进程，重启后失效。按下述步骤先迁移、后切换后端和前端，同步更新[巡检和推送脚本](docs/seo.md#生产定时巡检与推送)。检查仅改 SEO 的待复核提示、旧记录和政策撤回，确认两种站点地图只保留 `/about`。原有记录默认空摘要，首次仅改 SEO 时按锁定的整稿摘要确认是否可补录，无需全表重算。
 
 降级时先停用新后端。旧程序可保留新增列并按整稿待核处理。如需撤销列，停写并备份后再执行 [000051 down](backend/database/migrations/000051_page_policy_body_digest.down.sql)，核对迁移登记后再升级。删除该列会丢失区分复核范围的依据，原整稿摘要与待核标记保留。
 

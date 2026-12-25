@@ -281,11 +281,7 @@ func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.U
 			return ai.ErrConflict
 		}
 		if slices.Contains(a.Fields, "body") {
-			refs := w.pageRefs(saved)
-			if len(refs) == 0 {
-				return ai.ErrConflict
-			}
-			return tx.ReplaceRefs(saved.ID, refs)
+			return w.recordApproval(tx, uid, saved.ID, "adopt", w.pageRefs(saved))
 		}
 		return nil
 	})

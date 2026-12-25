@@ -135,6 +135,30 @@
 
 ### 采用、保存与工作台
 
+#### 工作台全局列表
+
+工作台的后台查询返回 `Cache-Control: no-store`。旧的政策影响、待复查和按编号定位原稿接口保留原有筛选及权限。
+
+| 路径 | 参数及语义 |
+|---|---|
+| `GET /admin/seo-workbench/articles` | 需 `pages:read`。按置顶、排序值、编号倒序的后台顺序查询已发布且未删除的普通页面与新闻。`page` 从 1 开始，`per_page` 默认及上限 20。传 `q` 匹配 ID、标题、SEO 标题或路径，`kind=page/news` 区分类型，`indexable=true/false` 按收录筛选，`focus_id` 定位指定文章，`refresh=true` 强制重算 SEO。 |
+| 同一列表的审查维度 | 另需 `ai:seo`、`ai:body` 和有效账号角色。可传 `state=pending/approved`，`reasons` 支持 `untracked,evidence,revise,review,seo`，最后一项专指仅 SEO 待核。无复查权限不返回审查汇总和行内结论，按状态或原因检索返回 403。 |
+| 同一列表的 SEO 维度 | `issues` 支持标题缺失、描述缺失、标题重复、标题相似、描述重复、内容回退、全站回退、不收录、待核实、无异常。多值参数使用英文逗号分隔，组内取并集，各组取交集。查重和问题统计在任何筛选和分页之前完成，按文章去重。 |
+| `GET /admin/seo-workbench/reviews?ids=5,8,2` | 权限同审查维度。全站检查中的文章按可见编号获取相同的审查结论，不重复传输正文。传 1–20 个正整数，按首次出现顺序去重，排除已删除、下架和非文章类型，返回 `items,total`。 |
+| `GET /admin/seo-workbench/articles/:id/history` | 权限同审查维度。按 `page`、`per_page` 分页，按新到旧返回 `items,total`。文章未发布或不存在返回 404。`current` 说明当时的保存稿与当前保存稿摘要一致。候选稿只绑定起始底稿。 |
+| `GET /admin/seo-workbench/metrics` | 权限同审查维度。`from`、`to` 必填，格式 YYYY-MM-DD。按北京时间含首尾日期，最多 366 天。返回区间 `total` 和按日期倒序的有记录日 `days`。仅统计查询时仍已发布的文章，区间文章数单独去重。 |
+
+列表响应为 `summary,page,total,items`。`summary` 中 `all,issues,pending,approved,reasons` 统计整个来源，`total` 只计筛选后的文章，超出范围返回最后一个有效页，空列表返回第 1 页。每项的 `source` 沿用原稿定位接口的字段，`position` 保留筛选前的序号。`issues` 是问题列表，`related` 最多返回 20 个对照的路径、标题和描述。可见时 `review` 包含原因、状态、可选的 `approved_at` 和仅 SEO 待核时的 `seo_review`。按完整保存稿、关联政策和当前时点重算有效性。政策仍适用于历史事件且无需修改的文章计入通过。旧稿没有可靠通过时间时省略时间。
+
+#### 审查历史
+
+- 新增 [000052](../backend/database/migrations/000052_article_review_events.up.sql)。已通过的原文登记、采用整稿和仅 SEO 复核分别以 `original/adopt/seo` 与业务变更同事务提交。预览、没有采用的通过候选、手动填表及普通保存不产生通过事件。
+- 绑定已保存页面的原文或候选任务最后一次审校进入 `needs_review` 且各批已完整核对时，锁内复核底稿、引用和有效期后追加 `original/candidate` 的 `evidence` 或 `revise` 记录。追加失败仍可读取本次结果，通过 `task.reason` 提醒。无完整记录的历史文章不能据此推断实际从未送审。
+- 只存文章和操作人编号、底稿摘要、操作、结论、核对数量和时间。历史不保存模型原始回答、意见或可恢复的候选正文，不替代采用凭据。历史 `missing` 仅统计明确缺乏依据的核对条目，整篇缺证可能没有单条缺证。
+- 各日及合计均返回全文审查次数 `attempts`、去重文章数 `articles`、通过次数 `approved`、待补证 `evidence`、待修订 `revise` 和单独 SEO 复核次数 `seo`。通过率为通过次数除以全文审查次数，零次显示横线。文章下架或删除会使该文章退出按日期查询的已发布范围。
+
+#### 审核与采用
+
 [采用复验和保存](../backend/internal/service/writing/save.go)使用 `fields` 指定不重复的 `body,title,description`。后两项指 SEO 标题和描述，须满足对应的 `apply`。正文任务必须含 `body` 且 `body_approved=true`，包括文章标题和正文。单独 SEO 不得含 `body`。复验仅适用于 `done` 或已有可采用正文的 `failed` 状态。任务不会自行写入或发布内容。
 
 - [新增](../backend/internal/dto/page_request.go)或[修改页面](../backend/internal/dto/update_request.go)可将复验结果原样放入可选 `ai_adoption`。凭证有效 15 分钟，受任务期限限制，成功保存后不可复用。服务端检查当前用户、页面、底稿版本、证据和净化后保存内容，冲突回滚。采用正文时在同一事务记录已用政策版本、适用时点、原句和保存稿摘要，无政策主张也保留审核记录。普通保存无须凭证。类目仍走原保存接口。

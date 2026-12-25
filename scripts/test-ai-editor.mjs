@@ -2,6 +2,7 @@
 // 先在 frontend/ 构建，再在根目录运行 node scripts/test-ai-editor.mjs。
 // 用浏览器内模拟验证两种编辑抽屉，不连接业务库或真实模型。
 import assert from 'node:assert/strict'
+import { articleFixture } from './seo-workbench-fixture.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
@@ -73,14 +74,8 @@ async function editor(options = {}) {
     const api = pathname.replace('/api/v1/admin/', '')
     if (api === 'me/permissions') return ok({ permissions: allowed })
     if (api === name && req.method() === 'GET') return ok([row], { page: 1, per_page: Number(searchParams.get('per_page') || 10), total: 1 })
-    // 站内检查只为当前展示的已发布文章获取复查状态。
-    if (api === 'ai-writing/reviews' && req.method() === 'GET') {
-      assert.equal(searchParams.get('ids'), String(row.id))
-      assert.equal(searchParams.get('published'), 'true')
-      return ok({
-        items: [],
-        total: 0,
-      })
+    if (api === 'seo-workbench/articles' && req.method() === 'GET') {
+      return ok(articleFixture({ pages: [row], reviews: [], permissions: allowed }, searchParams))
     }
     if (api === 'ai-writing/pages/4/revision') return ok({
       base_revision: scenario === 'new-version' ? 'newer' : 'base',

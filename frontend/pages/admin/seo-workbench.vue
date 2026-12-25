@@ -4,7 +4,7 @@
       <template #actions>
         <el-button v-if="busy" @click="stop">{{ busy === 'generate' ? '停止生成' : '停止' }}</el-button>
         <el-button v-if="allowed && tab === 'audit'" :disabled="!!busy || !!confirming" @click="refresh">
-          {{ range ? '重新检查' : '重新全站检查' }}
+          {{ range ? '重新检查 SEO' : '重新全站检查' }}
         </el-button>
         <el-button v-if="allowed && tab === 'audit' && range" type="primary" :disabled="!!busy || !!confirming" @click="scanAll">
           全站检查
@@ -15,7 +15,7 @@
     <AdminEmptyState v-else-if="!allowed" title="没有可查看的内容" />
     <template v-else>
       <p v-if="message" class="warning" role="alert">{{ message }}</p>
-      <p v-if="busy === 'scan'" role="status">{{ range ? '正在检查' + sourceNames[range.resource] + '第 ' + range.page + ' 页…' : '正在全站检查，已读取 ' + progress + ' 条…' }}</p>
+      <p v-if="busy === 'scan'" role="status">{{ remote ? '正在读取文章…' : '正在检查' + (range ? sourceNames[range.resource] : '全站') + '，已读取 ' + progress + ' 条…' }}</p>
       <el-tabs v-model="tab" :before-leave="() => !confirming && (!busy || busy === 'scan')">
         <el-tab-pane label="站内检查" name="audit">
           <div ref="top" class="sources">
@@ -23,36 +23,12 @@
               :type="activeSource === source ? 'primary' : 'default'" @click="browse(source)">
               {{ sourceNames[source] }}
             </el-button>
-            <el-checkbox v-if="canReview" :model-value="range?.resource === 'pending'" :disabled="!!busy || !!confirming"
-              @change="value => value ? showPending() : browse('page')">只看待复查</el-checkbox>
-            <el-select v-if="range?.resource === 'pending'" :model-value="range.status || ''" aria-label="待复查类型" placeholder="全部待复查"
-              :disabled="!!busy || !!confirming" style="width: 165px" @change="showPending">
-              <el-option label="全部待复查" value="" />
-              <el-option v-for="(label, key) in reviewNames" :key="key" :label="label" :value="key" />
-            </el-select>
-            <el-tag v-if="range?.resource === 'focus'" closable @close="browse('page')">政策影响清单 · 文章 #{{ range.focusId }}</el-tag>
-            <span v-if="!range && scanned" class="muted">正在查看全站结果，选择内容类型可返回按页浏览。</span>
+            <span v-if="!range && scanned" class="muted">正在查看全站结果，选择内容类型可切回单一来源。</span>
           </div>
+          <SeoWorkbenchFilters v-if="scanned || (busy === 'scan' && summary)" :source="range?.resource" :kinds="kinds"
+            :names="names" :can-review="canReview" :summary="summary || localSummary" :filters="filters" :disabled="!!busy || !!confirming"
+            :page="pageNumber" :total="paginationTotal" :loading="busy === 'scan'" :scoped="!!scope" @change="applyFilters" />
           <template v-if="scanned">
-            <div v-if="range" class="scope-info">
-              <strong>共 {{ total }} 条 · 第 {{ range.page }} 页</strong>
-              <span>下方统计和搜索仅限本页。跨页查重请点「全站检查」。</span>
-            </div>
-            <div class="stats">
-              <button v-for="stat in stats" :key="stat.label" type="button" :aria-pressed="group === stat.group"
-                @click="filterGroup(stat.group)"><span>{{ stat.label }}</span><strong>{{ stat.n }}</strong></button>
-            </div>
-            <div class="filters">
-              <el-input v-model="keyword" clearable :placeholder="range ? '搜索本页标题、名称或路径' : '搜索标题、页面名称或路径'" aria-label="站内搜索" />
-              <el-select v-if="!range || activeSource === 'page'" v-model="kind" clearable placeholder="全部类型" aria-label="页面类型">
-                <el-option v-for="value in kinds" :key="value" :value="value" :label="names[value]" />
-              </el-select>
-              <el-select v-model="issue" clearable placeholder="全部检查结果" aria-label="检查结果" @change="group = ''">
-                <el-option v-for="item in issueTypes" :key="item" :value="item" :label="item" />
-              </el-select>
-              <el-tag v-if="scope" closable @close="scope = null">来自搜索表现</el-tag>
-              <span class="muted">{{ range ? '本页匹配' : '共' }} {{ filtered.length }} 条</span>
-            </div>
             <div v-if="rows.some(canGenerate) || chosen.length" class="selection">
               <el-checkbox :model-value="pageSelected" :disabled="!selectable.length || !!queue || !!busy" @change="togglePage">选择本页可生成项</el-checkbox>
               <span v-if="chosen.length">已选 {{ chosen.length }} / 20</span>
@@ -65,20 +41,19 @@
               <span v-else class="muted">勾选用于批量生成建议。单篇审核直接点文章旁的按钮。</span>
             </div>
             <p v-if="canBatchWrite && !queue" class="muted">「预览全文优化」会在确认后生成改写稿。只核对原稿请点文章旁的审核按钮。</p>
-            <p v-if="group === '回退' || issue?.includes('回退')" class="muted">内容回退使用正文或名称补足字段。全站回退使用站点默认文案。</p>
             <p v-if="statusFailed" class="warning" role="alert">未能读取复查状态。<el-button link type="primary" @click="loadStatuses">重新读取</el-button></p>
             <AdminTableShell v-if="current.length">
-              <article v-for="{ row, review } in articles" :key="row.key" class="audit-row">
+              <article v-for="{ row, review, pending, relatedRows } in articles" :key="row.key" class="audit-row">
                 <el-checkbox v-if="canGenerate(row)" :aria-label="'选择 '+row.subject" :disabled="!!queue || !!busy || !!confirming || (chosen.length >= 20 && !chosen.includes(row.key))"
                   :model-value="chosen.includes(row.key)" @change="toggle(row)" />
                 <span v-else></span>
                 <div class="copy">
-                  <div class="meta"><span>{{ names[row.kind] }}</span> {{ row.path }}</div>
+                  <div class="meta"><span>{{ names[row.kind] }}{{ row.id ? ' #' + row.id : '' }}</span> {{ row.path }}</div>
                   <strong v-if="review && row.subject !== row.title" class="original-title">原文 · {{ row.subject }}</strong>
                   <h3>{{ row.title || '标题缺失' }}</h3>
                   <p>{{ row.description || '描述缺失' }}</p>
                   <small>标题取自{{ row.titleSource }} · 描述取自{{ row.descriptionSource }}</small>
-                  <div v-if="review" class="review-reason">
+                  <div v-if="pending && review" class="review-reason">
                     <p v-if="review.status === 'untracked'">先审核原文，无需填写修订意见。</p>
                     <p v-else>{{ review.reason }}</p>
                     <p v-if="review.suggestion">{{ review.suggestion }}</p>
@@ -87,37 +62,44 @@
                       <p>SEO 描述：{{ review.seo_review.description || '（未填写）' }}</p>
                     </template>
                   </div>
-                  <details v-if="row.similar.length">
-                    <summary>对照其他页面的搜索标题和描述（{{ row.similar.length }}）</summary>
+                  <details v-if="relatedRows.length">
+                    <summary>对照其他页面的搜索标题和描述（{{ remote && relatedRows.length === 20 ? '最多显示 20 条' : relatedRows.length }}）</summary>
                     <p class="muted">检查未比对正文。请先核对原文，确认需要分别保留这些页面后，再调整搜索标题和描述。</p>
-                    <div v-for="other in related(row)" :key="other.key" class="source">
+                    <div v-for="other in relatedRows" :key="other.path" class="source">
                       <strong>{{ other.title }}</strong>　{{ other.path }}
                       <p>{{ other.description }}</p>
                     </div>
                   </details>
                 </div>
                 <div class="issues">
-                  <el-tag v-if="review" type="warning">待复查 · {{ review.seo_review ? '仅 SEO' : review.status === 'untracked' ? '首次审核' : reviewNames[review.status] }}</el-tag>
-                  <el-tag v-for="item in row.issues" :key="item" size="small" :type="badge(item)">{{ item }}</el-tag>
-                  <span v-if="!row.issues.length && !review" class="muted">{{ range ? '本页 SEO 无异常' : 'SEO 无异常' }}</span>
+                  <template v-if="review?.status === 'approved'">
+                    <el-tag type="success">已审查通过</el-tag>
+                    <small v-if="review.approved_at">通过时间 <time :datetime="review.approved_at">{{ reviewTime.format(new Date(review.approved_at)) }}</time></small>
+                  </template>
+                  <el-tag v-else-if="review" type="warning">待复查 · {{ review.seo_review ? '仅 SEO' : reviewNames[review.status] }}</el-tag>
+                  <div class="seo-issues">
+                    <el-tag v-for="item in row.issues" :key="item" size="small" :type="badge(item)">{{ item }}</el-tag>
+                    <span v-if="!row.issues.length" class="muted">SEO 无异常</span>
+                  </div>
                 </div>
                 <div class="row-actions">
                   <el-button v-if="review?.seo_review && canWrite(row)" type="primary" size="small" :loading="confirming === row.id"
                     :disabled="!!busy || !!confirming" @click="confirmSEO(review)">确认 SEO 已复核</el-button>
-                  <el-button v-else-if="canWrite(row)" type="primary" :link="!review" :size="review ? 'small' : 'default'"
+                  <el-button v-else-if="canWrite(row)" type="primary" :link="!pending" :size="pending ? 'small' : 'default'"
                     :disabled="!!busy || !!confirming || statusLoading" @click="openReview(row, true)">
-                    {{ statusLoading ? '核对中…' : reviewLabel(row, true, review?.suggestion ? '按建议修订' : review ? '审核原文' : '审核全文') }}
+                    {{ statusLoading ? '核对中…' : reviewLabel(row, true, review?.suggestion ? '按建议修订' : pending ? '审核原文' : '审核全文') }}
                   </el-button>
                   <el-button v-if="canGenerate(row)" link type="primary" :disabled="!!busy || !!confirming" @click="openReview(row)">{{ reviewLabel(row, false, '审核 SEO') }}</el-button>
                   <el-button v-if="canEdit(row)" link :disabled="!!busy || !!confirming" @click="openEditor(row)">回到编辑</el-button>
+                  <WorkbenchReviewHistory v-if="review" :page-id="row.id" :title="row.subject" />
                 </div>
               </article>
             </AdminTableShell>
-            <AdminEmptyState v-else-if="range?.resource === 'pending' && !total" title="本次筛选没有待复查记录。" />
-            <AdminEmptyState v-else-if="range?.resource === 'focus' && !total" title="未找到已发布的文章。" />
-            <AdminEmptyState v-else :title="range ? '本页没有符合条件的记录' : '没有符合条件的记录'" />
+            <AdminEmptyState v-else-if="filters.state === 'pending' && !total" title="本次筛选没有待复查记录。" />
+            <AdminEmptyState v-else-if="filters.focusId && !total" title="未找到已发布的文章。" />
+            <AdminEmptyState v-else title="没有符合条件的记录" />
             <div v-if="paginationTotal > 20" class="admin-pagination-wrap">
-              <el-pagination :current-page="range?.page ?? page" :disabled="!!busy || !!confirming" :page-size="20" :total="paginationTotal"
+              <el-pagination :current-page="pageNumber" :disabled="!!busy || !!confirming" :page-size="20" :total="paginationTotal"
                 :pager-count="5" layout="prev, pager, next" @current-change="turnPage" />
             </div>
           </template>
@@ -209,9 +191,12 @@
             </article>
           </template>
         </el-tab-pane>
+        <el-tab-pane v-if="canReview" label="审查统计" name="metrics">
+          <WorkbenchReviewMetrics v-if="tab === 'metrics'" />
+        </el-tab-pane>
       </el-tabs>
       <OriginalReview v-if="original" :key="original.row.key" v-bind="original" :check="checkOriginal" :busy="!!busy" :message="message"
-        @close="original = undefined" @denied="accessDenied" @recorded="originalRecorded" @revise="revise" />
+        @close="original = undefined" @denied="accessDenied" @recorded="originalRecorded" @pending="refreshArticleStatus" @revise="revise" />
       <SeoReviewPanel v-else-if="panel" :key="panel.row.key" v-bind="panel" :related="related(panel.row)" :task="currentTask"
         :busy="busy" :saved="saved" :message="message" :has-next="!!nextRow"
         @close="panel = undefined" @next="nextReview" @save="saveAndCheck" @stop="stop" @rewrite="rewrite" @revise="revise"
@@ -223,7 +208,10 @@
 <script setup lang="ts">
 import { ElMessageBox } from 'element-plus';
 import SeoSearchData from '~/components/admin/SeoSearchData.vue';
-import { reviewNames, type ArticleReview } from '~/utils/seo-review';
+import { emptyFilters, reviewNames, reviewTime, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
+import WorkbenchReviewHistory from '~/components/admin/WorkbenchReviewHistory.vue';
+import WorkbenchReviewMetrics from '~/components/admin/WorkbenchReviewMetrics.vue';
+import SeoWorkbenchFilters from '~/components/admin/SeoWorkbenchFilters.vue';
 import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
 import OriginalReview from '~/components/admin/OriginalReview.vue';
 import type { AuditPage, AuditRow } from '~/utils/seo-audit';
@@ -231,16 +219,19 @@ import type { AuditPage, AuditRow } from '~/utils/seo-audit';
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, progress, busy, message,
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
-  panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, pending,
+  panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, filters, summary, reviews, comparisons,
   canReview, canWrite, activeTask, maximum, planned } = useSeoWorkbench();
 /** 政策影响清单只会交接一个正整数文章编号。 */
-const focusId = Number(useRoute().query.review_page_id);
+const route = useRoute();
+const router = useRouter();
+const focusId = Number(route.query.review_page_id);
 const reviewID = Number.isSafeInteger(focusId) && focusId > 0 ? focusId : 0;
 const tab = ref('audit');
 /** 翻页后定位到新列表的开头。 */
 const top = ref<HTMLElement>();
 const names = { page: '普通页面', news: '新闻', category: '项目类目', project: '项目', home: '首页' };
 /** 单页来源中只有页面和新闻共用列表。 */
+const remote = computed(() => range.value?.resource === 'page');
 const kinds = computed<AuditRow['kind'][]>(() => range.value ? ['page', 'news'] : [...new Set(rows.value.map(row => row.kind))]);
 /** 站内检查按后台来源翻页，新闻和普通页面共用列表。 */
 const sourceNames = {
@@ -252,13 +243,8 @@ const sourceNames = {
   project: '项目',
   /** 站点首页。 */
   home: '首页',
-  /** 复查分页只读取命中的文章。 */
-  pending: '待复查文章',
-  /** 通过政策影响清单打开的文章。 */
-  focus: '指定文章',
 };
-/** 复查和定位仍在页面与新闻列表内处理。 */
-const activeSource = computed(() => range.value?.resource === 'pending' || range.value?.resource === 'focus' ? 'page' : range.value?.resource);
+const activeSource = computed(() => range.value?.resource);
 const phases = {
   ready: '待生成',
   sending: '正在生成',
@@ -271,57 +257,49 @@ const phases = {
   saved: '已保存搜索文案',
 };
 const outcomes = { suggested: '待核对建议', keep: '建议保留', needs_review: '需人工复核', needs_input: '需补材料' };
-const keyword = ref('');
-const kind = ref('');
-const issue = ref('');
 const page = ref(1);
+const pageNumber = computed(() => remote.value ? range.value!.page : page.value);
 const scope = shallowRef<Set<string> | null>(null);
-/** 统计卡片按问题分组，与细分检查结果互斥。 */
-const group = ref('');
-/** 保留选中项的轻量快照，翻页不清空，预览时重新校验原稿。 */
+/** 翻页保留轻量选择快照，预览时再次校验底稿。 */
 const selection = shallowRef<AuditRow[]>([]);
 const chosen = computed(() => selection.value.map(row => row.key));
-const issueTypes = computed(() => [...new Set(rows.value.flatMap(r => r.issues))]);
 const byKey = computed(() => new Map(rows.value.map(r => [r.key, r])));
 const canBatchWrite = computed(() => !!selection.value.length && selection.value.every(canWrite));
-const related = (r: AuditRow) => r.similar.flatMap(key => byKey.value.get(key) || []);
+const related = (r: AuditRow) => remote.value ? comparisons.value.get(r.id) || []
+  : r.similar.flatMap(key => byKey.value.get(key) || []);
 const badge = (s: string) => /缺失/.test(s) ? 'danger' : /相似|重复|待核实/.test(s) ? 'warning' : 'info';
-/** 统计数与点击后筛选使用同一匹配条件。 */
-function matchesGroup(row: AuditRow, key: string) {
-  return key === '重复' ? !!row.similar.length : !key || row.issues.some(item => item.includes(key));
+/** 非文章来源和跨来源检查均完成全量对照后，在完整结果内筛选。 */
+function issuesOf(row: AuditRow) {
+  return row.issues.length ? row.issues : ['无异常'];
 }
-const stats = computed(() => [
-  ['', '已检查'], ['缺失', '缺失标题或描述'], ['重复', '标题重复或相似、描述重复'], ['回退', '使用回退'],
-].map(([group, label]) => ({
-  group,
-  label,
-  n: rows.value.filter(row => matchesGroup(row, group)).length,
-})));
-const filtered = computed(() => rows.value.filter(r =>
-  (!scope.value || scope.value.has(r.key)) && (!kind.value || r.kind === kind.value)
-  && matchesGroup(r, group.value) && (!issue.value || r.issues.includes(issue.value))
-  && [r.title, r.subject, r.path].join(' ').toLowerCase().includes(keyword.value.trim().toLowerCase())));
-/** 单页结果已经由服务端分页，全站检查完成后才在本地翻页。 */
-const paginationTotal = computed(() => range.value ? total.value : filtered.value.length);
-const current = computed(() => range.value ? filtered.value : filtered.value.slice((page.value - 1) * 20, page.value * 20));
+const localSummary = computed<WorkbenchSummary>(() => {
+  const issues: Record<string, number> = {};
+  for (const row of rows.value) {
+    for (const issue of issuesOf(row)) issues[issue] = (issues[issue] || 0) + 1;
+  }
+  return { all: rows.value.length, issues };
+});
+const filtered = computed(() => {
+  const { keyword, kind, indexable, issues } = filters.value;
+  const query = keyword.toLowerCase();
+  return rows.value.filter(row => (!scope.value || scope.value.has(row.key)) && (!kind || row.kind === kind)
+    && (!indexable || indexable === (row.indexable === null ? 'unknown' : String(row.indexable)))
+    && (!issues.length || issuesOf(row).some(issue => issues.includes(issue)))
+    && (!query || String(row.id) === query.replace(/^#/, '') || [row.title, row.subject, row.path].join(' ').toLowerCase().includes(query)));
+});
+const paginationTotal = computed(() => remote.value ? total.value : filtered.value.length);
+const current = computed(() => remote.value ? rows.value : filtered.value.slice((page.value - 1) * 20, page.value * 20));
 const selectable = computed(() => current.value.filter(canGenerate));
 const pageSelected = computed(() => !!selectable.value.length && selectable.value.every(row => chosen.value.includes(row.key)));
-watch([keyword, kind, issue, scope, group], () => { page.value = 1; });
-/** 服务端分页直接复用整页编号，输入本页关键词时不重复请求。全站模式只关联可见页。 */
-const reviewTargets = computed(() => !canReview.value || !scanned.value ? [] : range.value ? rows.value : current.value);
-/** 复核确认后更新当前筛选，末页被清空时回到上一页。 */
+const reviewTargets = computed(() => !canReview.value || !scanned.value ? [] : current.value);
 async function refreshReviews() {
-  const request = range.value!;
-  await scan(request);
-  if (scanned.value && request.page > 1 && !rows.value.length) turnPage(request.page - 1);
+  await scan(range.value);
 }
-/** 每行的待复查状态和人工确认操作。 */
-const { reviewFor, loading: statusLoading, failed: statusFailed, load: loadStatuses, confirmSEO, confirming } = useSeoReviews(reviewTargets, pending, refreshReviews);
-/** 待复查信息只在列表展示，交接给编辑器的仍是原始检查行。 */
-const articles = computed(() => current.value.map(row => ({
-  row,
-  review: reviewFor(row),
-})));
+const { reviewFor, loading: statusLoading, failed: statusFailed, load: loadStatuses, confirmSEO, confirming } = useSeoReviews(reviewTargets, reviews, refreshReviews);
+const articles = computed(() => current.value.map(row => {
+  const review = reviewFor(row);
+  return { row, review, pending: !!review && review.status !== 'approved', relatedRows: related(row) };
+}));
 /** 单篇审核沿用打开时的候选顺序，避免复查去重后跳过下一篇。 */
 const remaining = shallowRef<string[]>([]);
 /** 只向当前全文复审传递同一记录的候选。 */
@@ -339,7 +317,8 @@ function openReview(row: AuditRow, full = false) {
   const order = tab.value === 'review' ? entries.map(e => e.row) : current.value;
   remaining.value = order.slice(order.findIndex(item => item.key === row.key) + 1).map(item => item.key);
   const entry = entries.find(e => e.row.key === row.key && e.row.revision === row.revision && !!e.task === full);
-  const review = tab.value === 'audit' ? reviewFor(row) : undefined;
+  const status = tab.value === 'audit' ? reviewFor(row) : undefined;
+  const review = status?.status === 'approved' ? undefined : status;
   // “尚无记录”是状态，首次审核不把它作为问题交给文案助手。
   if (full && review && !review.suggestion && entry?.task?.state !== 'needs_review' && !reviewNote(row, full)) return auditOriginal(row);
   const reason = (full && review?.status !== 'untracked' || !full && review?.seo_review) ? review?.reason : '';
@@ -356,7 +335,12 @@ async function originalRecorded() {
     if (current.note.opinion === prior?.suggestion) current.note.opinion = '';
     current.note.stage = '审核中';
   }
-  if (pending.value) await refreshReviews();
+  await refreshArticleStatus();
+}
+
+/** 仅同步服务端结论，未通过时保留面板和本次意见。 */
+async function refreshArticleStatus() {
+  if (remote.value) await refreshReviews();
   else await loadStatuses();
 }
 
@@ -371,29 +355,43 @@ async function saveAndCheck() {
   await saveReview();
   if (!saved.value) return;
   selection.value = selection.value.filter(row => row.key !== panel.value?.row.key);
-  page.value = Math.min(page.value, Math.max(1, Math.ceil(filtered.value.length / 20)));
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(paginationTotal.value / 20)));
 }
 
-/** 点击全站汇总时展示与卡片计数一致的内容。 */
-function filterGroup(value: string) {
-  issue.value = kind.value = keyword.value = '';
-  scope.value = null;
-  group.value = value;
-  page.value = 1;
-}
 watch(allowed, value => { if (!value) selection.value = []; });
-/** 从政策清单或编辑器返回时不预读无关的站内列表。 */
+
+/** 仅在当前登录会话返回编辑器来源时恢复查询，不保留正文和结果集。 */
+const restore = useState<{
+  source?: AuditPage['resource'];
+  page: number;
+  filters: WorkbenchFilters;
+  scope?: string[];
+} | null>('seo-workbench-return', () => null);
+onBeforeRouteLeave(to => {
+  if (tab.value === 'audit' && allowed.value && scanned.value &&
+    ['/admin/pages', '/admin/project-categories', '/admin/projects', '/admin/settings'].includes(to.path)) {
+    restore.value = { source: range.value?.resource, page: pageNumber.value, filters: filters.value,
+      scope: scope.value ? [...scope.value] : undefined };
+  }
+});
+
+/** 政策清单优先于普通编辑返回。只在获得对应权限后恢复上次条件。 */
 async function enterWorkbench() {
   await loadPermissions();
+  const last = restore.value;
+  restore.value = null;
+  if (!allowed.value) return;
   if (reviewID && canReview.value) {
-    await scan({
-      resource: 'focus',
-      page: 1,
-      focusId: reviewID,
-    });
+    filters.value = { ...emptyFilters(), focusId: reviewID };
+    await scan({ resource: 'page', page: 1 });
+  } else if (last && (!last.source || sources.value.includes(last.source))) {
+    filters.value = canReview.value ? last.filters : { ...last.filters, state: '', reasons: [], focusId: undefined };
+    scope.value = last.scope ? new Set(last.scope) : null;
+    await scan(last.source && { resource: last.source, page: last.page });
+    page.value = Math.min(last.page, Math.max(1, Math.ceil(paginationTotal.value / 20)));
   } else if (queue.value) {
     tab.value = 'review';
-  } else if (allowed.value) await browse(sources.value[0]!);
+  } else await browse(sources.value[0]!);
 }
 /** 直达其他页签后，首次进入站内检查再读第一页。 */
 watch(tab, value => {
@@ -407,57 +405,50 @@ function togglePage() {
   selection.value = pageSelected.value ? selection.value.filter(r => !selectable.value.some(row => row.key === r.key))
     : [...selection.value, ...selectable.value.filter(row => !chosen.value.includes(row.key))].slice(0, 20);
 }
-function clearFilters() {
-  group.value = '';
-  issue.value = kind.value = keyword.value = '';
-  selection.value = [];
+/** 清除政策直达时同步移除路由编号，避免从编辑器返回又锁定同一篇。 */
+function leaveFocus() {
+  if (route.query.review_page_id) {
+    const { review_page_id, ...query } = route.query;
+    void router.replace({ query });
+  }
+}
+async function applyFilters(next: WorkbenchFilters, clearScope = false) {
+  if (busy.value || confirming.value) return;
+  if (!next.focusId) leaveFocus();
+  filters.value = next;
+  if (clearScope) scope.value = null;
   page.value = 1;
+  if (remote.value) await scan({ resource: 'page', page: 1 });
 }
 function selectOpportunities(keys: string[]) {
-  clearFilters();
+  filters.value = emptyFilters();
+  selection.value = [];
+  page.value = 1;
   scope.value = new Set(keys);
   tab.value = 'audit';
 }
-/** 切换列表来源后从该来源的第一页开始。 */
-function browse(resource: AuditPage['resource']) {
-  filterGroup('');
-  return scan({
-    resource,
-    page: 1,
-  });
+/** 指定来源独立统计。只有全站检查会读取所有来源并进行跨来源对照。 */
+function browse(resource?: AuditPage['resource']) {
+  leaveFocus();
+  filters.value = emptyFilters();
+  scope.value = null;
+  page.value = 1;
+  return scan(resource && { resource, page: 1 });
 }
-/** 只看待复查时，页码和总量由复查接口决定，不能在浏览页中截取。 */
-function showPending(status?: ArticleReview['status'] | '') {
-  filterGroup('');
-  return scan({
-    resource: 'pending',
-    page: 1,
-    status: status || undefined,
-  });
-}
-/** 保留当前筛选，后台分页只加载用户点击的页码。 */
 async function turnPage(target: number) {
-  if (!range.value) page.value = target;
-  else if (target !== range.value.page) await scan({
-    ...range.value,
-    page: target,
-  });
+  if (busy.value || confirming.value || target === pageNumber.value) return;
+  if (remote.value) await scan({ resource: 'page', page: target });
+  else page.value = target;
   await nextTick();
   top.value?.scrollIntoView({ block: 'start' });
 }
-/** 跨页查重和搜索数据匹配需要明确发起全站检查。 */
 function scanAll() {
-  clearFilters();
-  scope.value = null;
-  return scan(undefined);
+  selection.value = [];
+  return browse();
 }
 async function refresh() {
-  clearFilters();
-  scope.value = null;
-  await scan(range.value && {
-    ...range.value,
-    page: 1,
-  });
+  await scan(range.value, true);
+  page.value = Math.min(page.value, Math.max(1, Math.ceil(paginationTotal.value / 20)));
 }
 async function preview(full: boolean) {
   await prepare(selection.value, full);
@@ -484,20 +475,10 @@ async function discard() {
 .workbench p { margin: 6px 0; font-size: 14px; overflow-wrap: anywhere; }
 .workbench h3 { margin: 0; font-size: 16px; line-height: 1.55; overflow-wrap: anywhere; }
 .workbench small, .muted, .meta { color: #617286; font-size: 13px; overflow-wrap: anywhere; }
-.stats, .selection, .filters, .controls, .entry-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.stats, .batch, .entry { background: #fff; border: 1px solid #e0e7ef; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 20px; }
-.stats button { display: grid; color: #566477; font-size: 13px; background: transparent; border: 1px solid transparent; text-align: left; border-radius: 8px; padding: 8px 12px; cursor: pointer; }
-.stats button:hover, .stats button[aria-pressed=true] { background: #eff6fd; border-color: #b2d1ef; }
+.selection, .controls, .entry-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.batch, .entry { background: #fff; border: 1px solid #e0e7ef; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
 .row-actions { display: grid; justify-items: start; gap: 6px; }
-.stats strong { font-size: 25px; color: #173955; font-variant-numeric: tabular-nums; }
-.filters { margin: 16px 0; }
-.sources, .scope-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; }
-.sources { scroll-margin-top: 76px; }
-.scope-info { color: #52677b; font-size: 14px; }
-.scope-info strong { color: #173955; }
-.filters .el-select { width: 156px; }
-.filters .el-input { width: min(100%, 300px); }
+.sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; scroll-margin-top: 76px; }
 .selection { margin: 8px 0; font-size: 14px; }
 .workbench .el-button + .el-button { margin-left: 0; }
 .audit-row { display: grid; grid-template-columns: 22px minmax(0,1fr) 162px 120px; gap: 14px; align-items: start; padding: 18px 20px; }
@@ -507,7 +488,8 @@ async function discard() {
 .audit-row + .audit-row { border-top: 1px solid #e8edf2; }
 .audit-row h3 { color: #174875; margin: 4px 0; }
 .meta span { color: #366b68; font-weight: 600; margin-right: 10px; }
-.issues { display: flex; flex-wrap: wrap; gap: 6px; }
+.issues { display: grid; justify-items: start; gap: 6px; }
+.seo-issues { display: flex; flex-wrap: wrap; gap: 6px; }
 .workbench details { margin: 8px 0; }
 .workbench summary { color: #1d5b92; cursor: pointer; font-size: 14px; }
 .source { border-left: 3px solid #9ab4cb; padding: 6px 14px; background: #f5f8fc; white-space: pre-line; overflow-wrap: anywhere; }
@@ -519,11 +501,9 @@ async function discard() {
 .diff p { padding: 8px 12px; background: #f6f8fa; border-radius: 5px; }
 .diff p.new { background: #eaf7f0; color: #19533f; }
 @media (max-width: 760px) {
-  .stats { grid-template-columns: repeat(2,1fr); gap: 10px; }
-  .audit-row { grid-template-columns: 18px 1fr; padding: 14px; gap: 8px; }
+  .audit-row { grid-template-columns: 18px minmax(0,1fr); padding: 14px; gap: 8px; }
   .issues, .row-actions { grid-column: 2; justify-self: start; }
   .row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .diff { grid-template-columns: 1fr; }
-  .filters .el-select { width: 100%; }
 }
 </style>
