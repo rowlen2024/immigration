@@ -82,6 +82,10 @@ func migrationFiles() ([]string, error) {
 		"000050_site_permissions.up.sql",
 		"000051_page_policy_body_digest.up.sql",
 		"000052_article_review_events.up.sql",
+		"000053_policy_discovery.up.sql",
+		"000054_article_review_detail.up.sql",
+		"000055_article_corrections.up.sql",
+		"000056_correction_page_scope.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -123,9 +127,14 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		{"ai_policies", "id"}, {"ai_policy_versions", "version"}, {"ai_policy_events", "id"},
 		{"page_policy_refs", "saved_digest"}, {"page_policy_refs", "body_digest"}, {"ai_policy_sources", "id"}, {"ai_policy_source_checks", "id"},
 		{"article_review_events", "page_id"}, {"article_review_events", "created_at"}, {"article_review_events", "digest"},
+		{"article_review_events", "detail"},
+		{"ai_correction_tasks", "checkpoint"}, {"ai_correction_tasks", "base_revision"},
+		{"ai_correction_tasks", "requires_projects"},
+		{"ai_correction_reports", "body"}, {"ai_correction_findings", "decision"}, {"ai_correction_evidence", "excerpt"},
 		{"ai_policy_monitor_schedule", "next_at"}, {"ai_policy_sources", "confirmed_digest"}, {"ai_policy_source_links", "source_id"},
 		{"ai_policy_research", "fingerprint"},
 		{"ai_policies", "maintenance_paused"}, {"ai_policy_sources", "intake"}, {"ai_policy_maintenance", "system_verified"}, {"ai_policy_intakes", "source_id"},
+		{"ai_policy_intakes", "queued_revision"}, {"ai_policy_intakes", "discovery_queue"},
 	} {
 		if !db.Migrator().HasColumn(field.table, field.column) {
 			return fmt.Errorf("缺失或无法读取 %s.%s", field.table, field.column)

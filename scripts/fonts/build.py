@@ -1,4 +1,4 @@
-"""离线生成官网字体。安装与源文件说明见 docs/first-screen.md。"""
+"""离线生成官网字体。安装与源文件说明见 docs/官网首屏性能.md。"""
 from hashlib import sha256
 from pathlib import Path
 import shutil

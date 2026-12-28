@@ -49,8 +49,13 @@ func (r *PolicyRepo) PublishedReviewPages(ids []uint64) ([]model.Page, error) {
 	return ordered, nil
 }
 
+type ReviewEventSummary struct {
+	model.ArticleReviewEvent
+	HasDetail bool
+}
+
 // ArticleHistory 展示已发布文章的审查历史。底稿摘要只用于服务端比对。
-func (r *PolicyRepo) ArticleHistory(id uint64, page, size int) (model.Page, []model.ArticleReviewEvent, int64, error) {
+func (r *PolicyRepo) ArticleHistory(id uint64, page, size int) (model.Page, []ReviewEventSummary, int64, error) {
 	var p model.Page
 	if err := r.reviewPages().Select("id,page_type,title,content,meta_title,meta_description").
 		Where("status = ? AND id = ?", "published", id).First(&p).Error; err != nil {
@@ -61,7 +66,17 @@ func (r *PolicyRepo) ArticleHistory(id uint64, page, size int) (model.Page, []mo
 	if err := query.Count(&total).Error; err != nil {
 		return p, nil, 0, err
 	}
-	var rows []model.ArticleReviewEvent
-	err := query.Order("id DESC").Limit(size).Offset((page - 1) * size).Find(&rows).Error
+	var rows []ReviewEventSummary
+	err := query.Select("id,digest,action,result,total,assessed,missing,created_at,detail IS NOT NULL AS has_detail").
+		Order("id DESC").Limit(size).Offset((page - 1) * size).Find(&rows).Error
 	return p, rows, total, err
+}
+
+// ArticleReviewDetail 在同一查询中验证已发布文章的可见性和事件归属，不要求底稿仍相同。
+func (r *PolicyRepo) ArticleReviewDetail(pageID, eventID uint64) (string, error) {
+	visible := r.reviewPages().Select("id").Where("id = ? AND status = ?", pageID, "published")
+	var row struct{ Detail string }
+	err := r.db.Model(&model.ArticleReviewEvent{}).Select("detail").
+		Where("id = ? AND page_id IN (?) AND detail IS NOT NULL", eventID, visible).Take(&row).Error
+	return row.Detail, err
 }

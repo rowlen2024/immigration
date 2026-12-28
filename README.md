@@ -4,7 +4,7 @@
 
 官网与后台共用一个 Nuxt 4 应用。官网使用服务端渲染，后台在浏览器中渲染。Go 服务通过 Gin 提供 `/api/v1` 接口，通过 GORM 访问 MySQL，并从 `/uploads/` 提供本地上传文件。
 
-官网只展示已发布且未删除的项目。项目下架后，公开详情返回 404，列表、导航、首页推荐、对比和站点地图同步排除该项目。为避免返回旧导航或正文，公开动态页面不再复用整页缓存。后台保留未发布项目和关联配置，详见[项目可见范围](docs/api-contracts.md#项目可见范围)。
+官网只展示已发布且未删除的项目。项目下架后，公开详情返回 404，列表、导航、首页推荐、对比和站点地图同步排除该项目。为避免返回旧导航或正文，公开动态页面不再复用整页缓存。后台保留未发布项目和关联配置，详见[项目可见范围](docs/接口契约.md#项目可见范围)。
 
 ## 本地开发
 
@@ -22,7 +22,7 @@ docker compose up -d --wait mysql
 docker compose ps mysql
 ```
 
-[本地源码版 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。本地模板设置 `MYSQL_IMAGE=mysql:8.4`，源码版未指定时回退到 8.0。先确认原镜像版本，升级前按[隔离测试说明](docs/database-testing.md)演练。
+[本地源码版 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。本地模板设置 `MYSQL_IMAGE=mysql:8.4`，源码版未指定时回退到 8.0。先确认原镜像版本，升级前按[隔离测试说明](docs/数据库测试.md)演练。
 
 **线上部署**使用仓库的 [docker-compose.deploy.yml](docker-compose.deploy.yml)，在服务器保存为 `/root/workspace/immigration/docker-compose.yml`。生产 MySQL 8.4.13 固定使用外部卷 `immigration_mysql84_data`。切勿把仓库的源码版 `docker-compose.yml` 复制到线上，否则可能接回旧卷 `immigration_mysql_data`。发布前按[部署指南](DEPLOY.md)核对实际挂载。
 
@@ -56,17 +56,19 @@ npm run dev
 
 ## 后台 SEO 文案助手
 
-[当前设计与计划](docs/plans/seo-copy-assistant.md)统一说明官网、工作台、文案生成和政策审核。当前建议用助手辅助起稿、对照原稿和定位疑点。官网文章仍由编辑决定是否采用、保存和发布。
+[写作与搜索优化助手](docs/写作与搜索优化助手.md)统一说明官网、工作台、文案生成和政策审核。当前建议用助手辅助起稿、对照原稿和定位疑点。官网文章仍由编辑决定是否采用、保存和发布。
 
-[官方知识库设计](docs/plans/policy-knowledge.md)与[真实采集结果](docs/plans/policy-probe.md)说明采集器、自动复核和写作检索。当前只有一份[审阅清单](docs/plans/policy-seeds/catalog.md)。运行 `node scripts/import-policy-seeds.mjs` 离线预览。[切换操作](docs/plans/policy-seeds/README.md)须显式执行一次性重建，普通升级保留已有政策条目和知识版本。
+[官方知识库设计](docs/政策清单/政策知识库与自动维护.md)与[真实采集结果](docs/归档/知识库/官方原文采集实测.md)说明采集器、自动复核和写作检索。当前只有一份[审阅清单](docs/政策清单/政策目录.md)。运行 `node scripts/import-policy-seeds.mjs` 离线预览。[切换操作](docs/政策清单/清单维护与切换.md)须显式执行一次性重建，普通升级保留已有政策条目和知识版本。
 
-「内容管理 → SEO 工作台」提供站内检查、待复查清单、授权 CSV 分析、选题和按页对比。检查首页需 `settings:read`，从工作台定位到网站 SEO 编辑还需 `seo:read` 和 `seo:write`。批量任务最多选择 20 篇，预览发送材料和预算后逐篇生成，再回原编辑器采用。参见[操作说明](docs/seo.md#使用文案助手)。
+「内容管理 → SEO 工作台」提供站内检查、待复查清单、授权 CSV 分析、选题和按页对比。检查首页需 `settings:read`，从工作台定位到网站 SEO 编辑还需 `seo:read` 和 `seo:write`。批量任务最多选择 20 篇，预览发送材料和预算后逐篇生成，再回原编辑器采用。参见[操作说明](docs/官网搜索优化与验收.md#使用文案助手)。
 
 **升级前备份数据库和上传目录，前后台同步升级。** 迁移 `000048`、`000049` 依次将政策监测和网站设置从 `home_configs` 复制到 `ai_policy_settings`、`site_settings`。迁移期间暂停配置编辑和监测任务。旧键保留供回退使用。回退前须先[反向同步并核对](DEPLOY.md)，再启动旧程序。
 
-`000050` 将[网站设置](docs/api-contracts.md#保存项目和网站配置)分为基础资料、SEO 和机构信息、规范域名、第三方集成、咨询通知五组。原 `settings:read` 和 `settings:write` 仅覆盖基础资料。新组默认授予管理员角色，个人拒绝按读写分别继承。其他角色和账号不会因原有网站权限自动获得新权限，需由管理员另行分配。升级后先保留未提交内容，再刷新已打开的后台页面。
+`000050` 将[网站设置](docs/接口契约.md#保存项目和网站配置)分为基础资料、SEO 和机构信息、规范域名、第三方集成、咨询通知五组。原 `settings:read` 和 `settings:write` 仅覆盖基础资料。新组默认授予管理员角色，个人拒绝按读写分别继承。其他角色和账号不会因原有网站权限自动获得新权限，需由管理员另行分配。升级后先保留未提交内容，再刷新已打开的后台页面。
 
-文案助手使用迁移 `000034` 至 `000047`。`000044` 会删除旧四项技能及其草稿和历史，降级需从备份恢复，详见[技能版本与迁移说明](docs/api-contracts.md#技能版本与试跑)。新装初始停用，默认仅给管理员授权。在「系统设置 → AI 模型设置」选择 Sub2API 或 OpenAI（GPT），填写对应渠道的凭据、模型 ID 及限额，测试通过再启用。全站共用一套连接。公网直连无需额外配置，OpenAI 服务器代理和 Sub2API 内网基址可按需[在后端预设](DEPLOY.md#模型渠道与网络配置)。HTTP 会明文传输凭据，建议后台使用 HTTPS。
+文案助手使用迁移 `000034` 至 `000047`。`000044` 会删除旧四项技能及其草稿和历史，降级需从备份恢复，详见[技能版本与迁移说明](docs/接口契约.md#技能版本与试跑)。新装初始停用，默认仅给管理员授权。在「系统设置 → AI 模型设置」选择 Sub2API 或 OpenAI（GPT），填写对应渠道的凭据、模型 ID 及限额，测试通过再启用。全站共用一套连接。公网直连无需额外配置，OpenAI 服务器代理和 Sub2API 内网基址可按需[在后端预设](DEPLOY.md#模型渠道与网络配置)。HTTP 会明文传输凭据，建议后台使用 HTTPS。
+
+在「SEO 工作台」或文章编辑器使用[AI 政策纠错](docs/接口契约.md#ai-政策纠错)。从已保存文章发起单篇或批量任务，联网查询主管机关原文，查看整篇前后对照、建议和引用。未查清的段落保留原文。采用只生成编辑稿，明确保存后才更改文章。此功能需要迁移 `000055` 和 `000056`、原有模型密钥卷、支持 Responses 联网工具和普通对话的同一模型渠道，以及后端访问官方站点的能力。参见[实施与验收](docs/plans/政策纠错实施与验收.md)。
 
 页面管理支持「生成文章」「优化全文」「仅优化 SEO」。前两项自动分段、检索政策、起稿、独立审核，必要时自动修订并复审一次。正文通过后生成 SEO，缺关键证据时保留待核稿。项目类目可附带已发布项目。采用后仍需明确保存，不自动发布。
 
@@ -74,7 +76,9 @@ npm run dev
 
 在「系统设置 → [AI 政策监测](frontend/pages/admin/ai-policy-settings.vue)」填写允许采集的完整网址、栏目目录，调整定时监测、自动维护、每日自动模型请求上限和可选的本地嵌入模型，点击「保存监测设置」。此页需同时具备 `ai:policy`、`ai:policy-publish` 和 `ai:manage`，无需网站权限。首次保存前沿用六项 `AI_POLICY_*` 环境值，保存后以数据库为准，无需重启。再到「AI 政策知识库 → 监测来源」登记和启用具体来源。
 
-定时监测默认关闭。开启后，同一文件合并页码，每周错峰检查，全库每五分钟最多自动发起一次。[自动维护](docs/plans/policy-knowledge.md)默认开启，可在「AI 政策监测」中暂停。已核原文未变只刷新核验记录。变化或新公告经提取和独立核对后可发布知识版本，每日自动模型请求上限默认 10 次，把上限设为 0 后仅执行无需模型的核验。后台对受影响文章给出建议，公开正文仍由编辑保存。开发机解析文字版 PDF 需安装 Poppler 的 `pdftotext`，运行镜像已安装。参见[后台契约](docs/api-contracts.md#后台文案助手)及[部署与回退](DEPLOY.md)。
+定时监测默认关闭。开启后，同一文件合并页码，默认每周错峰检查，全库每五分钟最多自动发起一次。[自动维护](docs/政策清单/政策知识库与自动维护.md)默认开启，可在「AI 政策监测」中暂停。正文未变且依据完整时只刷新核验记录。新文件及已关联文件的正文变化可触发按事项发现，提取后逐项独立核对。每日自动模型请求上限默认 10 次，设为 0 后仅执行无需模型的核验。后台对受影响文章给出建议，公开正文仍由编辑保存。开发机解析文字版 PDF 需安装 Poppler 的 `pdftotext`，运行镜像已安装。参见[后台契约](docs/接口契约.md#后台文案助手)及[部署与回退](DEPLOY.md)。
+
+在「AI 政策知识库 → 监测来源」查看关联政策。「检查一次」重新读取官网，「重新分析」对已取得的文件安排新增事项识别，「手动补充政策」生成待编辑草稿。点击「暂停引用」可查看触发记录、最新进度、证据和操作条件。原文仍支持原结论时可由有发布权限的人员核对并恢复，条款已改变时修订原政策。升级需先执行 `000053_policy_discovery.up.sql`。
 
 ## 构建与验证
 
@@ -86,7 +90,7 @@ npm run dev
 | 根目录 | `node scripts/check.mjs --install --build` | 重新安装前端依赖并完成上述检查，随后构建及独立 SSR 冒烟 |
 | 根目录 | `node scripts/check.mjs --browser` | 基础校验、构建、SSR、文章跳转、咨询防重复提交、后台登录与项目管理、富文本编辑、资讯分页、桌面和手机对比回归 |
 | 根目录 | `node scripts/test-ssr.mjs --browser` | 用已构建产物测试 SSR、站点地图、文章结构化数据、缓存、文章推荐和咨询表单 |
-| 根目录 | `node scripts/measure-first-screen.mjs /projects/项目 /pages/文章 站点地址` | 对已启动的生产构建测量手机和桌面首屏，可传第二个地址交替对照。见[测量条件与记录](docs/first-screen.md) |
+| 根目录 | `node scripts/measure-first-screen.mjs /projects/项目 /pages/文章 站点地址` | 对已启动的生产构建测量手机和桌面首屏，可传第二个地址交替对照。见[测量条件与记录](docs/官网首屏性能.md) |
 | 根目录 | `python3 -B scripts/test-check-seo.py`、`node --test scripts/test-baidu-push.mjs` | 离线验证站点地图监测和百度增量推送。Windows 可用 `python` 代替 `python3` |
 | 根目录 | `node scripts/test-nginx.mjs` | 用 Docker、OpenSSL 和模拟上游校验 Nginx 配置、安全头及上传缓存。CI 单独执行 |
 | 根目录 | `node scripts/test-project-compare.mjs` | 用已构建产物测试项目资讯分页、详情内嵌表、对比栏、两种对比地址、刷新与重试 |
@@ -101,7 +105,7 @@ npm run dev
 
 浏览器回归用本机 Chrome 和模拟接口，默认调用系统 Chrome，也可用 `CHROME_PATH` 指定路径。执行 `node scripts/check.mjs --install --build --browser` 可复现 CI 的应用检查。SSR 与浏览器测试不连接业务服务，不会提交真实咨询。
 
-[数据库测试](docs/database-testing.md)使用三个独立的专库。显式传入测试 DSN 才会连接，迁移用例会重建表。集成任务设置 `MYGO_REQUIRE_MYSQL=1`，缺少任一 DSN 都会失败。不要使用业务数据库。
+[数据库测试](docs/数据库测试.md)使用三个独立的专库。显式传入测试 DSN 才会连接，迁移用例会重建表。集成任务设置 `MYGO_REQUIRE_MYSQL=1`，缺少任一 DSN 都会失败。不要使用业务数据库。
 
 [Makefile](Makefile) 用于本地源码版，默认目标是构建镜像。`make dev` 启动 MySQL 并提示如何开两个终端，端口按上文设置。`make up` 启动全套服务，Nginx 会将 `./cert` 只读挂载到 `/etc/ssl/cert`，请先按[部署指南](DEPLOY.md)准备证书和私钥。`make migrate` 执行迁移，`make migrate-check` 只读检查。`make clean` 只清理前端构建缓存，保留数据卷。
 
@@ -109,12 +113,12 @@ npm run dev
 
 | 任务 | 入口 |
 | --- | --- |
-| 核对请求、权限、分页和筛选 | [接口契约](docs/api-contracts.md) · [路由](backend/internal/router) · [请求和响应 DTO](backend/internal/dto) |
+| 核对请求、权限、分页和筛选 | [接口契约](docs/接口契约.md) · [路由](backend/internal/router) · [请求和响应 DTO](backend/internal/dto) |
 | 定位业务逻辑和 SQL | [Handler](backend/internal/handler) → [Service 模块索引](backend/internal/service/README.md) → [Repository](backend/internal/repository) → [Model](backend/internal/model) |
-| 维护官网与后台交互 | [页面](frontend/pages) · [公共逻辑](frontend/composables) · [官网组件](docs/public-ui.md) · [后台分页多选](docs/admin-paginated-select.md) |
-| 管理项目分类与地区 | [地区、类目与导航](docs/project-region-navigation.md) · [类目回填历史预演](docs/archive/project-category-backfill-preview.md) |
-| 维护媒体、通知和统计 | [图片变体](docs/media-variants.md) · [咨询邮件](docs/contact-email-notification.md) · [网站统计](docs/statistics-setup.md) |
-| 维护官网 SEO | [SEO 发布与验收](docs/seo.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [站点地图监测](docs/seo.md#站点地图监测) · [百度增量推送](docs/seo.md#百度增量推送) · [优化方向](docs/plans/seo-copy-assistant.md#后续优化方向) |
-| 查阅项目方案 | [SEO 设计与计划](docs/plans/seo-copy-assistant.md) · [SEO 与 AI 复盘](docs/plans/seo-ai-review/README.md) · [分阶段整改方案](docs/plans/seo-ai-review/plan.md) · [验收台账](docs/plans/seo-ai-review/verification.md) |
+| 维护官网与后台交互 | [页面](frontend/pages) · [公共逻辑](frontend/composables) · [官网组件](docs/官网组件规范.md) · [后台分页多选](docs/后台分页选择组件.md) |
+| 管理项目分类与地区 | [地区、类目与导航](docs/项目地区类目与导航.md) · [类目回填历史预演](docs/归档/项目类目回填预演.md) |
+| 维护媒体、通知和统计 | [图片变体](docs/媒体上传与图片变体.md) · [咨询邮件](docs/咨询邮件通知.md) · [网站统计](docs/网站统计配置.md) |
+| 维护官网 SEO | [SEO 发布与验收](docs/官网搜索优化与验收.md) · [站点地图数据源](frontend/server/routes/sitemap-urls.ts) · [站点地图监测](docs/官网搜索优化与验收.md#站点地图监测) · [百度增量推送](docs/官网搜索优化与验收.md#百度增量推送) · [优化方向](docs/写作与搜索优化助手.md#后续优化方向) |
+| 查阅项目方案 | [文档导航](docs/文档导航.md) · [文章政策纠错](docs/plans/政策纠错实施与验收.md) · [写作助手](docs/写作与搜索优化助手.md) · [官网与写作复盘](docs/归档/官网与写作/官网搜索优化与写作复盘.md) · [历史整改范围与指标](docs/归档/官网与写作/整改范围与效果指标.md) · [验收台账](docs/归档/官网与写作/整改验收台账.md) |
 | 发布与维护 | [部署与备份](DEPLOY.md) · [Nginx 配置](nginx/nginx.conf) |
 | 协作开发 | [项目工作规则](AGENTS.md) · [Claude Code 入口](CLAUDE.md) |

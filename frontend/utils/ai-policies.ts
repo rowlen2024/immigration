@@ -9,6 +9,9 @@ export interface PolicySource {
 }
 
 export interface PolicySourceRecord {
+  linked_count: number;
+  can_reanalyze: boolean;
+  reanalyze_hint?: string;
   directory?: boolean;
   intake?: boolean;
   intake_state?: string;
@@ -109,6 +112,7 @@ export interface PolicyItem {
 }
 
 export interface PolicyDetail extends PolicyItem {
+  blocked?: boolean;
   current?: PolicyHistory;
   draft?: PolicyRule;
   conflicts: string[];
@@ -117,10 +121,47 @@ export interface PolicyDetail extends PolicyItem {
 
 export interface PolicySummary extends PolicyItem {
   blocked?: boolean;
+  block_reason?: string;
   authority: string;
   valid_from: string;
   valid_until: string;
   checked_at: string;
+}
+
+export interface PolicyEvidence {
+  source_id: number;
+  source_title: string;
+  source_revision?: number;
+  url: string;
+  section: string;
+  status: string;
+  detail: string;
+  excerpt?: string;
+  difference?: string;
+}
+
+export interface PolicyDiagnosis {
+  policy_id: number;
+  version: number;
+  revision: number;
+  title: string;
+  snapshot: PolicyRule;
+  status: string;
+  reason: string;
+  blocked: boolean;
+  block_reason?: string;
+  blocked_at?: string;
+  paused: boolean;
+  attempts: number;
+  next_attempt_at?: string;
+  checked_on?: string;
+  review_due_at?: string;
+  evidence: PolicyEvidence[];
+  can_retry: boolean;
+  retry_hint?: string;
+  can_confirm: boolean;
+  confirm_hint?: string;
+  token?: string;
 }
 
 export const policyStates: Record<string, string> = {
@@ -135,6 +176,7 @@ export const validityStates: Record<string, string> = {
   active: '适用中', expired: '待复核', future: '待生效', historical: '历史版本', withdrawn: '已撤回',
 };
 export const policyActions: Record<string, string> = {
+  retry: '重新核验',
   rebuild: '审核并重建', verify: '复核依据', auto_verify: '自动核验', auto_update: '自动更新',
   auto_create: '自动建档', auto_pause: '暂停自动维护', auto_resume: '恢复自动维护', auto_block: '暂停引用',
   create: '创建', save: '保存草稿', discard: '丢弃草稿', submit: '提交审核', return: '退回',

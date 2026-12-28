@@ -48,6 +48,9 @@ func New(repo *repository.AIRepo, cfg *config.Config) *Service {
 // generate 让正式建议和试跑使用相同的网关、配额与解析规则。
 func (s *Service) generate(ctx context.Context, run ai.Run) (seo.Result, error) {
 	system, user := seo.Prompt(run.Input, run.Scene, run.Common.Rules, run.Skill.Rules)
+	if !ai.SafePrompt(user) {
+		return seo.Result{}, ai.ErrBlocked
+	}
 	var result seo.Result
 	id, err := s.complete(ctx, run, system, user, func(raw string) (string, error) {
 		var err error

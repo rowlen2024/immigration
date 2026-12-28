@@ -45,20 +45,26 @@ type writingDraft struct {
 	Changes      []string           `json:"changes"`
 	Issues       review.Issues      `json:"issues"`
 }
+type claimLink struct {
+	Text   string `json:"text"`
+	ID     string `json:"id"`
+	Anchor string `json:"anchor"`
+}
+
 type writingAssessment struct {
-	Ref         string   `json:"ref"`
-	Text        string   `json:"text"`
-	Verdict     string   `json:"verdict"`
-	EvidenceIDs []string `json:"evidence_ids"`
-	Reason      string   `json:"reason"`
+	Claims      []claimLink `json:"claims,omitempty"`
+	Ref         string      `json:"ref"`
+	Text        string      `json:"text"`
+	Verdict     string      `json:"verdict"`
+	EvidenceIDs []string    `json:"evidence_ids"`
+	Reason      string      `json:"reason"`
 }
 type writingReport struct {
-	Checks []writingAssessment `json:"checks"`
-	Issues review.Issues       `json:"issues"`
+	Checks      []writingAssessment `json:"checks"`
+	Issues      review.Issues       `json:"issues"`
+	Suggestions []string            `json:"suggestions,omitempty"`
 }
 type writingWork struct {
-	// fromDatabase 只在服务端读取并分批的原文审核中置位，编辑器复审不能直接记入原稿。
-	fromDatabase    bool
 	in              dto.WritingInput
 	stamp           [32]byte
 	projects        ai.CategoryPreview
@@ -78,7 +84,9 @@ type writingWork struct {
 	title           string
 	candidate       [][]dto.WritingBlock
 	changes, issues []string
+	suggestions     []string // 可选表达建议，不进入待修订问题或证据判断。
 	checks          []dto.WritingCheck
+	links           map[string][]claimLink
 	coverage        *dto.WritingCoverage
 	seo             *seo.Result
 }
@@ -122,6 +130,9 @@ func (w *writingWork) seoInput() seo.Input {
 
 // writeOnce 调用当前阶段的模型并解析返回的工作副本。
 func (s *Service) writeOnce(ctx context.Context, w *writingWork, step Step, run ai.Run) (Outcome, error) {
+	if !w.safeMaterials() {
+		return Failed, ai.ErrBlocked
+	}
 	if step.Stage == "seo" {
 		run.Input = w.seoInput()
 		if err := ai.ValidateInput(run.Input, run.Scene); err != nil {
@@ -149,12 +160,21 @@ func (s *Service) writeOnce(ctx context.Context, w *writingWork, step Step, run 
 		w.lookup = &lookup
 	}
 	system, user := w.prompt(step, run.Common.Rules, run.Skill.Rules)
+	if !ai.SafePrompt(user) {
+		return Failed, ai.ErrBlocked
+	}
 	outcome := OK
 	_, err := s.deps.Models.Complete(ctx, run, system, user, func(raw string) (string, error) {
 		var err error
 		switch step.Stage {
 		case "plan":
 			err = w.parsePlan(raw)
+			if err != nil && w.in.Mode == "review" {
+				// 只在确实收到模型回复时采用本地检索。拒绝整份回复，不复用任何字段。
+				// 连接、额度、权限或读库失败仍走正常错误路径。
+				w.plan = writingPlan{}
+				return "plan_rejected", nil
+			}
 		case "create", "optimize", "revise":
 			err = w.parseDraft(step, raw)
 		case "review", "recheck":
@@ -165,7 +185,7 @@ func (s *Service) writeOnce(ctx context.Context, w *writingWork, step Step, run 
 		return step.Stage, err
 	})
 	if err == nil && step.Stage == "plan" {
-		w.proofs, w.gaps, err = w.resolvePlanProofs(repo)
+		w.proofs, w.gaps, err = w.resolveReviewPlan(repo)
 		w.overLimit = w.lookup.overLimit
 		w.lookup, w.searchHints = nil, nil
 		if w.in.Mode == "review" {

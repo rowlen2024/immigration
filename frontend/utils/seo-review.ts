@@ -2,6 +2,7 @@ import type { PolicyDetail } from './ai-policies';
 import type { SeoFields, SeoResult } from './seo-input';
 import type { useApi } from '../composables/useApi';
 import type { AuditRow } from './seo-audit';
+import type { WritingTask } from '../composables/useWritingTask';
 
 /** 审核记录、统计和通过时间统一使用北京时间。 */
 export const reviewTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'medium', timeStyle: 'medium' });
@@ -16,6 +17,22 @@ export const reviewNames = {
 };
 export type ReviewReason = keyof typeof reviewNames;
 
+export type ReviewProgress = Pick<WritingTask, 'task_id' | 'state' | 'stage' | 'part' | 'expires_at' | 'body_approved'> & {
+  original: boolean;
+  parts: number;
+  missing: number;
+  created_at: string;
+};
+
+export function progressLabel(progress: ReviewProgress) {
+  if (progress.state === 'needs_review') return progress.missing ? '核对 ' + progress.missing + ' 处缺证' : '查看待核稿';
+  if (progress.body_approved && ['done', 'failed'].includes(progress.state)) return '查看通过稿';
+  if (progress.state === 'running') return '查询进度';
+  if (progress.stage === 'plan') return '继续检索';
+  if (progress.stage === 'seo') return '继续生成 SEO';
+  return '继续第 ' + progress.part + ' / ' + progress.parts + ' 批';
+}
+
 /** 仅在服务端明确返回 approved 时展示通过。 */
 export interface ArticleReview {
   /** 已发布文章编号。 */
@@ -25,6 +42,7 @@ export interface ArticleReview {
   /** 服务端判定的类别。 */
   status: Exclude<ReviewReason, 'seo'> | 'approved';
   approved_at?: string;
+  progress?: ReviewProgress[];
   /** 政策或原文变动的原因。 */
   reason: string;
   /** 已明确的修订建议。 */

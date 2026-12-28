@@ -93,7 +93,13 @@ func RecordCheck(row *model.PolicySource, uid uint64, now time.Time, material st
 		}
 		row.NextCheckAt = now.Add(RetryDelay(*row))
 	default:
-		event.Digest = fmt.Sprintf("%x", sha256.Sum256([]byte(material)))
+		body := policyfetch.PolicyText(material)
+		previous := policyfetch.PolicyText(row.Material)
+		event.Digest = fmt.Sprintf("%x", sha256.Sum256([]byte(body)))
+		if row.Digest != "" && previous == body {
+			// 沿用旧摘要，避免升级时把同一份正文判为新证据。
+			event.Digest = row.Digest
+		}
 		row.FailureCount, row.LastError = 0, ""
 		if event.Digest == row.Digest {
 			row.SuccessCount++
@@ -107,11 +113,11 @@ func RecordCheck(row *model.PolicySource, uid uint64, now time.Time, material st
 			row.Status = "unchanged"
 		default:
 			row.Status = "changed"
-			before := row.ConfirmedMaterial
+			before := policyfetch.PolicyText(row.ConfirmedMaterial)
 			if before == "" {
-				before = row.Material
+				before = previous
 			}
-			event.Difference = Difference(before, material)
+			event.Difference = Difference(before, body)
 			if event.Digest == row.ConfirmedDigest {
 				event.Difference = "正文已恢复至上次确认的版本，请核对期间变动。"
 			}

@@ -33,7 +33,7 @@ func run() error {
 	if flag.NArg() != 0 {
 		return errors.New("不支持额外参数")
 	}
-	plan, err := policy.PreparePolicyRebuild("../docs/plans/policy-seeds/current.json", *snapshots)
+	plan, err := policy.PreparePolicyRebuild("../docs/政策清单/现行政策.json", *snapshots)
 	if err != nil {
 		return err
 	}

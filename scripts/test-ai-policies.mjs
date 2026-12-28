@@ -112,6 +112,7 @@ export async function testPolicies(scenario) {
       await button('撤回版本').click()
       await button('确定').click()
       await visible('撤回版本成功')
+      assert.equal(await button('引用诊断').count(), 0)
       await tab('版本历史')
       await button('看详情').click()
       await page.getByLabel('版本操作说明', { exact: true }).fill('据此版本重新核验')
@@ -119,6 +120,7 @@ export async function testPolicies(scenario) {
       await button('确定').click()
       await visible('恢复为草稿成功')
       await button('提交审核').waitFor()
+      assert.equal(await button('引用诊断').count(), 0)
       assert.equal(await effective.inputValue(), '2025-12-31')
       assert.equal(calls.filter(c => c.api.endsWith('/publish')).length, 1)
       for (const path of ['withdraw', 'rollback']) assert.equal(calls.find(c => c.api.endsWith('/' + path)).body.target_version, 1)
@@ -126,6 +128,7 @@ export async function testPolicies(scenario) {
     await page.close()
   }
   await testPolicySources(scenario)
+  await testPolicyDiagnosis(scenario)
   await testPolicySettings(scenario)
   await testWebsiteSettings(scenario)
   await testKnowledge(scenario)
@@ -665,6 +668,152 @@ async function testChangedPolicy(scenario) {
   console.log('从原文差异带入现行范围、确认后预览与定向替换引文通过')
 }
 
+// 同一条政策的触发原因和后续失败独立展示，人工恢复需要本轮凭证和说明。
+async function testPolicyDiagnosis(scenario) {
+  for (const extra of [[], ['ai:policy-publish'], ['ai:policy-publish', 'ai:manage', 'pages:read']]) {
+    const manage = extra.includes('ai:manage')
+    const publish = extra.includes('ai:policy-publish')
+    const state = {
+      policy_id: 8, version: 1, revision: 1, title: '核对材料示例',
+      blocked: true, block_reason: '检测到官方条款变化', blocked_at: '2026-12-24T09:13:00Z',
+      status: 'retrying', reason: '未能确认适用范围', attempts: 2, next_attempt_at: '2026-12-27T12:00:00Z',
+      can_retry: true, can_confirm: true, token: 'initial', paused: false,
+      evidence: [{ url: 'https://www.immd.gov.hk/', source_title: '主管部门原文',
+        section: '递交条件', status: 'changed', detail: '需核对资料', difference: '现文：需提供原件', excerpt: '材料原文节选' }],
+    }
+    const fixture = policyFixture(true)
+    const policy = args => fixture({ ...args, respond: data => {
+      const item = data.items?.[0] ?? data
+      if (args.api.endsWith('/diagnosis')) return args.respond({ ...state, snapshot: item.current.snapshot })
+      item.blocked = state.blocked
+      if (state.blocked) item.block_reason = '本轮未完成'
+      return args.respond(data)
+    } })
+    const { page, button, visible, calls } = await scenario('ai-policies', ['ai:policy', ...extra], { policy })
+    if (!publish || manage) await page.setViewportSize({ width: 390, height: 844 })
+    const writes = []
+    await page.route('**/api/v1/admin/ai-writing/knowledge/8/*', async route => {
+      const req = route.request()
+      const action = new URL(req.url()).pathname.split('/').at(-1)
+      const body = req.postDataJSON()
+      writes.push([action, body])
+      if (action === 'retry') {
+        Object.assign(state, { status: 'waiting', reason: '已重新排队', can_retry: false, retry_hint: '请等待系统核验' })
+      } else if (body.reason === '无效材料') {
+        return route.fulfill({ status: 422, json: { code: 422, message: '核对说明格式有误' } })
+      } else if (body.token === 'initial') {
+        state.token = 'renewed'
+        return route.fulfill({ status: 409, json: { code: 409, message: '版本冲突' } })
+      } else {
+        Object.assign(state, { status: 'normal', blocked: false, reason: '本次人工核验已完成', can_confirm: false })
+      }
+      return route.fulfill({ json: { code: 200, data: { id: 8, [action==='retry'?'queued':'confirmed']: true } } })
+    })
+    await visible('本轮未完成')
+    await button('暂停引用 · 查看原因').press('Enter')
+    await visible('检测到官方条款变化')
+    await visible('未能确认适用范围')
+    await visible('材料原文节选')
+    await visible('现文：需提供原件')
+    await visible('已尝试 2 次')
+    await visible('下次尝试')
+    const panel = page.getByRole('dialog', { name: '引用诊断' })
+    assert.ok(await panel.locator('.el-drawer__body').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    assert.equal(await button('查看文章影响').count(), manage ? 1 : 0)
+    assert.equal(await button('重新核验').count(), manage ? 1 : 0)
+    assert.equal(await button('确认并恢复引用').count(), publish ? 1 : 0)
+    if (publish) {
+      await button('前往人工核对').press('Enter')
+      assert.ok(await panel.getByRole('heading', { name: '人工核对并恢复引用' }).evaluate(el => el === document.activeElement))
+    }
+    if (manage) {
+      await button('重新核验').click()
+      await button('取消').click()
+      assert.equal(writes.length, 0)
+      await button('重新核验').click()
+      await button('确定').click()
+      await visible('请等待系统核验')
+      assert.ok(await button('重新核验').isDisabled())
+      assert.deepEqual(writes, [['retry', { version: 1, revision: 1 }]])
+      state.can_confirm = false
+      state.confirm_hint = '未定位全部引文'
+      await button('刷新诊断').click()
+      await visible('未定位全部引文')
+      assert.equal(await button('确认并恢复引用').count(), 0)
+      await button('查看文章影响').click()
+      await visible('请同步更新正文中的材料说明')
+    } else if (publish) {
+      const confirm = button('确认并恢复引用')
+      for (const token of ['initial', 'renewed']) {
+        assert.ok(await confirm.isDisabled())
+        const reason = page.getByLabel('恢复引用说明')
+        await reason.fill('无效材料')
+        assert.ok(await confirm.isDisabled())
+        await page.getByText('已核对全部原文，确认原结论仍然成立').click()
+        if (token === 'initial') {
+          await confirm.click()
+          await button('确定').click()
+          await visible('核对说明格式有误')
+          assert.equal(await reason.inputValue(), '无效材料')
+          assert.ok(await reason.isEditable())
+        }
+        await reason.fill('  仅更新材料说明，原结论仍成立  ')
+        await confirm.click()
+        await button('确定').click()
+        if (token === 'initial') {
+          await visible('政策或依据已变化')
+          assert.ok(await confirm.isDisabled())
+          await button('刷新诊断').click()
+          await page.getByText('政策或依据已变化', { exact: false }).waitFor({ state: 'hidden' })
+        } else {
+          await visible('本次人工核验已完成')
+        }
+        assert.deepEqual(writes.at(-1), ['confirm', {version: 1, revision: 1, token, reviewed: true, reason: '仅更新材料说明，原结论仍成立'}])
+      }
+      await button('关闭诊断').click()
+      await button('暂停引用 · 查看原因').waitFor({ state: 'hidden' })
+      assert.equal(writes.length, 3)
+    } else {
+      await visible('需要政策发布权限')
+      await button('修订原政策').click()
+      const title = page.getByPlaceholder('一条政策只描述一个事项')
+      await title.fill('未保存的修订稿')
+      await button('查看原因并处理').click()
+      await visible('请先处理草稿')
+      await button('关闭诊断').click()
+      assert.equal(await title.inputValue(), '未保存的修订稿')
+      assert.equal(writes.length, 0)
+    }
+    assert.ok(calls.some(c => c.api === 'ai-policies/8/diagnosis'))
+    assert.ok(calls.every(c => c.method === 'GET'))
+    await page.close()
+  }
+  // 打开诊断后丢失管理和发布权限。服务端拒绝时刷新权限并移除写入入口。
+  const rights = ['ai:policy', 'ai:policy-publish', 'ai:manage']
+  const fixture = policyFixture(true)
+  const policy = args => fixture({ ...args, respond: data => args.api.endsWith('/diagnosis')
+    ? args.respond({ policy_id: 8, version: 1, revision: 1, title: data.title, snapshot: data.current.snapshot,
+      blocked: true, status: 'attention', can_retry: true, can_confirm: true, token: 'one', evidence: [] })
+    : args.respond(data) })
+  const revoked = await scenario('ai-policies', rights, { policy })
+  let retries = 0
+  await revoked.page.route('**/api/v1/admin/ai-writing/knowledge/8/retry', route => {
+    retries++
+    rights.splice(1)
+    return route.fulfill({ status: 403, json: { code: 403, message: '无权重试' } })
+  })
+  await revoked.button('暂停引用 · 查看原因').click()
+  await revoked.button('重新核验').click()
+  await revoked.button('确定').click()
+  await revoked.visible('当前账号无权执行此操作')
+  await revoked.visible('需要政策发布权限')
+  assert.equal(await revoked.button('重新核验').count(), 0)
+  assert.equal(await revoked.button('确认并恢复引用').count(), 0)
+  assert.equal(retries, 1)
+  await revoked.page.close()
+  console.log('政策引用诊断、提交冲突、双权确认、三权排队、来源及手机端交互通过')
+}
+
 async function testPolicySources(scenario) {
   for (const manage of [false, true]) {
     const permissions = ['ai:policy', 'ai:policy-publish', ...(manage ? ['ai:manage'] : [])]
@@ -674,6 +823,7 @@ async function testPolicySources(scenario) {
       id: 15, title: '官方材料样例', url: 'https://www.immd.gov.hk/hks/', revision: 7, status: 'baseline',
       trusted: true, interval_hours: 24, checked_at: '2026-12-20T02:03:00Z', difference: '', monitoring: false,
       enabled: true, intake: true, intake_state: manage ? 'published' : 'attention',
+      linked_count: 4, can_reanalyze: false, reanalyze_hint: '自动维护未开启',
       ...(!manage ? { intake_reason: '自动入库的依据不完整', attempts: 3, next_attempt_at: '2026-12-25T02:03:00Z' } : {}),
     }
     const requests = []
@@ -686,15 +836,20 @@ async function testPolicySources(scenario) {
       if (pathname.endsWith('/sources') && req.method() === 'GET') return respond({ items: [source], total: 1 })
       if (pathname.endsWith('/sources') && req.method() === 'POST') return respond({ ...body, id: 16, revision: 1 })
       if (pathname.endsWith('/sources/15/check')) {
-        Object.assign(source, { pending: true, status: 'changed', changed_at: source.checked_at, difference: '原文：甲\n现文：乙', revision: 9 })
+        Object.assign(source, { pending: true, monitoring: true, can_reanalyze: true, reanalyze_hint: '',
+          status: 'changed', changed_at: source.checked_at, difference: '原文：甲\n现文：乙', revision: 9 })
         return respond(source)
       }
+      if (pathname.endsWith('/sources/15/reanalyze')) {
+        Object.assign(source, { can_reanalyze: false, reanalyze_hint: '该来源已排队', intake_state: 'waiting', revision: 10 })
+        return respond({ id: 15, queued: true })
+      }
       if (pathname.endsWith('/sources/15/confirm')) {
-        Object.assign(source, { status: 'baseline', pending: false, confirmed: true, difference: '', revision: 11 })
+        Object.assign(source, { status: 'baseline', pending: false, confirmed: true, difference: '', revision: 12 })
         return respond(source)
       }
       if (pathname.endsWith('/sources/15') && req.method() === 'PUT') {
-        Object.assign(source, body, { revision: 10 })
+        Object.assign(source, body, { revision: 11 })
         return respond(source)
       }
       if (pathname.endsWith('/policy-drafts/extract')) {
@@ -716,6 +871,32 @@ async function testPolicySources(scenario) {
     assert.equal(requests[0].query.per_page, '20')
     assert.equal(await button('登记来源').count(), manage ? 1 : 0)
     assert.equal(await button('检查一次').count(), manage ? 1 : 0)
+    await visible('已关联 4 条政策')
+    assert.equal(await button('手动补充政策').count(), 0)
+    assert.equal(await button('提取为新政策').count(), 0)
+    await button('更多操作').press('Enter')
+    await button('手动补充政策').waitFor()
+    if (manage) {
+      await visible('自动维护未开启')
+      assert.ok(await button('重新分析原文').isDisabled())
+    } else {
+      assert.equal(await button('重新分析原文').count(), 0)
+      assert.equal(await button('编辑来源').count(), 0)
+      assert.ok(await page.locator('.el-drawer__body').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+    }
+    await button('查看关联政策').click()
+    await visible('关联来源 · 官方材料样例')
+    await button('查看').first().waitFor()
+    assert.equal(calls.at(-1).query.source_id, '15')
+    assert.equal(calls.at(-1).query.per_page, '20')
+    await page.getByPlaceholder('搜索编号或标题').fill('核对')
+    await Promise.all([
+      page.waitForResponse(res => res.url().includes('ai-policies?') && res.url().includes('keyword=')),
+      button('查询').click(),
+    ])
+    assert.equal(calls.at(-1).query.keyword, '核对')
+    assert.equal(calls.at(-1).query.source_id, '15')
+    await button('返回监测来源').click()
     if (!manage) {
       await visible('自动入库 · 待处理异常')
       await visible('自动入库的依据不完整')
@@ -728,7 +909,10 @@ async function testPolicySources(scenario) {
       await visible('默认每周检查一次')
       assert.equal(await page.getByRole('spinbutton').inputValue(), '168')
       assert.equal(await page.getByRole('spinbutton').getAttribute('aria-valuemin'), '24')
-      assert.ok(await page.getByRole('radio', { name: '维护关联政策' }).isChecked())
+      assert.ok(await page.getByRole('radio', { name: '自动处理独立文件' }).isChecked())
+      assert.ok(await page.getByRole('checkbox', { name: '允许定期检查此来源' }).isChecked())
+      await page.getByText('维护关联政策').click()
+      await visible('正文实质变化时维护原政策并识别新增事项')
       await page.getByPlaceholder('主管机构与文件名').fill('独立新文件')
       await page.getByPlaceholder('https://', { exact: true }).fill('https://www.immd.gov.hk/hks/file.pdf')
       await page.getByText('跟踪栏目新文件').click()
@@ -737,30 +921,47 @@ async function testPolicySources(scenario) {
       await button('保存来源').click()
       await visible('来源已保存')
       assert.deepEqual(requests.find(r => r.method === 'POST').body, {
-        title: '独立新文件', url: 'https://www.immd.gov.hk/hks/file.pdf', enabled: false, interval_hours: 168, intake: true, directory: false,
+        title: '独立新文件', url: 'https://www.immd.gov.hk/hks/file.pdf', enabled: true, interval_hours: 168, intake: true, directory: false,
       })
       await button('检查一次').click()
       await button('确定').click()
       await visible('现文：乙')
       assert.deepEqual(requests.find(r => r.pathname.endsWith('/check')).body, { revision: 7 })
+      await button('更多操作').click()
+      await button('重新分析原文').click()
+      await button('取消').click()
+      assert.equal(requests.filter(r => r.pathname.endsWith('/reanalyze')).length, 0)
+      await button('重新分析原文').click()
+      await button('确定').click()
+      await visible('该来源已排队')
+      assert.deepEqual(requests.find(r => r.pathname.endsWith('/reanalyze')).body, { revision: 9 })
+      assert.ok(await button('重新分析原文').isDisabled())
       await button('编辑来源').click()
       assert.ok(await page.getByRole('radio', { name: '自动处理独立文件' }).isChecked())
       await page.getByText('跟踪栏目新文件').click()
       await page.getByPlaceholder('主管机构与文件名').fill('已更新来源')
       await button('保存来源').click()
       await visible('已更新来源')
-      assert.equal(requests.find(r => r.method === 'PUT').body.revision, 9)
+      assert.equal(requests.find(r => r.method === 'PUT').body.revision, 10)
       assert.equal(requests.find(r => r.method === 'PUT').body.directory, true)
       assert.equal(requests.find(r => r.method === 'PUT').body.intake, false)
       await button('确认原文基线').click()
       await button('确定').click()
       await visible('已确认来源基线')
-      assert.deepEqual(requests.find(r => r.pathname.endsWith('/confirm')).body, { revision: 10 })
+      assert.deepEqual(requests.find(r => r.pathname.endsWith('/confirm')).body, { revision: 11 })
     }
     await button('关闭来源').click()
+    await Promise.all([
+      page.waitForResponse(res => res.url().includes('ai-policies?') && !res.url().includes('source_id=')),
+      button('移除来源筛选').click(),
+    ])
+    assert.equal(calls.at(-1).query.source_id, undefined)
     await button('查看').first().click()
     await button('从材料提取草稿').click()
     await button('选择已检查来源').click()
+    await button('选用材料').waitFor()
+    assert.equal(await button('更多操作').count(), 0)
+    assert.equal(await button('查看关联政策').count(), 0)
     await button('选用材料').click()
     await page.getByLabel('原文定位词').fill('须提供证明')
     await button('提取并预览（1 次）').click()

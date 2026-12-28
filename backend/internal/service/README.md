@@ -39,7 +39,7 @@
 
 ## 验证
 
-在 `backend/` 目录运行。数据库用例使用[隔离测试库](../../../docs/database-testing.md)，未设置连接时会跳过。
+在 `backend/` 目录运行。数据库用例使用[隔离测试库](../../../docs/数据库测试.md)，未设置连接时会跳过。
 
 ```powershell
 go test -count=1 ./internal/service/...

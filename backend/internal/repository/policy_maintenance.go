@@ -61,7 +61,8 @@ func (r *PolicyRepo) SourceInUse(url string, day string) (bool, error) {
 
 // 与原文写入同一事务。已变化的当前依据须立即停用，不能等到异步任务完成。
 // 失败只唤醒重试，不删除最后一次有效核验。目录发现另行处理。
-func (r *PolicyRepo) WakeSource(url, day string, now time.Time, changed bool) error {
+func (r *PolicyRepo) WakeSource(url, day string, now time.Time, reason string) error {
+	changed := reason != ""
 	var keys []struct{ PolicyID, Version, DraftRevision uint64 }
 	if err := r.db.Table("ai_policy_versions v").Joins("JOIN ai_policies p ON p.id=v.policy_id").Select("v.policy_id,v.version,p.draft_revision").
 		Scopes(usingPolicySource(url)).Where("NOT "+withdrawnQuery).Where(liveVersions, day, day).
@@ -72,7 +73,7 @@ func (r *PolicyRepo) WakeSource(url, day string, now time.Time, changed bool) er
 		m := model.PolicyMaintenance{PolicyID: k.PolicyID, Version: k.Version, Blocked: changed}
 		changes := map[string]any{"next_attempt_at": nil, "lease_token": ""}
 		if changed {
-			m.Status, m.Reason = "waiting", "官方原文变化，正在重新核对"
+			m.Status, m.Reason = "waiting", reason
 			changes["blocked"], changes["status"], changes["reason"] = true, m.Status, m.Reason
 		}
 		if err := r.db.Clauses(clause.OnConflict{DoUpdates: clause.Assignments(changes)}).Create(&m).Error; err != nil {
@@ -89,8 +90,9 @@ func (r *PolicyRepo) WakeSource(url, day string, now time.Time, changed bool) er
 
 func (r *PolicyRepo) NextIntake(now time.Time) (id uint64, err error) {
 	err = r.db.Table("ai_policy_sources s").Joins("LEFT JOIN ai_policy_intakes i ON i.source_id=s.id").
-		Where("s.enabled AND s.intake AND NOT s.directory AND s.checked_at IS NOT NULL AND s.status NOT IN ('unchecked','failed') AND s.attempted_at<=s.checked_at").
-		Where("i.source_id IS NULL OR i.attempt_digest<>s.digest OR i.next_attempt_at<=?", now).
+		Where("s.enabled AND NOT s.directory AND s.checked_at IS NOT NULL AND s.status NOT IN ('unchecked','failed') AND s.attempted_at<=s.checked_at").
+		Where("s.intake OR (s.parent_id=0 AND i.queued_revision>0 AND i.queued_revision=s.revision AND i.attempt_digest=s.digest)").
+		Where("i.source_id IS NULL OR i.attempt_digest<>s.digest OR i.next_attempt_at<=? OR (i.status='waiting' AND i.next_attempt_at IS NULL AND i.lease_token='')", now).
 		Order("i.next_attempt_at,s.id").Select("s.id").Limit(1).Scan(&id).Error
 	return
 }
@@ -127,18 +129,27 @@ func (r *PolicyRepo) IgnoreDiscovery(id uint64, url string) error {
 
 func (r *PolicyRepo) IntakeRuns(sources []model.PolicySource) (map[uint64]model.PolicyRun, error) {
 	out := map[uint64]model.PolicyRun{}
+	temporary := make(map[uint64]*model.PolicySource, len(sources))
 	var ids []uint64
-	for _, v := range sources {
-		if v.Intake {
-			ids = append(ids, v.ID)
+	for i := range sources {
+		v := &sources[i]
+		ids = append(ids, v.ID)
+		if !v.Intake {
+			temporary[v.ID] = v
 		}
 	}
 	if len(ids) == 0 {
 		return out, nil
 	}
 	var rows []model.PolicyIntake
-	err := r.db.Where("source_id IN ?", ids).Find(&rows).Error
+	err := r.db.Omit("discovery_queue").Where("source_id IN ?", ids).Find(&rows).Error
 	for _, row := range rows {
+		if src := temporary[row.SourceID]; src != nil {
+			finished := row.Status == "published" || row.Status == "linked" || row.Status == "irrelevant"
+			if src.Digest != row.AttemptDigest || !finished && (src.Revision != row.QueuedRevision || src.ParentID != 0 || src.Directory) {
+				continue
+			}
+		}
 		out[row.SourceID] = row.PolicyRun
 	}
 	return out, err

@@ -34,6 +34,9 @@ func (h *Handler) WorkbenchArticles(c *gin.Context) {
 		return
 	}
 	data, err := h.svc.Policies.Workbench(ctx, filter, reviews, *cfg)
+	if err == nil && reviews && slices.Contains(perms, "pages:write") {
+		h.svc.Writing.AttachProgress(c.GetUint64("user_id"), slices.Contains(perms, "projects:read"), data.Items)
+	}
 	aiReply(c, data, err)
 }
 
@@ -47,6 +50,20 @@ func (h *Handler) ArticleReviewHistory(c *gin.Context) {
 		return
 	}
 	data, err := h.svc.Policies.ReviewHistory(c.Request.Context(), id, page, size)
+	aiReply(c, data, err)
+}
+
+func (h *Handler) ArticleReviewDetail(c *gin.Context) {
+	id := policyNumber(c, "id")
+	if id == 0 {
+		return
+	}
+	event := policyNumber(c, "event")
+	if event == 0 {
+		return
+	}
+	projects := slices.Contains(c.GetStringSlice("permissions"), "projects:read")
+	data, err := h.svc.Policies.ReviewDetail(c.Request.Context(), id, event, projects)
 	aiReply(c, data, err)
 }
 

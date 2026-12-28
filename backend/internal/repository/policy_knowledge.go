@@ -82,7 +82,11 @@ func (r *PolicyRepo) PendingDirectories(lock bool, ids []uint64) (map[uint64]int
 		SourceID uint64
 		Total    int
 	}
-	err := r.db.Model(&model.PolicySourceLink{}).Select("source_id,COUNT(*) AS total").Where("state='pending'").Group("source_id").Scan(&counts).Error
+	q := r.db.Model(&model.PolicySourceLink{}).Where("state='pending'")
+	if ids != nil {
+		q = q.Where("source_id IN ?", ids)
+	}
+	err := q.Select("source_id,COUNT(*) AS total").Group("source_id").Scan(&counts).Error
 	result := map[uint64]int{}
 	for _, v := range counts {
 		result[v.SourceID] = v.Total
@@ -92,7 +96,10 @@ func (r *PolicyRepo) PendingDirectories(lock bool, ids []uint64) (map[uint64]int
 
 func (r *PolicyRepo) KnowledgeSources(lock bool, urls []string) ([]model.PolicySource, error) {
 	var rows []model.PolicySource
-	q := r.db.Omit("confirmed_material").Order("id")
+	q := r.db.Order("id")
+	if len(urls) == 0 {
+		q = q.Omit("confirmed_material")
+	}
 	if lock {
 		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
@@ -127,9 +134,31 @@ func (r *PolicyRepo) knowledgeQuery() *gorm.DB {
  m.next_attempt_at run_next_attempt_at,m.lease_token run_lease_token`)
 }
 
+// VersionSourceURLs 只从不可变版本读取需要锁定的来源。维护进度在取得原件锁后再读。
+func (r *PolicyRepo) VersionSourceURLs(id, version uint64) ([]string, error) {
+	var row struct {
+		URLs []string `gorm:"column:urls;serializer:json"`
+	}
+	err := r.db.Model(&model.PolicyVersion{}).Select("JSON_EXTRACT(snapshot,'$.sources[*].url') AS urls").
+		Where("policy_id=? AND version=?", id, version).Take(&row).Error
+	return row.URLs, err
+}
+
 func (r *PolicyRepo) KnowledgeVersion(id, version uint64) (KnowledgePolicy, error) {
+	return r.knowledgeVersion(id, version, false)
+}
+
+func (r *PolicyRepo) LockedKnowledgeVersion(id, version uint64) (KnowledgePolicy, error) {
+	return r.knowledgeVersion(id, version, true)
+}
+
+func (r *PolicyRepo) knowledgeVersion(id, version uint64, lock bool) (KnowledgePolicy, error) {
 	var p KnowledgePolicy
-	err := r.knowledgeQuery().Where("v.policy_id=? AND v.version=?", id, version).Take(&p).Error
+	q := r.knowledgeQuery()
+	if lock {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	err := q.Where("v.policy_id=? AND v.version=?", id, version).Take(&p).Error
 	p.Maintenance.PolicyID, p.Maintenance.Version = id, version
 	p.Maintenance.SystemVerified, p.Maintenance.Blocked = p.SystemVerified, p.Blocked
 	return p, err

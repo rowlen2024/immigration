@@ -1,4 +1,5 @@
 import type { Editor } from '@tiptap/core';
+import { Table } from '@tiptap/extension-table';
 import { closeHistory } from '@tiptap/pm/history';
 import { Fragment, Slice, type Node as PMNode } from '@tiptap/pm/model';
 import { ReplaceStep } from '@tiptap/pm/transform';
@@ -44,8 +45,24 @@ function editable(row: Row, rows: Row[]) {
 }
 
 // 只在离线比对副本中对齐编辑器序列化产生的差异，不改原稿或编辑器文档。
-function normalizeSourceMarkup(content: DocumentFragment) {
-  // 编辑器输出颜色时自动补分号。保留完整属性，避免丢弃未识别的样式。
+function normalizeSourceMarkup(content: DocumentFragment, layoutNotes: string[]) {
+  // 仅折叠正文顶层紧邻块级元素的排版缩进，不能删除行内元素或相邻图片间的空格。
+  const block = (node: ChildNode | null) => !!node && /^(P|H[123]|UL|OL|BLOCKQUOTE|TABLE)$/.test(node.nodeName);
+  for (const node of Array.from(content.childNodes)) {
+    if (node instanceof Text && /^[ \r\n\t]+$/.test(node.data)
+      && (block(node.previousSibling) || block(node.nextSibling))) node.remove();
+  }
+  // 只展开段内无属性的纯文字或加粗文字包裹，不透传未知属性，保留字间空白。
+  for (const span of content.querySelectorAll('p > span, h1 > span, h2 > span, h3 > span')) {
+    if (span.hasAttributes() || !span.childNodes.length || Array.from(span.childNodes).some(child =>
+      !(child instanceof Text) && !(child instanceof HTMLElement && child.tagName === 'STRONG'
+        && !child.hasAttributes() && !child.childElementCount))) continue;
+    const parent = span.parentNode!;
+    while (span.firstChild) parent.insertBefore(span.firstChild, span);
+    span.remove();
+  }
+  // 合并拆除包裹后相邻的文本节点。只处理已知样式的末尾分号。
+  content.normalize();
   for (const span of content.querySelectorAll('span[style]')) {
     const style = span.getAttribute('style')!;
     if (/^color:[^;]+$/.test(style)) span.setAttribute('style', style + ';');
@@ -53,31 +70,68 @@ function normalizeSourceMarkup(content: DocumentFragment) {
   for (const paragraph of content.children) {
     if (paragraph.tagName !== 'P' || paragraph.hasAttributes()) continue;
     let first = paragraph.firstChild;
-    // 图片旁常用 <p><span>&nbsp;</span></p> 占位。仅展开没有属性、只包含空白的外层 span。
-    if (first instanceof HTMLSpanElement && !first.hasAttributes() && !first.nextSibling
-      && first.childNodes.length === 1 && first.firstChild instanceof Text && !first.firstChild.data.trim()) {
-      first.replaceWith(first.firstChild);
-      continue;
-    }
     // 普通段首的半角空格会被折叠，词间空格及不换行空格必须保留。
     if (first instanceof HTMLElement && first.tagName === 'STRONG' && !first.hasAttributes()) first = first.firstChild;
     if (first instanceof Text && first.data.startsWith(' ')) {
       first.data = first.data.replace(/^ +/, '');
-      // <p> <strong>正文</strong></p> 的空格单独占一个文本节点。
-      if (!first.data && first.nextSibling) first.remove();
+      if (!first.data) first.remove();
     }
+  }
+  for (const cell of content.querySelectorAll('th,td')) {
+    for (const name of ['rowspan', 'colspan']) {
+      if (!cell.hasAttribute(name)) cell.setAttribute(name, '1');
+    }
+    const style = cell.getAttribute('style');
+    if (style && /^text-align: (left|right|center|justify)$/.test(style)) cell.setAttribute('style', style + ';');
+  }
+  // 仅为未设宽度的普通表格构造 Tiptap 默认列组，再逐节点严格比对。
+  // 已设列宽、合并、列组、表头类型以及默认值以外的布局差异均不在此忽略。
+  const width = Table.options.cellMinWidth;
+  for (const [index, table] of content.querySelectorAll('table').entries()) {
+    const columns = table.rows[0]?.cells.length;
+    if (!columns || columns > 12 || table.hasAttributes() || table.children.length !== 1
+      || table.firstElementChild?.tagName !== 'TBODY'
+      || table.querySelector('table,[width],[colwidth],[rowspan]:not([rowspan="1"]),[colspan]:not([colspan="1"])')
+      || Array.from(table.rows).some(row => row.cells.length !== columns)) continue;
+    const group = content.ownerDocument.createElement('colgroup');
+    for (let i = 0; i < columns; i++) {
+      const col = content.ownerDocument.createElement('col');
+      col.setAttribute('style', 'min-width: ' + width + 'px;');
+      group.append(col);
+    }
+    table.setAttribute('style', 'min-width: ' + width * columns + 'px;');
+    table.prepend(group);
+    layoutNotes.push('第 ' + (index + 1) + ' 张表原稿未设宽度，编辑器设为最小 ' + width * columns
+      + 'px（' + columns + ' 列，每列最小 ' + width + 'px）。修改正文前请核对排版。');
   }
 }
 
-function sameMarkup(html: string, rendered: string) {
-  if (html === rendered) return true;
+function markupProblem(html: string, rendered: string, layoutNotes: string[]) {
+  if (html === rendered) return '';
   const before = document.createElement('template');
   const after = document.createElement('template');
   before.innerHTML = html;
   after.innerHTML = rendered;
-  if (before.content.isEqualNode(after.content)) return true;
-  normalizeSourceMarkup(before.content);
-  return before.content.isEqualNode(after.content);
+  if (before.content.isEqualNode(after.content)) return '';
+  normalizeSourceMarkup(before.content, layoutNotes);
+  if (before.content.isEqualNode(after.content)) return '';
+  // 不回显可能含个人资料的地址、属性值或隐藏文字。
+  for (const [selector, label] of [['img', '张图片的地址、尺寸或属性'], ['a', '个链接的目标、文字或属性'],
+    ['table', '张表的列宽、表头或单元格']]) {
+    const a = before.content.querySelectorAll(selector);
+    const b = after.content.querySelectorAll(selector);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) {
+      if (selector === 'table' && a[i]?.querySelector('thead') && b[i] && !b[i].querySelector('thead')) {
+        return '第 ' + (i + 1) + ' 张表的独立表头分区会并入表体，无法原样保留。如只需核查政策，请使用 AI 政策纠错。';
+      }
+      if (!a[i]?.isEqualNode(b[i] || null)) return '请核对第 ' + (i + 1) + ' ' + label + '，编辑器无法原样保留。';
+    }
+  }
+  const a = before.content.childNodes;
+  const b = after.content.childNodes;
+  let i = 0;
+  while (a[i]?.isEqualNode(b[i] || null)) i++;
+  return '编辑器无法完整保留原稿结构，请从第 ' + (i + 1) + ' 个正文节点核对文字、样式和可见性。';
 }
 
 function replacement(doc: PMNode, rows: Row[], after: string[]) {
@@ -136,7 +190,7 @@ function transact(editor: Editor, doc: PMNode, steps: ReplaceStep[]) {
 // 空白编辑器也必须没有图片、附件、空表格或旧稿遗留的标记。新稿只按节点白名单构造。
 export function emptyWritingDocument(editor: Editor, html: string) {
   const { doc } = editor.view.state;
-  return editor.isEditable && doc.eq(doc.type.createAndFill()!) && (!html || sameMarkup(html, editor.getHTML()));
+  return editor.isEditable && doc.eq(doc.type.createAndFill()!) && (!html || !markupProblem(html, editor.getHTML(), []));
 }
 
 export function insertWritingDocument(editor: Editor, html: string, blocks: { kind: BodyKind; text: string }[]) {
@@ -173,8 +227,12 @@ export function captureWritingDocument(editor: Editor, html: string) {
   const batches: Batch[] = [];
   const targets = new Map<string, Row>();
   const received = new Set<number>();
-  const blocked = source.readOnly || !sameMarkup(html, editor.getHTML());
-  if (blocked) reasons.add('编辑器无法完整保留原稿结构或可见性。');
+  const current = () => !editor.isDestroyed && editor.isEditable && editor.view.state.doc === doc;
+  const layoutNotes: string[] = [];
+  const problem = markupProblem(html, editor.getHTML(), layoutNotes);
+  const blocked = source.readOnly || !!problem;
+  if (problem) reasons.add(problem);
+  if (source.readOnly) reasons.add('编辑器与原稿的可见文字不一致，请核对隐藏内容。');
   if (!rows.length) reasons.add('没有可审校的正文。');
   if (source.skipped) reasons.add('部分内容无法安全读取或分段。');
   const omitted = rows.filter(row => row.unavailable).map(row =>
@@ -197,12 +255,27 @@ export function captureWritingDocument(editor: Editor, html: string) {
 
   // 跨批时仍使用原表头的全局编号。不能确定列边界的合并单元格不参与整稿采用。
   const headers = new Map<number, string>();
+  const headerFixes: { number: number; preview: string; apply: () => boolean }[] = [];
   const tableRows = rows.filter(row => row.kind === 'table_row' && !row.unavailable);
-  for (const table of tableLayouts(source, tableRows)) {
+  const layouts = tableLayouts(source, tableRows, (number, reason, first) => {
+    reasons.add('第 ' + number + ' 张表' + reason);
+    if (blocked || !first || unsafe(first.node.textContent)) return;
+    // 仅在编辑明确确认后，将原首行各格的类型改成表头。位置、内容、对齐和宽度保留。
+    headerFixes.push({ number, preview: first.text, apply() {
+      if (!current()) return false;
+      const tr = closeHistory(editor.view.state.tr);
+      first.node.forEach((cell, offset) => {
+        tr.setNodeMarkup(first.pos + 1 + offset, doc.type.schema.nodes.tableHeader, cell.attrs, cell.marks);
+      });
+      editor.view.dispatch(tr);
+      return editor.view.state.doc === tr.doc;
+    } });
+  });
+  for (const table of layouts) {
     const head = id(table[0]);
     for (const row of table) headers.set(row.index, head);
   }
-  if (headers.size !== tableRows.length) reasons.add('部分表格无法确定列边界或对应表头。');
+  if (headers.size !== tableRows.length && !reasons.size) reasons.add('部分表格无法确定列边界或对应表头。');
 
   // 文字跨段或在原文中已经被切开时，仍须先整体排查，再按单批材料复验。
   const privateText = unsafe(doc.textContent);
@@ -236,10 +309,10 @@ export function captureWritingDocument(editor: Editor, html: string) {
   }
   const coverage = Object.freeze({
     total: rows.length, included: received.size, readOnly: received.size - targets.size, preservedMedia,
+    ...(!blocked && layoutNotes.length ? { layoutNotes: Object.freeze(layoutNotes) } : {}),
     omitted: Object.freeze(omitted), reasons: Object.freeze([...reasons]),
     complete: !reasons.size && received.size === rows.length,
   });
-  const current = () => !editor.isDestroyed && editor.isEditable && editor.view.state.doc === doc;
 
   function apply(reviews: BatchReview[]) {
     if (!current() || !coverage.complete || !Array.isArray(reviews) || reviews.length !== batches.length) return;
@@ -273,5 +346,5 @@ export function captureWritingDocument(editor: Editor, html: string) {
     if (!steps.length) return;
     return transact(editor, doc, steps);
   }
-  return Object.freeze({ batches: Object.freeze(batches), coverage, current, apply });
+  return Object.freeze({ batches: Object.freeze(batches), coverage, headerFixes: Object.freeze(headerFixes), current, apply });
 }

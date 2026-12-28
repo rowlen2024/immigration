@@ -27,6 +27,7 @@ import (
 // 版本、撤回和同范围冲突仍由 ImpactVersions 和 evidence.Match 核验。
 const (
 	writingCatalogueLimit = 12
+	writingPoolLimit      = 2 * writingCatalogueLimit
 	writingHintLimit      = 4
 	writingBriefWeight    = 16
 )
@@ -34,6 +35,8 @@ const (
 type writingPassage struct {
 	text, ref, raw, terms string
 	weight                int
+	timed                 bool
+	scopeOnly             bool // 原文的经营类标题只供正文识别计划，不能成为待核问题。
 	// 同一位置提到的计划、身份和地区。只用库中已有的名称消歧。
 	names [3][]string
 }
@@ -42,7 +45,7 @@ func writingScopeNames(s policy.Scope) [3]string {
 	return [3]string{s.Program, s.SubjectType, s.Jurisdiction}
 }
 
-func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock, scopes []policy.Scope) []writingPassage {
+func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock, scopes []policy.Scope, review bool) []writingPassage {
 	var names [3][]string
 	for _, s := range scopes {
 		for i, name := range writingScopeNames(s) {
@@ -54,19 +57,24 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 	var out []writingPassage
 	seen := map[string]int{}
 	add := func(ref, context, text string, weight int) {
+		// 先判断本句，再加入标题和表头。上文的官方表述不能让经营宣传
+		// 变成政策问题。含独立规则的混合句仍交给逐项审核。
+		scopeOnly := review && outsidePolicy(coverageText(text))
+		if scopeOnly && ref != "选题" {
+			return
+		}
 		raw := strings.TrimSpace(context + "\n" + text)
 		if seen[raw] >= weight {
 			return
 		}
 		seen[raw] = weight
 		p := writingPassage{text: raw, ref: ref, raw: evidence.Normalize(raw), terms: evidence.SearchText(raw), weight: weight}
-		for i, group := range names {
-			for _, name := range group {
-				if evidence.ContainsTerm(p.terms, name) {
-					p.names[i] = append(p.names[i], name)
-				}
-			}
+		p.scopeOnly = scopeOnly
+		p.timed = writingTimeHint.MatchString(p.raw)
+		if ref == "选题" {
+			p.timed = writingTitleTimeHint(p.raw)
 		}
+		p.names = writingScopeMentions(p.terms, names, scopes)
 		out = append(out, p)
 	}
 	// 标题单留一份供章节继承。表头与最近标题可跨批，正文中的身份和日期只在本句有效。
@@ -89,6 +97,10 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 		for _, b := range batch {
 			if b.Kind == "heading" {
 				heading = b.Text
+				if review && outsidePolicy(coverageText(heading)) {
+					heading = ""
+					continue
+				}
 				add(b.ID, "", b.Text, 12)
 				continue
 			}
@@ -130,14 +142,14 @@ func writingTopicParts(terms, topic string) bool {
 	return false
 }
 
-func (p writingPassage) score(s policy.Scope, title writingPassage) (int, bool) {
+func (p writingPassage) score(s policy.Scope, title writingPassage, classes []string) (int, bool) {
 	terms := p.terms
 	// 名称内自带的事项词不能单独当作写作意图。
 	if policy.ContainsTerm(s.Program, s.Topic) || policy.ContainsTerm(s.Jurisdiction, s.Topic) {
 		terms = strings.ReplaceAll(p.raw, evidence.Normalize(s.Program), "")
 		terms = strings.ReplaceAll(terms, strings.ToUpper(s.Jurisdiction), "")
 	}
-	exact := evidence.ContainsTerm(terms, s.Topic)
+	exact := writingTopicMention(terms, s.Topic)
 	if exact && (s.Topic == "费用" || s.Topic == "收费") && writingLivingCost.MatchString(p.raw) && !writingOfficialFee.MatchString(p.raw) {
 		return 0, false
 	}
@@ -151,10 +163,7 @@ func (p writingPassage) score(s policy.Scope, title writingPassage) (int, bool) 
 	// 搜索别名可能包含地名，不能据此推断原文已明确适用地区。
 	complete := exact && (evidence.ContainsTerm(p.raw, s.Jurisdiction) || evidence.ContainsTerm(title.raw, s.Jurisdiction))
 	for i, name := range writingScopeNames(s) {
-		mentioned := p.names[i]
-		if len(mentioned) == 0 {
-			mentioned = title.names[i]
-		}
+		mentioned := p.scopeNames(i, name, title, classes)
 		if len(mentioned) == 0 {
 			complete = false
 			continue
@@ -165,6 +174,10 @@ func (p writingPassage) score(s policy.Scope, title writingPassage) (int, bool) 
 		score += [3]int{4, 4, 2}[i]
 	}
 	return score, complete
+}
+
+func writingTopicMention(terms, topic string) bool {
+	return evidence.ContainsTerm(terms, topic) || strings.HasSuffix(topic, "类") && slices.Contains(writingClasses(terms), topic)
 }
 
 // 短题目可能只给出计划或用口语提问。概览只推荐基础事项，不拿同计划
@@ -226,7 +239,7 @@ func (w *writingWork) writingCatalogueHints(passages []writingPassage, rows []re
 	var text strings.Builder
 	hasProgram := false
 	for _, p := range passages {
-		if p.weight < writingBriefWeight {
+		if p.weight < writingBriefWeight || p.scopeOnly {
 			continue
 		}
 		for i, group := range p.names {
@@ -303,6 +316,108 @@ func (w *writingWork) selectWritingScopes(scopes []repository.WritingScope, draf
 func (w *writingWork) rankScopes(scopes []repository.WritingScope) []repository.WritingScope {
 	catalogue, _ := w.selectWritingScopes(scopes, false)
 	return catalogue
+}
+
+// 只展示最终目录和原文允许范围的交集。每个条目先取一个时点，
+// 再按轮次补充其余日期，避免长文中的单个条目占满候选。
+func (s writingSearch) referenceOptions(article string) ([]repository.WritingScope, []writingReference) {
+	const limit = 2 * writingCatalogueLimit
+	rows := make([]repository.WritingScope, 0, len(s.catalogue))
+	var groups [][]writingReference
+	for _, row := range s.catalogue {
+		var group []writingReference
+		for ref, allowed := range s.allowed {
+			if ref.Key != row.PolicyID || !slices.Contains(allowed, row) {
+				continue
+			}
+			if ref.Historical && ref.EventDate == "" || ref.EventDate != "" && (!evidence.Date(ref.EventDate) || !strings.Contains(article, ref.EventDate)) {
+				continue
+			}
+			group = append(group, ref)
+		}
+		if len(group) == 0 {
+			continue
+		}
+		slices.SortFunc(group, func(a, b writingReference) int {
+			return cmp.Compare(a.EventDate, b.EventDate)
+		})
+		rows = append(rows, row)
+		groups = append(groups, group)
+	}
+	options := make([]writingReference, 0, limit)
+	for i := 0; ; i++ {
+		more := false
+		for _, group := range groups {
+			if i >= len(group) {
+				continue
+			}
+			more = true
+			if !slices.Contains(options, group[i]) {
+				options = append(options, group[i])
+				if len(options) == limit {
+					return rows, options
+				}
+			}
+		}
+		if !more {
+			return rows, options
+		}
+	}
+}
+
+// 审核已有文字时，模型越界的建议不能成为依据，也不能阻止其余位置被核对。
+// 在读库前移除越界项，由每一条事实的核验结果决定是否缺证，版本冲突等实际查询错误原样返回。
+func (w *writingWork) resolveReviewPlan(repo Versions) ([]writingProof, []string, error) {
+	if w.in.Mode != "review" || w.lookup == nil {
+		return w.resolvePlanProofs(repo)
+	}
+	_, options := w.lookup.referenceOptions(w.article())
+	refs := w.plan.References
+	w.plan.References = slices.DeleteFunc(slices.Clone(refs), func(ref writingReference) bool {
+		return !slices.Contains(options, ref)
+	})
+	proofs, gaps, err := w.resolvePlanProofs(repo)
+	if err != nil || w.lookup.overLimit || len(gaps) > 0 || len(proofs) >= 8 {
+		return proofs, gaps, err
+	}
+	// 逐批审核前集中补查一次。只交给审核员核对，选中本身不改变任何位置的结论。
+	missing, eligible := w.reviewSupplement(proofs)
+	added, gaps, err := resolveWritingProofs(repo, missing, eligible, w.article())
+	return append(proofs, added...), gaps, err
+}
+
+// 原文中明确出现的完整结论可能被策划目录的名额截掉。复用初检范围，
+// 跳过只靠近义词、历史日期猜测或另一份参考资料才能命中的内容。
+func (w *writingWork) reviewSupplement(proofs []writingProof) ([]writingReference, []repository.WritingScope) {
+	facts := make(map[string]bool)
+	for _, batch := range w.original {
+		for _, block := range batch {
+			facts[strings.TrimSuffix(strings.TrimSpace(block.Text), "。")] = true
+			for _, sentence := range splitWritingText(block.Text, true) {
+				facts[strings.TrimRight(sentence, "。，,")] = true
+			}
+		}
+	}
+	var rows []repository.WritingScope
+	for _, row := range w.scopes {
+		h := w.searchHints[row]
+		if row.EventType == "当前" && h.available("") && h.conclusion != "" && facts[strings.TrimSuffix(h.conclusion, "。")] {
+			rows = append(rows, row)
+		}
+	}
+	for _, q := range w.questions {
+		if q.eventDate == "" && len(q.applicable) == 1 && q.applicable[0].EventType == "当前" {
+			rows = append(rows, q.applicable[0])
+		}
+	}
+	// 同一句可能有多个不同事项。只从已展示的当前适用范围补入有直接
+	// 事项或明确限定的候选，保留策划顺序。补查结果仍须由审核逐句选证。
+	for _, row := range w.lookup.catalogue {
+		if w.lookup.reviewCandidates[row] && row.EventType == "当前" && w.searchHints[row].available("") {
+			rows = append(rows, row)
+		}
+	}
+	return w.lookup.addAutomatic(rows, nil, nil, proofs)
 }
 
 func (w *writingWork) resolvePlanProofs(repo Versions) ([]writingProof, []string, error) {

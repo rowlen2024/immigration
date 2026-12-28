@@ -1,0 +1,165 @@
+package correction
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"time"
+
+	ce "mygo-immigration/backend/internal/correctionengine"
+	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/snapshot"
+)
+
+func binding(t model.CorrectionTask, kind string) string {
+	return fmt.Sprintf("correction/%s/%d/%d/%d/%s/%d", kind, t.UserID, t.PageID, t.ID, t.BaseRevision, t.SettingsVersion)
+}
+
+// 原始段落仅以加密快照保留，不能从报告接口取得模型的完整调用记录。
+func (s *Service) Detail(ctx context.Context, uid, id uint64) (Detail, error) {
+	t, p, err := s.load(ctx, uid, id)
+	if err != nil {
+		return Detail{}, err
+	}
+	out := Detail{Task: summary(t, p), Body: Body{Lines: []string{}, After: []string{}, Limits: []string{}}, Findings: []Finding{}}
+	if !ready(t) {
+		return out, nil
+	}
+	report, items, err := s.repo.Corrections(ctx).Report(id)
+	if err != nil {
+		return Detail{}, safe(err)
+	}
+	raw, err := s.vault.Open(report.Body, binding(t, "report"))
+	if err != nil || json.Unmarshal([]byte(raw), &out.Body) != nil || len(out.Lines) != len(out.After) || len(items) != t.FindingCount {
+		return Detail{}, &ai.Error{Code: 500, Message: "无法读取该版本的纠错报告。"}
+	}
+	for _, f := range items {
+		out.Findings = append(out.Findings, Finding{ID: f.ID, Finding: readFinding(f), Decision: f.Decision})
+	}
+	return out, nil
+}
+
+func readFinding(f model.CorrectionFinding) ce.Finding {
+	item := ce.Finding{Line: f.Line, Quote: f.Quote, Fix: f.Fix, Priority: f.Priority, Problem: f.Problem, Basis: f.Basis}
+	for _, source := range f.Evidence {
+		item.Sources = append(item.Sources, ce.Source{Title: source.Title, URL: source.URL, Excerpt: source.Excerpt, Page: source.Page})
+	}
+	return item
+}
+func storeFindings(t model.CorrectionTask, items []ce.Finding) []model.CorrectionFinding {
+	result := make([]model.CorrectionFinding, 0, len(items))
+	for _, f := range items {
+		rec := model.CorrectionFinding{TaskID: t.ID, Line: f.Line, Quote: f.Quote, Fix: f.Fix, Problem: f.Problem, Basis: f.Basis, Priority: f.Priority, Decision: "pending"}
+		for _, source := range f.Sources {
+			rec.Evidence = append(rec.Evidence, model.CorrectionEvidence{Title: source.Title, URL: source.URL, Excerpt: source.Excerpt, Page: source.Page, RetrievedAt: time.Now()})
+		}
+		result = append(result, rec)
+	}
+	return result
+}
+
+func ready(t model.CorrectionTask) bool { return t.Status == "completed" || t.Status == "partial" }
+
+func (s *Service) Latest(ctx context.Context, uid, pid uint64) (*Detail, error) {
+	if pid == 0 {
+		return nil, ai.ErrBadRequest
+	}
+	list, err := s.List(ctx, repository.CorrectionFilter{UserID: uid, PageID: pid, Page: 1, Size: 1})
+	if err != nil || len(list.Items) == 0 {
+		return nil, err
+	}
+	d, err := s.Detail(ctx, uid, list.Items[0].ID)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
+// 反馈和生成草稿都锁定任务与当前页面，页面写入仍走已有编辑器保存入口。
+func (s *Service) edit(ctx context.Context, uid, id uint64, fn func(*repository.CorrectionRepo, model.CorrectionTask, model.Page) error) error {
+	projects, err := s.access(ctx, uid)
+	if err != nil {
+		return err
+	}
+	return safe(s.repo.Corrections(ctx).Tx(func(tx *repository.CorrectionRepo) error {
+		t, e := tx.Task(uid, id, true)
+		if e != nil {
+			return e
+		}
+		p, e := taskArticle(tx, t, projects, true)
+		if e != nil {
+			return e
+		}
+		if !ready(t) || snapshot.Page(p) != t.BaseRevision {
+			return ai.ErrConflict
+		}
+		return fn(tx, t, p)
+	}))
+}
+func (s *Service) Decide(ctx context.Context, uid, fid uint64, decision string) (Detail, error) {
+	if !slices.Contains([]string{"ignored", "accepted", "pending"}, decision) {
+		return Detail{}, ai.ErrBadRequest
+	}
+	task, err := s.repo.Corrections(ctx).FindingTask(uid, fid)
+	if err != nil {
+		return Detail{}, safe(err)
+	}
+	err = s.edit(ctx, uid, task, func(tx *repository.CorrectionRepo, t model.CorrectionTask, p model.Page) error {
+		return tx.Decide(task, []uint64{fid}, decision)
+	})
+	if err != nil {
+		return Detail{}, err
+	}
+	return s.Detail(ctx, uid, task)
+}
+
+func (s *Service) Draft(ctx context.Context, uid, id uint64, revision string, ids []uint64) (Draft, error) {
+	var out Draft
+	if revision == "" || !unique(ids, 48) {
+		return out, ai.ErrBadRequest
+	}
+	err := s.edit(ctx, uid, id, func(tx *repository.CorrectionRepo, t model.CorrectionTask, p model.Page) error {
+		if revision != t.BaseRevision {
+			return ai.ErrConflict
+		}
+		_, items, e := tx.Report(id)
+		if e != nil {
+			return e
+		}
+		var reset []uint64
+		var selected []ce.Finding
+		for _, f := range items {
+			if slices.Contains(ids, f.ID) {
+				selected = append(selected, readFinding(f))
+			} else if f.Decision == "accepted" {
+				reset = append(reset, f.ID)
+			}
+		}
+		if len(selected) != len(ids) {
+			return ai.ErrBadRequest
+		}
+		doc, e := parse(p.Title, p.Content)
+		if e != nil {
+			return e
+		}
+		after, html, e := doc.apply(selected)
+		if e != nil {
+			return e
+		}
+		if e = tx.Decide(id, reset, "pending"); e != nil {
+			return e
+		}
+		if e = tx.Decide(id, ids, "accepted"); e != nil {
+			return e
+		}
+		out = Draft{PageID: p.ID, BaseRevision: t.BaseRevision, Title: after[0], Content: html}
+		return nil
+	})
+	if err != nil {
+		return Draft{}, err
+	}
+	return out, nil
+}

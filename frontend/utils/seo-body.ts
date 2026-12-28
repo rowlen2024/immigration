@@ -181,30 +181,54 @@ export function bodySelection(source: BodySource, indices: number[]) {
   return { rows, error };
 }
 
-// 只在用户选择了真实表头及其相邻数据行时保留列边界。不得从旧文章的扁平文案猜列。
-export function tableLayouts(source: BodySource, rows: BodyRow[]): BodyRow[][] {
-  const layouts: BodyRow[][] = [];
-  const tables = new Set(rows
-    .map(row => source.doc.resolve(row.pos).parent));
-  for (const table of tables) {
-    if (table.type.name !== 'table' || table.childCount < 2 || table.firstChild?.firstChild?.type.name !== 'tableHeader') continue;
-    const columns = table.firstChild.childCount;
-    if (columns < 2 || columns > 12) continue;
-    let valid = true;
-    table.forEach((row, _, i) => {
-      if (row.childCount !== columns || (i > 0 && row.firstChild?.type.name === 'tableHeader')) valid = false;
-      row.forEach(cell => {
-        if (!cell.textContent.trim() || cell.textContent.includes(' / ') || cell.attrs.rowspan > 1 || cell.attrs.colspan > 1
-          || cell.childCount !== 1 || !cell.firstChild?.isTextblock) valid = false;
-      });
-    });
-    if (!valid) continue;
-    const selected = rows.flatMap(row => {
-      const pos = source.doc.resolve(row.pos);
-      return pos.parent === table ? [{ index: pos.index(), row }] : [];
-    });
-    if (selected.length < 2 || selected.some((row, i) => row.index !== i)) continue;
-    layouts.push(selected.map(item => item.row));
+// 先检查每一格，再判断能否把首行显式改成表头。混合表头、跨列、空格子都不能猜测。
+function tableProblem(table: PMNode) {
+  if (table.childCount < 2) return '至少需要表头和一行数据。';
+  const columns = table.firstChild!.childCount;
+  if (columns < 2 || columns > 12) return '需要 2 至 12 列。';
+  for (let i = 0; i < table.childCount; i++) {
+    const row = table.child(i);
+    const location = '第 ' + (i + 1) + ' 行';
+    if (row.childCount !== columns) return location + '与首行列数不同，请检查合并单元格。';
+    for (let j = 0; j < columns; j++) {
+      const cell = row.child(j);
+      const at = location + '第 ' + (j + 1) + ' 列';
+      if (cell.attrs.rowspan !== 1 || cell.attrs.colspan !== 1) return at + '存在合并单元格。';
+      if (!cell.textContent.trim() || cell.textContent.includes(' / ')
+        || cell.childCount !== 1 || !cell.firstChild?.isTextblock) return at + '无法读取成单段非空文字。';
+      if (i && cell.type.name !== 'tableCell') return at + '为表头，数据行应全部使用普通单元格。';
+      if (!i && cell.type !== row.firstChild!.type) return at + '与首列类型不同，首行应全部使用表头。';
+    }
   }
+  return '';
+}
+
+// 只在用户选择了真实表头及其相邻数据行时保留列边界。不得从旧文章的扁平文案猜列。
+export function tableLayouts(source: BodySource, rows: BodyRow[],
+  report?: (number: number, reason: string, convertible?: BodyRow) => void): BodyRow[][] {
+  const layouts: BodyRow[][] = [];
+  const available = new Map(rows.map(row => [row.pos, row]));
+  let number = 0;
+  source.doc.descendants((table, pos) => {
+    if (table.type.name !== 'table') return;
+    number++;
+    const problem = tableProblem(table);
+    if (problem) {
+      report?.(number, problem);
+      return false;
+    }
+    if (table.firstChild!.firstChild!.type.name !== 'tableHeader') {
+      report?.(number, '首行是普通单元格，请核对后设为表头。', available.get(pos + 1));
+      return false;
+    }
+    const selected: BodyRow[] = [];
+    table.forEach((_, offset) => {
+      const row = available.get(pos + 1 + offset);
+      if (row) selected.push(row);
+    });
+    if (selected.length !== table.childCount) report?.(number, '部分行未能安全读取，请核对未覆盖位置。');
+    else layouts.push(selected);
+    return false;
+  });
   return layouts;
 }

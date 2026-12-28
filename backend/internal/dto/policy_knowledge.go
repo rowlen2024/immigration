@@ -1,6 +1,35 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"mygo-immigration/backend/internal/policy"
+)
+
+// PolicyDiagnosis 将本次暂停引用的起点和最新维护进度分开。凭证仅用于单条人工核对。
+type PolicyDiagnosis struct {
+	PolicyKnowledgeItem
+	Snapshot    policy.Rule `json:"snapshot"`
+	Blocked     bool        `json:"blocked"`
+	BlockReason string      `json:"block_reason"`
+	BlockedAt   *time.Time  `json:"blocked_at,omitempty"`
+	CanRetry    bool        `json:"can_retry"`
+	RetryHint   string      `json:"retry_hint"`
+	CanConfirm  bool        `json:"can_confirm"`
+	ConfirmHint string      `json:"confirm_hint"`
+}
+
+type PolicyRetry struct {
+	Version  uint64 `json:"version"`
+	Revision uint64 `json:"revision"`
+}
+
+type PolicyConfirmation struct {
+	PolicyRetry
+	Token    string `json:"token"`
+	Reviewed bool   `json:"reviewed"`
+	Reason   string `json:"reason"`
+}
 
 type PolicyLink struct {
 	State          string     `json:"state"`

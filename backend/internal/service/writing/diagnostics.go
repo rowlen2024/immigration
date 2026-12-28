@@ -19,12 +19,16 @@ import (
 	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
+// 创作及优化检查选题是否已答。编辑稿复审只检查稿内主张。
 // 每问只用该位置和范围的证据。其他问题出现同一数值或同类答案不能抵消缺口。
 func (w *writingWork) questionGap(q writingQuestionMatch, review bool) string {
 	if !q.retrieved {
 		return "未召回相关政策"
 	}
 	if len(q.applicable) == 0 {
+		if q.exclusion != "" {
+			return "最相关的候选未通过核对。" + q.exclusion
+		}
 		return "候选范围、事项或时点不适用"
 	}
 	var answers []string
@@ -84,7 +88,7 @@ func (w *writingWork) researchQuestions() []string {
 		out = appendDistinct(out, ai.Clip(text, 240))
 	}
 	for _, q := range w.questions {
-		if !w.overLimit && w.questionGap(q, false) != "" {
+		if w.in.Mode != "review" && !w.overLimit && w.questionGap(q, false) != "" {
 			add(q.question)
 		}
 	}
@@ -94,7 +98,7 @@ func (w *writingWork) researchQuestions() []string {
 	for i := range w.candidate {
 		for _, u := range coverageUnits(w.body(i + 1)) {
 			if !slices.ContainsFunc(w.checks, func(c dto.WritingCheck) bool { return c.Ref == u.ref && c.Status == "unverified" }) ||
-				!writingRegulated.MatchString(u.text) || writingIllustration(u.text) || coveragePromise.MatchString(u.text) {
+				!writingRegulated.MatchString(u.text) || writingIllustration(u.text) || outsidePolicy(coverageText(u.text)) {
 				continue
 			}
 			add(u.text)

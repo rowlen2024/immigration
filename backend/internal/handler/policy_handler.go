@@ -41,7 +41,16 @@ func (h *Handler) Policies(c *gin.Context) {
 	if !ok {
 		return
 	}
-	data, err := h.svc.Policies.List(c.Request.Context(), dto.PolicyQuery{Page: page, PerPage: size,
+	var sourceID uint64
+	if values, exists := c.GetQueryArray("source_id"); exists {
+		var err error
+		sourceID, err = strconv.ParseUint(values[0], 10, 64)
+		if len(values) != 1 || err != nil || sourceID == 0 {
+			invalidAIRequest(c)
+			return
+		}
+	}
+	data, err := h.svc.Policies.List(c.Request.Context(), dto.PolicyQuery{Page: page, PerPage: size, SourceID: sourceID,
 		Jurisdiction: c.Query("jurisdiction"), Program: c.Query("program"), Topic: c.Query("topic"), State: c.Query("state"), Keyword: c.Query("keyword"), ReviewBy: c.Query("review_by")})
 	aiReply(c, data, err)
 }

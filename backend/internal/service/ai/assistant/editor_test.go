@@ -123,8 +123,12 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if got := step(3); got.Stage != "review" {
 		t.Fatalf("创作失败 %+v", got)
 	}
-	g.trialReply = `{"checks":[{"ref":"H1","text":"文件整理方法","verdict":"context","reason":"主题"},{"ref":"B1.S1","text":"按用途分类归档。","verdict":"context","reason":"方法建议"}],"issues":[]}`
-	if got := step(5); got.Stage != "seo" || !got.BodyApproved {
+	g.after = func() {
+		g.trialReply = sampleReviewReply(t, g.calls[len(g.calls)-1].User)
+	}
+	if got := step(5); got.Stage != "seo" || !got.BodyApproved || len(got.Checks) != 2 ||
+		got.Checks[0].Ref != "H1" || got.Checks[0].Quote != "文件整理方法" ||
+		got.Checks[1].Ref != "B1.S1" || got.Checks[1].Quote != "按用途分类归档。" {
 		t.Fatalf("审核失败 %+v", got)
 	}
 	result := step(7)

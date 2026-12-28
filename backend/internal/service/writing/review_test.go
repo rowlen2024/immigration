@@ -16,7 +16,6 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/seo"
-	"mygo-immigration/backend/internal/service/writing/review"
 )
 
 func exampleReviewWork() writingWork {
@@ -76,16 +75,21 @@ func TestWritingQuestionAndReviewContext(t *testing.T) {
 			Part:  2,
 		}, seo.Rules{}, seo.Rules{})
 		var fields struct {
-			Needs    []string `json:"answer_requirements"`
-			Context  string   `json:"context"`
-			Concerns string   `json:"draft_concerns"`
+			Needs    []string        `json:"answer_requirements"`
+			Context  []reviewContext `json:"context"`
+			Concerns string          `json:"draft_concerns"`
 		}
 		if json.Unmarshal([]byte(prompt), &fields) != nil || len(fields.Needs) != 2 {
 			t.Fatalf("%s 未传递原始问题的两个维度", stage)
 		}
 		if stage == "review" || stage == "recheck" {
-			if strings.Count(fields.Context, "把笔记整理成提纲。") != 1 || strings.Count(fields.Context, "最后保存核对结果。") != 1 ||
-				strings.Contains(fields.Context, "核对资料的顺序。") || fields.Concerns != w.issues[0] {
+			var ctx []string
+			for _, c := range fields.Context {
+				ctx = append(ctx, c.Text)
+			}
+			joined := strings.Join(ctx, "\n")
+			if strings.Count(joined, "把笔记整理成提纲。") != 1 || strings.Count(joined, "最后保存核对结果。") != 1 ||
+				strings.Contains(joined, "核对资料的顺序。") || fields.Concerns != w.issues[0] {
 				t.Fatalf("跨批摘要重复或缺失 %+v", fields)
 			}
 		}
@@ -170,7 +174,8 @@ func TestWritingCompactReviewBinding(t *testing.T) {
 
 func TestWritingIssueObjectsRemainBlocking(t *testing.T) {
 	w := exampleReviewWork()
-	raw := `{"checks":[{"ref":"H1","text":"参观记录","verdict":"context"},{"ref":"B1.S1","text":"把笔记整理成提纲。","verdict":"context"}],"issues":[{"refs":["B1.S1"],"reason":"缺少对比","missing":"两次差异","auto_fix":false},"核对范围"]}`
+	_, tag := w.reviewUnits(Step{Stage: "review", Part: 1})
+	raw := `{"batch":"` + tag + `","context":[1,2],"next":"complete","issues":[{"refs":["B1.S1"],"reason":"缺少对比","missing":"两次差异","auto_fix":false},"核对范围"]}`
 	r, err := w.parseReview(Step{
 		Stage: "review",
 		Part:  1,
@@ -178,10 +183,10 @@ func TestWritingIssueObjectsRemainBlocking(t *testing.T) {
 	if err != nil || r != Fixable || len(w.issues) != 2 || !strings.Contains(w.issues[0], "两次差异") || !strings.Contains(w.issues[0], "B1.S1") {
 		t.Fatalf("问题丢失 %+v %v", w.issues, err)
 	}
-	var report writingReport
-	if json.Unmarshal([]byte(raw), &report) != nil || !review.SafeNotes(report.Issues) {
-		t.Fatal("旧格式未兼容")
+	if _, _, err := w.decodeReview(Step{Stage: "review", Part: 1}, `{"checks":[],"issues":[]}`); err == nil {
+		t.Fatal("无批次的旧回复不能进入审核")
 	}
+
 }
 
 func TestWritingCompactReviewRiskAndBatches(t *testing.T) {
@@ -242,4 +247,34 @@ func TestWritingGeneratedLabelAndContext(t *testing.T) {
 			t.Errorf("判断错误 %s", c.s)
 		}
 	}
+}
+
+func testBatch(user string) string {
+	var v struct{ Batch string }
+	if err := json.Unmarshal([]byte(user), &v); err != nil {
+		panic(err)
+	}
+	return v.Batch
+}
+
+func marshalTestReport(tag string, report writingReport) ([]byte, error) {
+	issues := []string(report.Issues)
+	if issues == nil {
+		issues = []string{}
+	}
+	var ctx []int
+	var supported, pending []map[string]any
+	for i, row := range report.Checks {
+		switch row.Verdict {
+		case "context":
+			ctx = append(ctx, i+1)
+		case "supported":
+			supported = append(supported, map[string]any{"n": i + 1, "evidence_ids": row.EvidenceIDs})
+		case "unverified":
+			pending = append(pending, map[string]any{"n": i + 1, "reason": row.Reason})
+		default:
+			panic("unexpected verdict")
+		}
+	}
+	return json.Marshal(map[string]any{"batch": tag, "context": ctx, "supported": supported, "unverified": pending, "issues": issues, "next": "complete"})
 }

@@ -12,7 +12,7 @@ test('离线清单、目录及单条预览指向同一批资料', () => {
     assert.ok(row.draft.sources.every(s => s.quote && s.section && s.authority && s.language))
   }
   assert.throws(() => loadSeeds(['not-an-existing-policy-code']))
-  const catalog = readFileSync(new URL('../docs/plans/policy-seeds/catalog.md', import.meta.url), 'utf8')
+  const catalog = readFileSync(new URL('../docs/政策清单/政策目录.md', import.meta.url), 'utf8')
   assert.equal(catalog.replaceAll('\r\n', '\n'), renderCatalog(rows))
 })
 

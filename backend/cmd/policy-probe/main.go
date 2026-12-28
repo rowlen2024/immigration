@@ -32,7 +32,7 @@ func main() {
 }
 
 func run() error {
-	manifest := flag.String("manifest", "../docs/plans/policy-seeds/current.json", "待核查的政策清单 JSON 文件")
+	manifest := flag.String("manifest", "../docs/政策清单/现行政策.json", "待核查的政策清单 JSON 文件")
 	snapshots := flag.String("snapshots", "", "可选，新建成功原文快照 JSONL 文件，须妥善保管")
 	retry := flag.Bool("retry", false, "连接失败、超时或 5xx 时等待后重试一次")
 	flag.Parse()

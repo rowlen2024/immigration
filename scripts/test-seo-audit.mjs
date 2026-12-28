@@ -16,6 +16,38 @@ function loadModule(name) {
   return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 }
 const { scanArticles, scanSeoAudit, loadAuditSource, auditRevision } = await import(loadModule('seo-audit'))
+const { compareCorrections, selectCorrections, officialLink, correctionLabel } = await import(loadModule('ai-corrections'))
+
+test('政策纠错按底稿定位，保留空白、引号和非 BMP 字符，采用时排除忽略项', () => {
+  const sources = [{ url: 'https://example.gov/item.pdf', page: 4 }]
+  const report = {
+    count: 3, lines: [' 𠀀 "标题" ', '📅 三年，十万元。'], after: [' 𠀀 "改题" ', '📅 五年，六万元。'],
+    findings: [
+      { id: 1, line: 1, quote: '十万元', fix: '六万元', decision: 'ignored', sources },
+      { id: 2, line: 0, quote: '标题', fix: '改题', decision: 'accepted', sources },
+      { id: 3, line: 1, quote: '三年', fix: '五年', decision: 'pending', sources },
+    ],
+  }
+  const render = rows => rows.map(row => row.parts.map(part => part.after).join(''))
+  assert.deepEqual(render(compareCorrections(report)), [' 𠀀 "改题" ', '📅 五年，十万元。'])
+  assert.deepEqual(render(compareCorrections(report, false)), report.after)
+  assert.deepEqual(selectCorrections(report, report.findings[2]).ids, [2, 3])
+  assert.deepEqual(selectCorrections(report).ids, [2, 3])
+  assert.equal(officialLink(sources[0]), 'https://example.gov/item.pdf#page=4')
+})
+
+test('政策纠错拒绝歧义位置、重叠、证据缺失和变更的优化稿，并提示旧版底稿', () => {
+  const finding = { id: 1, line: 0, quote: '十万', fix: '六万', sources: [{ url: 'https://example.gov' }] }
+  const report = { count: 1, lines: ['十万元'], after: ['六万元'], findings: [finding] }
+  assert.equal(compareCorrections({ ...report, lines: ['十万十万元'] }), undefined)
+  assert.equal(compareCorrections({ ...report, after: ['八万元'] }), undefined)
+  assert.equal(compareCorrections({ ...report, findings: [{ ...finding, sources: [] }] }), undefined)
+  assert.equal(compareCorrections({ ...report, count: 2, findings: [finding, { ...finding, id: 2, quote: '万元' }] }), undefined)
+  assert.equal(correctionLabel({ status: 'completed', base_revision: 'A' }, 'B'), '底稿已更新')
+  for (const url of ['javascript:alert(1)', 'https://name@example.gov/', 'https://example.gov:123/']) {
+    assert.equal(officialLink({ url }), undefined)
+  }
+})
 
 const pages = '/admin/pages'
 const projects = '/admin/projects'

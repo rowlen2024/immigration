@@ -40,6 +40,7 @@ type PolicyItem struct {
 
 type PolicyDetail struct {
 	PolicyItem
+	Blocked   bool           `json:"blocked"`
 	Draft     *policy.Rule   `json:"draft,omitempty"`
 	Current   *PolicyHistory `json:"current,omitempty"`
 	Conflicts []string       `json:"conflicts"`
@@ -47,11 +48,12 @@ type PolicyDetail struct {
 }
 type PolicySummary struct {
 	PolicyItem
-	Blocked    bool   `json:"blocked,omitempty"`
-	Authority  string `json:"authority"`
-	ValidFrom  string `json:"valid_from"`
-	ValidUntil string `json:"valid_until"`
-	CheckedAt  string `json:"checked_at"`
+	Blocked     bool   `json:"blocked,omitempty"`
+	BlockReason string `json:"block_reason,omitempty"`
+	Authority   string `json:"authority"`
+	ValidFrom   string `json:"valid_from"`
+	ValidUntil  string `json:"valid_until"`
+	CheckedAt   string `json:"checked_at"`
 }
 type PolicyHistory struct {
 	Version     uint64        `json:"version"`
@@ -73,6 +75,7 @@ type PolicyEvent struct {
 	EventAt       time.Time `json:"event_at"`
 }
 type PolicyQuery struct {
+	SourceID                                               uint64
 	Page, PerPage                                          int
 	Jurisdiction, Program, Topic, State, Keyword, ReviewBy string
 }

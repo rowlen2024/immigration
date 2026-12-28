@@ -50,7 +50,7 @@ func TestWritingThirtyOfflineDrafts(t *testing.T) {
 		{"比利时办事日记", "本文记录亲属同行。", "父母享有永久居留权。", "有变化时另作记录。", true},
 		{"东京账户使用方法", "账户可用于日常开支。", "办理时必须出示本地住址证明。", "记得留存文件。", true},
 		{"居住年限计算", "本文讨论离境记录。", "出境日期不计入居住期。", "建议整理行程单。", true},
-		{"里斯本咨询服务", "本文介绍服务流程。", "我们的团队保证拿到签证。", "欢迎提前准备问题。", true},
+		{"里斯本咨询服务", "本文介绍服务流程。", "我们的团队保证拿到签证。", "欢迎提前准备问题。", false},
 		{"跨国实习项目介绍", "本节简述报名方式。", "项目获批率为98%。", "读者可整理申请经验。", true},
 		{"多伦多家庭开支", "先整理每月支出。", "官方申请费为1200加元。", "记账时区分固定与临时开支。", true},
 		{"欧盟课程转入", "本文比较不同院校的课程。", "外校学生一律免交注册费。", "请关注后续安排。", true},
@@ -99,7 +99,8 @@ func assessAsContext(t *testing.T, w *writingWork, stage string) Outcome {
 	for _, u := range coverageUnits(w.body(1)) {
 		report.Checks = append(report.Checks, writingAssessment{Ref: u.ref, Text: u.text, Verdict: "context", Reason: "资料整理"})
 	}
-	raw, _ := json.Marshal(report)
+	_, tag := w.reviewUnits(Step{Stage: stage, Part: 1})
+	raw, _ := marshalTestReport(tag, report)
 	result, err := w.parseReview(Step{
 		Stage: stage,
 		Part:  1,

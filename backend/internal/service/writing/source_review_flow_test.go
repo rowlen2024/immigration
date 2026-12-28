@@ -18,7 +18,7 @@ import (
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
-// 原文审核按 24+1 分批，编辑器换编号并按 12+13 重新分批。原审意见超过 2000 字。
+// 编辑稿复审按 24+1 分批，修订时更换编号并按 12+13 重新分批。原审意见超过 2000 字。
 func TestWritingSourceReviewFlow(t *testing.T) {
 	ctx := t.Context()
 	page := model.Page{ID: 12, PageType: "news", Status: "published", Title: "访校笔记"}
@@ -49,6 +49,12 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 					if historyErr != nil {
 						return historyErr
 					}
+					var detail dto.ReviewHistoryDetail
+					if event.Detail == nil || json.Unmarshal([]byte(*event.Detail), &detail) != nil ||
+						len(detail.Checks) != event.Missing || len(detail.Issues) == 0 {
+						t.Fatal("多批待核位置或整篇问题未持久化", event)
+					}
+					event.Detail = nil // 明细单独验证，下面核对事件、计数与底稿绑定。
 					events = append(events, event)
 					return nil
 				},
@@ -111,7 +117,7 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 				} else if p.Part == 2 && (p.Stage == "review" || brief == "") {
 					report.Issues = []string{pending}
 				}
-				raw, _ := json.Marshal(report)
+				raw, _ := marshalTestReport(testBatch(user), report)
 				return parse(string(raw))
 			},
 			Generate: func(_ context.Context, run ai.Run) (seo.Result, error) {
@@ -146,20 +152,35 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 		calls = nil
 		return task
 	}
-	preview, err := svc.StartOriginalReview(ctx, 3, page.ID, dto.OriginalReviewInput{
-		ClientRequestID: uuid.NewString(), BaseRevision: snapshot.Page(page),
-	})
-	if err != nil {
-		t.Fatal(err)
+	base := snapshot.Page(page)
+	review := func() dto.WritingTask {
+		t.Helper()
+		initial := slices.Clone(blocks)
+		for i := range initial {
+			initial[i].ID = fmt.Sprintf("B%d", i+1)
+		}
+		task, err := svc.StartWriting(ctx, 3, dto.WritingInput{
+			ClientRequestID: uuid.NewString(), Mode: "review", Scene: "seo-news", Subject: page.Title,
+			PageID: page.ID, BaseRevision: base, PartCount: 2, Budget: 4, Blocks: initial[:24],
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		task, err = svc.AddWritingPart(ctx, 3, task.TaskID, rev(task), 2, initial[24:])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task
 	}
-	sourceID = preview.Task.TaskID
-	source := finish(preview.Task, "plan review review")
+	first := review()
+	sourceID = first.TaskID
+	source := finish(first, "plan review review")
 	if source.State != "needs_review" || source.BodyApproved {
 		t.Fatal("原文应停在待核")
 	}
 	original := model.ArticleReviewEvent{
 		PageID: page.ID, ActorID: 3, Digest: fmt.Sprintf("%x", page.ReviewDigest()),
-		Action: "original", Result: "evidence", Total: 26, Assessed: 26, Missing: 25,
+		Action: "candidate", Result: "evidence", Total: 26, Assessed: 26, Missing: 25,
 	}
 	if !slices.Equal(events, []model.ArticleReviewEvent{original}) {
 		t.Fatalf("原文两批应合并登记一次 %+v", events)
@@ -170,7 +191,7 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 	for _, brief = range []string{"", strings.Repeat("保留标题", 500)} {
 		task, err := svc.StartWriting(ctx, 3, dto.WritingInput{
 			ClientRequestID: uuid.NewString(), Mode: "optimize", Scene: "seo-news", Subject: page.Title,
-			PageID: page.ID, BaseRevision: preview.BaseRevision, Brief: brief, PartCount: 2, Budget: 10, Blocks: parts[0],
+			PageID: page.ID, BaseRevision: base, Brief: brief, PartCount: 2, Budget: 10, Blocks: parts[0],
 			SourceReview: &dto.WritingReviewRef{TaskID: sourceID, Revision: source.Revision},
 		})
 		if err != nil {
@@ -194,19 +215,13 @@ func TestWritingSourceReviewFlow(t *testing.T) {
 		}
 	}
 	candidate := original
-	candidate.Action, candidate.Result, candidate.Missing = "candidate", "revise", 0
+	candidate.Result, candidate.Missing = "revise", 0
 	if !slices.Equal(events, []model.ArticleReviewEvent{original, candidate}) {
 		t.Fatalf("仅记录最终待核结果，通过未采用不能计入 %+v", events)
 	}
 	brief = ""
 	historyErr = fmt.Errorf("模拟数据库错误")
-	preview, err = svc.StartOriginalReview(ctx, 3, page.ID, dto.OriginalReviewInput{
-		ClientRequestID: uuid.NewString(), BaseRevision: snapshot.Page(page),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	failed := finish(preview.Task, "plan review review")
+	failed := finish(review(), "plan review review")
 	if failed.State != "needs_review" || !strings.Contains(failed.Reason, "未写入审查历史") ||
 		strings.Contains(failed.Reason, historyErr.Error()) || len(failed.Checks) != 26 || len(events) != 2 {
 		t.Fatalf("记录失败应保留完整结论、返回明确提示 %s %s", failed.State, failed.Reason)

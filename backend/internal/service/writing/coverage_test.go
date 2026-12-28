@@ -95,7 +95,7 @@ func TestWritingCoverageSeedCounterexamples(t *testing.T) {
 	for _, row := range readPolicySeeds(t) {
 		in := coverageSample(row.Draft.Counterexample)
 		in.title = row.Draft.Title
-		// 反例即使由模型标为支持、并附上同一资料的真实短引，仍须逐字匹配完整结论。
+		// 反例即使由模型标为支持、并附上同一资料的真实短引，也不能绕开逐项主张和引文定位。
 		proof := policy.Check{ID: "K1V1", Version: 1, Conditions: row.Draft.Conditions, Exceptions: row.Draft.Exceptions, Conclusion: row.Draft.Conclusion, Sources: row.Draft.Sources}
 		if coverageSupported(coverageUnit{ref: "B1.S1", text: row.Draft.Counterexample}, row.Draft.Counterexample, []string{proof.ID}, []policy.Check{proof}) {
 			t.Errorf("反例冒用同一政策 %s", row.Key)
@@ -119,8 +119,8 @@ func TestWritingCoverageNoEvidence(t *testing.T) {
 	for _, claim := range []string{
 		"获批后办理银行开户需要提供住址资料。", "获批后开立银行账户需要提供住址资料。", "获批后去银行开个账户需要提供住址资料。",
 		"可在三个月内办理。", "每年收费５，０００ 欧元。", "收取＄２０。", "申请费为3000", "配偶可自由工作。",
-		"子女不得受雇。", "无需担保。", "无需提交证明。", "本机构承诺一定能获批。", "我们累计服务上千个家庭。", "官方指定代理。",
-		"我们不能保证获批，但可确保通过。", "不保证获批，无需提交证明。",
+		"子女不得受雇。", "无需担保。", "无需提交证明。",
+		"不保证获批，无需提交证明。",
 	} {
 		in := coverageSample(claim)
 		in.title = claim

@@ -16,7 +16,6 @@ import (
 	"unicode"
 
 	"mygo-immigration/backend/internal/policy"
-	"mygo-immigration/backend/internal/seo"
 )
 
 type coverageUnit struct {
@@ -26,6 +25,7 @@ type coverageUnit struct {
 type coverageReview struct {
 	ref, text, verdict string
 	evidenceIDs        []string
+	links              []claimLink
 }
 
 type coverageResult struct {
@@ -44,7 +44,7 @@ func coverageUnits(in writingBody) []coverageUnit {
 		kind: "title",
 	}}
 	for _, b := range in.blocks {
-		sentences := writingSentences(b.Text)
+		sentences := splitWritingText(b.Text, true)
 		if len(sentences) == 0 {
 			out = append(out, coverageUnit{b.ID, "", b.Kind})
 		}
@@ -84,7 +84,7 @@ func coverageText(s string) string {
 }
 
 // 已发布资料可单独维护条件和例外，正文采用时不能只摘其结论。
-// 多句结论仅在整个块原样保留时放行。该规则与资料模板的验收条件一致。
+// 先验证资料自身完整性。改写由 linkedConclusion 逐项匹配原句和出处。
 func coverageComplete(c policy.Check) bool {
 	return c.Conditions != "" && c.Exceptions != "" &&
 		(c.Conditions == "无" || strings.Contains(c.Conclusion, c.Conditions)) &&
@@ -99,10 +99,39 @@ func coverageConclusion(c policy.Check, sentence, block string) string {
 	if conclusion != "" && strings.TrimSuffix(sentence, "。") == conclusion {
 		return sentence
 	}
+	// 分界逗号保留在原句与定位中。证据只对照完整事实，不能截取任意相似片段。
+	if conclusion != "" && (sentence == conclusion+"，" || sentence == conclusion+",") {
+		return conclusion
+	}
 	if conclusion != "" && strings.TrimSuffix(block, "。") == conclusion {
 		return block
 	}
 	return ""
+}
+
+// “可行性”等名词中的“可”不是后面动作的授权。只处理规则检测用的副本。
+var abstractNoun = regexp.MustCompile(`可(行|靠|读|比|持续|操作|追溯|变现|预测)性`)
+
+// 单纯询问不自带答案。题目要求仍由 questionDiagnostics 独立检查。
+var abilityQuestion = regexp.MustCompile(`^([^,;:。!?]{1,32}?)(?:就能|能|可以)([^,;:。!?]{1,32})吗\?$`)
+
+func asksWithoutClaim(text string) bool {
+	question, rest, ok := strings.Cut(text, "?")
+	if !ok || rest != "" && (!adviceAction.MatchString(rest) && !writingPractice.MatchString(rest) ||
+		coverageRule.MatchString(rest) || writingEligibility.MatchString(rest) || writingCondition.MatchString(rest) || writingStandard.MatchString(rest) || policySignal.MatchString(rest)) {
+		return false
+	}
+	parts := abilityQuestion.FindStringSubmatch(question + "?")
+	if parts == nil || strings.HasSuffix(parts[1], "不") || writingPremise.MatchString(text) || coverageQuantity.MatchString(text) ||
+		writingCharge.MatchString(text) || writingIntake.MatchString(text) || coveragePromise.MatchString(text) {
+		return false
+	}
+	for _, part := range parts[1:] {
+		if coverageRule.MatchString(part) || writingEligibility.MatchString(part) || writingCondition.MatchString(part) {
+			return false
+		}
+	}
+	return true
 }
 
 // verified 仅含服务端已按位置、范围、时点和来源复验的证据。不能凭模型
@@ -111,7 +140,9 @@ func coverageSupported(unit coverageUnit, blockText string, ids []string, verifi
 	return coverageEvidenceIssue(unit, blockText, ids, verified) == ""
 }
 
-func coverageEvidenceIssue(unit coverageUnit, blockText string, ids []string, verified []policy.Check) string {
+const unmatchedEvidenceIssue = "引用未能对应这处原文，请核对完整结论、适用对象、地区和时间。"
+
+func coverageEvidenceIssue(unit coverageUnit, blockText string, ids []string, verified []policy.Check, links ...claimLink) string {
 	if len(ids) == 0 {
 		return "未提供依据编号，请为该句选择适用的已审核资料。"
 	}
@@ -129,19 +160,24 @@ func coverageEvidenceIssue(unit coverageUnit, blockText string, ids []string, ve
 			if found {
 				return "同一编号对应多份资料，请先核对引用版本。"
 			}
+			if text := strings.TrimRight(coverageText(c.Conclusion), "。.!"); text != "" && coveragePromise.FindString(text) == text && !strings.HasPrefix(text, "保证人") {
+				return "经营承诺不能作为政策凭据。"
+			}
 			if c.Version == 0 || len(c.Sources) == 0 || slices.ContainsFunc(c.Sources, func(src policy.Source) bool { return strings.TrimSpace(src.Quote) == "" }) {
 				return "引用缺少有效版本或来源原文，请补全资料后核对。"
 			}
 			if !coverageComplete(c) {
 				return "资料结论未覆盖适用条件和例外，请先补齐资料。"
 			}
-			if coverageConclusion(c, unit.text, blockText) == "" {
+			if claim, issue := linkedConclusion(c, unit.text, blockText, links); issue != "" {
+				return issue
+			} else if claim == "" {
 				return "原句或所在段落与已核结论不一致，请对照完整结论核对数值、条件和例外。"
 			}
 			found = true
 		}
 		if !found {
-			return "引用未能对应这处原文，请核对完整结论、适用对象、地区和时间。"
+			return unmatchedEvidenceIssue
 		}
 	}
 	return ""
@@ -161,9 +197,7 @@ func checkWritingCoverage(in writingBody, reviews []coverageReview, verified map
 		blocks[b.ID] = strings.TrimSpace(b.Text)
 	}
 	byRef := make(map[string]coverageReview, len(reviews))
-	mixed := false
 	for _, r := range reviews {
-		mixed = mixed || r.verdict != "context"
 		if _, exists := byRef[r.ref]; exists {
 			byRef[r.ref] = coverageReview{}
 			out.missing = appendDistinct(out.missing, r.ref)
@@ -178,44 +212,20 @@ func checkWritingCoverage(in writingBody, reviews []coverageReview, verified map
 			out.missing = appendDistinct(out.missing, u.ref)
 			continue
 		}
-		text := coverageText(u.text)
-		// “保证人通过某计划来港”的主语不是服务承诺。只对完整的否认承诺
-		// 句放行，不能用一句免责声明掩盖同句的承诺或资格断言。
-		promiseText := guarantorSubject.ReplaceAllString(text, "担保方$1")
-		if r.verdict == "supported" {
-			// 完整已核结论中的否定只影响紧邻的承诺词，其余结果保证仍须拦截。
-			promiseText = coverageDenial.ReplaceAllString(promiseText, "")
-		}
-		promise := coveragePromise.MatchString(promiseText)
 		var reason string
 		switch r.verdict {
 		case "context":
-			switch {
-			case len(r.evidenceIDs) > 0:
+			if len(r.evidenceIDs) > 0 {
 				reason = "普通说明附带了未核实的引用，请按事实断言重新核验。"
-			case promise && !coverageDisclaimer.MatchString(text):
-				reason = promiseIssue
-			default:
-				reason = writingContextIssue(u, text)
-				// 同批存在事实判断时，泛指的否定、限制或数量可能承接
-				// 前文规定。只有能单独识别的非政策示例才可豁免。
-				if reason == "" && mixed && !coverageDisclaimer.MatchString(text) &&
-					(coverageRule.MatchString(text) || coverageQuantity.MatchString(text)) && !writingIllustration(u.text) && !writingStandalonePractice(text) {
-					if corrected, calculation := seo.WritingCalculation(u.text); !calculation || corrected != u.text {
-						reason = "同批含事实主张，请结合上文核实本句的数量或限制是否也适用于该事项。"
-					}
-				}
+			} else {
+				reason = requiresPolicyCheck(u)
 			}
 		case "supported":
 			var blockText string
 			if block, _, ok := strings.Cut(u.ref, ".S"); ok {
 				blockText = blocks[block]
 			}
-			if promise {
-				reason = promiseIssue
-			} else {
-				reason = coverageEvidenceIssue(u, blockText, r.evidenceIDs, verified[u.ref])
-			}
+			reason = coverageEvidenceIssue(u, blockText, r.evidenceIDs, verified[u.ref], r.links...)
 			if reason == "" {
 				out.status = "supported"
 			}

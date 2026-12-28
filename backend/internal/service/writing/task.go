@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
@@ -62,7 +61,8 @@ func writingView(t *Task[writingWork]) dto.WritingTask {
 	}
 	out.Checks, out.Changes, out.Coverage, out.SEO = w.checks, w.changes, w.coverage, w.seo
 	out.Issues = append(slices.Clone(w.gaps), w.issues...)
-	if w.coverage == nil {
+	out.Suggestions = w.suggestions
+	if w.coverage == nil && w.in.Mode != "review" {
 		out.Issues = append(out.Issues, w.questionDiagnostics(false)...)
 	}
 	out.Evidence = w.evidence()
@@ -110,7 +110,7 @@ func (s *Service) StartWriting(ctx context.Context, uid uint64, in dto.WritingIn
 // registerWriting 在对外提供任务编号之前校验材料、底稿、权限和模型配置。
 func (s *Service) registerWriting(ctx context.Context, uid uint64, w writingWork, flow Flow, digest [32]byte) (dto.WritingTask, error) {
 	var empty dto.WritingTask
-	if seo.Sensitive(w.article()) {
+	if !w.safeMaterials() {
 		return empty, ai.ErrBlocked
 	}
 	if _, err := s.writingRun(ctx, uid, &w, flow.Stage); err != nil {
@@ -164,7 +164,7 @@ func (s *Service) AddWritingPart(ctx context.Context, uid uint64, id string, rev
 	if err := next.alignFeedback(); err != nil {
 		return empty, err
 	}
-	if seo.Sensitive(next.article()) {
+	if !next.safeMaterials() {
 		return empty, ai.ErrBlocked
 	}
 	t.Flow, t.Work = f, next
@@ -186,10 +186,6 @@ func (s *Service) CancelWriting(ctx context.Context, uid uint64, id string, rev 
 	}
 	t.Adoption = nil
 	t.Reason = "后续处理已停止，已发出的调用可能计费。"
-	if t.Work.fromDatabase && t.Flow.Calls == 0 && t.Stop == nil {
-		// 更新参考资料或关闭预览不占用正式任务名额。
-		s.tasks.discard(t.ID)
-	}
 	return writingView(t), nil
 }
 
@@ -205,10 +201,7 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 	}
 	f := t.Flow
 	step, err := f.Begin(rev, action == "retry", extra, time.Now())
-	// 原文记录独立于 SEO 建议。已登记的原文任务只能重试失败的 SEO 步骤。
-	retrySEO := t.Work.fromDatabase && t.Flow.Approved && step.Stage == "seo" &&
-		(t.Flow.State == "failed" || t.Flow.State == "waiting")
-	if err != nil || t.Saved && !retrySEO {
+	if err != nil || t.Saved {
 		t.Unlock()
 		if err == nil {
 			err = ai.ErrConflict
@@ -258,6 +251,9 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 			f.State = "failed"
 			f.ResumeAt = time.Time{}
 			t.Reason = "本次未发起模型请求，请检查配置或材料。"
+			if errors.Is(callErr, ai.ErrBlocked) {
+				t.Reason = "发送前检查发现风险，本次未调用模型。请检查正文、参考资料及政策依据中的敏感信息或网址。"
+			}
 			if daily {
 				t.Reason = "今日额度已用完，任务已暂停。"
 			}

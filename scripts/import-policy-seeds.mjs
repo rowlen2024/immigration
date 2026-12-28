@@ -4,12 +4,12 @@ import { readFileSync, readdirSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 
-const dir = new URL('../docs/plans/policy-seeds/', import.meta.url)
+const dir = new URL('../docs/政策清单/', import.meta.url)
 
 export function loadSeeds(keys = []) {
   const files = readdirSync(dir).filter(name => name.endsWith('.json'))
-  if (files.length !== 1 || files[0] !== 'current.json') throw new Error('只允许使用 current.json 一份清单')
-  const rows = JSON.parse(readFileSync(new URL('current.json', dir), 'utf8'))
+  if (files.length !== 1 || files[0] !== '现行政策.json') throw new Error('只允许使用 现行政策.json 一份清单')
+  const rows = JSON.parse(readFileSync(new URL('现行政策.json', dir), 'utf8'))
   if (!Array.isArray(rows) || !rows.length) throw new Error('政策资料为空')
   const seen = new Set()
   for (const { policy_key: key, draft } of rows) {
@@ -28,8 +28,8 @@ export function sourceURLs(rows) {
 export function renderCatalog(rows) {
   const lines = [
     '# 政策审阅目录', '',
-    '共 ' + rows.length + ' 条政策，涉及 ' + sourceURLs(rows).length + ' 个来源资源。按编号查阅[完整清单](current.json)中的条件、例外、适用区间和短引。日期均按北京时间，复核日当天停止匹配。', '',
-    '[复核与重建说明](README.md) · [政策知识库方案](../policy-knowledge.md)', '',
+    '共 ' + rows.length + ' 条政策，涉及 ' + sourceURLs(rows).length + ' 个来源资源。按编号查阅[完整清单](现行政策.json)中的条件、例外、适用区间和短引。日期均按北京时间，复核日当天停止匹配。', '',
+    '[复核与重建说明](清单维护与切换.md) · [政策知识库方案](政策知识库与自动维护.md)', '',
   ]
   const groups = new Map()
   for (const row of rows) {

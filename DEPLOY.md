@@ -4,6 +4,8 @@
 
 ## 选择部署方式
 
+生产的 `release-backups/` 仅保留最近两次经验证的应用发布备份。下文旧版本路径用于说明当次部署，历史文件可能已轮换。发布成功后先核对两套备份的校验和、SQL 完成标志、归档可读性、挂载及发布前后数据，再持有发布锁逐项清理更早的发布目录。共享上传归档可能通过硬链接复用，不得截断或覆盖。保留运行数据卷、凭据卷、独立密钥备份、证书、发布记录和锁文件。
+
 | 场景 | 配置文件 | 数据库与文件 |
 | --- | --- | --- |
 | 生产镜像版 | 仓库 `docker-compose.deploy.yml` → 服务器 `docker-compose.yml` | MySQL 8.4.13，外部卷 `immigration_mysql84_data`，上传目录 `/root/workspace/immigration/uploads` |
@@ -19,15 +21,15 @@
 | 服务 | 生产配置 | 发布时核对 |
 | --- | --- | --- |
 | MySQL | `mysql:8.4.13` 及文件中的 SHA-256 镜像摘要 | `mysql84_data` 声明为 `external: true`，实际卷名 `immigration_mysql84_data`，容器目录 `/var/lib/mysql` |
-| 后端 | `immigration/immgration:v2.1.0` | 上传目录和独立的 `/app/ai-secrets` 卷可写，`MIGRATION_MODE: check` |
-| 前端 | `immigration/immigration_frontend:v2.1.0` | `BACKEND_URL=http://backend:8080` |
+| 后端 | `immigration/immgration:v2.11.1` | 上传目录和独立的 `/app/ai-secrets` 卷可写，`MIGRATION_MODE: check` |
+| 前端 | `immigration/immigration_frontend:v2.11.0` | `BACKEND_URL=http://backend:8080` |
 | Nginx | `immigration/immgration_nginx:v2.4.1` | `/etc/ssl/cert:/etc/ssl/cert`，官网和后台各用一套证书 |
 
-2026-12-23 为独立后台启用 HTTPS。仅更新 Nginx，线上前后端保持 `v2.4.0`，与上表中部署模板的应用标签不同。更新入口时保留服务器正在使用的应用标签。入口镜像摘要和原配置分别见生产目录的 `releases/nginx-v2.4.1-admin-tls/` 和 `release-backups/nginx-v2.4.1-admin-tls/`。
+2026-12-23 为独立后台启用 HTTPS。仅更新 Nginx，当时前后端保持 `v2.4.0`，与上表中部署模板的应用标签不同。更新入口时保留服务器正在使用的应用标签。入口镜像摘要和原配置分别见生产目录的 `releases/nginx-v2.4.1-admin-tls/` 和 `release-backups/nginx-v2.4.1-admin-tls/`。
 
 `v2.1.0` 同步发布文案助手的前后端，新增四项迁移与独立凭据卷。镜像摘要和对应提交记录在生产目录 `releases/v2.1.0-<短提交号>/images.txt`，同名备份位于 `release-backups/`。回退时可恢复上一版应用镜像和配置，保留新增表和凭据卷。
 
-2026-12-19 前端更新到 `v2.0.4`，基于 `f20233e` 和[官网自托管字体](docs/first-screen.md#官网自托管字体)改动单独构建。版本标识 `f20233e-fonts-29ed84cabf31` 包含前端文件清单摘要。镜像和源码清单摘要见 `releases/v2.0.4-f20233e-fonts-29ed84cabf31/images.txt`。本次只重建前端并重载 Nginx，原配置和容器信息见 `release-backups/v2.0.4-f20233e-fonts-29ed84cabf31/`。
+2026-12-19 前端更新到 `v2.0.4`，基于 `f20233e` 和[官网自托管字体](docs/官网首屏性能.md#官网自托管字体)改动单独构建。版本标识 `f20233e-fonts-29ed84cabf31` 包含前端文件清单摘要。镜像和源码清单摘要见 `releases/v2.0.4-f20233e-fonts-29ed84cabf31/images.txt`。本次只重建前端并重载 Nginx，原配置和容器信息见 `release-backups/v2.0.4-f20233e-fonts-29ed84cabf31/`。
 
 同日前后端从 `v2.0.2` 更新到 `v2.0.3`，对应提交 `f20233e`。当时只读检查迁移，未重建 MySQL 和 Nginx。部署目录中的 `releases/v2.0.3-f20233e/images.txt` 记录镜像摘要，`release-backups/v2.0.3-f20233e/previous-ids.txt` 记录原镜像摘要。备份包含生产密钥和业务数据，仅限授权运维人员访问。
 
@@ -40,7 +42,7 @@
 | `MYSQL_ROOT_PASSWORD`、`MYSQL_DATABASE`、`MYSQL_USER`、`MYSQL_PASSWORD` | 首次初始化 MySQL。后端通过 `mysql:3306` 连接，Compose 把应用账号和库名映射到 `DB_*`。已有卷的账号密码需在数据库中同步修改。 |
 | `JWT_SECRET`、`JWT_ACCESS_EXPIRY`、`JWT_REFRESH_EXPIRY` | 设置独立随机密钥。两份主 Compose 文件的令牌有效期回退值为 `24h` 和 `168h`。 |
 | `CORS_ORIGIN` | 填写一个允许的来源，包含协议和非默认端口。项目中间件直接将该值写入响应头。 |
-| `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` | 可选。两种部署方式均传入 SMTP 配置。发信还需在网站设置填写[通知邮箱](docs/contact-email-notification.md)。 |
+| `SMTP_HOST`、`SMTP_PORT`、`SMTP_USERNAME`、`SMTP_PASSWORD` | 可选。两种部署方式均传入 SMTP 配置。发信还需在网站设置填写[通知邮箱](docs/咨询邮件通知.md)。 |
 
 ### 域名与代理
 
@@ -52,7 +54,7 @@
 
 ### 后台证书续期
 
-首次签发、临时验证入口、安装部署脚本以及公网指纹核对见[后台免费 HTTPS 证书申请与续期](docs/admin-https.md)。
+首次签发、临时验证入口、安装部署脚本以及公网指纹核对见[后台免费 HTTPS 证书申请与续期](docs/后台证书申请与续期.md)。
 
 生产宿主机的 Certbot 使用 [HTTP-01 验证](https://letsencrypt.org/zh-cn/docs/challenge-types/)和 `/etc/ssl/cert/acme-webroot`。保留公网 80 端口及 `/.well-known/acme-challenge/` 的静态文件路由。首次部署新主机时先用可用的 HTTP 入口提供该路径，签发并安装两组证书后再启动完整 HTTPS 配置。
 
@@ -71,13 +73,14 @@ RENEWED_LINEAGE=/etc/letsencrypt/live/admin.northstarvisa.com /etc/letsencrypt/r
 
 - 先备份并核实可恢复，再按下方流程迁移。新装核对 `000034` 至 `000047` 登记、六项 writing 技能的初版及 admin 的七个 AI 权限。新装模型默认停用，政策库需业务人员审核发布。
 - **V3 须同步更新前后台和 Nginx**。`000041` 初始化六项 v1，`000042` 建立页面引用，`000043` 新增受控来源和检查记录。`000044` 精确清除 `seo-common/seo-page/seo-news/seo-category` 的技能行、草稿和历史，旧接口下线。降级到旧版需从升级前备份恢复 `ai_skills` 和 `ai_skill_versions`，单独执行 down 无法复原。保留模型设置、授权、用量与政策数据。切换前关闭或完成在途任务，提醒编辑保存草稿。
-- `000045` 新增原文基线、栏目、队列及全局调度表，旧来源间隔不足 24 小时的提升到 24 小时。升级前暂停监测和内容写入，旧实例全部退出。如另行批准从清单重建，可按[知识库切换步骤](docs/plans/policy-seeds/README.md)在受控环境用同一版代码和 Poppler 重新采集、预览并执行一次事务替换。只有明确执行 `policy-rebuild -apply` 才清除旧库及历史，旧文章保留并按需标记待核。下行迁移不恢复旧库。核对现行政策和来源数量、授权、复核队列与错峰时间后再开放写入。禁止将正文快照、旧清单、数据库或凭据复制进应用镜像。
+- `000045` 新增原文基线、栏目、队列及全局调度表，旧来源间隔不足 24 小时的提升到 24 小时。升级前暂停监测和内容写入，旧实例全部退出。如另行批准从清单重建，可按[知识库切换步骤](docs/政策清单/清单维护与切换.md)在受控环境用同一版代码和 Poppler 重新采集、预览并执行一次事务替换。只有明确执行 `policy-rebuild -apply` 才清除旧库及历史，旧文章保留并按需标记待核。下行迁移不恢复旧库。核对现行政策和来源数量、授权、复核队列与错峰时间后再开放写入。禁止将正文快照、旧清单、数据库或凭据复制进应用镜像。
 - 「系统设置 → [AI 政策监测](frontend/pages/admin/ai-policy-settings.vue)」独立保存，不需要网站读取权限。首次保存前采用下列六个环境变量。保存后按 `ai_policy_settings` 表完整快照运行，空列表、关闭开关和零额度均生效。请求与定时任务按次读取，服务启动即运行一次监测循环，之后通常每分钟检查。涉及 `000048` 至 `000050` 的发布先按[配置迁移与回退](#配置迁移与回退)操作。
 - `AI_POLICY_SOURCE_URLS` 用空格分隔完整官方 HTTPS 资源，`AI_POLICY_SOURCE_PREFIXES` 可选具体栏目子目录，必须以 `/` 结束，禁止主机根目录。后台也支持每行一条。两者仍受认可的官方域名及公网请求限制。定时监测（初值 `AI_POLICY_MONITOR_ENABLED=false`）开启后，还需在「AI 政策知识库 → 监测来源」登记并启用来源。默认每周一次，跨实例至少间隔五分钟。手动检查保留同一来源五分钟冷却。不要另配定时批抓。
 - `000047` 清理早期开发版本的逐批授权表 `ai_policy_verifications`。新版核验统一写入 `ai_policy_maintenance`。已应用早期版本的环境须先备份，回退脚本不还原旧记录。新装不创建该表。
 - `000046` 增加版本核验、公告入库进度、暂停状态和来源入库选择。普通升级保留已发布政策和版本历史。启用新版本后，系统发布记录使用账号编号 0 及独立核验标记。降级前停用监测并备份新增的核验状态，旧程序不认识系统发布和阻断，禁止直接混跑。回退需恢复升级前一致的版本、引用及相关表。
-- 自动维护（初值 `AI_POLICY_AUTO_REVIEW=true`）跟随定时监测生效。关闭自动维护时，仍按计划采集并停用已变化的旧依据，暂停自动核验与发布。每日自动模型请求上限（初值 `AI_POLICY_MODEL_DAILY_LIMIT=10`）设为 0 时只自动核验依据未变的政策。自动任务同时受站点限额约束。已核依据未变不收费，新内容成功核对需 2 次请求，涉及另一文件替代共需 4 次，失败请求也可能计费。上线前核对网关、额度、监测范围和历史配置。
-- 本地嵌入模型（初值 `AI_POLICY_EMBED_MODEL`）默认留空，选填时仅访问后端所在网络命名空间的 `http://127.0.0.1:11434/api/embed`，超时回退到全文检索。详见[复核设计](docs/plans/policy-knowledge.md)。
+- 自动维护（初值 `AI_POLICY_AUTO_REVIEW=true`）跟随定时监测生效。关闭自动维护时，仍按计划采集并停用存在实质疑点的旧依据，暂停自动核验与发布。每日自动模型请求上限（初值 `AI_POLICY_MODEL_DAILY_LIMIT=10`）设为 0 时只自动核验依据未变的政策。自动任务同时受站点限额约束。已核依据未变不收费，单项更新通常需 2 次请求。独立文件提取 1 次，每项独立核对 1 次，无新增也需独立确认。跨文件替代另需 2 次请求，失败请求也可能计费。上线前核对网关、额度、监测范围和历史配置。
+- [000053](backend/database/migrations/000053_policy_discovery.up.sql) 为 `ai_policy_intakes` 增加单次分析修订号 `queued_revision` 与待核事项 `discovery_queue`。升级前备份并停止旧应用，迁移后执行只读检查，同步升级前后台。原有授权和用途不变，已关联普通原件在正文变化时也会分析新增事项。先在隔离环境验证队列、运营权限及模型用量，再核对线上诊断和状态。回退前关闭监测、停写并备份队列和已发布版本，避免新旧任务并行。旧应用不能续跑多事项进度，[回退脚本](backend/database/migrations/000053_policy_discovery.down.sql)删除两列前需确认已无待处理任务且有可恢复备份。
+- 本地嵌入模型（初值 `AI_POLICY_EMBED_MODEL`）默认留空，选填时仅访问后端所在网络命名空间的 `http://127.0.0.1:11434/api/embed`，超时回退到全文检索。详见[复核设计](docs/政策清单/政策知识库与自动维护.md)。
 - 首页写权限仅支持七个展示区块。维护政策监测须同时具备 `ai:policy`、`ai:policy-publish`、`ai:manage`。配置迁移后缺行或损坏应从最近的有效快照恢复，不能通过删除记录或重置为初始状态恢复服务。
 - 两份 Compose 均将独立卷 `ai_secrets` 挂至后端 `/app/ai-secrets`。直接从 `backend/` 运行时使用 `backend/ai-secrets/`。第一次保存凭据时生成 `master.key`。数据库保存密文，密钥另行受限备份，不放入镜像、上传目录、仓库或前端。不要删除密钥卷或在没有对应密钥时恢复旧库后直接启用。镜像替换或跨主机恢复后核对卷、目录权限和密钥配对。
 - 线上后台通过 HTTPS 录入 Token、测试、保存和启用。模型网关的传输协议独立配置。网关使用 HTTP 时，每次调用的 Token 和请求材料以明文传输。设置页会分别提示后台和网关的 HTTP 风险。
@@ -110,7 +113,7 @@ AI_SUB2API_INTERNAL_BASE_URL=http://172.18.0.1:18080/v1
 
 1. **准备。** 暂停网站设置、政策监测、角色与个人授权编辑，保存草稿并关闭旧表单。停止旧后端实例和其他写入方，等在途任务退出，按[备份与回滚](#备份与回滚)备份数据库、配置与上传文件并验证恢复。核对 `home_configs` 的 `ai_policy_settings` 和 `site` 是否存在，留存受控的旧版本、角色和个人覆盖清单。先核实缺记录是否确实从未保存。
 2. **迁移。** 按[应用更新](#3-核对迁移并更新应用)使用新后端执行 `migrate` 和 `migrate --check`，此时不要启动 HTTP 服务。依次执行 [000048](backend/database/migrations/000048_create_ai_policy_settings.up.sql)、[000049](backend/database/migrations/000049_create_site_settings.up.sql)、[000050](backend/database/migrations/000050_site_permissions.up.sql)。前两份迁移保留旧键，分别建立单例。SQL NULL 表示从未设置，已保存的 JSON、版本、操作人及时间原样复制。建表或登记中断可以重试，较新的快照不会被旧版本覆盖。检查命令核对登记、关键列，并按运行时逻辑解析两份新配置。
-3. **核对。** 在首次切换和反向同步后分别运行下方查询。两行 `matched` 均应为 1，检查时不要打印配置原文。若上次迁移已产生新写入，两端可能合理不同，须核实修订历史后决定保留哪份，禁止直接覆盖新端。受保护的 `admin` 角色新增八项网站权限。普通角色与个人允许只保留基础资料，原个人拒绝按读写分别继承到四个新组。对照升级前后的有效权限，核实所需的 [SEO、集成、通知和规范域名授权](docs/api-contracts.md#网站设置分组)，缺少的逐项授权。
+3. **核对。** 在首次切换和反向同步后分别运行下方查询。两行 `matched` 均应为 1，检查时不要打印配置原文。若上次迁移已产生新写入，两端可能合理不同，须核实修订历史后决定保留哪份，禁止直接覆盖新端。受保护的 `admin` 角色新增八项网站权限。普通角色与个人允许只保留基础资料，原个人拒绝按读写分别继承到四个新组。对照升级前后的有效权限，核实所需的 [SEO、集成、通知和规范域名授权](docs/接口契约.md#网站设置分组)，缺少的逐项授权。
 4. **切换。** 校验通过后在同一窗口更新前后台，要求旧网站、用户及角色表单重新加载。核对监测范围与额度、官网响应、图片引用、缓存和通知地址，再恢复编辑。未保存监测仍沿用环境值，切换前先核对实际运行环境。
 
 ```sql
@@ -197,7 +200,9 @@ if data.get("type") != "volume" or data.get("source") != "mysql84_data" or data.
 
 ### 2. 准备应用镜像
 
-日常发布只拉取变更的应用镜像。先确认私仓登录状态和标签，记录镜像摘要。
+后端 v2.11.1 和前端 v2.11.0 在本地验收后以镜像文件导入生产机，未推送镜像仓库。复现该版本需从已验证的主机导出同一对镜像，或者另行构建并完成发布。不要假定可以从私仓直接拉取上表标签。
+
+使用仓库发布的版本时，只拉取变更的应用镜像。先确认私仓登录状态和标签，记录镜像摘要。
 
 ```bash
 docker compose -f docker-compose.yml pull backend frontend
@@ -207,9 +212,19 @@ docker compose -f docker-compose.yml pull backend frontend
 
 ### 3. 核对迁移并更新应用
 
+#### AI 政策纠错
+
+从 v2.10.7 升级，需按完整文件名依次执行 [000053](backend/database/migrations/000053_policy_discovery.up.sql)、[000054](backend/database/migrations/000054_article_review_detail.up.sql)、[000055](backend/database/migrations/000055_article_corrections.up.sql)、[000056](backend/database/migrations/000056_correction_page_scope.up.sql)。前两份给政策候选及审核事件补列，后两份创建任务、报告、建议、引文四张表并绑定项目读取权和文章删除。未改历史正文，未将旧记录转成新任务。首次发布前纠错任务表应为空。只应用过 55 的测试实例，已有任务按需要项目读取权限处理。如遇孤立任务，迁移停止，应先核对备份及来源，禁止自动跳过约束。
+
+保留 `/app/ai-secrets` 原卷，否则无法恢复渠道密钥、报告与任务断点。确保后端能直连受信官网，模型渠道同时支持带联网工具的 Responses 和普通对话。仅测试普通聊天不能证明联网可用。需要实际探测时，在后端目录用 `go build -tags correction_eval,nodynamic -o correction-probe ./cmd/correction-probe` 构建对应主机架构的独立工具，在具备相同网络、配置及密钥挂载的临时后端容器运行 `./correction-probe -confirm-model-version=<实际版本号>`。固定合成问题，要求看到已完成的检索事件、可定位的官网引文和独立校稿。最多 3 次真实请求，计入系统账号 0 的当日用量。工具不接收文章与用户输入，不写任务和报告。
+
+生产切换时使用验证过的同一对应用镜像。若走离线导入，按部署标签核验文件和镜像 ID，使用 `--pull never`。同时保留当前服务器配置、网络、密钥、数据卷和 Nginx 标签。应用回退时停新后端，恢复旧前后端镜像和配置，保留新增表列。不要在线执行纠错表的 down 文件，它们会丢失项目权限标记或纠错数据。任务入库后能在租约到期后恢复，普通 AI 写作仍是进程内任务。上线核对[政策纠错接口和权限](docs/接口契约.md#ai-政策纠错)、个人任务列表、文章编辑、未登录拒绝、官网和已有内容指纹。
+
+#### 较早版本的升级说明
+
 全局复查工作台需要 [000052](backend/database/migrations/000052_article_review_events.up.sql)。该迁移新增审查事件表，保留旧政策引用，不从模型调用日志推算既往审查过程。备份后先执行迁移和只读检查，再更新后端与前端。上线后用具备复查权限的账号检查「已审查通过」、跨页搜索、审查历史和按日统计，旧记录没有历史时间属于预期。回滚应用时可保留此表。只有确认历史已备份且不再写入后才能执行 [000052 down](backend/database/migrations/000052_article_review_events.down.sql)，它会删除审查历史。
 
-[000051](backend/database/migrations/000051_page_policy_body_digest.up.sql) 为 `page_policy_refs` 增加 `body_digest`。先提醒编辑保存本地草稿、结束在途任务。任务和采用凭证仅保存在单个进程，重启后失效。按下述步骤先迁移、后切换后端和前端，同步更新[巡检和推送脚本](docs/seo.md#生产定时巡检与推送)。检查仅改 SEO 的待复核提示、旧记录和政策撤回，确认两种站点地图只保留 `/about`。原有记录默认空摘要，首次仅改 SEO 时按锁定的整稿摘要确认是否可补录，无需全表重算。
+[000051](backend/database/migrations/000051_page_policy_body_digest.up.sql) 为 `page_policy_refs` 增加 `body_digest`。先提醒编辑保存本地草稿、结束在途任务。旧版写作任务和采用凭证仅保存在单个进程，重启后失效。按下述步骤先迁移、后切换后端和前端，同步更新[巡检和推送脚本](docs/官网搜索优化与验收.md#生产定时巡检与推送)。检查仅改 SEO 的待复核提示、旧记录和政策撤回，确认两种站点地图只保留 `/about`。原有记录默认空摘要，首次仅改 SEO 时按锁定的整稿摘要确认是否可补录，无需全表重算。
 
 降级时先停用新后端。旧程序可保留新增列并按整稿待核处理。如需撤销列，停写并备份后再执行 [000051 down](backend/database/migrations/000051_page_policy_body_digest.down.sql)，核对迁移登记后再升级。删除该列会丢失区分复核范围的依据，原整稿摘要与待核标记保留。
 
@@ -253,9 +268,9 @@ curl -fsS 'https://www.northstarvisa.com/api/v1/projects?page=1&per_page=1'
 curl -fsS https://www.northstarvisa.com/projects -o /dev/null
 ```
 
-健康接口不查询数据库。还要核对项目列表、详情首屏、导航、已上传图片及独立后台。按 [SEO 发布后验收](docs/seo.md#发布后验收)核对站点地图与安全响应头。日常发布无需执行 SEO 数据修复脚本。复查第 1 步的实际数据卷和数据库版本。出现 502 时检查服务日志。
+健康接口不查询数据库。还要核对项目列表、详情首屏、导航、已上传图片及独立后台。按 [SEO 发布后验收](docs/官网搜索优化与验收.md#发布后验收)核对站点地图与安全响应头。日常发布无需执行 SEO 数据修复脚本。复查第 1 步的实际数据卷和数据库版本。出现 502 时检查服务日志。
 
-新版后端只为新上传的图片生成 WebP。历史图片不会随发布自动转换，无需新增数据库迁移。前后端切换后按[历史图片补生成](docs/media-variants.md#历史图片补生成)核对磁盘余量、备份、预演和转换。旧 JPEG 在缓存及回滚窗口结束后单独评估清理。
+新版后端只为新上传的图片生成 WebP。历史图片不会随发布自动转换，无需新增数据库迁移。前后端切换后按[历史图片补生成](docs/媒体上传与图片变体.md#历史图片补生成)核对磁盘余量、备份、预演和转换。旧 JPEG 在缓存及回滚窗口结束后单独评估清理。
 
 ```bash
 docker compose -f docker-compose.yml logs --tail 100 nginx frontend backend
@@ -290,14 +305,14 @@ docker compose -f docker-compose.yml logs --tail 100 nginx frontend backend
 
 将备份转存到受控位置。定期在隔离环境中验证校验和、导入 SQL、解压上传目录，核对表结构、行数、迁移记录和图片。
 
-- **[SEO 定时任务](docs/seo.md#生产定时巡检与推送)** 的脚本、定时配置和推送记录在网站工作目录的 `seo/` 下。迁移主机时恢复该目录与 systemd 链接，保留最新的 `seo/state/`，避免重复提交。
+- **[SEO 定时任务](docs/官网搜索优化与验收.md#生产定时巡检与推送)** 的脚本、定时配置和推送记录在网站工作目录的 `seo/` 下。迁移主机时恢复该目录与 systemd 链接，保留最新的 `seo/state/`，避免重复提交。
 - **应用回滚**先检查旧应用与现有表结构的兼容性。只恢复相应应用镜像，保留 8.4 的镜像摘要和外部卷声明。不要直接恢复升级前的整份 Compose。
 - **数据库回滚**需单独安排停写、核对升级后新增的咨询和后台修改、验证数据恢复。原卷 `immigration_mysql_data` 停留在切换前的 8.0.27，不能直接切回。不要让 8.0 打开 8.4 的卷。
 - 普通停机使用 `docker compose -f docker-compose.yml stop`。保留两个数据库卷，不要用 `down -v` 或卷清理命令排障。
 
 ### 数据库版本升级
 
-2026-12-18 的升级备份在服务器 `/root/workspace/immigration/release-backups/20261218-mysql84/`。原卷只用于回退准备。后续更换数据库版本前，先按[数据库测试指南](docs/database-testing.md)演练，在独立卷恢复并比对数据，验证真实应用镜像，再安排最终停写备份与切换。参考 [MySQL 支持的升级路径](https://dev.mysql.com/doc/refman/8.4/en/upgrade-paths.html)。
+2026-12-18 的升级备份在服务器 `/root/workspace/immigration/release-backups/20261218-mysql84/`。原卷只用于回退准备。后续更换数据库版本前，先按[数据库测试指南](docs/数据库测试.md)演练，在独立卷恢复并比对数据，验证真实应用镜像，再安排最终停写备份与切换。参考 [MySQL 支持的升级路径](https://dev.mysql.com/doc/refman/8.4/en/upgrade-paths.html)。
 
 ### 新主机与源码部署
 

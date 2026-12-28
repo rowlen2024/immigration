@@ -1,0 +1,218 @@
+package repository
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"gorm.io/gorm/logger"
+	"mygo-immigration/backend/internal/model"
+)
+
+var ErrCorrectionConflict = errors.New("纠错任务已更新")
+
+type CorrectionRepo struct{ db *gorm.DB }
+
+// Corrections 不向 SQL 日志输出文章、引用正文或加密前后的材料。
+func (r *Repository) Corrections(ctx context.Context) *CorrectionRepo {
+	return &CorrectionRepo{r.db.WithContext(ctx).Session(&gorm.Session{Logger: logger.Discard})}
+}
+func (r *CorrectionRepo) Tx(fn func(*CorrectionRepo) error) error {
+	return r.db.Transaction(func(tx *gorm.DB) error { return fn(&CorrectionRepo{tx}) })
+}
+func (r *CorrectionRepo) LockAccount(uid uint64) error {
+	var u model.User
+	return r.db.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("id=? AND status=1", uid).Take(&u).Error
+}
+func (r *CorrectionRepo) Rows(uid uint64, request string) ([]model.CorrectionTask, error) {
+	var out []model.CorrectionTask
+	err := r.db.Omit("checkpoint").Where("user_id=? AND request_id=?", uid, request).Order("id ASC").Find(&out).Error
+	return out, err
+}
+func (r *CorrectionRepo) Enqueue(tasks []model.CorrectionTask) error {
+	return r.db.Create(&tasks).Error
+}
+func (r *CorrectionRepo) ModelSettings() (model.AISettings, error) {
+	return (&AIRepo{db: r.db}).Settings(false)
+}
+func (r *CorrectionRepo) Active(uid uint64, ids []uint64) (int64, error) {
+	q := r.db.Model(&model.CorrectionTask{}).Where("user_id=? AND status IN ('queued','running')", uid)
+	if len(ids) > 0 {
+		q = q.Where("page_id IN ?", ids)
+	}
+	var n int64
+	err := q.Count(&n).Error
+	return n, err
+}
+func (r *CorrectionRepo) Page(id uint64, lock bool) (model.Page, bool, error) {
+	var p model.Page
+	q := r.db
+	if lock {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	if err := q.First(&p, id).Error; err != nil {
+		return p, false, err
+	}
+	var n int64
+	err := r.db.Table("project_news").Where("page_id=?", id).Count(&n).Error
+	return p, n > 0 || p.ProjectID != nil && *p.ProjectID != 0, err
+}
+func (r *CorrectionRepo) Task(uid, id uint64, lock bool) (model.CorrectionTask, error) {
+	var t model.CorrectionTask
+	q := r.db.Omit("checkpoint").Where("user_id=? AND id=?", uid, id)
+	if lock {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	err := q.Take(&t).Error
+	return t, err
+}
+
+type CorrectionFilter struct {
+	UserID, PageID uint64
+	Projects       bool
+	Status         string
+	IDs            []uint64
+	Page, Size     int
+}
+type CorrectionRows struct {
+	Tasks                []model.CorrectionTask
+	Pages                map[uint64]model.Page
+	Total, Active, Today int64
+}
+
+// List 权限过滤、按文章取最新记录、分页和今日统计使用同一账号范围。
+func (r *CorrectionRepo) List(f CorrectionFilter, since time.Time) (CorrectionRows, error) {
+	rows := CorrectionRows{Pages: make(map[uint64]model.Page)}
+	scope := func() *gorm.DB {
+		q := r.db.Model(&model.CorrectionTask{}).Where("user_id=?", f.UserID)
+		pages := r.db.Model(&model.Page{}).Select("pages.id").
+			Where("BINARY pages.page_type IN ('news','default') AND BINARY TRIM(BOTH '/' FROM TRIM(pages.slug)) <> 'about'")
+		if !f.Projects {
+			q = q.Where("requires_projects=0")
+			pages = pages.Where("(pages.project_id IS NULL OR pages.project_id=0) AND NOT EXISTS(SELECT 1 FROM project_news n WHERE n.page_id=pages.id)")
+		}
+		return q.Where("page_id IN (?)", pages)
+	}
+	if err := scope().Where("status IN ('queued','running')").Count(&rows.Active).Error; err != nil {
+		return rows, err
+	}
+	if err := scope().Where("status IN ('completed','partial') AND updated_at>=?", since).Count(&rows.Today).Error; err != nil {
+		return rows, err
+	}
+	q := scope()
+	if f.PageID != 0 {
+		q = q.Where("page_id=?", f.PageID)
+	}
+	if f.Status != "" {
+		q = q.Where("status=?", f.Status)
+	}
+	if len(f.IDs) > 0 {
+		sub := scope().Select("MAX(id)").Where("page_id IN ?", f.IDs).Group("page_id")
+		q = q.Where("id IN (?)", sub)
+	}
+	if err := q.Count(&rows.Total).Error; err != nil {
+		return rows, err
+	}
+	if err := q.Omit("checkpoint").Order("id DESC").Offset((f.Page - 1) * f.Size).Limit(f.Size).Find(&rows.Tasks).Error; err != nil {
+		return rows, err
+	}
+	ids := make([]uint64, 0, len(rows.Tasks))
+	for _, t := range rows.Tasks {
+		ids = append(ids, t.PageID)
+	}
+	if len(ids) > 0 {
+		var pages []model.Page
+		if err := r.db.Where("id IN ?", ids).Find(&pages).Error; err != nil {
+			return rows, err
+		}
+		for _, p := range pages {
+			rows.Pages[p.ID] = p
+		}
+	}
+	return rows, nil
+}
+
+func (r *CorrectionRepo) Report(id uint64) (model.CorrectionReport, []model.CorrectionFinding, error) {
+	var report model.CorrectionReport
+	if err := r.db.Where("task_id=?", id).Take(&report).Error; err != nil {
+		return report, nil, err
+	}
+	var changes []model.CorrectionFinding
+	err := r.db.Where("task_id=?", id).Preload("Evidence", func(q *gorm.DB) *gorm.DB { return q.Order("id") }).Order("id").Find(&changes).Error
+	return report, changes, err
+}
+
+func (r *CorrectionRepo) FindingTask(uid, fid uint64) (uint64, error) {
+	var row model.CorrectionFinding
+	err := r.db.Select("task_id").Where("id=? AND task_id IN (?)", fid, r.db.Model(&model.CorrectionTask{}).Select("id").Where("user_id=?", uid)).Take(&row).Error
+	return row.TaskID, err
+}
+func (r *CorrectionRepo) Decide(task uint64, ids []uint64, decision string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	return r.db.Model(&model.CorrectionFinding{}).Where("task_id=? AND id IN ?", task, ids).Updates(map[string]any{"decision": decision, "decided_at": time.Now()}).Error
+}
+
+func changed(result *gorm.DB) error {
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return ErrCorrectionConflict
+	}
+	return nil
+}
+func (r *CorrectionRepo) Cancel(uid, id uint64) error {
+	return changed(r.db.Model(&model.CorrectionTask{}).Where("id=? AND user_id=? AND status IN ('queued','running')", id, uid).
+		Updates(map[string]any{"status": "cancelled", "stage": "已取消", "checkpoint": nil, "owner": "", "lease_until": 0}))
+}
+func (r *CorrectionRepo) Claim(owner string, now time.Time, lease time.Duration) (model.CorrectionTask, error) {
+	var t model.CorrectionTask
+	err := r.Tx(func(tx *CorrectionRepo) error {
+		q := tx.db.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).
+			Where("status='queued' OR (status='running' AND lease_until<?)", now.Unix()).Order("id").Limit(1).Find(&t)
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		t.Owner = owner
+		t.Status = "running"
+		t.Stage = "核对底稿"
+		t.Attempts++
+		t.LeaseUntil = now.Add(lease).Unix()
+		return changed(tx.db.Model(&t).Select("Owner", "Status", "Stage", "Attempts", "LeaseUntil", "UpdatedAt").Updates(&t))
+	})
+	return t, err
+}
+func (r *CorrectionRepo) owned(t model.CorrectionTask) *gorm.DB {
+	return r.db.Model(&model.CorrectionTask{}).Where("id=? AND owner=? AND status='running' AND lease_until>=?", t.ID, t.Owner, time.Now().Unix())
+}
+func (r *CorrectionRepo) Renew(t model.CorrectionTask, until time.Time) error {
+	return changed(r.owned(t).Update("lease_until", until.Unix()))
+}
+func (r *CorrectionRepo) Reserve(t model.CorrectionTask, budget int, stage string) error {
+	return changed(r.owned(t).Where("calls<?", budget).Updates(map[string]any{"calls": gorm.Expr("calls+1"), "stage": stage}))
+}
+func (r *CorrectionRepo) Checkpoint(t model.CorrectionTask, data []byte, tokens int, stage string) error {
+	return changed(r.owned(t).Updates(map[string]any{"checkpoint": data, "tokens": gorm.Expr("tokens+?", tokens), "stage": stage}))
+}
+func (r *CorrectionRepo) Finish(t model.CorrectionTask, status, stage, msg string, body []byte, items []model.CorrectionFinding) error {
+	return r.Tx(func(tx *CorrectionRepo) error {
+		err := changed(tx.owned(t).Updates(map[string]any{"status": status, "stage": stage, "error": msg, "lease_until": 0, "owner": "", "checkpoint": nil, "finding_count": len(items)}))
+		if err != nil || body == nil {
+			return err
+		}
+		if err = tx.db.Create(&model.CorrectionReport{TaskID: t.ID, Body: body}).Error; err != nil {
+			return err
+		}
+		if len(items) == 0 {
+			return nil
+		}
+		return tx.db.Create(&items).Error
+	})
+}

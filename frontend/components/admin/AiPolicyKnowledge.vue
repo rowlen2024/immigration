@@ -81,6 +81,7 @@
             </div>
             <div class="line">
               <el-button v-if="manage" link @click="maintenance(item)">{{ item.paused ? '恢复自动维护' : '暂停自动维护' }}</el-button>
+              <el-button v-if="item.status!=='historical'" link type="primary" @click="emit('diagnose',item.policy_id)">引用诊断</el-button>
               <el-button link type="primary" @click="emit('policy',item.policy_id)">查看政策</el-button>
             </div>
           </div>
@@ -111,14 +112,14 @@
 </template>
 
 <script setup lang="ts">
-import { maintenanceStates as states, type PolicySourceRecord } from '~/utils/ai-policies';
+import { maintenanceStates as states, type PolicySourceRecord, type PolicyEvidence } from '~/utils/ai-policies';
 import { formatDateTime } from '~/utils/date';
 
 interface Progress { reason:string; attempts:number; next_attempt_at?:string|null }
 interface PolicyCard extends Progress {
   policy_id:number; version:number; revision:number; title:string; status:string; paused:boolean;
   checked_on:string; last_update_at?:string|null; review_due_at:string; conclusion:string;
-  evidence:{url:string; section:string; detail:string; excerpt:string; source_id:number; source_title:string; source_revision?:number; difference?:string}[];
+  evidence:PolicyEvidence[];
 }
 interface List<T> { items:T[]; total:number }
 interface Summary extends List<PolicyCard> {
@@ -134,7 +135,7 @@ interface Research {
   url:string; excerpt:string; occurrences:number; updated_at:string;
 }
 type Source=Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>;
-const emit=defineEmits<{close:[];policy:[id:number];sources:[];extract:[source:Source];proposal:[id:number,version:number,revision:number,index:number,source:Source]}>();
+const emit=defineEmits<{close:[];policy:[id:number];diagnose:[id:number];sources:[];extract:[source:Source];proposal:[id:number,version:number,revision:number,index:number,source:Source]}>();
 const api=useApi();
 const notify=useNotify();
 const {hasPermission,loadPermissions,canManagePolicySettings:manage}=usePermissions();

@@ -25,7 +25,7 @@ func readPolicySeeds(t testing.TB) []dto.PolicyCreate {
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
 		t.Skip("当前检出不含政策清单")
 	}
-	rows, err := evidence.ReadManifest(filepath.Join(dir, "plans", "policy-seeds", "current.json"), "")
+	rows, err := evidence.ReadManifest(filepath.Join(dir, "政策清单", "现行政策.json"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

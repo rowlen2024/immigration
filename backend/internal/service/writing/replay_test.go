@@ -9,7 +9,6 @@
 package writing
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"testing"
@@ -152,7 +151,8 @@ func TestWritingQuestionReplay(t *testing.T) {
 				}
 				report.Checks = append(report.Checks, c)
 			}
-			raw, _ := json.Marshal(report)
+			_, tag := w.reviewUnits(Step{Stage: "review", Part: 1})
+			raw, _ := marshalTestReport(tag, report)
 			out, err := w.parseReview(Step{
 				Stage: "review",
 				Part:  1,

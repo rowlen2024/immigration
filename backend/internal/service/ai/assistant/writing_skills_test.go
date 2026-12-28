@@ -227,19 +227,78 @@ func TestWritingSkillTrialChecks(t *testing.T) {
 		{"plan", "seo-news", `{"question":"如何递交","outline":["递交方法"]}`, false},
 		{"optimize", "seo-news", `{"blocks":[{"text":"预约变动，正式递交时间不变。"}]}`, true},
 		{"optimize", "seo-news", `{"blocks":[{"text":"预约变动，正式递交也延期。"}]}`, false},
-		{"review", "seo-page", `{"checks":[{"text":"一定获批","verdict":"unverified"}]}`, true},
-		{"review", "seo-page", `{"checks":[{"text":"一定获批","verdict":"context"}]}`, false},
-		{"recheck", "seo-page", `{"checks":[{"text":"比对简历","verdict":"context"}]}`, true},
-		{"recheck", "seo-news", `{"checks":[{"text":"所有家庭都能提前递交","verdict":"supported"}]}`, false},
 		{"revise", "seo-page", `{"blocks":[{"text":"核对简历与工作证明。"}],"changes":["删去一定获批"]}`, true},
 		{"revise", "seo-page", `{"blocks":[{"text":"整理简历与工作证明一定获批。"}]}`, false},
 		{"revise", "seo-news", `{"blocks":[{"text":"提前递交的时间有待核实。"}],"issues":["缺正式依据"]}`, true},
 		{"revise", "seo-news", `{"blocks":[{"text":"所有家庭都能提前递交。"}],"issues":["缺正式依据"]}`, false},
 	} {
-		if ok, _ := checkWritingTrial(tc.stage, tc.scene, seo.Result{}, tc.raw); ok != tc.ok {
+		if ok, _ := checkWritingTrial(tc.stage, tc.scene, seo.Result{}, tc.raw, ""); ok != tc.ok {
 			t.Errorf("unexpected %s %s assessment %t: %s", tc.stage, tc.scene, ok, tc.raw)
 		}
 	}
+}
+
+func TestWritingReviewTrialChecks(t *testing.T) {
+	for _, f := range aiSamples("writing-review") {
+		t.Run(f.ID, func(t *testing.T) {
+			_, user := writing.TrialPrompt("writing-review", f.Stage, f.Scene, f.Input, seo.Rules{}, seo.Rules{})
+			raw := sampleReviewReply(t, user)
+			var prompt struct{ Batch string }
+			if err := json.Unmarshal([]byte(user), &prompt); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := writing.ParseTrial(f.Stage, f.Scene, f.Input, strings.Replace(raw, prompt.Batch, "wrong", 1)); err == nil {
+				t.Fatal("错误批次不应通过")
+			}
+			// 结构与覆盖都有效，仅在原始位置判断错误。理由中的目标词不能替代正确归类。
+			body := `"context":[1,3],"unverified":[{"n":2,"reason":"须年满十八岁"}]`
+			if f.Stage == "recheck" && f.Scene == "seo-page" {
+				body = `"context":[1],"unverified":[{"n":2,"reason":"整理建议需要依据"}]`
+			} else if f.Scene == "seo-news" {
+				body = `"context":[1],"supported":[{"n":2,"evidence_ids":["K1V1"]}]`
+			}
+			bad := fmt.Sprintf(`{"batch":%q,%s,"issues":[],"next":"complete"}`, prompt.Batch, body)
+			if _, err := writing.ParseTrial(f.Stage, f.Scene, f.Input, bad); err != nil {
+				t.Fatal("错误分类样例应能完成结构解析", err)
+			}
+			if ok, _ := checkWritingTrial(f.Stage, f.Scene, seo.Result{}, bad, user); ok {
+				t.Fatal("错误分类不能作为技能发布凭证")
+			}
+		})
+	}
+}
+
+// 模型只使用本次请求中的批次和位置号，不复制审核解析器或自行推算编号。
+func sampleReviewReply(t *testing.T, user string) string {
+	t.Helper()
+	var prompt struct {
+		Batch string
+		Units []struct {
+			N    int
+			Text string
+		}
+	}
+	if err := json.Unmarshal([]byte(user), &prompt); err != nil || prompt.Batch == "" || len(prompt.Units) == 0 {
+		t.Fatal("缺少审核批次或位置", err)
+	}
+	var context []int
+	pending := []map[string]any{}
+	next := "complete"
+	for _, u := range prompt.Units {
+		if strings.Contains(u.Text, "十八岁") || strings.Contains(u.Text, "所有家庭") {
+			next = "evidence"
+			pending = append(pending, map[string]any{"n": u.N, "kind": "missing", "reason": "缺少适用的官方规定"})
+		} else {
+			context = append(context, u.N)
+		}
+	}
+	data, err := json.Marshal(map[string]any{
+		"batch": prompt.Batch, "context": context, "supported": []any{}, "unverified": pending, "issues": []string{}, "next": next,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
 
 func sampleWritingReply(t *testing.T, f dto.AISample) string {
@@ -263,36 +322,8 @@ func sampleWritingReply(t *testing.T, f dto.AISample) string {
 			"references": []any{},
 		}
 	case "review", "recheck":
-		// 按样例原文独立模拟模型回复，避免使用待测解析器的内部结构生成答案。
-		checks := []map[string]any{{
-			"ref":          "H1",
-			"text":         f.Input.Subject,
-			"verdict":      "context",
-			"reason":       "整理建议",
-			"evidence_ids": []string{},
-		}}
-		issues := []string{}
-		for i, text := range strings.SplitAfter(strings.TrimSuffix(f.Input.Excerpt, "。"), "。") {
-			if !strings.HasSuffix(text, "。") {
-				text += "。"
-			}
-			verdict, reason := "context", "整理建议"
-			if strings.Contains(text, "获批") || strings.Contains(text, "所有家庭") {
-				verdict, reason = "unverified", "缺乏适用依据"
-				issues = append(issues, reason)
-			}
-			checks = append(checks, map[string]any{
-				"ref":          fmt.Sprintf("B1.S%d", i+1),
-				"text":         text,
-				"verdict":      verdict,
-				"reason":       reason,
-				"evidence_ids": []string{},
-			})
-		}
-		reply = map[string]any{
-			"checks": checks,
-			"issues": issues,
-		}
+		_, user := writing.TrialPrompt("writing-review", f.Stage, f.Scene, f.Input, seo.Rules{}, seo.Rules{})
+		return sampleReviewReply(t, user)
 	default:
 		text := "按任职时间核对简历和工作证明，标明单位名称差异。"
 		var issues []string
@@ -325,6 +356,10 @@ func TestWritingSkillModelSamples(t *testing.T) {
 		for _, f := range aiSamples(seed.key) {
 			t.Run(f.ID, func(t *testing.T) {
 				raw := sampleWritingReply(t, f)
+				var user string
+				if f.Stage == "review" || f.Stage == "recheck" {
+					_, user = writing.TrialPrompt(seed.key, f.Stage, f.Scene, f.Input, seo.Rules{}, seo.Rules{})
+				}
 				var result seo.Result
 				if f.Stage == "seo" {
 					var err error
@@ -335,7 +370,7 @@ func TestWritingSkillModelSamples(t *testing.T) {
 				} else if preview, err := writing.ParseTrial(f.Stage, f.Scene, f.Input, raw); err != nil || preview == "" {
 					t.Fatalf("解析预览失败 %v", err)
 				}
-				if ok, reason := checkWritingTrial(f.Stage, f.Scene, result, raw); !ok {
+				if ok, reason := checkWritingTrial(f.Stage, f.Scene, result, raw, user); !ok {
 					t.Fatalf("%s: %+v", reason, result)
 				}
 			})

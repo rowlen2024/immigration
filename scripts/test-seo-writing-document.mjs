@@ -30,13 +30,16 @@ before(async () => {
         import { BulletList } from '@tiptap/extension-bullet-list'
         import { ListItem } from '@tiptap/extension-list-item'
         import { Table, TableCell, TableRow, TableHeader } from '@tiptap/extension-table'
+        import { UndoRedo } from '@tiptap/extensions'
         import { captureWritingDocument } from './utils/seo-writing-document'
+        import { sensitive, unmaskedContact, redact } from './utils/seo-input'
+        window.safety = { sensitive, unmaskedContact, redact }
         window.setup = html => {
           window.editor?.destroy()
           const editor = window.editor = new Editor({
             element: document.createElement('div'), content: html,
             extensions: [Document, Text, Paragraph, Heading, Link, Bold, TextStyle, Color, Blockquote, HardBreak, Image,
-              Youtube, BulletList, ListItem, Table, TableCell, TableRow, TableHeader],
+              Youtube, BulletList, ListItem, Table, TableCell, TableRow, TableHeader, UndoRedo],
           })
           const capture = (raw = editor.getHTML()) => captureWritingDocument(editor, raw)
           const snapshot = capture()
@@ -278,6 +281,107 @@ test('超长单句、隐藏文字、联系方式与不兼容的旧结构不可�
   }
 })
 
+test('无属性文字容器、空文本和未定宽表格只在比较副本对齐，真实布局和可见性差异仍阻断', async () => {
+  const result = await page.evaluate(() => {
+    const link = setup('<p><a href="/guide">指南</a></p>').editor.getHTML()
+    return [2, 4, 6, 12].map(columns => {
+      const raw = '<p> </p><p><span>说明</span> <span>示例</span></p><p><span><strong>要求</strong></span></p>' +
+        '<img src="/report.png" alt="图" width="520" height="190">' + link +
+        '<table><tbody><tr>' + '<th><p><span>栏目</span></p></th>'.repeat(columns) + '</tr>' +
+        '<tr>' + '<td style="text-align: right"><p>数据</p></td>'.repeat(columns) + '</tr></tbody></table>'
+      const { editor, capture } = setup(raw)
+      const before = editor.getHTML()
+      const source = capture(raw)
+      const valid = source.coverage.complete && source.coverage.preservedMedia === 1
+        && source.coverage.layoutNotes?.[0].includes(columns * 25 + 'px')
+        && !capture().coverage.layoutNotes && editor.getHTML() === before
+      const variants = [
+        raw.replace('>示例', '>新示例'), raw.replace('> <span>', '><span>'),
+        raw.replace('<span>', '<span hidden>'), raw.replace('<span>', '<span class="tag">'),
+        raw.replace('<span>', '<span style="visibility: hidden">'),
+        raw.replace('/guide', '/other'), raw.replace('/report.png', '/other.png'), raw.replace('520', '530'),
+        raw.replace('<table>', '<table width="620">'), raw.replace('right', 'center'),
+        raw.replace('<th>', '<th colspan="2">'), raw.replace('<td ', '<td rowspan="2" '),
+        raw.replace('<th>', '<th colwidth="180">'), raw.replace('<th>', '<td>').replace('</th>', '</td>'),
+        before.replace('min-width: 25px', 'min-width: 35px'),
+      ]
+      const accepted = variants.flatMap((v, i) => {
+        const sample = capture(v)
+        return sample.coverage.complete || sample.batches.length || sample.headerFixes.length ? [i] : []
+      })
+      const blocks = source.batches.flatMap(b => b.blocks)
+      const change = blocks.length && source.apply([{
+        covered: blocks.map(b => b.id), edits: [{ ids: [blocks[1].id], after: ['申请要求'] }],
+      }])
+      const preserved = editor.getHTML() === before.replace('要求', '申请要求')
+      return { columns, valid, accepted, preserved, restored: !!change && change.undo() && editor.getHTML() === before }
+    })
+  })
+  for (const row of result) assert.deepEqual(row, {
+    columns: row.columns, valid: true, accepted: [], preserved: true, restored: true,
+  })
+})
+
+test('旧稿可折叠块间缩进和标题内无属性包裹，保留标题文字、行内间距和独立表头分区边界', async () => {
+  const result = await page.evaluate(() => {
+    const raw = '<h2><span><strong>步骤</strong></span></h2>\n  <p>办 理</p>\n<img src="/a.png">' +
+      '<img src="/b.png">\n\t<h3><span>材料</span></h3>'
+    const { capture } = setup(raw)
+    const valid = capture(raw).coverage.complete
+    const blocked = [
+      raw.replace('步', '走'), raw.replace('<span>', '<span aria-hidden="true">'),
+      raw.replace('办 理', '办理'), raw.replace('\n  ', '&nbsp;'), raw.replace('><img', '> <img'),
+    ].every(v => !capture(v).coverage.complete)
+    const header = '<table><thead><tr><th><p>类别</p></th><th><p>材料</p></th></tr></thead>' +
+      '<tbody><tr><td><p>一</p></td><td><p>材料甲</p></td></tr></tbody></table>'
+    const table = setup(header).capture(header)
+    return { valid, blocked, section: !table.coverage.complete && table.coverage.reasons.some(x => x.includes('独立表头')) }
+  })
+  assert.deepEqual(result, { valid: true, blocked: true, section: true })
+})
+
+test('仅可显式转换无歧义的普通首行，保留其他表格、样式及媒体，继续拦截联系方式，支持撤销', async () => {
+  const result = await page.evaluate(() => {
+    const row = '<tr><td><p>甲</p></td><td><p>乙</p></td></tr>'
+    const head = '<tr><td><p><strong>计划</strong></p></td><td style="text-align: right"><p>条件</p></td></tr>'
+    const table = '<table>' + head + row + '</table>'
+    const valid = '<table>' + row.replaceAll('td', 'th') + row + '</table>'
+    const html = valid + '<img src="/one.png">' + table + '<p>13812345678</p>'
+    const { editor, capture } = setup(html)
+    const before = editor.getHTML()
+    const sample = capture(html)
+    const fix = sample.headerFixes[0]
+    const identified = !sample.coverage.complete && sample.coverage.reasons.some(t => t.includes('第 2 张表首行'))
+      && sample.coverage.reasons.some(t => t.includes('联系方式')) && fix?.preview === '计划 / 条件'
+    let n = 0
+    const expected = before.replace(/<tr>.*?<\/tr>/g, s => ++n === 3 ? s.replace(/<(\/?)td/g, '<$1th') : s)
+    const changed = fix?.apply() && !fix.apply() && editor.getHTML() === expected
+    const revised = capture()
+    const blocked = !revised.coverage.complete && !revised.headerFixes.length && !revised.batches.length
+    const restored = editor.commands.undo() && editor.getHTML() === before
+    const plain = setup(table)
+    const ready = plain.capture(table).headerFixes[0].apply() && plain.capture().coverage.complete
+    const newer = setup(table)
+    const staleFix = newer.capture(table).headerFixes[0]
+    newer.editor.commands.insertContent('其他修改')
+    const stale = !staleFix.apply()
+    const rejected = [
+      table.replace('<td>', '<td hidden>'),
+      table.replace('计划', '13812345678'), table.replace('条件', ''), table.replace('<td>', '<td class="old">'),
+      table.replace('<td>', '<th>').replace('</td>', '</th>'),
+      valid.replace('甲</p></td>', '甲</p></th>').replace('<td>', '<th>'),
+      table.replace(row, '<tr><td colspan="2"><p>合并</p></td></tr>'),
+    ].every(raw => {
+      const candidate = setup(raw).capture(raw)
+      return !candidate.coverage.complete && !candidate.headerFixes.length
+    })
+    return { identified, changed, blocked, restored, ready, stale, rejected }
+  })
+  assert.deepEqual(result, {
+    identified: true, changed: true, blocked: true, restored: true, ready: true, stale: true, rejected: true,
+  })
+})
+
 test('生成期间手改拒绝应用，采用后手改拒绝撤销', async () => {
   const state = await page.evaluate(() => {
     const { editor, snapshot, review, blocks } = setup('<p>源稿</p>')
@@ -310,4 +414,26 @@ test('跨批表格保留同一表头，合并单元格标记未覆盖，FAQ 小�
     }
   })
   assert.deepEqual(result, { complete: true, batches: 2, header: true, faq: [true, true, true, false, false], protected: true })
+})
+
+test('十位电话、表格跨列和跨批风险阻断，带出处的公开文号和区间原样保留', async () => {
+  const result = await page.evaluate(() => {
+    const { sensitive, unmaskedContact, redact } = window.safety
+    const safe = 'ABC政策警示AB-2024-17。某地管理局公告R-2023-109。'
+    const date = 'XYZ于2024年2月29日公布的XY-2024-05中指出，应核实学位总数。'
+    const amount = '学位约 12500–13500 个。'
+    const texts = [safe, date, amount]
+    const doc = setup(texts.map(text => '<p>' + text + '</p>').join(''))
+    const retained = doc.snapshot.coverage.complete && doc.blocks.every((block, i) => block.text === texts[i])
+    const phones = ['555-012-3456', '（５５５）０１２－３４５６', '555 / 012 / 3456', '555.012.3456', '555‑012\n3456']
+    const privateCases = ['AB-2024-17', 'ABC AB-2024-17', 'ABC政策警示AB202417', '证件号 ABC公告AB-2024-17',
+      'XYZ于2024年2月30日公布的XY-2024-05中明确', 'XYZ于2023年1月1日发布的XY-2024-01中明确']
+    const split = setup('<p>段落</p>'.repeat(23) + '<p>555-012</p><p>3456</p>')
+    return {
+      retained, masked: redact('咨询 555-012-3456') === '咨询',
+      stopped: phones.every(unmaskedContact) && privateCases.every(sensitive)
+        && !split.snapshot.coverage.complete && !setup('<p>咨询 555-012-3456</p>').snapshot.coverage.complete,
+    }
+  })
+  assert.deepEqual(result, { retained: true, masked: true, stopped: true })
 })

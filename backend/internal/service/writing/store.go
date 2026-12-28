@@ -85,13 +85,6 @@ func (store *Store[W]) sweep() {
 	}
 }
 
-// discard 释放未发起调用的原文预览。保留空索引到下一轮清理，避免重复启动定时器。
-func (store *Store[W]) discard(id string) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	delete(store.tasks, id)
-}
-
 // existing 在读取有时效的上轮材料前识别创建重试。并发创建仍由 Insert 最终去重。
 func (store *Store[W]) existing(owner uint64, client string, digest [32]byte) (string, error) {
 	store.mu.Lock()

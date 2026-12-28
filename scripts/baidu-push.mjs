@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// 百度普通收录。先运行 node scripts/baidu-push.mjs --dry-run --limit 10，详见 docs/seo.md。
+// 百度普通收录。先运行 node scripts/baidu-push.mjs --dry-run --limit 10，详见 docs/官网搜索优化与验收.md。
 import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'

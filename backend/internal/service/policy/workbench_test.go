@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -103,7 +105,12 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 		if i == 0 {
 			action = "original"
 		}
-		err := repo.Policies.AddReviewEvent(model.ArticleReviewEvent{PageID: p.ID, ActorID: 1, Digest: fmt.Sprintf("%x", p.ReviewDigest()), Action: action, Result: result, Total: 5, Assessed: 5})
+		event := model.ArticleReviewEvent{PageID: p.ID, ActorID: 1, Digest: fmt.Sprintf("%x", p.ReviewDigest()), Action: action, Result: result, Total: 5, Assessed: 5}
+		if i == 1 {
+			raw := `{"requires_projects":true,"checks":[{"ref":"B1.S1","status":"unverified","reason":"核对时点"}]}`
+			event.Detail, event.Missing = &raw, 1
+		}
+		err := repo.Policies.AddReviewEvent(event)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,9 +126,20 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 		t.Fatal(statuses, err)
 	}
 	history, err := policies.ReviewHistory(t.Context(), page.ID, 1, 1)
-	if err != nil || history.Total != 2 || len(history.Items) != 1 || !history.Items[0].Current || history.Items[0].Action != "candidate" {
+	if err != nil || history.Total != 2 || len(history.Items) != 1 || !history.Items[0].Current || history.Items[0].Action != "candidate" || !history.Items[0].HasDetail {
 		t.Fatal(history, err)
 	}
+	candidateID := history.Items[0].ID
+	denied := func(pageID, eventID uint64, projects bool, code int) {
+		t.Helper()
+		detail, err := policies.ReviewDetail(t.Context(), pageID, eventID, projects)
+		var failure *ai.Error
+		if !errors.As(err, &failure) || failure.Code != code || len(detail.Checks)+len(detail.Evidence)+len(detail.Issues) != 0 {
+			t.Fatal("越权或不存在的记录不得返回明细", detail, err)
+		}
+	}
+	denied(rows[1].ID, candidateID, true, 404)
+	denied(page.ID, candidateID, false, 403)
 	if _, err = policies.ReviewHistory(t.Context(), rows[23].ID, 1, 20); err == nil {
 		t.Fatal("草稿不可查询历史")
 	}
@@ -139,8 +157,13 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 		t.Fatal(got.Total)
 	}
 	history, err = policies.ReviewHistory(t.Context(), page.ID, 2, 1)
-	if err != nil || len(history.Items) != 1 || history.Items[0].Current || history.Items[0].Action != "original" {
+	if err != nil || len(history.Items) != 1 || history.Items[0].Current || history.Items[0].Action != "original" || history.Items[0].HasDetail {
 		t.Fatal(history, err)
+	}
+	denied(page.ID, history.Items[0].ID, true, 404)
+	detail, err := policies.ReviewDetail(t.Context(), page.ID, candidateID, true)
+	if err != nil || len(detail.Checks) != 1 || detail.Checks[0].Reason != "核对时点" {
+		t.Fatal("底稿变化后仍应能读取当时的工作稿记录", detail, err)
 	}
 	if err = policies.ConfirmPageSEOReview(t.Context(), 1, page.ID, changed.Items[0].Review.SEOReview.BaseRevision); err != nil {
 		t.Fatal(err)
@@ -149,4 +172,15 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 	if err != nil || history.Total != 3 || !history.Items[0].Current || history.Items[0].Action != "seo" {
 		t.Fatal(history, err)
 	}
+	if err := tx.Model(&page).Update("status", "draft").Error; err != nil {
+		t.Fatal(err)
+	}
+	denied(page.ID, candidateID, true, 404)
+	if err := tx.Model(&page).Update("status", "published").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Delete(&page).Error; err != nil {
+		t.Fatal(err)
+	}
+	denied(page.ID, candidateID, true, 404)
 }

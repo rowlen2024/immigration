@@ -46,11 +46,13 @@ func TestPreserveOriginalReview(t *testing.T) {
 		for _, u := range coverageUnits(w.body(1)) {
 			report.Checks = append(report.Checks, writingAssessment{Ref: u.ref, Text: u.text, Verdict: "context", Reason: "普通说明。"})
 		}
-		raw, _ = json.Marshal(report)
+
 		review := "review"
 		if stage == "revise" {
 			review = "recheck"
 		}
+		_, tag := w.reviewUnits(Step{Stage: review, Part: 1})
+		raw, _ = marshalTestReport(tag, report)
 		outcome, err := w.parseReview(Step{
 			Stage: review,
 			Part:  1,

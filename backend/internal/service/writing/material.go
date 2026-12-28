@@ -75,7 +75,7 @@ func validateWritingInput(in dto.WritingInput) error {
 	if err := ai.ValidateInput(writingInput(in), in.Scene); err != nil {
 		return err
 	}
-	if !evidence.Text(in.Reader, 255) || !evidence.Text(in.Brief, 2000) || !evidence.Text(in.References, 4000) || seo.Sensitive(in.Subject+in.Reader+in.Brief+in.References) {
+	if !evidence.Text(in.Reader, 255) || !evidence.Text(in.Brief, 2000) || !evidence.Text(in.References, 4000) || !safeWritingText(strings.Join([]string{in.Subject, in.Reader, in.Brief, in.References}, "\n")) {
 		return ai.ErrBlocked
 	}
 	if usesBody {
@@ -102,7 +102,7 @@ func validateWritingBlocks(previous [][]dto.WritingBlock, blocks []dto.WritingBl
 			(b.Kind == "table_row" || b.Kind == "faq") && !b.ReadOnly || b.Kind != "table_row" && b.TableHeader != "" {
 			return ai.ErrBadRequest
 		}
-		if !evidence.Text(b.Text, 4000) {
+		if !safeWritingText(b.Text) {
 			return ai.ErrBlocked
 		}
 		seen[b.ID] = b
@@ -112,6 +112,50 @@ func validateWritingBlocks(previous [][]dto.WritingBlock, blocks []dto.WritingBl
 	}
 	return nil
 }
+
+func safeWritingText(text string) bool {
+	check := func(value string) bool {
+		return ai.SafeText(value) && redactWritingField(value) == strings.Join(strings.Fields(value), " ")
+	}
+	if strings.Contains(text, originalDamageMask) {
+		// 只在本地安全检查中重扫去掉分隔符和常见连字符的情形，覆盖跨段、跨批和跨字段拼接。
+		// 展示和发送的一直是显式的损坏标记，不把两边的数字合成一个新数值。
+		for _, separator := range []string{"", "-"} {
+			if !check(strings.ReplaceAll(text, originalDamageMask, separator)) {
+				return false
+			}
+		}
+	}
+	return check(text)
+}
+
+func safeWritingSEO(in dto.WritingInput, body string) bool {
+	return safeWritingText(strings.Join([]string{in.Subject, in.SEO.Title, in.SEO.Description, in.SEO.Excerpt, body}, "\n"))
+}
+
+// 除了逐项校验，还要看跨字段、跨批次组装后的文字。各路径共用同一检查，
+// 不在这里修改检索语料、送审块或只读内容。
+func (w *writingWork) safeMaterials() bool {
+	in := w.in
+	body := writingText(w.original)
+	candidate := w.title + "\n" + writingText(w.candidate)
+	if containsOriginalMask(strings.Join([]string{in.Subject, in.Reader, in.Brief, in.References,
+		in.SEO.Title, in.SEO.Description, in.SEO.Excerpt, body, candidate}, "\n")) {
+		return false
+	}
+	if !safeWritingText(strings.Join([]string{in.Subject, in.Brief, in.References, body}, "\n")) {
+		return false
+	}
+	// 正文阶段会发送读者与写作材料，不会夹入 SEO 字段。SEO 阶段不含写作要求。
+	if in.Reader != "" && !safeWritingText(strings.Join([]string{in.Subject, in.Reader, in.Brief, in.References, body}, "\n")) {
+		return false
+	}
+	if (in.SEO.Title != "" || in.SEO.Description != "" || in.SEO.Excerpt != "") && !safeWritingSEO(in, body) {
+		return false
+	}
+	return safeWritingText(candidate)
+}
+
 func writingText(parts [][]dto.WritingBlock) string {
 	var out strings.Builder
 	for _, batch := range parts {
@@ -266,7 +310,9 @@ func (s writingSearch) addAutomatic(rows []repository.WritingScope, refs []writi
 			continue
 		}
 		refs = append(refs, ref)
-		eligible = append(eligible, row)
+		if !slices.Contains(eligible, row) {
+			eligible = append(eligible, row)
+		}
 	}
 	return refs, eligible
 }

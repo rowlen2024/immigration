@@ -105,7 +105,7 @@ func TestAIBinding(t *testing.T) {
 }
 
 // 原文审核由服务端准备材料，客户端不能替换标题、正文或冒用通过结果。
-func TestOriginalReviewRequest(t *testing.T) {
+func TestCorrectionRequest(t *testing.T) {
 	h := &Handler{}
 	const input = `"client_request_id":"test","base_revision":"base"`
 	for _, tc := range []struct {
@@ -113,11 +113,11 @@ func TestOriginalReviewRequest(t *testing.T) {
 		record bool
 		status int
 	}{
-		{`{"client_request_id":"test"}`, false, 400},
+		{`{"base_revision":"test"}`, false, 400},
 		{`{` + input + `,"blocks":[]}`, false, 400},
 		{`{` + input + `,"subject":"另一个标题"}`, false, 400},
 		{`{` + input + `,"content":"另一篇文章"}`, false, 400},
-		{`{` + input + `,"project_ids":[1]}`, false, 403},
+		{`{` + input + `,"project_ids":[1]}`, false, 400},
 		{`{"revision":"1","body_approved":true}`, true, 400},
 		{`{"revision":"1","page_id":2}`, true, 400},
 		{`{"revision":"01"}`, true, 400},
@@ -128,9 +128,9 @@ func TestOriginalReviewRequest(t *testing.T) {
 		c.Set("permissions", []string{"pages:read", "pages:write", "ai:seo", "ai:body"})
 		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
 		if tc.record {
-			h.RecordOriginalReview(c)
+			h.CorrectionDraft(c)
 		} else {
-			h.StartOriginalReview(c)
+			h.StartCorrection(c)
 		}
 		if w.Code != tc.status {
 			t.Errorf("原文审核参数 %s 应返回 %d，实际 %d", tc.body, tc.status, w.Code)

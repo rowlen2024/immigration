@@ -11,11 +11,13 @@ package maintenance
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policy"
+	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/policy/evidence"
@@ -23,32 +25,37 @@ import (
 )
 
 // sourceForIntake 锁定公告、任务和上级栏目，复查授权与采集有效期。
-func (cfg Authorization) sourceForIntake(r *repository.PolicyRepo, id uint64, now time.Time) (model.PolicySource, model.PolicyIntake, error) {
+func (cfg Authorization) sourceForIntake(r *repository.PolicyRepo, id uint64, now time.Time) (model.PolicySource, model.PolicyIntake, uint64, error) {
 	row, err := r.LockedSource(id)
 	var run model.PolicyIntake
 	if err != nil {
-		return row, run, err
+		return row, run, 0, err
 	}
-	if !row.Intake || row.Directory || !row.Enabled {
-		return row, run, ai.ErrConflict
+	if row.Directory || !row.Enabled {
+		return row, run, 0, ai.ErrConflict
 	}
 	run, err = r.Intake(id)
 	if err != nil {
-		return row, run, err
+		return row, run, 0, err
 	}
+	if !row.Intake && (row.ParentID != 0 || run.QueuedRevision == 0 || run.QueuedRevision != row.Revision || run.AttemptDigest != row.Digest) {
+		return row, run, 0, ai.ErrConflict
+	}
+	var parentRevision uint64
 	if row.ParentID != 0 {
 		parent, err := r.LockedSource(row.ParentID)
 		if err != nil {
-			return row, run, err
+			return row, run, 0, err
 		}
 		if !parent.Enabled || !parent.Directory || !parent.DirectoryChecked || !cfg.TrustedURL(parent.URL) || !source.RecentForMaintenance(parent, now) {
-			return row, run, ai.ErrDisabled
+			return row, run, 0, ai.ErrDisabled
 		}
+		parentRevision = parent.Revision
 	}
 	if !cfg.TrustedURL(row.URL) || !source.RecentForMaintenance(row, now) || row.Material == "" || row.Digest == "" {
-		return row, run, ai.ErrDisabled
+		return row, run, 0, ai.ErrDisabled
 	}
-	return row, run, nil
+	return row, run, parentRevision, nil
 }
 
 // finishIntake 清除已完成任务的租约与候选，同时关闭原链接的待处理状态。
@@ -87,7 +94,10 @@ func replacementCandidate(r *repository.PolicyRepo, d policy.Rule) (repository.K
 	if err != nil {
 		return empty, err
 	}
-	if p.Snapshot.Scope != d.Scope || p.Paused || head.Draft != nil || head.State != "published" || d.ValidFrom <= p.ValidFrom {
+	if p.Paused || head.Draft != nil || head.State != "published" {
+		return empty, ai.ErrConflict
+	}
+	if !sameStatement(p.Snapshot, d) && (p.Snapshot.Scope != d.Scope || d.ValidFrom <= p.ValidFrom) {
 		return empty, ai.ErrConflict
 	}
 	return p, nil
@@ -99,10 +109,20 @@ type intakeTask[C Settings] struct {
 	cfg C
 	// row 是领取时核准的公告。
 	row model.PolicySource
+	// 上级栏目在评估期间撤销后又恢复，也需要重新领取。
+	parentRevision uint64
 	// target 在存在可能被替代的政策时保存该版本。
 	target repository.KnowledgePolicy
 	// lease 标识本次领取，未取得时不得调用模型。
 	lease string
+	work  discoveryWork
+	known []repository.KnowledgePolicy
+	ready []intakeResult
+}
+
+type intakeResult struct {
+	decision Decision
+	target   repository.KnowledgePolicy
 }
 
 // IntakeOne 领取一份公告，在事务外评估并在重新取得发布锁后确认原件或写入版本。
@@ -119,10 +139,10 @@ func (w Workflow[C]) IntakeOne(ctx context.Context, now time.Time, assess Assess
 	if err != nil || task.lease == "" {
 		return err
 	}
-	decision, assessErr := task.evaluate(ctx, r, evidence.Day(now), assess)
+	assessErr := task.evaluate(ctx, r, evidence.Day(now), assess)
 	end := maxPolicyTime(now)
 	return r.Transaction(func(tx *repository.PolicyRepo) error {
-		return w.commitIntake(tx, task, now, end, decision, assessErr)
+		return w.commitIntake(tx, task, now, end, assessErr)
 	})
 }
 
@@ -136,76 +156,126 @@ func (w Workflow[C]) claimIntake(tx *repository.PolicyRepo, id uint64, now time.
 	if !access.Enabled {
 		return nil
 	}
-	row, run, err := access.sourceForIntake(tx, id, now)
+	row, run, parentRevision, err := access.sourceForIntake(tx, id, now)
 	if errors.Is(err, ai.ErrDisabled) {
-		run.PolicyRun = model.PolicyRun{
-			AttemptDigest: row.Digest,
-			Status:        "retrying",
-			Reason:        "等待核准来源和栏目取得完整原文",
-			NextAttemptAt: NextAttempt(now, 6*time.Hour),
+		// 失去来源授权后，不把旧候选带入下一次采集。
+		run = model.PolicyIntake{
+			SourceID:       id,
+			QueuedRevision: run.QueuedRevision,
+			PolicyRun: model.PolicyRun{
+				AttemptDigest: row.Digest,
+				Status:        "retrying",
+				Reason:        "等待核准来源和栏目取得完整原文",
+				NextAttemptAt: NextAttempt(now, 6*time.Hour),
+			},
 		}
 		return tx.SaveIntake(&run)
 	}
 	if err != nil {
 		return err
 	}
-	if run.AttemptDigest == row.Digest && (run.NextAttemptAt == nil || run.NextAttemptAt.After(now)) {
+	if run.AttemptDigest == row.Digest && (run.NextAttemptAt == nil && run.Status != "waiting" || run.NextAttemptAt != nil && run.NextAttemptAt.After(now)) {
 		return nil
 	}
-	used, err := tx.SourceInUse(row.URL, evidence.Day(now))
+	task.known, err = tx.DiscoveryPolicies(row.URL, evidence.Day(now))
 	if err != nil {
 		return err
 	}
-	if used {
-		return finishIntake(tx, row, "linked")
+	if run.AttemptDigest == row.Digest && run.DiscoveryQueue != nil {
+		task.work.restore(run.DiscoveryQueue, access.Revision)
+	}
+	if run.AttemptDigest != row.Digest || run.DiscoveryQueue != nil && len(task.work.pending) == 0 {
+		run.DiscoveryQueue = nil
+		run.CandidateID, run.CandidateVersion, run.CandidateRevision = 0, 0, 0
 	}
 	// 仅缓存匹配的已发布版本号。跨日恢复仍须对新公告重新提取、独立核对明确替代条款。
 	// 暂停模型时可保留同一文件的候选；材料变化仍须先清除旧候选。
-	if run.CandidateID != 0 && (access.ModelDailyLimit > 0 || run.AttemptDigest != row.Digest) {
-		if run.AttemptDigest == row.Digest {
-			prior, loadErr := tx.KnowledgeVersion(run.CandidateID, run.CandidateVersion)
-			if loadErr != nil && !errors.Is(loadErr, gorm.ErrRecordNotFound) {
-				return loadErr
-			}
-			if loadErr == nil && !prior.Paused && prior.State == "published" && prior.Version == prior.CurrentVersion && prior.DraftRevision == run.CandidateRevision {
-				task.target = prior
-			}
+	if run.CandidateID != 0 && access.ModelDailyLimit > 0 {
+		prior, loadErr := tx.KnowledgeVersion(run.CandidateID, run.CandidateVersion)
+		if loadErr != nil && !errors.Is(loadErr, gorm.ErrRecordNotFound) {
+			return loadErr
+		}
+		if loadErr == nil && !prior.Paused && prior.State == "published" && prior.Version == prior.CurrentVersion && prior.DraftRevision == run.CandidateRevision {
+			task.target = prior
 		}
 		run.CandidateID, run.CandidateVersion, run.CandidateRevision = 0, 0, 0
 	}
 	if Claim(&run.PolicyRun, row.Digest, access.ModelDailyLimit, now) {
 		task.cfg, task.row, task.lease = cfg, row, run.LeaseToken
+		task.parentRevision = parentRevision
 	}
 	return tx.SaveIntake(&run)
 }
 
-// evaluate 在事务外提取新事实。匹配现有政策时，再单独验证新公告能否替代旧条款。
-func (task *intakeTask[C]) evaluate(ctx context.Context, r *repository.PolicyRepo, today string, assess Assess) (Decision, error) {
-	materials := []Material{{
-		URL:   task.row.URL,
-		Title: task.row.Title,
-		Text:  task.row.Material,
-	}}
-	var decision Decision
-	var assessErr error
-	if task.target.PolicyID == 0 {
-		decision, assessErr = assess(ctx, task.cfg.Automation(), nil, materials, today)
-		if assessErr == nil && decision.Action == "create" {
-			task.target, assessErr = replacementCandidate(r, decision.Rule)
-		}
+// evaluate 分别核验每个候选。若跨日额度用尽，已核准的独立事项可提交，其余从当前项续核。
+func (task *intakeTask[C]) evaluate(ctx context.Context, r *repository.PolicyRepo, today string, assess Assess) error {
+	materials := []Material{{URL: task.row.URL, Title: task.row.Title, Text: policyfetch.PolicyText(task.row.Material)}}
+	if err := task.work.link(task.known, task.row.URL); err != nil {
+		return err
 	}
-	if assessErr == nil && task.target.PolicyID != 0 {
-		decision, assessErr = assess(ctx, task.cfg.Automation(), &task.target.Snapshot, materials, today)
-		if assessErr == nil && (decision.Action != "update" || decision.Rule.Scope != task.target.Snapshot.Scope || decision.Rule.ValidFrom <= task.target.ValidFrom) {
-			assessErr = ai.ErrConflict
+	for {
+		decision, err := task.assessNext(ctx, r, materials, today, assess)
+		if err != nil {
+			return err
 		}
+		task.ready = append(task.ready, intakeResult{decision: decision, target: task.target})
+		task.target = repository.KnowledgePolicy{}
+		if len(task.work.pending) <= 1 {
+			task.work.pending = nil
+			return nil
+		}
+		task.work.pending = task.work.pending[1:]
 	}
-	return decision, assessErr
 }
 
-// commitIntake 重读授权、原件和租约，在发布锁内确认、发布或登记下次重试。
-func (w Workflow[C]) commitIntake(tx *repository.PolicyRepo, task intakeTask[C], now, end time.Time, decision Decision, assessErr error) error {
-	row, target := task.row, task.target
+func (task *intakeTask[C]) assessNext(ctx context.Context, r *repository.PolicyRepo, materials []Material, today string, assess Assess) (Decision, error) {
+	cfg := task.cfg.Automation()
+	if task.target.PolicyID == 0 {
+		cfg.discovery = &task.work
+		d, err := assess(ctx, cfg, nil, materials, today)
+		if err != nil {
+			return Decision{}, err
+		}
+		if d.Action == "irrelevant" {
+			if len(task.known) > 0 {
+				d.Action = "linked"
+			}
+			return d, nil
+		}
+		if d.Action != "create" || len(d.Rule.Sources) != 1 || policyfetch.ResourceURL(d.Rule.Sources[0].URL) != task.row.URL {
+			return Decision{}, errEvidence
+		}
+		for _, prior := range task.known {
+			if sameMatter(prior.Snapshot, d.Rule) {
+				return Decision{Action: "linked"}, nil
+			}
+		}
+		task.target, err = replacementCandidate(r, d.Rule)
+		if err != nil {
+			return Decision{}, err
+		}
+		if task.target.PolicyID == 0 {
+			return d, nil
+		}
+		if sameStatement(task.target.Snapshot, d.Rule) {
+			d.Action = "linked"
+			return d, nil
+		}
+	}
+	// 跨文件须重新提取、核对替代关系。严禁由新文件的普通提取结果直接更新旧版本。
+	next, err := assess(ctx, task.cfg.Automation(), &task.target.Snapshot, materials, today)
+	if err != nil {
+		return Decision{}, err
+	}
+	if next.Action != "update" || next.Rule.Scope != task.target.Snapshot.Scope || next.Rule.ValidFrom <= task.target.ValidFrom || len(next.Rule.Sources) != 1 || policyfetch.ResourceURL(next.Rule.Sources[0].URL) != task.row.URL {
+		return Decision{}, ai.ErrConflict
+	}
+	return next, nil
+}
+
+// commitIntake 在同一个发布锁下重新核准原件、既有事项、草稿和冲突。
+func (w Workflow[C]) commitIntake(tx *repository.PolicyRepo, task intakeTask[C], now, end time.Time, assessErr error) error {
+	row := task.row
 	if err := tx.LockRelease(); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
 	}
@@ -217,56 +287,118 @@ func (w Workflow[C]) commitIntake(tx *repository.PolicyRepo, task intakeTask[C],
 	if !access.Allows(task.cfg.Automation()) {
 		return ai.ErrConflict
 	}
-	current, run, err := access.sourceForIntake(tx, row.ID, end)
+	current, run, parentRevision, err := access.sourceForIntake(tx, row.ID, end)
 	if err != nil {
 		return err
 	}
-	if row.Revision != current.Revision || current.Digest != row.Digest || run.LeaseToken != task.lease || evidence.Day(now) != evidence.Day(end) {
+	if row.Revision != current.Revision || current.Digest != row.Digest || parentRevision != task.parentRevision ||
+		run.LeaseToken != task.lease || run.NextAttemptAt == nil || !run.NextAttemptAt.After(end) || evidence.Day(now) != evidence.Day(end) {
 		return ai.ErrConflict
 	}
-	used, err := tx.SourceInUse(row.URL, evidence.Day(end))
+	latest, err := tx.DiscoveryPolicies(row.URL, evidence.Day(end))
 	if err != nil {
 		return err
 	}
-	if used {
-		return finishIntake(tx, row, "linked")
+	if !slices.EqualFunc(task.known, latest, func(a, b repository.KnowledgePolicy) bool {
+		return a.PolicyID == b.PolicyID && a.Version == b.Version && a.DraftRevision == b.DraftRevision
+	}) {
+		return ai.ErrConflict
 	}
-	if assessErr == nil {
-		lib := w.NewSource(active, &current, end)
-		switch {
-		case decision.Action == "irrelevant" && target.PolicyID == 0:
-			if err = w.confirmOfficialSources(tx, lib, []policy.Source{{URL: row.URL}}, end); err != nil {
+
+	// 模型授权或版本已失效时整批重做。仅额度不足允许提交本批已独立核准的部分。
+	resume := errors.Is(assessErr, ai.ErrRateLimited) || errors.Is(assessErr, ai.ErrDisabled) && len(task.ready) == 0
+	if assessErr == nil || resume && len(task.ready) > 0 {
+		var state string
+		err = tx.Transaction(func(inner *repository.PolicyRepo) error {
+			lib := w.NewSource(active, &current, end)
+			var applyErr error
+			state, applyErr = w.applyIntake(inner, lib, task.ready, &current, end)
+			return applyErr
+		})
+		if err != nil {
+			if _, ok := w.DatabaseError(err).(*ai.Error); !ok {
 				return err
 			}
-			return finishIntake(tx, row, "irrelevant")
-		case decision.Action == "create" && target.PolicyID == 0 || decision.Action == "update" && target.PolicyID != 0:
-			var head model.Policy
-			if target.PolicyID != 0 {
-				head, err = tx.Get(target.PolicyID, true)
-				if err != nil {
-					return err
-				}
-				latest, err := replacementCandidate(tx, decision.Rule)
-				if err != nil || latest.PolicyID != target.PolicyID || head.DraftRevision != target.DraftRevision || head.CurrentVersion != target.Version {
-					return ai.ErrConflict
-				}
-			}
-			assessErr = tx.Transaction(func(inner *repository.PolicyRepo) error {
-				return w.publishOfficial(inner, head, decision.Rule, lib, *current.CheckedAt, end)
-			})
-			if assessErr == nil {
-				return finishIntake(tx, row, "published")
-			}
-			if _, ok := w.DatabaseError(assessErr).(*ai.Error); !ok {
-				return assessErr
-			}
-		default:
-			assessErr = ai.ErrBadRequest
+			assessErr = err
+			resume = false
+		} else if assessErr == nil {
+			return finishIntake(tx, current, state)
 		}
 	}
-	if target.PolicyID != 0 && (errors.Is(assessErr, ai.ErrRateLimited) || errors.Is(assessErr, ai.ErrDisabled)) {
-		run.CandidateID, run.CandidateVersion, run.CandidateRevision = target.PolicyID, target.Version, target.DraftRevision
+	run.DiscoveryQueue = nil
+	if resume {
+		if task.target.PolicyID != 0 {
+			run.CandidateID, run.CandidateVersion, run.CandidateRevision = task.target.PolicyID, task.target.Version, task.target.DraftRevision
+		}
+		run.DiscoveryQueue, err = task.work.checkpoint(access.Revision)
+		if err != nil {
+			return err
+		}
+		if !current.Intake {
+			run.QueuedRevision = current.Revision
+		}
 	}
 	Retry(&run.PolicyRun, assessErr, end)
 	return tx.SaveIntake(&run)
+}
+
+func (w Workflow[C]) applyIntake(tx *repository.PolicyRepo, lib Library, results []intakeResult, current *model.PolicySource, end time.Time) (string, error) {
+	state := "linked"
+	var drafts []model.Policy
+	for _, result := range results {
+		d, target := result.decision, result.target
+		switch d.Action {
+		case "linked":
+			if target.PolicyID != 0 {
+				latest, err := replacementCandidate(tx, d.Rule)
+				if err != nil {
+					return "", err
+				}
+				if latest.PolicyID != target.PolicyID || latest.Version != target.Version || latest.DraftRevision != target.DraftRevision {
+					return "", ai.ErrConflict
+				}
+			}
+			continue
+		case "irrelevant":
+			if err := w.confirmOfficialSources(tx, lib, []policy.Source{{URL: current.URL}}, end); err != nil {
+				return "", err
+			}
+			state = "irrelevant"
+		case "create", "update":
+			if drafts == nil {
+				var err error
+				drafts, err = tx.DiscoveryDrafts()
+				if err != nil {
+					return "", err
+				}
+			}
+			for _, draft := range drafts {
+				if draft.Draft != nil && sameMatter(*draft.Draft, d.Rule) {
+					return "", ai.ErrConflict
+				}
+			}
+			var head model.Policy
+			if target.PolicyID != 0 {
+				var err error
+				head, err = tx.Get(target.PolicyID, true)
+				if err != nil {
+					return "", err
+				}
+				latest, err := replacementCandidate(tx, d.Rule)
+				if err != nil {
+					return "", err
+				}
+				if latest.PolicyID != target.PolicyID || head.DraftRevision != target.DraftRevision || head.CurrentVersion != target.Version {
+					return "", ai.ErrConflict
+				}
+			}
+			if err := w.publishOfficial(tx, head, d.Rule, lib, *current.CheckedAt, end); err != nil {
+				return "", err
+			}
+			state = "published"
+		default:
+			return "", ai.ErrBadRequest
+		}
+	}
+	return state, nil
 }

@@ -1,0 +1,261 @@
+package correction
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+	"mygo-immigration/backend/internal/aigateway"
+	ce "mygo-immigration/backend/internal/correctionengine"
+	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/snapshot"
+)
+
+const (
+	lease    = 45 * time.Second
+	maxCalls = 8
+)
+
+var errBudget = errors.New("达到单篇纠错请求上限")
+var errStale = errors.New("底稿或模型配置已有更新")
+
+// Run 与服务器共用取消信号。进程退出时保留断点，下一次领取时重新验证权限。
+func (s *Service) Run(ctx context.Context) {
+	go s.consume(ctx)
+	s.consume(ctx)
+}
+func (s *Service) consume(ctx context.Context) {
+	for ctx.Err() == nil {
+		t, err := s.repo.Corrections(ctx).Claim(uuid.NewString(), time.Now(), lease)
+		if err == nil {
+			s.execute(ctx, t)
+			continue
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) && ctx.Err() == nil {
+			slog.Warn("读取政策纠错队列失败")
+		}
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-s.wake:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+func (s *Service) execute(parent context.Context, t model.CorrectionTask) {
+	ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
+	defer cancel()
+	defer func() {
+		if recover() != nil {
+			slog.Error("纠错任务中断", "task_id", t.ID)
+			s.fail(parent, t, ce.ErrFormat)
+		}
+	}()
+	go func() {
+		timer := time.NewTicker(5 * time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-timer.C:
+				if e := s.repo.Corrections(ctx).Renew(t, time.Now().Add(lease)); e != nil {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	if err := s.process(ctx, t); err != nil && parent.Err() == nil {
+		s.fail(parent, t, err)
+	}
+}
+
+func (s *Service) fail(ctx context.Context, t model.CorrectionTask, cause error) {
+	status, stage, msg := "failed", "核查未完成", "联网核查未完成，请稍后重试。"
+	var issue *ai.Error
+	switch {
+	case errors.Is(cause, errStale) || errors.Is(cause, ai.ErrConflict) || errors.Is(cause, notFound):
+		status, stage, msg = "expired", "版本过期", "文章或模型设置已更新，请重新发起纠错。"
+	case errors.Is(cause, ce.ErrWeb):
+		msg = "此渠道未返回有效的联网检索记录，请核对模型联网能力。"
+	case errors.Is(cause, ce.ErrInput):
+		msg = "无法安全发送核查材料，本轮已停止。"
+	case errors.Is(cause, ce.ErrFormat):
+		msg = "模型回复不完整，未生成可用改稿，请重试。"
+	case errors.Is(cause, errBudget):
+		msg = "已达到本次任务的请求上限，尚未完成全文复核。"
+	case errors.Is(cause, aigateway.ErrTimeout) || errors.Is(cause, context.DeadlineExceeded):
+		msg = "模型请求或全文核查超时，请稍后重试。"
+	case errors.Is(cause, aigateway.ErrAuth):
+		msg = "模型渠道鉴权失败，请核对后台的模型设置。"
+	case errors.Is(cause, aigateway.ErrRejected):
+		msg = "渠道未接受本次请求，请确认模型支持联网检索。"
+	case errors.As(cause, &issue):
+		msg = issue.Message
+	}
+	err := s.repo.Corrections(ctx).Finish(t, status, stage, msg, nil, nil)
+	if err != nil && !errors.Is(err, repository.ErrCorrectionConflict) {
+		slog.Warn("写入纠错失败状态异常", "task_id", t.ID)
+	}
+}
+
+// 仅允许同一账号、底稿和配置继续已领取的任务。
+func (s *Service) check(ctx context.Context, t model.CorrectionTask) (model.Page, error) {
+	projects, err := s.access(ctx, t.UserID)
+	if err != nil {
+		return model.Page{}, err
+	}
+	if t.RequiresProjects && !projects {
+		return model.Page{}, forbidden
+	}
+	p, linked, err := article(s.repo.Corrections(ctx), t.PageID, projects, false)
+	if err != nil {
+		return p, err
+	}
+	m, err := s.repo.AI.ForRequest(ctx).Settings(false)
+	if err != nil {
+		return p, err
+	}
+	if linked != t.RequiresProjects || snapshot.Page(p) != t.BaseRevision || m.Version != t.SettingsVersion || !m.Enabled {
+		return p, errStale
+	}
+	return p, nil
+}
+
+type stepCache map[string][]byte
+
+func retryable(err error) bool {
+	return errors.Is(err, aigateway.ErrTimeout) || errors.Is(err, aigateway.ErrTransport) || errors.Is(err, aigateway.ErrUpstream) || errors.Is(err, aigateway.ErrBusy)
+}
+func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
+	spent := t.Calls
+	return func(ctx context.Context, system, user string, web bool) ([]byte, error) {
+		key := fmt.Sprintf("%x", snapshot.Digest([]any{web, system, user}))
+		if raw, ok := cache[key]; ok {
+			return raw, nil
+		}
+		stage := "校对优化稿与原文"
+		if web {
+			stage = "联网查阅官方材料"
+		}
+		for attempt := 0; attempt < 2; attempt++ {
+			if spent >= maxCalls {
+				return nil, errBudget
+			}
+			if _, err := s.check(ctx, t); err != nil {
+				return nil, err
+			}
+			data, tokens, err := s.models.CorrectionCall(ctx, t.UserID, t.SettingsVersion, system, user, web, func() error {
+				if _, e := s.check(ctx, t); e != nil {
+					return e
+				}
+				spent++
+				return s.repo.Corrections(ctx).Reserve(t, maxCalls, fmt.Sprintf("%s（第 %d 次请求）", stage, spent))
+			})
+			if err != nil {
+				if !retryable(err) || attempt > 0 || web && errors.Is(err, aigateway.ErrTimeout) {
+					return nil, err
+				}
+				select {
+				case <-ctx.Done():
+					return nil, ctx.Err()
+				case <-time.After(3 * time.Second):
+				}
+				continue
+			}
+			cache[key] = data
+			payload, e := json.Marshal(cache)
+			if e != nil {
+				return nil, e
+			}
+			sealed, e := s.vault.Seal(string(payload), binding(t, "checkpoint"), false)
+			if e != nil {
+				return nil, e
+			}
+			next := "核对改后段落"
+			if web {
+				next = "核对官网引文和适用范围"
+			}
+			if e = s.repo.Corrections(ctx).Checkpoint(t, sealed, tokens, next); e != nil {
+				return nil, e
+			}
+			return data, nil
+		}
+		return nil, errBudget
+	}
+}
+
+func (s *Service) process(ctx context.Context, t model.CorrectionTask) error {
+	if t.Attempts > 3 {
+		return errBudget
+	}
+	p, err := s.check(ctx, t)
+	if err != nil {
+		return err
+	}
+	doc, err := parse(p.Title, p.Content)
+	if err != nil {
+		return err
+	}
+	lines, limits, err := doc.masked()
+	if err != nil {
+		return err
+	}
+	cache := stepCache{}
+	if len(t.Checkpoint) > 0 {
+		raw, e := s.vault.Open(t.Checkpoint, binding(t, "checkpoint"))
+		if e != nil || json.Unmarshal([]byte(raw), &cache) != nil || cache == nil {
+			return ai.ErrConflict
+		}
+	}
+	in := ce.Input{Lines: lines, Date: t.CreatedAt.In(zone).Format("2006-01-02"), Published: p.CreatedAt.In(zone).Format("2006-01-02")}
+	res, err := ce.Run(ctx, in, s.caller(t, cache))
+	if err != nil {
+		return err
+	}
+	res = doc.vetted(res)
+	after, _, err := doc.apply(res.Findings)
+	if err != nil {
+		return err
+	}
+	body := Body{Lines: doc.lines, After: after, Limits: append(append([]string{}, limits...), res.Limits...)}
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	sealed, err := s.vault.Seal(string(raw), binding(t, "report"), false)
+	if err != nil {
+		return err
+	}
+	status, stage := "completed", "核查完成，未发现明确错误"
+	if len(res.Findings) > 0 {
+		stage = "已生成修改建议"
+	}
+	if res.Partial || len(body.Limits) > 0 {
+		status, stage = "partial", "部分内容未确认，已保留原文"
+	}
+	if _, err = s.check(ctx, t); err != nil {
+		return err
+	}
+	return s.repo.Corrections(ctx).Tx(func(tx *repository.CorrectionRepo) error {
+		current, linked, e := tx.Page(t.PageID, true)
+		if e != nil {
+			return e
+		}
+		if linked != t.RequiresProjects || snapshot.Page(current) != t.BaseRevision {
+			return errStale
+		}
+		return tx.Finish(t, status, stage, "", sealed, storeFindings(t, res.Findings))
+	})
+}

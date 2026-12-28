@@ -36,7 +36,7 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 	if !filepath.IsAbs(path) {
 		t.Fatal("POLICY_TEST_SNAPSHOTS 须为绝对路径")
 	}
-	manifest := filepath.Join("..", "..", "..", "..", "docs", "plans", "policy-seeds", "current.json")
+	manifest := filepath.Join("..", "..", "..", "..", "docs", "政策清单", "现行政策.json")
 	rows, err := evidence.ReadManifest(manifest, evidence.Day(time.Now()))
 	if err != nil {
 		t.Fatal(err)

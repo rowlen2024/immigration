@@ -73,7 +73,7 @@ func (s *Service) reviewSource(ctx context.Context, uid uint64, in dto.WritingIn
 		if c.Status != "unverified" && c.Status != "incomplete" {
 			continue
 		}
-		c.EvidenceIDs = nil
+		c.EvidenceIDs, c.Quote = nil, ""
 		f.pending = append(f.pending, c)
 	}
 	if len(f.issues) == 0 && len(f.pending) == 0 {
@@ -112,7 +112,7 @@ type feedbackBlock struct {
 // 排版空白可以变化，但不能把两个英文单词或两个数字拼成一个。
 var feedbackToken = regexp.MustCompile(`[\p{Latin}\p{N}]+`)
 
-// 数据库原文和编辑器的编号、换行、分块和分批可以不同。拼接可见文字，
+// 前后两版编辑稿的编号、换行、分块和分批可以不同。拼接可见文字，
 // 按区间对齐，避免重复段落或跨批拆段时用旧编号误改另一段。
 func feedbackLayout(parts [][]dto.WritingBlock) (string, []feedbackBlock) {
 	var text strings.Builder
@@ -162,7 +162,7 @@ func feedbackTargets(old, current []feedbackBlock, edited bool, rewritten map[st
 			continue
 		}
 		start := b.start
-		for i, sentence := range writingSentences(b.text) {
+		for i, sentence := range splitWritingText(b.text, true) {
 			end := start + len(strings.Join(strings.Fields(sentence), ""))
 			ref := b.id + ".S" + strconv.Itoa(i+1)
 			for _, next := range targets[b.id] {

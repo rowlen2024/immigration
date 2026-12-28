@@ -107,6 +107,9 @@ func parseHTML(raw string, body []byte) (Document, error) {
 	} else {
 		roots = roots.AddSelection(dom.Find("article,aside,[role=alert],[role=dialog],[role=status],[class*=notice i],[class*=announcement i],[class*=popup i],[class*=lightbox i]"))
 	}
+	// 栏目仍需发现导航组件中的原文链接。正文只过滤结构明确的站点组件。
+	links := siteLinks(raw, roots)
+	removeDecorations(dom)
 	var b strings.Builder
 	roots.Each(func(_ int, s *goquery.Selection) {
 		if s.Parents().FilterSelection(roots).Length() == 0 {
@@ -128,7 +131,7 @@ func parseHTML(raw string, body []byte) (Document, error) {
 			}
 		}
 	}
-	return Document{Title: title, Text: text, Links: siteLinks(raw, roots)}, nil
+	return Document{Title: title, Text: text, Links: links}, nil
 }
 
 func siteLinks(raw string, roots *goquery.Selection) []string {

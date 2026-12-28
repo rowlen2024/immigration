@@ -137,13 +137,17 @@ func (s *Service) List(ctx context.Context, q dto.PolicyQuery) (dto.PolicyList[d
 	}
 	out.Total = total
 	for _, row := range rows {
+		if !row.Blocked {
+			row.BlockReason = ""
+		}
 		out.Items = append(out.Items, dto.PolicySummary{
-			PolicyItem: policyItem(row.Policy),
-			Blocked:    row.Blocked,
-			Authority:  row.Authority,
-			ValidFrom:  row.ValidFrom,
-			ValidUntil: row.ValidUntil,
-			CheckedAt:  row.CheckedAt,
+			PolicyItem:  policyItem(row.Policy),
+			Blocked:     row.Blocked,
+			BlockReason: row.BlockReason,
+			Authority:   row.Authority,
+			ValidFrom:   row.ValidFrom,
+			ValidUntil:  row.ValidUntil,
+			CheckedAt:   row.CheckedAt,
 		})
 	}
 	return out, nil
@@ -192,6 +196,7 @@ func policyDetail(r *repository.PolicyRepo, row model.Policy) (dto.PolicyDetail,
 			return out, err
 		}
 		summary := policyVersion(v, evidence.Day(time.Now()))
+		out.Blocked = !v.Withdrawn && !evidence.Approved(v.PolicyVersion)
 		summary.Snapshot = &v.Snapshot
 		out.Current = &summary
 	}

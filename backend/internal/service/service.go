@@ -11,6 +11,7 @@ import (
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai/assistant"
 	"mygo-immigration/backend/internal/service/cases"
+	"mygo-immigration/backend/internal/service/correction"
 	"mygo-immigration/backend/internal/service/dashboard"
 	"mygo-immigration/backend/internal/service/faq"
 	"mygo-immigration/backend/internal/service/homepage"
@@ -89,6 +90,8 @@ type Service struct {
 	PolicyDrafts *extraction.Service
 	// Writing 负责写作任务、审核与采用保存。
 	Writing *writing.Service
+	// Corrections 只生成联网纠错建议和编辑稿，不变更页面状态。
+	Corrections *correction.Service
 }
 
 // New 按依赖顺序组装模块，首页和网站设置分别注入引用清理和邮件通知。
@@ -128,6 +131,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 	)
 	svc.PolicyDrafts = extraction.New(svc.AI, svc.RBAC.HasPermission, svc.Policies.DraftSource)
 	svc.Writing = writing.New(assistant.WritingDependencies(repo, svc.AI, svc.RBAC.EffectivePermissions, time.Now))
+	svc.Corrections = correction.New(repo, svc.AI, svc.RBAC.EffectivePermissions)
 	return svc
 }
 

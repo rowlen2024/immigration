@@ -100,7 +100,7 @@ func checkWritingAdoptionTransaction(t *testing.T, mode string) {
 	replies := []string{
 		`{"question":"适用范围","outline":["核对适用条件"],"references":[{"key":7}]}`,
 		fmt.Sprintf(`{"article_title":%q,"blocks":[{"id":"B1","kind":"paragraph","text":%q}],"changes":[],"issues":[]}`, title, rule.Conclusion),
-		fmt.Sprintf(`{"checks":[{"ref":"H1","text":%q,"verdict":"context","evidence_ids":[],"reason":"标题列出主题"},{"ref":"B1.S1","text":%q,"verdict":"supported","evidence_ids":["K7V1"],"reason":"范围和原文吻合"}],"issues":[]}`, title, rule.Conclusion),
+		`{"batch":"TAG","context":[1],"supported":[{"n":2,"evidence_ids":["K7V1"]}],"issues":[],"next":"complete"}`,
 	}
 	// 人工修订稿只需策划、审核和 SEO 三次调用，不能要求模型生成新的候选正文。
 	stages := []string{"plan", "optimize", "review"}
@@ -134,7 +134,7 @@ func checkWritingAdoptionTransaction(t *testing.T, mode string) {
 				stages = stages[1:]
 				answer := replies[0]
 				replies = replies[1:]
-				return parse(answer)
+				return parse(strings.ReplaceAll(answer, "TAG", testBatch(material)))
 			},
 			Generate: func(_ context.Context, run ai.Run) (seo.Result, error) {
 				run.Reserved()

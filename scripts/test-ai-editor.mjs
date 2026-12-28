@@ -57,7 +57,7 @@ async function editor(options = {}) {
   page.setDefaultTimeout(devPort ? 30000 : 15000)
   page.on('pageerror', err => errors.push(err.message))
   await page.addInitScript(() => { if (window === window.top) localStorage.setItem('token', 'local-fixture') })
-  const calls = [], writes = [], queries = [], checks = []
+  const calls = [], writes = [], queries = [], checks = [], statusReads = []
   let task, request, parts, steps, failed = false, proofs = 0
   await page.route('**/*', async route => {
     const req = route.request()
@@ -76,6 +76,13 @@ async function editor(options = {}) {
     if (api === name && req.method() === 'GET') return ok([row], { page: 1, per_page: Number(searchParams.get('per_page') || 10), total: 1 })
     if (api === 'seo-workbench/articles' && req.method() === 'GET') {
       return ok(articleFixture({ pages: [row], reviews: [], permissions: allowed }, searchParams))
+    }
+    // 工作台仅查询当前列表的政策纠错状态，交接写作稿不应启动纠错任务。
+    if (scenario === 'handoff' && api === 'ai-corrections/statuses' && req.method() === 'POST') {
+      assert.equal(req.headers().authorization, 'Bearer local-fixture')
+      assert.equal(searchParams.size, 0)
+      statusReads.push(req.postDataJSON())
+      return ok({ items: [], total: 0, today: 0, active: 0 })
     }
     if (api === 'ai-writing/pages/4/revision') return ok({
       base_revision: scenario === 'new-version' ? 'newer' : 'base',
@@ -219,7 +226,7 @@ async function editor(options = {}) {
     await page.locator('.seo-editor').waitFor()
   }
   const input = page.locator('.seo-editor input')
-  return { page, body, btn, panel, button, edit, calls, writes, queries, checks, input, field }
+  return { page, body, btn, panel, button, edit, calls, writes, queries, checks, statusReads, input, field }
 }
 
 async function creation() {
@@ -498,7 +505,7 @@ async function independentSeo() {
 }
 
 async function handoff() {
-  const { page, button, btn, calls, panel, writes } = await editor({
+  const { page, button, btn, calls, panel, writes, statusReads } = await editor({
     scenario: 'handoff', permissions: ['pages:read', 'pages:write', 'ai:body', 'ai:seo'],
   })
   await page.locator('.audit-row .el-checkbox').first().click()
@@ -508,6 +515,7 @@ async function handoff() {
   await button('采用整稿').waitFor()
   assert.equal(new URL(page.url()).pathname, '/admin/pages')
   assert.equal(new URL(page.url()).search, '')
+  assert.deepEqual(statusReads, [{ page_ids: [story.id] }])
   assert.equal(calls.filter(item => item.api === 'ai-writing/tasks').length, 1)
   await button('采用整稿').click()
   await panel.getByText(/已填入表单/).waitFor()

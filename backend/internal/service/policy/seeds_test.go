@@ -24,11 +24,11 @@ import (
 // 以资料快照的核验日校验结构。复核期限仍由实际导入和提交审核时的时钟控制。
 func readPolicySeeds(t testing.TB) []dto.PolicyCreate {
 	t.Helper()
-	dir := filepath.Join("..", "..", "..", "..", "docs", "plans", "policy-seeds")
+	dir := filepath.Join("..", "..", "..", "..", "docs", "政策清单")
 	if _, err := os.Stat(filepath.Join("..", "..", "..", "..", "docs")); os.IsNotExist(err) {
 		t.Skip("backend-only checkout")
 	}
-	rows, err := evidence.ReadManifest(filepath.Join(dir, "current.json"), "")
+	rows, err := evidence.ReadManifest(filepath.Join(dir, "现行政策.json"), "")
 	if err != nil {
 		t.Fatal(err)
 	}

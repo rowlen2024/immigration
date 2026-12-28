@@ -116,13 +116,13 @@ func (s *Service) List(req dto.PageListRequest) ([]dto.AdminPage, int64, error) 
 	}
 	items := make([]dto.AdminPage, len(pages))
 	for i, page := range pages {
-		items[i] = adminPageItem(page)
+		items[i] = AdminPageItem(page)
 	}
 	return items, total, nil
 }
 
-// adminPageItem 先使用数据库底稿计算版本，再整理展示用的旧标签和封面变体。
-func adminPageItem(page model.Page) dto.AdminPage {
+// AdminPageItem 先使用数据库底稿计算版本，再整理展示用的旧标签和封面变体。
+func AdminPageItem(page model.Page) dto.AdminPage {
 	return dto.AdminPage{
 		BaseRevision: snapshot.Page(page),
 		Page:         pageListItem(page),
@@ -138,7 +138,7 @@ func (s *Service) AuditSources(ids []uint64) ([]dto.PageAuditSource, error) {
 	items := make([]dto.PageAuditSource, len(rows))
 	for i, row := range rows {
 		items[i] = dto.PageAuditSource{
-			AdminPage: adminPageItem(row.Page),
+			AdminPage: AdminPageItem(row.Page),
 			Position:  row.Position,
 		}
 	}

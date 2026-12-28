@@ -17,6 +17,9 @@ type PolicySourceEdit struct {
 }
 
 type PolicySourceItem struct {
+	LinkedCount   int64      `json:"linked_count"`
+	CanReanalyze  bool       `json:"can_reanalyze"`
+	ReanalyzeHint string     `json:"reanalyze_hint"`
 	IntakeState   string     `json:"intake_state,omitempty"`
 	IntakeReason  string     `json:"intake_reason,omitempty"`
 	Attempts      int        `json:"attempts"`

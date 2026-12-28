@@ -125,6 +125,26 @@ func TestWritingFlowManualReview(t *testing.T) {
 	}
 }
 
+func TestRecheckCollectsAllBatchesWithoutApprovingOrRepeating(t *testing.T) {
+	f := Flow{mode: "optimize", State: "ready", Stage: "recheck", Part: 1, Parts: 3, Budget: 14, Calls: 10}
+	executeWritingStep(t, &f, "recheck", Fixable)
+	if f.Part != 2 || f.State != "ready" || f.Approved {
+		t.Fatal(f)
+	}
+	executeWritingStep(t, &f, "recheck", Failed)
+	if f.Part != 2 || f.State != "failed" || f.Approved {
+		t.Fatal(f)
+	}
+	executeWritingStep(t, &f, "recheck", OK)
+	if f.Part != 3 || f.Approved {
+		t.Fatal(f)
+	}
+	executeWritingStep(t, &f, "recheck", OK)
+	if f.State != "needs_review" || f.Approved || f.Calls != f.Budget {
+		t.Fatal(f)
+	}
+}
+
 // TestWritingFlowQuotaAndCancellation 验证限频、取消与迟到计费。
 func TestWritingFlowQuotaAndCancellation(t *testing.T) {
 	now := time.Now()

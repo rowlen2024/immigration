@@ -46,6 +46,8 @@ type Authorization struct {
 	ModelDailyLimit int
 	// TrustedURL 检查公告及其上级目录是否属于本轮授权。
 	TrustedURL func(string) bool
+	// discovery 只在独立入库的提取和逐项核对期间设置，不影响已有版本维护。
+	discovery *discoveryWork
 }
 
 // Allows 在每次请求以及提交时核对开始时的授权，防止沿用已撤销的配置。

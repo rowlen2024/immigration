@@ -11,6 +11,7 @@ package writing
 import (
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"mygo-immigration/backend/internal/policy"
@@ -22,6 +23,7 @@ import (
 // 结论文本仅在本地参与检索，不写入模型依据或页面引用。
 type writingHint struct {
 	title, normalized, conclusion, conditions, exceptions string
+	quotes                                                string
 	from, until, today                                    string
 }
 
@@ -93,6 +95,11 @@ func (w *writingWork) indexWritingVersions(versions []repository.VersionState, t
 			continue
 		}
 		row := repository.WritingScope{PolicyID: v.PolicyID, Version: v.Version, Scope: s}
+		var quotes []string
+		for _, source := range r.Sources {
+			quotes = append(quotes, source.Quote)
+		}
+		h.quotes = strings.Join(quotes, "\n")
 		w.scopes = append(w.scopes, row)
 		w.searchHints[row] = h
 	}
@@ -102,6 +109,19 @@ func (w *writingWork) indexWritingVersions(versions []repository.VersionState, t
 // 区分度，标题和事项加权。词法、语义相关度都不进入适用性判断。
 type writingPosting struct {
 	index, count int
+	anchor       bool
+}
+
+type writingLexicalHit struct {
+	score          float64
+	terms, anchors int
+	phrase         bool
+}
+
+func (h writingLexicalHit) relevant() bool {
+	// 一个确切的双语事项词组，或多处关键词重合。只有正文中的零散
+	// 共用词时要求更多命中。此处只生成可选项，还须独立核对适用范围。
+	return h.phrase || h.anchors >= 2 || h.terms >= 4
 }
 
 type writingIndex struct {
@@ -117,36 +137,48 @@ func newWritingIndex(rows []repository.WritingScope, hints map[repository.Writin
 		if !ok {
 			continue
 		}
-		tf := map[string]int{}
+		tf := map[string]writingPosting{}
 		for _, field := range []struct {
 			text   string
 			weight int
+			anchor bool
 		}{
-			{h.title, 4}, {row.Topic, 4}, {row.EventType, 2}, {row.Program, 2}, {row.SubjectType, 1}, {row.Jurisdiction, 1},
-			{h.conditions, 2}, {h.exceptions, 2}, {h.conclusion, 1},
+			{h.title, 4, true}, {row.Topic, 4, true}, {h.conditions, 2, true},
+			{h.exceptions, 2, false}, {h.conclusion, 1, false}, {h.quotes, 1, false},
 		} {
-			for _, term := range evidence.SearchTerms(evidence.Normalize(field.text)) {
-				tf[term] += field.weight
+			for _, term := range writingLexicalTerms(evidence.Normalize(field.text)) {
+				posting := tf[term]
+				posting.index = i
+				posting.count += field.weight
+				posting.anchor = posting.anchor || field.anchor
+				tf[term] = posting
 			}
 		}
-		for term, n := range tf {
-			index.postings[term] = append(index.postings[term], writingPosting{i, n})
-			index.lengths[i] += n
-			index.average += float64(n)
+		for term, p := range tf {
+			index.postings[term] = append(index.postings[term], p)
+			index.lengths[i] += p.count
+			index.average += float64(p.count)
 		}
 	}
 	index.average /= float64(max(1, len(rows)))
 	return index
 }
 
-func (x writingIndex) search(terms []string) map[int]float64 {
-	scores := map[int]float64{}
+func (x writingIndex) search(terms []string) map[int]writingLexicalHit {
+	scores := map[int]writingLexicalHit{}
 	for _, term := range terms {
 		list := x.postings[term]
 		idf := math.Log(1 + (float64(len(x.lengths)-len(list))+.5)/(float64(len(list))+.5))
 		for _, p := range list {
 			tf := float64(p.count)
-			scores[p.index] += idf * tf * 2.2 / (tf + 1.2*(.25+.75*float64(x.lengths[p.index])/x.average))
+			hit := scores[p.index]
+			hit.score += idf * tf * 2.2 / (tf + 1.2*(.25+.75*float64(x.lengths[p.index])/x.average))
+			hit.terms++
+			if p.anchor {
+				hit.anchors++
+				hit.phrase = hit.phrase || strings.HasPrefix(term, "#")
+			}
+			scores[p.index] = hit
 		}
 	}
 	return scores

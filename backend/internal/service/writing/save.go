@@ -27,7 +27,7 @@ import (
 
 // allowsWritingFields 按任务审核结果判断能否采用所选字段。
 func allowsWritingFields(t *Task[writingWork], fields []string) bool {
-	if t.Work.fromDatabase || t.Saved || len(fields) == 0 || len(fields) > 3 || t.Flow.State != "done" && t.Flow.State != "failed" {
+	if t.Saved || len(fields) == 0 || len(fields) > 3 || t.Flow.State != "done" && t.Flow.State != "failed" {
 		return false
 	}
 	for i, field := range fields {
@@ -39,11 +39,17 @@ func allowsWritingFields(t *Task[writingWork], fields []string) bool {
 	if body != (t.Work.in.Mode != "seo") || body && !t.Flow.Approved {
 		return false
 	}
+	if body && containsOriginalMask(t.Work.title+"\n"+writingText(t.Work.candidate)) {
+		return false
+	}
 	if !title && !description {
 		return body
 	}
 	result := t.Work.seo
 	if result == nil || result.Status != "suggested" || result.Suggestion == nil || result.Apply == nil {
+		return false
+	}
+	if title && containsOriginalMask(result.Suggestion.Title) || description && containsOriginalMask(result.Suggestion.Description) {
 		return false
 	}
 	if title && description {
@@ -143,13 +149,15 @@ func (w *writingWork) matchesVisible(visible string) bool {
 	return visible == ""
 }
 
-// 与 seo-input.ts 的 redact 对齐。只用于核对锁定版本的原值，
+var writingVisibleURL = regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s，。；！？、]+`)
+
+// 与 seo-input.ts 的 redact 对齐。用于送审前安全检查和核对锁定版本的原值，
 // 不得用脱敏后的相等代替新采用字段的逐字比对。
 var writingRedactions = []*regexp.Regexp{
 	regexp.MustCompile(`\p{Cf}`),
-	regexp.MustCompile(`(?i)(?:https?://|www\.)[^\s，。；！？、]+`),
+	writingVisibleURL,
 	regexp.MustCompile(`(?i)[\w.+%-]{1,100}\s*[@＠]\s*[\w.-]+\.[a-z]{2,}`),
-	regexp.MustCompile(`(?:\+?86[\s-]?)?1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}[-\s]?\d{7,8}|\+\d[\d ()-]{7,18}\d`),
+	regexp.MustCompile(`(?:\+?86[\s-]?)?1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}[-\s]?\d{7,8}|\+\d[\d ()-]{7,18}\d|\b\d{3}[\s-]\d{3}[\s-]\d{4}\b`),
 	regexp.MustCompile(`(?i)(?:微信号?|wx|QQ号?|电话|手机号?|邮箱)\s*[:：]?\s*[\w.+@-]{5,}`),
 }
 

@@ -19,10 +19,21 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		{"PUT", "/ai-settings", []string{"ai:manage"}},
 		{"POST", "/ai-settings/test", []string{"ai:manage"}},
 		{"GET", "/ai-writing/pages/3/revision", []string{"pages:read", "pages:write", "ai:seo"}},
-		{"POST", "/ai-writing/pages/3/original-review", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
-		{"POST", "/ai-writing/tasks/demo/record-review", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-corrections/batches", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-corrections/statuses", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-corrections/pages/3", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-corrections/tasks/3/cancel", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-corrections/tasks/3/retry", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-corrections/tasks/3/draft", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"POST", "/ai-corrections/findings/3/decision", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"GET", "/ai-corrections/tasks", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"GET", "/ai-corrections/tasks/3", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"GET", "/ai-corrections/tasks/3/page", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"GET", "/ai-corrections/pages/3/report", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"GET", "/ai-corrections/pages/3/history", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/ai-writing/tasks", []string{"ai:seo"}},
 		{"GET", "/ai-writing/tasks/demo", []string{"ai:seo"}},
+		{"GET", "/ai-writing/tasks/demo/review-progress", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/ai-writing/tasks/demo/parts", []string{"ai:seo"}},
 		{"POST", "/ai-writing/tasks/demo/step", []string{"ai:seo"}},
 		{"POST", "/ai-writing/tasks/demo/cancel", []string{"ai:seo"}},
@@ -70,7 +81,9 @@ func TestRetiredAIRoutes(t *testing.T) {
 	registerAdminPageRoutes(admin, h)
 	registerAdminProjectRoutes(admin, h)
 	registerAdminPolicyRoutes(admin, h)
+	registerWritingRoutes(admin, h)
 	for _, tc := range []struct{ method, path string }{
+		{"POST", "/ai-writing/pages/3/original-review"}, {"POST", "/ai-writing/tasks/demo/record-review"},
 		{"GET", "/ai-skills"}, {"GET", "/ai-skills/seo-common"},
 		{"GET", "/ai-skills/seo-page/versions"}, {"GET", "/ai-skills/seo-page/versions/1"},
 		{"PUT", "/ai-skills/seo-news/draft"}, {"POST", "/ai-skills/seo-news/test"},

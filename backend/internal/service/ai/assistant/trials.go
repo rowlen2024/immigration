@@ -140,10 +140,14 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 	}
 	start := time.Now()
 	var result seo.Result
-	var preview, raw string
+	var preview, raw, user string
 	if stage != "seo" {
 		run.Kind = "body"
-		system, user := writing.TrialPrompt(run.Skill.SkillKey, stage, in.Scene, input, run.Common.Rules, run.Skill.Rules)
+		var system string
+		system, user = writing.TrialPrompt(run.Skill.SkillKey, stage, in.Scene, input, run.Common.Rules, run.Skill.Rules)
+		if !ai.SafePrompt(user) {
+			return empty, ai.ErrBlocked
+		}
 		result = seo.Result{
 			Status:   "suggested",
 			Warnings: []string{},
@@ -164,7 +168,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 	}
 	passed, message := false, "试跑完成，仅供核对，不计入发布检查"
 	if kind == "required" {
-		passed, message = checkWritingTrial(stage, in.Scene, result, raw)
+		passed, message = checkWritingTrial(stage, in.Scene, result, raw, user)
 	}
 	view, err = s.withSkill(ctx, key, required, func(_ *repository.AIRepo, st *skillState) error {
 		if !st.matches(in.AIVersions) {

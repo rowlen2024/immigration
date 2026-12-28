@@ -7,7 +7,7 @@
       <el-button text :disabled="loading" @click="recent(7)">近 7 天</el-button>
       <el-button text :disabled="loading" @click="recent(30)">近 30 天</el-button>
     </form>
-    <p class="hint">按北京时间统计当前已发布文章。每次完整审查有结论并登记后计一次，涉及文章按编号去重。仅 SEO 复核单独计算。</p>
+    <p class="hint">按北京时间统计已发布文章的写作审核和历史登记，涉及文章按编号去重。仅 SEO 复核单独计算。政策纠错任务不计入通过率。</p>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-else-if="loading" role="status">正在汇总审查记录…</p>
     <template v-else-if="report">

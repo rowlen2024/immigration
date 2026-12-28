@@ -1,4 +1,4 @@
-import { useWritingTask, type WritingBlock, type WritingTask } from './useWritingTask';
+import { useWritingTask, type WritingBlock, type WritingTask, type ReviewSnapshot } from './useWritingTask';
 import { manualCandidate } from '~/utils/seo-writing-adoption';
 import { captureWritingHTML, setWritingHandoff, setRevisionHandoff, type RevisionRequest } from '~/utils/seo-writing-handoff';
 import { loadAuditSource, scanArticles, scanSeoAudit, type AuditPage, type AuditRow, type RelatedPage } from '~/utils/seo-audit';
@@ -83,8 +83,6 @@ export function useSeoWorkbench() {
   const busy = ref<'' | 'scan' | 'preview' | 'generate' | 'open' | 'rewrite' | 'save'>('');
   /** 审核面板关闭后不保留完整原文。 */
   const panel = shallowRef<ReviewPanel>();
-  /** 已保存原稿的预览由服务端创建，不携带编辑器 HTML 或上轮候选稿。 */
-  const original = shallowRef<{ row: AuditRow; note?: ReviewNote }>();
   /** 同一登录会话中可以离开处理其他文章，再回到待补证或待修订项。 */
   const notes = useState<Record<string, ReviewNote>>('seo-review-notes', () => ({}));
   /** 区分本次单篇保存与批量生成。 */
@@ -139,7 +137,6 @@ export function useSeoWorkbench() {
   function invalidate() {
     stop();
     panel.value = undefined;
-    original.value = undefined;
     notes.value = {};
     saved.value = '';
     rows.value = [];
@@ -157,7 +154,7 @@ export function useSeoWorkbench() {
   watch(session, invalidate);
   onBeforeUnmount(() => { leaving = true; stop(); });
 
-  /** 模型调用或登记期间撤权时，立即关闭原文预览并重新获取可用权限。 */
+  /** 模型调用或登记期间撤权时，立即关闭写作面板并重新获取可用权限。 */
   async function accessDenied() {
     invalidate();
     await loadPermissions();
@@ -250,7 +247,7 @@ export function useSeoWorkbench() {
   }
 
   /** 根据上次处理状态提示下一步。 */
-  function reviewLabel(row: AuditRow, full: boolean, initial = full ? '审核全文' : '人工审核') {
+  function reviewLabel(row: AuditRow, full: boolean, initial = full ? '修订工作稿' : '人工审核') {
     const stage = reviewNote(row, full)?.stage;
     if (stage === '待补证') return '补充依据';
     if (stage === '待修订') return '继续修订';
@@ -355,29 +352,9 @@ export function useSeoWorkbench() {
     note.stage = result.suggestion ? '待确认' : result.status === 'keep' ? '审核中' : '待补证';
   }
 
-  /** 从文章行或审核面板直接预览已保存的原文。选中的公开依据需再次校验。 */
-  function auditOriginal(row: AuditRow, note?: ReviewNote) {
-    if (busy.value || !canWrite(row)) return;
-    message.value = '';
-    original.value = { row, note };
-    panel.value = undefined;
-  }
-
-  /** 预览和用户确认调用时分别核实权限及引用的政策版本。 */
-  async function checkOriginal() {
-    const current = original.value;
-    if (!current) return false;
-    let checked = false;
-    await perform('open', async signal => {
-      checked = canWrite(current.row) && (!current.note || await verifyEvidence(current.note, signal))
-        && !signal.aborted && valid(owner);
-    });
-    return checked && original.value === current;
-  }
-
   /** 只在确定修订时重新读取编辑底稿并交接到编辑器。 */
   function revise(request: RevisionRequest) {
-    const { row, note } = (original.value || panel.value)!;
+    const { row, note } = panel.value!;
     return perform('open', async signal => {
       if (!canWrite(row)) return;
       const draft = await loadAuditSource(api, row, signal);
@@ -594,7 +571,7 @@ export function useSeoWorkbench() {
     entry.phase = 'ready';
   }
 
-  function openEditor(row: AuditRow, entry?: Entry) {
+  function openEditor(row: AuditRow, entry?: Entry, recovered?: ReviewSnapshot) {
     return perform('open', async signal => {
       if (!canEdit(row) || !valid(owner)) return;
       if (entry) {
@@ -607,7 +584,7 @@ export function useSeoWorkbench() {
             return;
           }
           if (signal.aborted || !valid(owner)) return;
-          setWritingHandoff(row.id, entry.task, draft.content, row.baseRevision);
+          setWritingHandoff(row.id, entry.task, draft.content, row.baseRevision, recovered);
         }
         if (signal.aborted || !valid(owner)) return;
       }
@@ -617,6 +594,6 @@ export function useSeoWorkbench() {
   }
 
   return { loaded, allowed, loadPermissions, canEdit, canGenerate, canReview, canWrite, maximum, planned, rows, scanned, progress, busy, message, siteUrl, activeTask: writer.task,
-    panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, filters, summary, reviews, comparisons,
+    panel, inspect, reviewLabel, reviewNote, rewrite, revise, accessDenied, saveReview, saved, sources, range, total, filters, summary, reviews, comparisons,
     scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset: () => { if (!busy.value) cache.value = null; } };
 }

@@ -68,11 +68,16 @@ func Read(r *repository.PolicyRepo, cfg Access, now time.Time, lock bool, urls [
 		lib.byID[row.ID] = row
 	}
 	var ids []uint64
-	if lock {
+	if lock || urls != nil {
 		for _, row := range rows {
 			id := row.ParentID
 			for id != 0 && lib.byID[id] == nil {
-				parent, err := r.LockedSource(id)
+				var parent model.PolicySource
+				if lock {
+					parent, err = r.LockedSource(id)
+				} else {
+					parent, err = r.Source(id)
+				}
 				if err != nil {
 					return maintenance.Library{}, err
 				}
@@ -249,7 +254,7 @@ func (lib policyLibrary) check(p repository.KnowledgePolicy) maintenance.Check {
 			check.Material = append(check.Material, maintenance.Material{
 				URL:   src.URL,
 				Title: row.Title,
-				Text:  row.Material,
+				Text:  policyfetch.PolicyText(row.Material),
 			})
 		}
 		item.Evidence = append(item.Evidence, e)
@@ -261,6 +266,10 @@ func (lib policyLibrary) check(p repository.KnowledgePolicy) maintenance.Check {
 	}
 	check.MissingQuote = !located
 	check.NeedsAssessment = check.Changed || !baseline || check.MissingQuote
+	if p.Blocked && check.Complete && located {
+		// 不能只凭「已确认来源」解锁。旧版误报必须能重建本条政策上次核验的全部依据。
+		check.NeedsAssessment = !lib.onlyDecorationsChanged(p)
+	}
 	today := evidence.Day(lib.now)
 	v := p.PolicyVersion
 	v.Blocked = false // 重新核对时允许读取被阻断的内容，写作仍须检查 Blocked。
@@ -298,4 +307,31 @@ func (lib policyLibrary) check(p repository.KnowledgePolicy) maintenance.Check {
 		}
 	}
 	return check
+}
+
+// onlyDecorationsChanged 只在实时核验中比较已锁定的原件。列表投影没有整份基线，
+// 不能用于恢复引用。其他政策已确认的新版基线也不能代替本条政策的上次核验。
+func (lib policyLibrary) onlyDecorationsChanged(p repository.KnowledgePolicy) bool {
+	m := p.Maintenance
+	if m.VerifiedAt == nil || m.Fingerprint == "" || m.Status == "transition" {
+		return false
+	}
+	original := sha256.New()
+	changed := false
+	for _, ref := range p.Snapshot.Sources {
+		row := lib.byURL[policyfetch.ResourceURL(ref.URL)]
+		if row == nil || row.ConfirmedAt == nil || row.ConfirmedDigest == "" ||
+			row.ConfirmedMaterial == "" || row.Material == "" {
+			return false
+		}
+		fmt.Fprintf(original, "%d:%s:%s\n", row.ID, row.URL, row.ConfirmedDigest)
+		if row.Digest != row.ConfirmedDigest {
+			if row.Material == row.ConfirmedMaterial ||
+				policyfetch.PolicyText(row.ConfirmedMaterial) != policyfetch.PolicyText(row.Material) {
+				return false
+			}
+			changed = true
+		}
+	}
+	return changed && fmt.Sprintf("%x", original.Sum(nil)) == m.Fingerprint
 }

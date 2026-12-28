@@ -245,7 +245,7 @@ func TestAITrialGuards(t *testing.T) {
 			Description: "所有申请条件相同。",
 		},
 	}
-	if passed, _ := checkWritingTrial("seo", "seo-category", bad, ""); passed {
+	if passed, _ := checkWritingTrial("seo", "seo-category", bad, "", ""); passed {
 		t.Fatal("contradiction passed the release check")
 	}
 }

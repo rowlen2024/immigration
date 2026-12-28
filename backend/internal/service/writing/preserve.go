@@ -45,8 +45,18 @@ var writingPairs = map[rune]rune{
 	'"': '"',
 }
 
-// writingSentences 为正文覆盖核查与原文回填提供相同的句子边界。
+// 编辑回填和长段分批仍以完整句子为单位。
 func writingSentences(text string) []string {
+	return splitWritingText(text, false)
+}
+
+// 编辑批次保持原句。审核时可把已完整的年龄、金额或年限条件和下一项独立要求拆开。
+var opinionStart = regexp.MustCompile(`^\s*(?:因此|所以|由此|基于此|因而)?(?:我们|我|笔者|个人)(?:认为|觉得|建议|倾向于|更看好|预计|看来)`)
+
+var numericThreshold = regexp.MustCompile(`(?:年满|须满|至少|不低于|不少于|不得超过|不超过|最低|上限|下限|门槛为|≥|≤)[0-9.,]+(?:万|亿)?(?:周岁|岁|港元|港币|美元|欧元|年|个月|天|%)$`)
+var separateRequirement = regexp.MustCompile(`^\s*(?:无犯罪|无不良|另须|另需|还须|还需|同时须|且须|并须|不得|无配额|配偶须|子女须|雇主须|须提交|申请人另|须具备)`)
+
+func splitWritingText(text string, review bool) []string {
 	var out []string
 	start := 0
 	// 保留句末标点，跳过无内容的换行。
@@ -65,6 +75,12 @@ func writingSentences(text string) []string {
 			closing = append(closing, end)
 		} else if len(closing) == 0 && strings.ContainsRune("。！？!?；;\n", r) {
 			add(i + utf8.RuneLen(r))
+		} else if review && len(closing) == 0 && (r == '，' || r == ',') {
+			end := i + utf8.RuneLen(r)
+			if opinionStart.MatchString(text[end:]) && strings.TrimSpace(text[start:i]) != "" ||
+				separateRequirement.MatchString(text[end:]) && numericThreshold.MatchString(coverageText(text[start:i])) {
+				add(end)
+			}
 		}
 	}
 	add(len(text))

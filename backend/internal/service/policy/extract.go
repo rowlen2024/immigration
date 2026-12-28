@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/policy/source"
 )
@@ -37,5 +38,6 @@ func (s *Service) DraftSource(ctx context.Context, id, revision uint64) (model.P
 	if !cfg.usablePolicySource(row, revision) || !source.Recent(row, time.Now()) {
 		return model.PolicySource{}, ai.ErrConflict
 	}
+	row.Material = policyfetch.PolicyText(row.Material)
 	return row, nil
 }

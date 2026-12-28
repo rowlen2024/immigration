@@ -36,22 +36,54 @@ const clean = (text: string) => text.replace(/\p{Cf}/gu, '').replace(/\s+/g, ' '
 const secret = /(?:sk|rk|pk|api|ghp|gho|glpat)[_-][\w-]{8,}|(?:token|api[_-]?key|密码|密钥|授权码)[:=]\S|bearer[\w.+-]{5,}|eyJ[\w-]+\.[\w-]+\.[\w-]+|-----BEGIN[A-Z]*PRIVATEKEY-----/i;
 const identity = /(?:姓名|联系人|住址|家庭地址|收件地址|身份证号?|护照号?|证件号|客户编号)[:=]\S|(?:区|县|镇|市)\p{Script=Han}{1,16}(?:路|街|巷|村)\d+号|(?:客户|申请人|当事人)\p{Script=Han}{1,4}(?:先生|女士|小姐|同学)|(?:先生|女士)的?(?:个案|案例|申请|护照|电话)|\b\d{17}[\dX]\b|\b[A-Z]{1,2}\d{6,9}\b/iu;
 
+const publicDocument = /(?<![a-zA-Z0-9])(?:[A-Z]{3,12}|[\p{Script=Han}]{2,16}(?:政府|委员会|局|厅|部|署|法院))(?:(?:政策)?(?:警示|公告|通知|公报|通告|指引|备忘录)(?:文号|编号)?|[于在]?((?:19|20)\d{2}年\d{1,2}月\d{1,2}日)(?:生效|发布|公布|施行)的)([A-Z]{1,2}-((?:19|20)\d{2})-\d{2,3})($|中明确|中规定|中指出|[，。；、：）！？\r\n])/gu;
+
+// 与后端的 markPublicDocuments 同步。文号只在证件号检测副本中标记，不改变正文或发送材料。
+function markPublicDocuments(text: string) {
+  if (!text.includes('-') || /护照|证件|客户编号|身份证|账户|账号|银行卡|登录名|用户名/.test(text)) return text;
+  return text.replace(publicDocument, (match, date: string, code: string, year: string, suffix: string) => {
+    if (date) {
+      const [, month, day] = date.split(/[年月日]/).map(Number);
+      const parsed = new Date(Date.UTC(Number(year), month - 1, day));
+      if (!date.startsWith(year) || !suffix.startsWith('中') || parsed.getUTCMonth() + 1 !== month || parsed.getUTCDate() !== day) return match;
+    }
+    return match.replace(code, '文号');
+  });
+}
+
+const compactNumbers = (value: string) => value.normalize('NFKC').replace(/[\s()·‐‑‒–—―−~〜-]/g, '');
+const adjacentCells = (value: string) => value.replace(/ (?:\/|｜) /g, '\n');
+
 // 归一化仅用于检测。不能可靠删除姓名、证件或密钥时，停止整个请求。
 export function sensitive(text: string) {
-  const normalized = clean(text).normalize('NFKC').replace(/\s/g, '');
-  return secret.test(normalized) || identity.test(normalized.replace(/[-()·]/g, ''));
+  const check = (source: string) => {
+    const normalized = clean(source).normalize('NFKC');
+    const risky = (value: string) => identity.test(compactNumbers(value)) || identity.test(value.replace(/[()·‐‑‒–—―−~〜-]/g, ''));
+    if (secret.test(normalized.replace(/\s/g, ''))) return true;
+    if (!risky(normalized)) return false;
+    const marked = markPublicDocuments(source);
+    return marked === source || risky(clean(marked).normalize('NFKC'));
+  };
+  const joined = adjacentCells(text);
+  return check(text) || (joined !== text && check(joined));
 }
 
 export function unmaskedContact(text: string) {
-  const value = text.normalize('NFKC').replace(/[\s()·-]/g, '');
-  return /[\w.+%]@[\w.]+\.[a-z]{2,}|1[3-9]\d{9}|\+\d{8,15}|(?:微信号?|QQ号?|联系(?:方式|电话)|电话|手机号?)[:=]?[\w+@.]{4,}/i.test(value);
+  const check = (source: string) => {
+    // 十位电话保留分隔符位置，不能把两个五位数的区间压成十位号码。
+    const value = source.normalize('NFKC').replace(/[\s\p{Cf}]/gu, '').replace(/[‐‑‒–—―−~〜]/g, '-');
+    return /\(?\d{3}\)?[.-]?\d{3}[.-]?\d{4}/.test(value)
+      || /[\w.+%]@[\w.]+\.[a-z]{2,}|\d{11,}|0\d{9}|\+\d{8,15}|(?:微信号?|QQ号?|联系(?:方式|电话)|电话|手机号?)[:=]?[\w+@.]{4,}/i.test(compactNumbers(value));
+  };
+  const joined = adjacentCells(text);
+  return check(text) || (joined !== text && check(joined));
 }
 
 export function redact(text: string) {
   return clean(text)
     .replace(/(?:https?:\/\/|www\.)[^\s，。；！？、]+/gi, '')
     .replace(/[\w.+%-]{1,100}\s*[@＠]\s*[\w.-]+\.[a-z]{2,}/gi, '')
-    .replace(/(?:\+?86[\s-]?)?1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}[-\s]?\d{7,8}|\+\d[\d ()-]{7,18}\d/g, '')
+    .replace(/(?:\+?86[\s-]?)?1[3-9]\d[\s-]?\d{4}[\s-]?\d{4}|0\d{2,3}[-\s]?\d{7,8}|\+\d[\d ()-]{7,18}\d|\b\d{3}[\s-]\d{3}[\s-]\d{4}\b/g, '')
     .replace(/(?:微信号?|wx|QQ号?|电话|手机号?|邮箱)\s*[:：]?\s*[\w.+@-]{5,}/gi, '')
     .replace(/\s+/g, ' ').trim();
 }

@@ -27,6 +27,8 @@ func (PolicyMaintenance) TableName() string { return "ai_policy_maintenance" }
 type PolicyIntake struct {
 	CandidateID, CandidateVersion, CandidateRevision uint64
 	SourceID                                         uint64 `gorm:"primaryKey;autoIncrement:false"`
+	QueuedRevision                                   uint64
+	DiscoveryQueue                                   *string `gorm:"type:json"`
 	PolicyRun
 }
 

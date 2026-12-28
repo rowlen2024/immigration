@@ -1,6 +1,8 @@
 <template>
   <section aria-label="全局统计和筛选" class="workbench-filters">
-    <template v-if="hasReviews">
+    <details v-if="hasReviews" class="archive" :open="history" @toggle="history = ($event.target as HTMLDetailsElement).open">
+      <summary>写作与 SEO 历史</summary>
+      <p>此处仅筛选写作审核和以往登记结果，政策纠错单独统计。</p>
       <div class="stats" role="group" aria-label="审查状态">
         <button v-for="item in states" :key="item.value" type="button" :aria-pressed="filters.state === item.value"
           :disabled="disabled" @click="setState(item.value)">
@@ -8,15 +10,9 @@
           <strong>{{ item.count }}</strong>
         </button>
       </div>
-      <div class="completion">
-        <span>审查进度</span>
-        <progress :value="summary.approved" :max="summary.all || 1" aria-label="审查进度" />
-        <strong>{{ percent }}%</strong>
-      </div>
-    </template>
-    <div v-else class="count">
+    </details>
+    <div class="count">
       {{ source ? '全部已发布' : '全站检查' }} <strong>{{ summary.all }}</strong> 条
-      <span v-if="!source && canReview">在「页面与新闻」中查看审查进度和已通过文章。</span>
     </div>
     <form class="filters" @submit.prevent="update({})">
       <div class="search">
@@ -28,7 +24,7 @@
         clearable :disabled="disabled" @change="update({ kind: $event || '' })">
         <el-option v-for="kind in kinds" :key="kind" :value="kind" :label="names[kind]" />
       </el-select>
-      <el-select v-if="hasReviews" :model-value="filters.reasons" multiple
+      <el-select v-if="hasReviews && history" :model-value="filters.reasons" multiple
         aria-label="复查原因" placeholder="复查原因" :disabled="disabled || filters.state === 'approved'"
         @change="update({ reasons: $event })">
         <template #tag><span v-if="filters.reasons.length">复查原因 · {{ filters.reasons.length }}</span></template>
@@ -87,7 +83,7 @@ const props = defineProps<{
   page: number;
   scoped: boolean;
 }>();
-const emit = defineEmits<{ change: [filters: WorkbenchFilters, clearScope?: boolean] }>();
+const emit = defineEmits<{ history: [open: boolean]; change: [filters: WorkbenchFilters, clearScope?: boolean] }>();
 
 const indexing = { true: '可收录', false: '不收录', unknown: '待核实' };
 const checks = {
@@ -100,7 +96,9 @@ const keyword = ref(props.filters.keyword);
 watch(() => props.filters, next => { keyword.value = next.keyword; });
 const hasReviews = computed(() => props.source === 'page' && props.canReview
   && props.summary.approved !== undefined && props.summary.pending !== undefined);
-const percent = computed(() => props.summary.all ? Number(((props.summary.approved || 0) * 100 / props.summary.all).toFixed(2)) : 0);
+const history = ref(!!props.filters.state || !!props.filters.reasons.length);
+watch(history, value => emit('history', value));
+onScopeDispose(() => emit('history', false));
 const states = computed(() => [
   { value: '', label: '全部已发布', count: props.summary.all },
   { value: 'pending', label: '待复查', count: props.summary.pending },
@@ -138,12 +136,9 @@ function setState(state: WorkbenchFilters['state']) {
 .stats strong, .count strong { font-size: 24px; color: #19394a; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .stats button[aria-pressed=true] strong { color: #126c60; }
 .count { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.completion { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
-.completion, .count span, p, small { font-size: 13px; color: #576d7e; }
-.completion strong { color: #11675f; font-variant-numeric: tabular-nums; }
-progress { flex: 1; min-width: 0; height: 8px; border: none; border-radius: 4px; overflow: hidden; accent-color: #148171; }
-progress::-webkit-progress-bar { background: #e6edf1; }
-progress::-webkit-progress-value { background: #148171; }
+.archive { margin-bottom: 12px; }
+.archive summary { color: #36596d; cursor: pointer; }
+.archive p, small { color: #576d7e; font-size: 13px; }
 .filters, .results, .search { display: flex; align-items: center; gap: 10px; }
 .filters, .results { flex-wrap: wrap; }
 .filters { margin-top: 16px; }
@@ -164,7 +159,6 @@ progress::-webkit-progress-value { background: #148171; }
   .search { flex-basis: 100%; }
 }
 @container (max-width: 710px) {
-  .results { order: 0; flex: 1 1 0; }
   .filters .el-select { flex-basis: calc(50% - 6px); }
 }
 </style>

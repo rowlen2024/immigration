@@ -1,3 +1,4 @@
+import { aiRequestId } from '~/utils/ai-request-id';
 import { withAIRequestTimeout } from '~/utils/ai-timeout';
 import type { SeoResult } from '~/utils/seo-input';
 import type { PolicyCheck } from '~/utils/seo-policy';
@@ -44,11 +45,13 @@ export interface WritingTask {
   resume_at?: string;
   reason?: string;
   article_title?: string;
-  blocks?: Pick<WritingBlock, 'id' | 'kind' | 'text'>[];
+  blocks?: (Pick<WritingBlock, 'id' | 'kind' | 'text'> & Partial<Pick<WritingBlock, 'table_header' | 'read_only'>>)[];
   changes?: string[];
   evidence?: PolicyCheck[];
   issues?: string[];
-  checks?: { ref: string; status: string; reason: string; evidence_ids?: string[] }[];
+  /** 可选的编辑建议，不参与缺证计数或修订交接。 */
+  suggestions?: string[];
+  checks?: { ref: string; quote?: string; status: string; reason: string; evidence_ids?: string[] }[];
   coverage?: { status: 'supported' | 'no_policy' | 'missing_evidence' | 'incomplete'; total: number; assessed: number };
   seo?: SeoResult;
   body_approved: boolean;
@@ -61,13 +64,37 @@ export interface WritingAdoption {
 }
 
 /** 后端已从指定版本抽取、分批的原稿。客户端只展示，不回传正文。 */
-export interface OriginalReview {
+export interface ReviewSnapshot {
   task: WritingTask;
   subject: string;
   blocks: WritingBlock[];
   part_count: number;
   base_revision: string;
   seo: { title: string; description: string };
+  page_id: number;
+  original: boolean;
+  reader?: string;
+  references?: string;
+  brief?: string;
+  project_ids?: number[];
+}
+
+/** 部分批次也可能已核对 100%，不能据此判断全文。 */
+export function reviewFinished(task: WritingTask) {
+  const c = task.coverage;
+  return !!c && c.total > 0 && c.assessed === c.total && c.status !== 'incomplete'
+    && (task.state === 'needs_review' || (task.body_approved && task.stage === 'seo'
+      && (task.state === 'done' || task.state === 'failed')));
+}
+
+export function retryHint(task: WritingTask, parts: number) {
+  if (task.state === 'running') return '上次请求仍在处理，费用以实际调用为准。继续时先查询进度，不重复发送在途请求。';
+  if (task.state === 'uploading') return '先核对已接收批次，再上传剩余正文。开始调用模型后可能产生费用。';
+  const phase = { plan: '检索依据', create: '生成文章', optimize: '优化正文', review: '审校',
+    revise: '修订', recheck: '复审', seo: '生成 SEO' }[task.stage];
+  const batch = parts > 1 && !['plan', 'seo'].includes(task.stage) ? '第 ' + task.part + ' / ' + parts + ' 批' : '';
+  const extra = task.calls >= task.budget && task.state === 'failed' ? '，本次追加 1 次调用额度' : '';
+  return '先查询进度，再从' + batch + phase + '继续。已完成步骤不重复调用。重试可能产生费用' + extra + '。';
 }
 
 const root = '/admin/ai-writing/tasks';
@@ -89,16 +116,6 @@ function waitForQuota(ms: number, signal: AbortSignal) {
     const timer = setTimeout(finish, ms);
     signal.addEventListener('abort', finish, { once: true });
   });
-}
-
-// 后台可能在尚未启用 HTTPS 的内网使用。非安全上下文没有 randomUUID，仍使用浏览器随机源。
-function requestId() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  const bytes = crypto.getRandomValues(new Uint8Array(16));
-  bytes[6] = (bytes[6] & 15) | 64;
-  bytes[8] = (bytes[8] & 63) | 128;
-  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
-  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
 // 每个实例仅允许一条执行链。超时和网络中断时保留最后的服务端状态，用户主动继续才重新查询。
@@ -132,8 +149,8 @@ export function useWritingTask(onAccessDenied?: () => void) {
   }
 
   function reset() {
-    // 失败任务的部分或完整候选稿仍可交给编辑器复核，不因切换条目撤销服务端授权。
-    if (running.value || task.value?.state !== 'failed') cancel();
+    // 首次请求丢失时，客户端仍可能停在零调用预览。不能用旧调用数推断服务端未执行。
+    if (running.value || task.value?.state === 'uploading') cancel();
     first = undefined;
     uploads = [];
     task.value = undefined;
@@ -162,7 +179,7 @@ export function useWritingTask(onAccessDenied?: () => void) {
         sourceRejected.value = true;
         error.value = status === 404 ? '上轮审核任务已过期或不可用，请重新审核当前稿。'
           : '上轮审核与当前稿不匹配，请核对文章版本后重新审核。';
-      } else if (operation === 'preview' && status === 422 && typeof err.data?.message === 'string' && err.data.message) {
+      } else if ((operation === 'preview' || operation === 'advance') && status === 422 && typeof err.data?.message === 'string' && err.data.message) {
         error.value = err.data.message;
       } else {
         error.value = (err?.name === 'TimeoutError' ? failures[504] : failures[status]) || '连接中断，未自动重发请求。';
@@ -205,7 +222,18 @@ export function useWritingTask(onAccessDenied?: () => void) {
         api<WritingTask>(url, { method: 'POST', body: body as Record<string, unknown>, retry: 0, signal: stepSignal }), signal);
       let state = task.value;
       if (resuming && state) {
-        state = await readTask(state, signal);
+        const shown = state;
+        state = await readTask(shown, signal);
+        if (!active()) return;
+        if (state.task_id !== shown.task_id) {
+          error.value = failures[409];
+          return;
+        }
+        if (state.revision !== shown.revision && ['failed', 'ready', 'waiting', 'running', 'uploading'].includes(state.state)) {
+          task.value = state;
+          error.value = '服务端进度已更新，本次只查询了状态。请核对当前步骤和剩余额度后继续。';
+          return;
+        }
       } else if (first) {
         state = await post(root, first);
       } else if (!state) return;
@@ -216,6 +244,8 @@ export function useWritingTask(onAccessDenied?: () => void) {
         if (!state.task_id || !state.revision || (task.value && task.value.task_id !== state.task_id)) break;
         task.value = state;
         const { revision } = state;
+        // 策划结果被拒绝时，先展示待补证限制，由编辑决定是否继续付费核对。
+        if (!resuming && state.state === 'ready' && state.stage === 'review' && state.reason) return;
         if (state.state === 'uploading') {
           const blocks = uploads[state.part - 1];
           if (!blocks) break;
@@ -242,43 +272,27 @@ export function useWritingTask(onAccessDenied?: () => void) {
   async function start(input: WritingInput, parts: WritingBlock[][] = []) {
     if (running.value) return;
     reset();
-    first = { ...input, client_request_id: requestId() };
+    first = { ...input, client_request_id: aiRequestId() };
     uploads = parts;
     await advance(false);
   }
 
-  /** 读取已保存版本只建任务，明确确认后才执行第一步。 */
-  async function previewOriginal(pageId: number, input: Pick<WritingInput, 'reader' | 'references' | 'project_ids'> & { base_revision: string }) {
-    if (running.value) return;
-    reset();
-    const data = await execute('preview', signal => withAIRequestTimeout(requestSignal =>
-      api<OriginalReview>('/admin/ai-writing/pages/' + pageId + '/original-review', {
-        method: 'POST', body: { ...input, client_request_id: requestId() }, signal: requestSignal, retry: 0,
+  /** 已提交任务的只读重开不执行步骤，也不自动登记或签发采用凭证。 */
+  async function restoreProgress(id: string, pageId: number, base: string) {
+    if (running.value || task.value || !id || !base) return;
+    const data = await execute('preview', signal => withAIRequestTimeout(stepSignal =>
+      api<ReviewSnapshot>(root + '/' + encodeURIComponent(id) + '/review-progress', {
+        signal: stepSignal, cache: 'no-store', retry: 0,
       }), signal));
     if (!data) return;
-    if (data.base_revision !== input.base_revision || !data.task?.task_id || !data.task.revision || data.task.state !== 'ready'
-      || !data.subject || !data.blocks?.length || !data.seo || !Number.isInteger(data.part_count) || data.part_count < 1
-      || data.part_count > 24 || data.task.budget !== data.part_count + 2) {
-      error.value = '原文版本或预览材料不完整，请重新检查。';
+    if (data.page_id !== pageId || data.base_revision !== base || data.task?.task_id !== id
+      || data.original !== false || !data.task.revision || !data.blocks?.length
+      || !data.part_count || !data.seo || ['cancelled', 'uploading'].includes(data.task.state)) {
+      error.value = failures[409];
       return;
     }
     task.value = data.task;
     return data;
-  }
-
-  async function startOriginal(preview: OriginalReview) {
-    if (task.value === preview.task && !first && preview.task.state === 'ready') await advance(false);
-  }
-
-  /** 只记录已审核的原稿，重试时不推进任务，也不创建编辑器采用凭证。 */
-  async function recordOriginal() {
-    const state = task.value;
-    if (!state?.body_approved || !(state.state === 'done' || (state.state === 'failed' && state.stage === 'seo'))) return false;
-    const data = await execute('verify', signal => withAIRequestTimeout(requestSignal =>
-      api<{ recorded: boolean }>(path(state) + '/record-review', {
-        method: 'POST', body: { revision: state.revision }, signal: requestSignal, retry: 0,
-      }), signal));
-    return data?.recorded === true;
   }
 
   async function resume(extraBudget = 0) {
@@ -297,7 +311,15 @@ export function useWritingTask(onAccessDenied?: () => void) {
   }
 
   watch(auth.session, reset, { flush: 'sync' });
-  onScopeDispose(reset);
+  onScopeDispose(() => {
+    // 关闭页面不等同于撤销已提交任务。未传完的任务仍释放。
+    if (task.value && task.value.state !== 'uploading') {
+      pending?.controller.abort();
+      pending = undefined;
+      running.value = false;
+    }
+    reset();
+  });
   return { task, running, error, unsupported, sourceRejected, start, resume, cancel, reset, verify, checkCandidate,
-    previewOriginal, startOriginal, recordOriginal };
+    restoreProgress };
 }

@@ -10,10 +10,13 @@ package policy
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/policyfetch"
@@ -70,10 +73,33 @@ func (s *Service) Sources(ctx context.Context, page, size int) (dto.PolicyList[d
 	if err != nil {
 		return out, err
 	}
+	var ids, parentIDs []uint64
+	for _, row := range rows {
+		ids = append(ids, row.ID)
+		if row.ParentID != 0 {
+			parentIDs = append(parentIDs, row.ParentID)
+		}
+	}
+	linked, err := r.LinkedPolicyCounts(ids)
+	if err != nil {
+		return out, err
+	}
+	parents, err := r.SourceParents(parentIDs)
+	if err != nil {
+		return out, err
+	}
+	now := time.Now()
+	requested, err := r.ReanalysisRequests(ids, now.Add(-reanalysisGap))
+	if err != nil {
+		return out, err
+	}
 	for _, row := range rows {
 		item := cfg.sourceView(row)
-		if row.Intake {
-			run := runs[row.ID]
+		run, exists := runs[row.ID]
+		item.LinkedCount = linked[row.ID]
+		item.ReanalyzeHint = cfg.reanalysisHint(row, parents[row.ParentID], run, requested[row.ID], now)
+		item.CanReanalyze = item.ReanalyzeHint == ""
+		if row.Intake || exists && run.AttemptDigest == row.Digest {
 			if run.AttemptDigest != row.Digest || run.Status == "" {
 				run = model.PolicyRun{
 					Status: "waiting",
@@ -243,6 +269,13 @@ func (s *Service) checkSource(ctx context.Context, uid, id, revision uint64, fet
 	row.Revision++
 	stale := false
 	err = r.Transaction(func(tx *repository.PolicyRepo) error {
+		// 阻断事件会引用政策主表，与发布、重新核验统一按发布头、配置、原件、维护记录加锁。
+		// 网络请求已结束，不在锁内等待外部服务。
+		if event.Status == "changed" {
+			if err := tx.LockRelease(); err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
 		// 抓取期间即使先撤销授权再恢复，也不能用原请求登记新链接。
 		current, err := loadPolicySettings(tx, true)
 		if err != nil {
@@ -268,8 +301,17 @@ func (s *Service) checkSource(ctx context.Context, uid, id, revision uint64, fet
 				return err
 			}
 		}
+		if !row.Directory {
+			if err := cfg.scheduleDiscovery(tx, row, event); err != nil {
+				return err
+			}
+		}
 		if cfg.autoEnabled() || event.Status == "changed" {
-			if err := tx.WakeSource(row.URL, evidence.Day(event.CheckedAt), event.CheckedAt, event.Status == "changed"); err != nil {
+			var reason string
+			if event.Status == "changed" {
+				reason = fmt.Sprintf("来源 #%d 的正文发生变化，原有依据待核对", row.ID)
+			}
+			if err := tx.WakeSource(row.URL, evidence.Day(event.CheckedAt), event.CheckedAt, reason); err != nil {
 				return err
 			}
 		}
@@ -282,6 +324,24 @@ func (s *Service) checkSource(ctx context.Context, uid, id, revision uint64, fet
 		return empty, ai.ErrConflict
 	}
 	return cfg.sourceView(row), nil
+}
+
+// 独立文件已有常驻队列。普通来源仅在正文变化且仍有政策引用该原件时追加一次发现任务。
+func (cfg policySettings) scheduleDiscovery(tx *repository.PolicyRepo, row model.PolicySource, event model.PolicySourceCheck) error {
+	switch event.Status {
+	case "unchanged", "failed":
+		return tx.FollowDiscoveryCheck(row.ID, row.Revision)
+	case "changed":
+		if !cfg.autoEnabled() || !row.Enabled || row.Intake || row.ParentID != 0 {
+			return nil
+		}
+		inUse, err := tx.SourceInUse(row.URL, evidence.Day(event.CheckedAt))
+		if err != nil || !inUse {
+			return err
+		}
+		return tx.QueueDiscovery(row.ID)
+	}
+	return nil
 }
 
 // RunMonitor 按分钟轮询来源并按当前开关调度自动维护。

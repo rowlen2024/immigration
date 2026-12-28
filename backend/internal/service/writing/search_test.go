@@ -183,6 +183,31 @@ func TestWritingEventAndIdentityAmbiguity(t *testing.T) {
 	}
 }
 
+func TestWritingQuestionExclusion(t *testing.T) {
+	first := retrievalScope(1, "青岚计划", "申请费", "申请人")
+	second := retrievalScope(2, "青岚计划", "申请费", "配偶")
+	dated := first
+	dated.EventType = "受理"
+	for _, tc := range []struct {
+		subject string
+		rows    []repository.WritingScope
+		field   string
+	}{
+		{"甲区青岚计划申请费是多少？", []repository.WritingScope{first, second}, "适用对象"},
+		{"甲区青岚计划申请人受理时申请费是多少？", []repository.WritingScope{dated}, "办理日期"},
+		{"甲区青岚计划申请人2024-12-31申请费是多少？", []repository.WritingScope{dated}, "办理事件"},
+	} {
+		w := exampleReviewWork()
+		w.in.Subject = tc.subject
+		x := w.searchWritingScopes(tc.rows, false)
+		w.questions = x.questions
+		gaps := strings.Join(w.questionDiagnostics(true), "")
+		if len(x.allowed) != 0 || !strings.Contains(gaps, tc.field) {
+			t.Errorf("未定位 %s 的 %s 缺口，实际 %s", tc.subject, tc.field, gaps)
+		}
+	}
+}
+
 func TestWritingReviewAllSources(t *testing.T) {
 	w := exampleReviewWork()
 	const url = "https://www.example.invalid/"

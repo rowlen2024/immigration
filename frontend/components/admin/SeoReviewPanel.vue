@@ -16,7 +16,7 @@
           <WritingReviewIssues v-if="sourceReview" :review="sourceReview" />
           <h3 v-else>{{ full && !task ? '审核原因' : '审核问题' }}</h3>
           <p v-if="note.reason || !full" class="warn">{{ note.reason || '请核对标题、描述与原文是否一致。' }}</p>
-          <p v-else-if="!task">请先审核当前文章，查看全文与政策依据是否一致。</p>
+          <p v-else-if="!task">可使用 AI 政策纠错核对数据库中的已保存原稿。</p>
           <p v-for="item in note.result?.issues" :key="item.code + item.quote">{{ item.quote }} {{ item.reason }}</p>
           <p v-for="item in note.result?.warnings" :key="item">{{ item }}</p>
           <h3>{{ saved ? '保存前的搜索展示' : '当前搜索展示' }}</h3>
@@ -45,8 +45,8 @@
         <section>
           <fieldset :disabled="!!busy || !!saved" :inert="!!busy || !!saved">
             <template v-if="full">
-              <h3>{{ canRevise ? '修订要求' : '先审核原文' }}</h3>
-              <p v-if="!canRevise">无需填写修订意见。点击「去审核原文」，核对已保存版本和调用次数后开始审核。AI 不会改写原文。</p>
+              <h3>{{ canRevise ? '修订要求' : '修订工作稿' }}</h3>
+              <p v-if="!canRevise">可直接对已保存的文章进行 AI 政策纠错，也可填写意见，进入编辑器修订工作稿。</p>
               <p v-else-if="!hasOpinion">已找到审核问题，可直接交给 AI 修订，也可以先补充意见。</p>
               <label>修订意见（选填） <small>{{ [...note.opinion].length }}/2000</small>
                 <el-input v-model="note.opinion" type="textarea" :rows="4" aria-label="修订意见"
@@ -117,7 +117,7 @@
         <el-button v-if="busy === 'rewrite'" @click="emit('stop')">停止生成</el-button>
         <template v-else-if="!busy && !saved">
           <template v-if="full">
-            <el-button :type="canRevise ? 'default' : 'primary'" :disabled="!!blocked" @click="emit('audit')">去审核原文</el-button>
+            <el-button v-if="allowCorrection" :type="canRevise ? 'default' : 'primary'" @click="emit('audit')">核查已保存原文</el-button>
             <el-button :disabled="!!blocked" @click="revise('manual')">手动修订</el-button>
             <el-button v-if="canRevise" type="primary" :disabled="!!blocked" @click="revise('ai')">{{ !hasOpinion ? '让 AI 按审核问题修订' : note.stage === '待修订' ? '让 AI 按意见修订' : '提交并让 AI 修订' }}</el-button>
           </template>
@@ -156,6 +156,7 @@ const props = defineProps<{
   related: Pick<AuditRow, 'path' | 'title' | 'description'>[];
   /** 是否转入全文修订流程。 */
   full: boolean;
+  allowCorrection: boolean;
   /** 关闭后仍在本次会话保留的审核进度。 */
   note: ReviewNote;
   /** 批量审核时返回的全文候选。 */
@@ -181,7 +182,7 @@ const emit = defineEmits<{
   save: [];
   /** 将意见交给编辑器。 */
   revise: [request: RevisionRequest];
-  /** 从数据库重新读取已保存原文，只附带当前选择的参考资料。 */
+  /** 仅核查已保存原文，不发送修订意见和参考资料。 */
   audit: [];
   /** 调用单次 SEO 任务。 */
   rewrite: [input: SeoInput, partial: boolean];
@@ -194,7 +195,7 @@ const paragraphs = computed(() => seoEvidencePassages(props.draft.content));
 const limit = computed(() => props.draft.kind === 'category' ? 1200 : 4000);
 /** 原任务的政策线索需在下一次复审重新检索。 */
 const priorReferences = computed(() => props.task ? reviewReferences(props.task) : '');
-/** 没有具体意见时直接提供原稿审核，避免要求编辑臆测需要修改的内容。 */
+/** 没有具体意见时提供政策纠错入口，避免要求编辑臆测需要修改的内容。 */
 const hasOpinion = computed(() => !!props.note.opinion.trim());
 /** 批次核验已有明确问题时沿用其结论，列表的状态说明不能单独触发修订。 */
 const sourceReview = computed(() => props.task?.state === 'needs_review' ? revisionSource(props.task) : undefined);

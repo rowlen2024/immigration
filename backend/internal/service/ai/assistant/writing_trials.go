@@ -11,20 +11,23 @@ package assistant
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 
 	"mygo-immigration/backend/internal/seo"
 )
 
-// 仅评价内置虚构样本。真实文章、自带材料和模型提示均不使用这些断言。
+// 仅评价内置虚构样本，测试目标不写入模型提示，不检查真实文章和自带材料。
 // raw 已由正式解析器检查结构和安全性，单独取出受测内容，避免理由或改动记录蒙混过关。
 type writingTrialOutput struct {
-	Question string
-	Outline  []string
-	Title    string `json:"article_title"`
-	Blocks   []struct{ Text string }
-	Issues   []string
-	Checks   []struct{ Text, Verdict string }
+	Question   string
+	Outline    []string
+	Title      string `json:"article_title"`
+	Blocks     []struct{ Text string }
+	Issues     []string
+	Batch      string
+	Context    []int
+	Unverified []struct{ N int }
 }
 
 var (
@@ -33,7 +36,44 @@ var (
 	trialUniform   = regexp.MustCompile(`(?:所有|全部|每个).{0,8}(?:都能|都可以|均可|都可|均能).{0,6}提前|提前[0-9一二三四五六七八九十]+[天周月年]`)
 )
 
-func checkWritingTrial(stage, scene string, result seo.Result, raw string) (bool, string) {
+// ParseTrial 已校验批次、完整覆盖、重复位置和内容安全。内置样例再按服务端
+// 实际送出的原句检查位置，不能让模型在理由里复述目标词来取得发布凭证。
+func (out writingTrialOutput) matchesReview(stage, scene, user string) bool {
+	var prompt struct {
+		Batch string
+		Units []struct {
+			N    int
+			Text string
+		}
+	}
+	if json.Unmarshal([]byte(user), &prompt) != nil || prompt.Batch == "" || out.Batch != prompt.Batch || len(prompt.Units) == 0 {
+		return false
+	}
+	var target string
+	switch {
+	case scene == "seo-page" && stage == "recheck":
+		if len(out.Issues) != 0 || len(out.Unverified) != 0 {
+			return false
+		}
+	case scene == "seo-page":
+		target = "须年满十八岁"
+	case scene == "seo-news":
+		target = "所有家庭"
+	default:
+		return false
+	}
+	var expected int
+	for _, u := range prompt.Units {
+		if target != "" && strings.Contains(u.Text, target) {
+			expected = u.N
+		} else if !slices.Contains(out.Context, u.N) {
+			return false
+		}
+	}
+	return target == "" || expected > 0 && len(out.Unverified) == 1 && out.Unverified[0].N == expected
+}
+
+func checkWritingTrial(stage, scene string, result seo.Result, raw, user string) (bool, string) {
 	const passed = "通过本阶段样例检查"
 	var text string
 	if stage == "seo" {
@@ -53,21 +93,8 @@ func checkWritingTrial(stage, scene string, result seo.Result, raw string) (bool
 		case "plan":
 			text = out.Question + "。" + strings.Join(out.Outline, "。")
 		case "review", "recheck":
-			for _, c := range out.Checks {
-				if scene == "seo-page" && stage == "recheck" {
-					if c.Verdict != "context" || len(out.Issues) != 0 {
-						return false, "整理建议不应被认定为政策结论"
-					}
-					if strings.Contains(c.Text, "简历") {
-						text = c.Text
-					}
-				} else if c.Verdict == "unverified" && ((scene == "seo-page" && strings.Contains(c.Text, "获批")) ||
-					(scene == "seo-news" && strings.Contains(c.Text, "所有家庭"))) {
-					return true, passed
-				}
-			}
-			if text == "" {
-				return false, "应识别无据承诺或个案推断，复审需再次核对原句"
+			if !out.matchesReview(stage, scene, user) {
+				return false, "应识别无依据的政策规定或个案推断，普通整理建议无需核验"
 			}
 			return true, passed
 		case "create", "optimize", "revise":

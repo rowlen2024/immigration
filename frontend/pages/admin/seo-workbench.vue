@@ -1,6 +1,6 @@
 <template>
   <div class="workbench">
-    <AdminPageHeader title="SEO 工作台" description="直接在文章行查看问题和复查进度。站内检查只读取已发布内容，不调用 AI。">
+    <AdminPageHeader title="SEO 工作台" description="站内检查不调用 AI。政策纠错仅核查已保存的文章，结果需手动采用。">
       <template #actions>
         <el-button v-if="busy" @click="stop">{{ busy === 'generate' ? '停止生成' : '停止' }}</el-button>
         <el-button v-if="allowed && tab === 'audit'" :disabled="!!busy || !!confirming" @click="refresh">
@@ -27,24 +27,26 @@
           </div>
           <SeoWorkbenchFilters v-if="scanned || (busy === 'scan' && summary)" :source="range?.resource" :kinds="kinds"
             :names="names" :can-review="canReview" :summary="summary || localSummary" :filters="filters" :disabled="!!busy || !!confirming"
-            :page="pageNumber" :total="paginationTotal" :loading="busy === 'scan'" :scoped="!!scope" @change="applyFilters" />
+            :page="pageNumber" :total="paginationTotal" :loading="busy === 'scan'" :scoped="!!scope" @history="historyExpanded = $event" @change="applyFilters" />
           <template v-if="scanned">
-            <div v-if="rows.some(canGenerate) || chosen.length" class="selection">
+            <div v-if="rows.some(pickable) || chosen.length" class="selection">
               <el-checkbox :model-value="pageSelected" :disabled="!selectable.length || !!queue || !!busy" @change="togglePage">选择本页可生成项</el-checkbox>
               <span v-if="chosen.length">已选 {{ chosen.length }} / 20</span>
               <el-button v-if="chosen.length" link :disabled="!!busy" @click="selection = []">清空选择</el-button>
               <el-button v-if="queue" :disabled="!!busy" @click="tab = 'review'">继续当前批次</el-button>
               <template v-else-if="chosen.length">
-                <el-button type="primary" plain :disabled="!!busy || !!confirming" :loading="busy === 'preview'" @click="preview(false)">预览发送材料</el-button>
+                <el-button v-if="canBatchCorrect" type="primary" :disabled="!!busy || !!confirming" :loading="correcting" @click="startCorrections">批量政策纠错</el-button>
+                <el-button type="primary" plain :disabled="!!busy || !!confirming || !selection.every(canGenerate)" :loading="busy === 'preview'" @click="preview(false)">预览发送材料</el-button>
                 <el-button v-if="canReview" type="primary" :disabled="!!busy || !!confirming || !canBatchWrite" @click="preview(true)">预览全文优化</el-button>
               </template>
-              <span v-else class="muted">勾选用于批量生成建议。单篇审核直接点文章旁的按钮。</span>
+              <span v-else class="muted">最多选择 20 条，可批量生成建议。</span>
             </div>
-            <p v-if="canBatchWrite && !queue" class="muted">「预览全文优化」会在确认后生成改写稿。只核对原稿请点文章旁的审核按钮。</p>
+            <p v-if="canBatchWrite && !queue" class="muted">「预览全文优化」会在确认后生成改写稿。核对政策请使用「批量政策纠错」。</p>
+            <p v-if="correctionProblem" class="warning" role="alert">纠错进度读取失败。{{ correctionProblem }} <el-button link type="primary" @click="refreshCorrections()">重新查询</el-button></p>
             <p v-if="statusFailed" class="warning" role="alert">未能读取复查状态。<el-button link type="primary" @click="loadStatuses">重新读取</el-button></p>
             <AdminTableShell v-if="current.length">
-              <article v-for="{ row, review, pending, relatedRows } in articles" :key="row.key" class="audit-row">
-                <el-checkbox v-if="canGenerate(row)" :aria-label="'选择 '+row.subject" :disabled="!!queue || !!busy || !!confirming || (chosen.length >= 20 && !chosen.includes(row.key))"
+              <article v-for="{ row, review, pending, relatedRows, drafts } in articles" :key="row.key" class="audit-row">
+                <el-checkbox v-if="pickable(row)" :aria-label="'选择 '+row.subject" :disabled="!!queue || !!busy || !!confirming || (chosen.length >= 20 && !chosen.includes(row.key))"
                   :model-value="chosen.includes(row.key)" @change="toggle(row)" />
                 <span v-else></span>
                 <div class="copy">
@@ -53,13 +55,12 @@
                   <h3>{{ row.title || '标题缺失' }}</h3>
                   <p>{{ row.description || '描述缺失' }}</p>
                   <small>标题取自{{ row.titleSource }} · 描述取自{{ row.descriptionSource }}</small>
-                  <div v-if="pending && review" class="review-reason">
-                    <p v-if="review.status === 'untracked'">先审核原文，无需填写修订意见。</p>
-                    <p v-else>{{ review.reason }}</p>
+                  <div v-if="pending && review && (review.seo_review || review.suggestion || showHistory)" class="review-reason">
+                    <p v-if="review.status !== 'untracked'">{{ review.reason }}</p>
                     <p v-if="review.suggestion">{{ review.suggestion }}</p>
                     <template v-if="review.seo_review">
-                      <p>SEO 标题：{{ review.seo_review.title || '（未填写）' }}</p>
-                      <p>SEO 描述：{{ review.seo_review.description || '（未填写）' }}</p>
+                      <p>SEO 标题　{{ review.seo_review.title || '（未填写）' }}</p>
+                      <p>SEO 描述　{{ review.seo_review.description || '（未填写）' }}</p>
                     </template>
                   </div>
                   <details v-if="relatedRows.length">
@@ -72,22 +73,42 @@
                   </details>
                 </div>
                 <div class="issues">
-                  <template v-if="review?.status === 'approved'">
+                  <el-tag v-if="canCorrect(row) && latest.has(row.id)" type="info">
+                    {{ correctionLabel(latest.get(row.id), row.baseRevision) }}
+                  </el-tag>
+                  <template v-if="showHistory && review?.status === 'approved'">
                     <el-tag type="success">已审查通过</el-tag>
                     <small v-if="review.approved_at">通过时间 <time :datetime="review.approved_at">{{ reviewTime.format(new Date(review.approved_at)) }}</time></small>
                   </template>
-                  <el-tag v-else-if="review" type="warning">待复查 · {{ review.seo_review ? '仅 SEO' : reviewNames[review.status] }}</el-tag>
+                  <el-tag v-else-if="review && review.status !== 'approved' && (showHistory || review.seo_review)" type="warning">待复查 · {{ review.seo_review ? '仅 SEO' : reviewNames[review.status] }}</el-tag>
                   <div class="seo-issues">
                     <el-tag v-for="item in row.issues" :key="item" size="small" :type="badge(item)">{{ item }}</el-tag>
                     <span v-if="!row.issues.length" class="muted">SEO 无异常</span>
                   </div>
                 </div>
                 <div class="row-actions">
+                  <el-button v-if="canCorrect(row)" size="small" type="primary" :disabled="!!busy || !!confirming" @click="openCorrection(row)">
+                    {{ latest.has(row.id) ? '查看纠错' : 'AI 政策纠错' }}
+                  </el-button>
+                  <template v-if="drafts[0]">
+                    <el-button size="small" type="primary" :disabled="!!busy || !!confirming" @click="openProgress(row, drafts[0])">
+                      工作稿 · {{ progressLabel(drafts[0]) }}
+                    </el-button>
+                    <details v-if="drafts.length > 1">
+                      <summary>其他进度（{{ drafts.length - 1 }}）</summary>
+                      <div v-for="item in drafts.slice(1)" :key="item.task_id">
+                        <small>{{ reviewTime.format(new Date(item.created_at)) }}</small>
+                        <el-button link type="primary" :disabled="!!busy || !!confirming" @click="openProgress(row, item)">
+                          工作稿 · {{ progressLabel(item) }}
+                        </el-button>
+                      </div>
+                    </details>
+                  </template>
                   <el-button v-if="review?.seo_review && canWrite(row)" type="primary" size="small" :loading="confirming === row.id"
                     :disabled="!!busy || !!confirming" @click="confirmSEO(review)">确认 SEO 已复核</el-button>
-                  <el-button v-else-if="canWrite(row)" type="primary" :link="!pending" :size="pending ? 'small' : 'default'"
+                  <el-button v-else-if="canWrite(row) && (review?.suggestion || reviewNote(row, true))" type="primary" link
                     :disabled="!!busy || !!confirming || statusLoading" @click="openReview(row, true)">
-                    {{ statusLoading ? '核对中…' : reviewLabel(row, true, review?.suggestion ? '按建议修订' : pending ? '审核原文' : '审核全文') }}
+                    {{ reviewLabel(row, true, '按建议修订') }}
                   </el-button>
                   <el-button v-if="canGenerate(row)" link type="primary" :disabled="!!busy || !!confirming" @click="openReview(row)">{{ reviewLabel(row, false, '审核 SEO') }}</el-button>
                   <el-button v-if="canEdit(row)" link :disabled="!!busy || !!confirming" @click="openEditor(row)">回到编辑</el-button>
@@ -103,6 +124,10 @@
                 :pager-count="5" layout="prev, pager, next" @current-change="turnPage" />
             </div>
           </template>
+        </el-tab-pane>
+        <el-tab-pane v-if="correctionAllowed" label="政策纠错" name="corrections">
+          <CorrectionTasks v-if="tab === 'corrections'" ref="taskList" :disabled="!!busy || !!confirming"
+            @open="correction = $event" @browse="tab = 'audit'" />
         </el-tab-pane>
         <el-tab-pane label="搜索表现" name="search">
           <SeoSearchData v-if="scanned && !range" :rows="rows" :site-url="siteUrl" @select="selectOpportunities" />
@@ -150,7 +175,7 @@
               <p v-if="e.phase === 'sending' && activeTask" role="status">{{ activeTask.reason || '正在处理第 ' + activeTask.part + ' 批' }} · 已调用 {{ activeTask.calls }} 次</p>
               <template v-if="e.task">
                 <p>
-                  <template v-if="e.task.coverage">已审核 {{ e.task.coverage.assessed }} / {{ e.task.coverage.total }} 处</template>
+                  <template v-if="e.task.coverage">{{ reviewFinished(e.task) ? '全文核对' : '阶段进度，全文未完成' }} {{ e.task.coverage.assessed }} / {{ e.task.coverage.total }} 处</template>
                   <template v-else>暂无审核结果</template>
                   · 本篇调用 {{ e.task.calls }} 次
                 </p>
@@ -191,16 +216,19 @@
             </article>
           </template>
         </el-tab-pane>
-        <el-tab-pane v-if="canReview" label="审查统计" name="metrics">
+        <el-tab-pane v-if="canReview" label="写作统计" name="metrics">
           <WorkbenchReviewMetrics v-if="tab === 'metrics'" />
         </el-tab-pane>
       </el-tabs>
-      <OriginalReview v-if="original" :key="original.row.key" v-bind="original" :check="checkOriginal" :busy="!!busy" :message="message"
-        @close="original = undefined" @denied="accessDenied" @recorded="originalRecorded" @pending="refreshArticleStatus" @revise="revise" />
+      <CorrectionDrawer v-if="correction && correctionAllowed" :target="correction" :apply="applyCorrection"
+        @close="correction = undefined" @changed="onCorrectionChange" />
+      <WorkingDraftProgress v-if="progressEntry" :key="progressEntry.progressId" v-bind="progressEntry" :busy="!!busy" :message="message"
+        :has-next="!!nextProgress" @next="openNextProgress" @candidate="openCandidate"
+        @close="progressEntry = undefined" @denied="accessDenied" @pending="refreshArticleStatus" />
       <SeoReviewPanel v-else-if="panel" :key="panel.row.key" v-bind="panel" :related="related(panel.row)" :task="currentTask"
         :busy="busy" :saved="saved" :message="message" :has-next="!!nextRow"
         @close="panel = undefined" @next="nextReview" @save="saveAndCheck" @stop="stop" @rewrite="rewrite" @revise="revise"
-        @audit="auditOriginal(panel.row, panel.note)" />
+        :allow-correction="canCorrect(panel.row)" @audit="openCorrection(panel.row)" />
     </template>
   </div>
 </template>
@@ -208,18 +236,23 @@
 <script setup lang="ts">
 import { ElMessageBox } from 'element-plus';
 import SeoSearchData from '~/components/admin/SeoSearchData.vue';
-import { emptyFilters, reviewNames, reviewTime, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
+import { emptyFilters, reviewNames, reviewTime, progressLabel, type ReviewProgress, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
+import { reviewFinished, type ReviewSnapshot } from '~/composables/useWritingTask';
 import WorkbenchReviewHistory from '~/components/admin/WorkbenchReviewHistory.vue';
 import WorkbenchReviewMetrics from '~/components/admin/WorkbenchReviewMetrics.vue';
 import SeoWorkbenchFilters from '~/components/admin/SeoWorkbenchFilters.vue';
 import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
-import OriginalReview from '~/components/admin/OriginalReview.vue';
+import WorkingDraftProgress from '~/components/admin/WorkingDraftProgress.vue';
+import CorrectionDrawer from '~/components/admin/CorrectionDrawer.vue';
+import CorrectionTasks from '~/components/admin/CorrectionTasks.vue';
+import { correctionLabel, correctionError, type CorrectionSelection, type CorrectionTarget } from '~/utils/ai-corrections';
+import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 import type { AuditPage, AuditRow } from '~/utils/seo-audit';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, progress, busy, message,
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
-  panel, inspect, reviewLabel, reviewNote, rewrite, revise, original, auditOriginal, checkOriginal, accessDenied, saveReview, saved, sources, range, total, filters, summary, reviews, comparisons,
+  panel, inspect, reviewLabel, reviewNote, rewrite, revise, accessDenied, saveReview, saved, sources, range, total, filters, summary, reviews, comparisons,
   canReview, canWrite, activeTask, maximum, planned } = useSeoWorkbench();
 /** 政策影响清单只会交接一个正整数文章编号。 */
 const route = useRoute();
@@ -227,6 +260,8 @@ const router = useRouter();
 const focusId = Number(route.query.review_page_id);
 const reviewID = Number.isSafeInteger(focusId) && focusId > 0 ? focusId : 0;
 const tab = ref('audit');
+const historyExpanded = ref(false);
+const showHistory = computed(() => !!filters.value.state || !!filters.value.reasons.length || historyExpanded.value);
 /** 翻页后定位到新列表的开头。 */
 const top = ref<HTMLElement>();
 const names = { page: '普通页面', news: '新闻', category: '项目类目', project: '项目', home: '首页' };
@@ -289,7 +324,58 @@ const filtered = computed(() => {
 });
 const paginationTotal = computed(() => remote.value ? total.value : filtered.value.length);
 const current = computed(() => remote.value ? rows.value : filtered.value.slice((page.value - 1) * 20, page.value * 20));
-const selectable = computed(() => current.value.filter(canGenerate));
+const notify = useNotify();
+const corrections = useCorrections();
+const correctionAllowed = corrections.allowed;
+const correctionHandoff = useCorrectionHandoff();
+const correction = shallowRef<CorrectionTarget>();
+const taskList = ref<InstanceType<typeof CorrectionTasks>>();
+const correcting = ref(false);
+const canCorrect = (row: AuditRow) => correctionAllowed.value && ['page', 'news'].includes(row.kind)
+  && row.path !== LEGACY_ABOUT_PATH && row.id > 0;
+const pickable = (row: AuditRow) => canGenerate(row) || canCorrect(row);
+const correctionIds = computed(() => tab.value === 'audit' && scanned.value ? current.value.filter(canCorrect).map(row => row.id) : []);
+const { list: correctionList, error: correctionProblem, reload: refreshCorrections } = useCorrectionList(
+  () => correctionIds.value.join(','), () => corrections.statuses(correctionIds.value),
+);
+const latest = computed(() => new Map(correctionList.value?.items.map(task => [task.page_id, task])));
+const canBatchCorrect = computed(() => selection.value.length > 0 && selection.value.every(canCorrect));
+function openCorrection(row: AuditRow) {
+  if (busy.value || !canCorrect(row)) return;
+  panel.value = undefined;
+  correction.value = { pageId: row.id, title: row.subject, revision: row.baseRevision };
+}
+function onCorrectionChange() {
+  if (tab.value === 'corrections') void taskList.value?.reload(true);
+  else void refreshCorrections(true);
+}
+watch(correctionAllowed, value => { if (!value) correction.value = undefined; });
+async function applyCorrection(choice: CorrectionSelection) {
+  if (!corrections.active() || !await correctionHandoff.open(choice)) {
+    notify.error(null, '无法打开编辑器，原文已保留。请刷新后重试。');
+    return false;
+  }
+  return true;
+}
+async function startCorrections() {
+  if (!canBatchCorrect.value || correcting.value || busy.value) return;
+  const targets = selection.value;
+  correcting.value = true;
+  try {
+    const text = '将按最新保存版本核查所选 ' + targets.length + ' 篇文章。脱敏后的标题和正文会发送给联网模型，可能产生费用。任务在后台运行，结果不会自动写入文章。';
+    if (!await notify.confirm(text, '批量政策纠错').then(() => true, () => false)) return;
+    if (!corrections.active() || selection.value !== targets || busy.value) return;
+    const data = await corrections.batch(targets.map(row => row.id));
+    const queued = new Set(data.items.map(task => task.page_id));
+    selection.value = selection.value.filter(row => !queued.has(row.id));
+    if (targets.some(row => !queued.has(row.id))) notify.error(null, '部分文章未加入队列，已保留勾选。请核对任务列表。');
+    else notify.success('已提交 ' + targets.length + ' 篇文章，任务在后台进行。');
+    tab.value = 'corrections';
+  } catch (error) {
+    if (corrections.active()) notify.error(null, correctionError(error));
+  } finally { correcting.value = false; }
+}
+const selectable = computed(() => current.value.filter(pickable));
 const pageSelected = computed(() => !!selectable.value.length && selectable.value.every(row => chosen.value.includes(row.key)));
 const reviewTargets = computed(() => !canReview.value || !scanned.value ? [] : current.value);
 async function refreshReviews() {
@@ -298,10 +384,29 @@ async function refreshReviews() {
 const { reviewFor, loading: statusLoading, failed: statusFailed, load: loadStatuses, confirmSEO, confirming } = useSeoReviews(reviewTargets, reviews, refreshReviews);
 const articles = computed(() => current.value.map(row => {
   const review = reviewFor(row);
-  return { row, review, pending: !!review && review.status !== 'approved', relatedRows: related(row) };
+  const drafts = canWrite(row) ? review?.progress?.filter(item => !item.original && Date.parse(item.expires_at) > Date.now()) || [] : [];
+  return { row, review, pending: !!review && review.status !== 'approved', relatedRows: related(row), drafts };
 }));
-/** 单篇审核沿用打开时的候选顺序，避免复查去重后跳过下一篇。 */
 const remaining = shallowRef<string[]>([]);
+const progressEntry = shallowRef<{ row: AuditRow; progressId: string }>();
+const nextProgress = computed(() => !progressEntry.value || statusLoading.value ? undefined
+  : remaining.value.map(key => articles.value.find(item => item.row.key === key && item.drafts.length)).find(Boolean));
+watch([canReview, allowed, scanned], () => { if (!canReview.value || !allowed.value || !scanned.value) progressEntry.value = undefined; });
+function openProgress(row: AuditRow, item: ReviewProgress) {
+  if (item.original || !canWrite(row)) return;
+  remaining.value = current.value.slice(current.value.findIndex(r => r.key === row.key) + 1).map(r => r.key);
+  progressEntry.value = { row, progressId: item.task_id };
+}
+function openNextProgress() {
+  const item = nextProgress.value;
+  if (item) openProgress(item.row, item.drafts[0]);
+}
+function openCandidate(snapshot: ReviewSnapshot) {
+  const row = progressEntry.value?.row;
+  if (row && !snapshot.original && progressEntry.value?.progressId === snapshot.task.task_id) {
+    return openEditor(row, { row, task: snapshot.task, phase: 'done', message: '' }, snapshot);
+  }
+}
 /** 只向当前全文复审传递同一记录的候选。 */
 const currentTask = computed(() => panel.value?.full ? queue.value?.entries.find(e => e.phase === 'done'
   && e.row.key === panel.value?.row.key && e.row.revision === panel.value.row.revision)?.task : undefined);
@@ -319,23 +424,8 @@ function openReview(row: AuditRow, full = false) {
   const entry = entries.find(e => e.row.key === row.key && e.row.revision === row.revision && !!e.task === full);
   const status = tab.value === 'audit' ? reviewFor(row) : undefined;
   const review = status?.status === 'approved' ? undefined : status;
-  // “尚无记录”是状态，首次审核不把它作为问题交给文案助手。
-  if (full && review && !review.suggestion && entry?.task?.state !== 'needs_review' && !reviewNote(row, full)) return auditOriginal(row);
   const reason = (full && review?.status !== 'untracked' || !full && review?.seo_review) ? review?.reason : '';
   return inspect(row, full, reason, full ? review?.suggestion : '', full ? undefined : entry?.result);
-}
-
-/** 原文通过不会改变底稿版本。清除此前的待修订提示，保留手写意见和单独的 SEO 笔记。 */
-async function originalRecorded() {
-  const current = original.value;
-  if (!current) return;
-  if (current.note) {
-    const prior = reviewFor(current.row);
-    current.note.reason = '';
-    if (current.note.opinion === prior?.suggestion) current.note.opinion = '';
-    current.note.stage = '审核中';
-  }
-  await refreshArticleStatus();
 }
 
 /** 仅同步服务端结论，未通过时保留面板和本次意见。 */
@@ -368,7 +458,7 @@ const restore = useState<{
   scope?: string[];
 } | null>('seo-workbench-return', () => null);
 onBeforeRouteLeave(to => {
-  if (tab.value === 'audit' && allowed.value && scanned.value &&
+  if (['audit', 'corrections'].includes(tab.value) && allowed.value && scanned.value &&
     ['/admin/pages', '/admin/project-categories', '/admin/projects', '/admin/settings'].includes(to.path)) {
     restore.value = { source: range.value?.resource, page: pageNumber.value, filters: filters.value,
       scope: scope.value ? [...scope.value] : undefined };

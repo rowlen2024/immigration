@@ -68,7 +68,7 @@ func OfficialSource(raw string) bool {
 		return true
 	}
 	// 仅信任逐一核对的主管机关主机，不将同一国家的其他站点或下级域名一并放行。
-	// 核验依据见 docs/plans/policy-seeds/README.md。
+	// 核验依据见 docs/政策清单/清单维护与切换.md。
 	switch u.Hostname() {
 	case "www.moj.go.jp", "oif.gov.hu", "www.invest.gov.tr", "residencymalta.gov.mt",
 		"icp.gov.ae", "www.hasil.gov.my", "imagrenada.gd", "cip.gov.ag",

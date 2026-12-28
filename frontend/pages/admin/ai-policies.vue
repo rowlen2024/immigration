@@ -21,6 +21,11 @@
         <el-button type="primary" :disabled="busy" @click="list(1)">查询</el-button>
         <el-button :disabled="busy" @click="reset">重置</el-button>
       </AdminToolbar>
+      <div v-if="linkedSource" class="row source-filter">
+        <span>关联来源 · {{ linkedSource.title }}</span>
+        <el-button type="primary" link :disabled="busy" @click="sourcesOpen=true">返回监测来源</el-button>
+        <el-button link :disabled="busy" @click="clearSource">移除来源筛选</el-button>
+      </div>
       <div v-if="more" class="criteria row">
         <el-input v-for="f in filterFields" :key="f.key" v-model="query[f.key]" :placeholder="f.label" :aria-label="f.label" clearable @keyup.enter="list(1)" />
         <label>复核日不晚于 <input v-model="query.review_by" aria-label="复核截止日" type="date" /></label>
@@ -31,6 +36,10 @@
             <template #default="{row}">
               <strong>{{ row.title }}</strong>
               <div class="admin-row-meta">{{ row.policy_key }}</div>
+              <div v-if="row.blocked && row.state!=='withdrawn'" class="blocked">
+                <el-button link type="danger" :disabled="busy" @click="diagnosisId=row.id">暂停引用 · 查看原因</el-button>
+                <span v-if="row.block_reason">{{ row.block_reason }}</span>
+              </div>
             </template>
           </el-table-column>
           <el-table-column label="适用范围" min-width="180">
@@ -42,7 +51,6 @@
           <el-table-column label="工作状态" min-width="132">
             <template #default="{row}">
               <span :class="['status-pill', row.state === 'published' ? 'published' : row.state === 'review' ? 'warning' : 'draft']">{{ policyStates[row.state] }}</span>
-              <div v-if="row.blocked" class="warn">暂停引用</div>
               <div class="admin-row-meta">{{ row.current_version ? '最近发布 v'+row.current_version : '尚未发布' }}</div>
             </template>
           </el-table-column>
@@ -74,14 +82,22 @@
       <div class="admin-pagination-wrap" v-if="total > 20">
         <el-pagination :current-page="page" :page-size="20" :total="total" layout="total, prev, pager, next" @update:current-page="list" />
       </div>
-      <AiPolicySources v-if="sourcesOpen" @close="sourcesOpen = false" @select="startFromSource" />
+      <AiPolicySources v-if="sourcesOpen" :initial-page="linkedSource?.page" @close="sourcesOpen=false; list()"
+        @select="startFromSource" @linked="filterSource" />
       <AiPolicyKnowledge v-if="knowledgeOpen" @close="knowledgeOpen=false; list()"
         @policy="id=>{knowledgeOpen=false; load(id)}" @sources="knowledgeOpen=false; sourcesOpen=true"
+        @diagnose="id=>{knowledgeOpen=false; diagnosisId=id}"
         @extract="source=>{knowledgeOpen=false; startFromSource(source)}" @proposal="openProposal" />
+      <AiPolicyDiagnosis v-if="diagnosisId" :key="diagnosisId" :policy-id="diagnosisId"
+        :read-only="dirty || (conflict && open)" @close="closeDiagnosis" @open="fromDiagnosis" />
       <el-drawer v-model="open" size="min(900px, 100%)" :title="detail?.title || '新增政策'" :before-close="close" destroy-on-close>
         <div class="row" v-if="detail">
           <span class="status-pill draft">{{ policyStates[detail.state] }}</span>
-          <span v-if="detail.current">最近发布 v{{ detail.current.version }} · {{ validityStates[detail.current.state] }}</span>
+          <span v-if="detail.current">最近发布 v{{ detail.current.version }} · {{ detail.blocked ? '暂停引用' : validityStates[detail.current.state] }}</span>
+          <el-button v-if="detail.current && detail.current.state!=='withdrawn' && detail.state!=='withdrawn'" link :disabled="busy"
+            :type="detail.blocked ? 'danger' : 'primary'" @click="diagnosisId=detail.id">
+            {{ detail.blocked ? '查看原因并处理' : '引用诊断' }}
+          </el-button>
           <small>修订 {{ detail.draft_revision }} · 编辑人 {{ policyActor(detail.owner_id) }}</small>
         </div>
         <p v-if="dirty" class="hint">有未保存修改，保存前不会影响团队草稿。</p>
@@ -183,6 +199,7 @@ import AiPolicySources from '~/components/admin/AiPolicySources.vue';
 import AiPolicyKnowledge from '~/components/admin/AiPolicyKnowledge.vue';
 import AiPolicyExtract from '~/components/admin/AiPolicyExtract.vue';
 import AiPolicyImpact from '~/components/admin/AiPolicyImpact.vue';
+import AiPolicyDiagnosis from '~/components/admin/AiPolicyDiagnosis.vue';
 import { formatDateTime } from '~/utils/date';
 import {
   policyActions, policyActor, policyStates, validityStates, newPolicyRule, policyDateAfter,
@@ -201,6 +218,8 @@ const more = ref(false);
 const busy = ref(false);
 const open = ref(false);
 const sourcesOpen = ref(false);
+const linkedSource = ref<{id:number;title:string;page:number}>();
+const diagnosisId = ref<number>();
 const knowledgeOpen = ref(false);
 const extractOpen = ref(false);
 const initialSource = ref<Pick<PolicySourceRecord,'id'|'revision'|'title'|'url'>>();
@@ -231,7 +250,9 @@ async function list(n = page.value) {
   const ticket = ++serial;
   busy.value = true;
   try {
-    const data = await api<{items:PolicySummary[];total:number}>(endpoint,{query:{...query.value,page:n,per_page:20}});
+    const data = await api<{items:PolicySummary[];total:number}>(endpoint,{
+      query:{...query.value,source_id:linkedSource.value?.id,page:n,per_page:20},
+    });
     if (ticket !== serial || !allowed.value) return;
     page.value = n;
     rows.value = data.items;
@@ -244,9 +265,38 @@ async function list(n = page.value) {
 }
 
 function reset() {
+  linkedSource.value = undefined;
   query.value = emptyQuery();
   more.value = false;
   void list(1);
+}
+function filterSource(row:PolicySourceRecord,sourcePage:number) {
+  if (!allowed.value || busy.value) return;
+  sourcesOpen.value=false;
+  linkedSource.value={id:row.id,title:row.title,page:sourcePage};
+  rows.value=[];
+  total.value=0;
+  query.value=emptyQuery();
+  more.value=false;
+  void list(1);
+}
+function clearSource() {
+  linkedSource.value=undefined;
+  void list(1);
+}
+async function closeDiagnosis(changed:boolean) {
+  const id=diagnosisId.value;
+  diagnosisId.value=undefined;
+  if (!open.value) await list();
+  else if (changed && id && !dirty.value && !conflict.value) await load(id);
+}
+async function fromDiagnosis(target:'edit'|'impact') {
+  const id=diagnosisId.value;
+  if (!id || !allowed.value || busy.value) return;
+  diagnosisId.value=undefined;
+  // 诊断可能从已有编辑页打开，不覆盖尚未保存的草稿。
+  if (!open.value || !dirty.value && !conflict.value) await load(id);
+  if (detail.value?.id===id && (target==='edit' || hasPermission('pages:read'))) tab.value=target;
 }
 function queue() {
   query.value = {...emptyQuery(),review_by:policyDateAfter()};
@@ -327,6 +377,8 @@ watch(allowed,value => {
     busy.value=false;
     sourcesOpen.value=false;
     knowledgeOpen.value=false;
+    diagnosisId.value=undefined;
+    linkedSource.value=undefined;
     endExtract();
     rows.value=[];
     detail.value=undefined;
@@ -407,6 +459,10 @@ async function version(v:number){
 .suggestion {display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:16px;}
 .row.right {justify-content:flex-end;}
 .row .el-button + .el-button {margin-left:0;}
+.source-filter {margin:0 0 16px;padding:10px 14px;background:var(--el-color-primary-light-9);font-size:14px;overflow-wrap:anywhere;}
+.source-filter span {flex:1;min-width:min(220px,100%);}
+.blocked {display:grid;justify-items:start;gap:3px;margin-top:5px;}
+.blocked span {font-size:13px;line-height:1.5;color:var(--color-text-secondary);overflow-wrap:anywhere;}
 .criteria {margin:0 0 16px;}
 .criteria .el-input {max-width:158px;}
 .criteria input {border:1px solid var(--color-border-light);border-radius:4px;padding:6px;color:inherit;background:var(--color-bg-surface);}

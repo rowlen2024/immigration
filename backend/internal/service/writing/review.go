@@ -9,14 +9,17 @@
 package writing
 
 import (
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
+	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/snapshot"
-	"mygo-immigration/backend/internal/service/writing/review"
 )
 
 var (
@@ -142,39 +145,69 @@ type compactReview struct {
 	Batch     string `json:"batch"`
 	Context   []int  `json:"context"`
 	Supported []struct {
-		N           int      `json:"n"`
-		EvidenceIDs []string `json:"evidence_ids"`
+		Claims      []claimLink `json:"claims"`
+		N           int         `json:"n"`
+		EvidenceIDs []string    `json:"evidence_ids"`
 	} `json:"supported"`
 	Unverified []struct {
+		Kind   string `json:"kind"`
 		N      int    `json:"n"`
 		Reason string `json:"reason"`
 	} `json:"unverified"`
-	Issues review.Issues `json:"issues"`
-	Next   string        `json:"next"`
+	Issues      json.RawMessage `json:"issues"`
+	Suggestions []string        `json:"suggestions,omitempty"`
+	Next        string          `json:"next"`
 }
 
 // decodeReview 解码独立审核或复审结果，核对覆盖范围与未决意见。
 func (w *writingWork) decodeReview(step Step, raw string) (writingReport, string, error) {
 	var report writingReport
 	var v compactReview
-	if len(raw) > 128<<10 || !ai.UniqueReviewKeys(raw) {
-		return report, "", ai.ErrBadRequest
+	if len(raw) > 128<<10 {
+		return report, "", ai.ReviewSize
+	}
+	if !json.Valid([]byte(raw)) {
+		return report, "", ai.ReviewJSON
+	}
+	if !ai.UniqueReviewKeys(raw) {
+		return report, "", ai.ReviewKeys
 	}
 	if writingJSON(raw, &v) != nil {
-		// 兼容逐句回显的模型输出。旧格式依然逐项校验位置与完整原文。
-		if writingJSON(raw, &report) != nil {
-			return writingReport{}, "", ai.ErrBadRequest
-		}
-		return report, "", nil
+		return writingReport{}, "", ai.ReviewSchema
 	}
 	units, tag := w.reviewUnits(step)
-	if v.Batch != tag || v.Issues == nil || !slices.Contains([]string{"complete", "revise", "evidence"}, v.Next) {
-		return report, "", ai.ErrBadRequest
+	if v.Batch != tag {
+		return report, "", ai.ReviewBatch
 	}
-	report.Issues = v.Issues
+	if !slices.Contains([]string{"complete", "revise", "evidence"}, v.Next) {
+		return report, "", ai.ReviewNext
+	}
+	source := w.title + "\n" + writingText(w.candidate[step.Part-1:step.Part])
+	report.Suggestions = v.Suggestions
+	if err := json.Unmarshal(v.Issues, &report.Issues); err != nil || report.Issues == nil {
+		var notes []string
+		if err == ai.ErrBlocked {
+			return report, "", ai.ReviewIssueRisk
+		}
+		if json.Unmarshal(v.Issues, &notes) != nil || len(notes) > 24 || slices.ContainsFunc(notes, func(note string) bool {
+			return strings.TrimSpace(note) == "" || utf8.RuneCountInString(note) > 500
+		}) || !slices.ContainsFunc(notes, seo.Sensitive) {
+			return report, "", ai.ReviewIssues
+		}
+		// 只在字符串意见未通过安全检查时尝试替换。仍通过原有解码器校验整组，
+		// 不从非法对象、空值或不完整的数组中抢救部分结果。
+		if !redactReviewNotes(notes, source) {
+			return report, "", ai.ReviewIssueRisk
+		}
+		safe, _ := json.Marshal(notes)
+		if json.Unmarshal(safe, &report.Issues) != nil {
+			return report, "", ai.ReviewIssues
+		}
+		slog.Info("审核说明已隐去原文公文号", "stage", step.Stage, "part", step.Part, "field", "issues", "cause", "review_issue_risk")
+	}
 	add := func(n int, status, reason string, ids []string) error {
 		if n < 1 || n > len(units) {
-			return ai.ErrBadRequest
+			return ai.ReviewPosition
 		}
 		u := units[n-1]
 		report.Checks = append(report.Checks, writingAssessment{Ref: u.Ref, Text: u.Text, Verdict: status, Reason: reason, EvidenceIDs: ids})
@@ -186,17 +219,43 @@ func (w *writingWork) decodeReview(step Step, raw string) (writingReport, string
 		}
 	}
 	for _, c := range v.Supported {
-		if err := add(c.N, "supported", "对照本次适用依据。", c.EvidenceIDs); err != nil {
+		if len(c.Claims) > 12 || (len(c.Claims) > 0 && len(c.EvidenceIDs) > 0) {
+			return report, "", ai.ReviewEvidence
+		}
+		ids := c.EvidenceIDs
+		for _, link := range c.Claims {
+			if link.ID == "" || link.Text == "" || link.Anchor == "" {
+				return report, "", ai.ReviewEvidence
+			}
+			ids = appendDistinct(ids, link.ID)
+		}
+		if err := add(c.N, "supported", "对照本次适用依据。", ids); err != nil {
+			return report, "", err
+		}
+		report.Checks[len(report.Checks)-1].Claims = c.Claims
+	}
+	replaced := false
+	for _, c := range v.Unverified {
+		if strings.TrimSpace(c.Reason) == "" {
+			return report, "", ai.ReviewReason
+		}
+		reason := seo.RedactDocumentNote(c.Reason, source)
+		replaced = replaced || reason != c.Reason
+		switch c.Kind {
+		case "conflict":
+			reason = "依据冲突 · " + reason
+		case "missing_condition":
+			reason = "缺少条件 · " + reason
+		case "", "missing":
+		default:
+			return report, "", ai.ReviewSchema
+		}
+		if err := add(c.N, "unverified", reason, nil); err != nil {
 			return report, "", err
 		}
 	}
-	for _, c := range v.Unverified {
-		if strings.TrimSpace(c.Reason) == "" {
-			return report, "", ai.ErrBadRequest
-		}
-		if err := add(c.N, "unverified", c.Reason, nil); err != nil {
-			return report, "", err
-		}
+	if replaced {
+		slog.Info("审核说明已隐去原文公文号", "stage", step.Stage, "part", step.Part, "field", "unverified.reason", "cause", "review_reason_risk")
 	}
 	// 后续 checkWritingCoverage 仍独立检查漏项、重复、伪造证据和风险表达。
 	if v.Next != "complete" && len(report.Issues) == 0 && len(v.Unverified) == 0 {

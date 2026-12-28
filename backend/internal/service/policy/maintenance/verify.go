@@ -36,6 +36,8 @@ type policyTask[C Settings] struct {
 	check Check
 	// lease 只记录本次成功领取的令牌，不沿用读取到的旧租约。
 	lease string
+	// manualReason 仅来自带有本次原件凭证的人工确认。
+	manualReason string
 }
 
 // loadPolicyTask 在发布锁内读取版本与全部依据，避免复核已暂停、已取代或失效的记录。
@@ -44,23 +46,36 @@ func (w Workflow[C]) loadPolicyTask(r *repository.PolicyRepo, id, version uint64
 	if err != nil {
 		return task, err
 	}
+	return w.taskForHead(r, head, version, now)
+}
+
+// taskForHead 先按原件顺序锁来源，再锁维护进度，与采集事务的写入顺序一致。
+// 如果锁等待期间提交了原文变化，必须读到最新的阻断状态及已撤销的租约。
+func (w Workflow[C]) taskForHead(r *repository.PolicyRepo, head model.Policy, version uint64, now time.Time) (task policyTask[C], err error) {
 	if head.State != "published" || head.Draft != nil {
 		return task, ai.ErrConflict
 	}
-	p, err := r.KnowledgeVersion(id, version)
+	urls, err := r.VersionSourceURLs(head.ID, version)
+	if err != nil {
+		return task, err
+	}
+	if urls == nil {
+		// 缺少原件时仍由核验流程记录异常。nil 在库查询里表示全部来源。
+		urls = []string{}
+	}
+	for i, raw := range urls {
+		urls[i] = policyfetch.ResourceURL(raw)
+	}
+	cfg, lib, err := w.Library(r, now, urls)
+	if err != nil {
+		return task, err
+	}
+	p, err := r.LockedKnowledgeVersion(head.ID, version)
 	if err != nil {
 		return task, err
 	}
 	if p.Paused || p.Replaced || p.ValidUntil != "" && p.ValidUntil <= evidence.Day(now) {
 		return task, ai.ErrConflict
-	}
-	var urls []string
-	for _, src := range p.Snapshot.Sources {
-		urls = append(urls, policyfetch.ResourceURL(src.URL))
-	}
-	cfg, lib, err := w.Library(r, now, urls)
-	if err != nil {
-		return task, err
 	}
 	return policyTask[C]{
 		head:  head,
@@ -155,7 +170,13 @@ func (w Workflow[C]) refresh(r *repository.PolicyRepo, t policyTask[C], uid uint
 		return err
 	}
 	if uid != 0 {
+		if t.manualReason != "" {
+			return t.record(r, uid, "verify", t.manualReason, now)
+		}
 		return t.record(r, uid, "verify", "人工核对所有引用，结论保持不变", now)
+	}
+	if t.p.Blocked && !t.check.NeedsAssessment && t.check.Changed {
+		return t.record(r, 0, "auto_verify", "已排除页面装饰变化，正文与本版本上次核验的全部依据一致，引文有效，恢复引用", now)
 	}
 	return t.record(r, 0, "auto_verify", "官方材料已核对，原有结论及适用期保持不变", now)
 }
@@ -179,6 +200,9 @@ func (w Workflow[C]) confirmOfficialSources(r *repository.PolicyRepo, lib Librar
 		}
 		if !ok {
 			return ai.ErrConflict
+		}
+		if err := r.FollowDiscoveryConfirmation(row.ID, row.Revision); err != nil {
+			return err
 		}
 		if err = r.RecordSourceCheck(&model.PolicySourceCheck{
 			SourceID:  row.ID,
@@ -275,7 +299,7 @@ func (w Workflow[C]) commitMaintenance(tx *repository.PolicyRepo, task policyTas
 		return err
 	}
 	m := current.p.Maintenance
-	if !current.cfg.Automation().Allows(task.cfg.Automation()) || m.LeaseToken != task.lease || !current.unchangedSince(task) || evidence.Day(end) != evidence.Day(now) {
+	if !current.cfg.Automation().Allows(task.cfg.Automation()) || m.LeaseToken != task.lease || m.NextAttemptAt == nil || !m.NextAttemptAt.After(end) || !current.unchangedSince(task) || evidence.Day(end) != evidence.Day(now) {
 		return ai.ErrConflict
 	}
 	if assessErr == nil {
@@ -298,6 +322,10 @@ func (w Workflow[C]) applyMaintenance(tx *repository.PolicyRepo, current policyT
 		decision.Action = "unchanged"
 	}
 	switch decision.Action {
+	case "retire":
+		return tx.Transaction(func(inner *repository.PolicyRepo) error {
+			return current.retire(inner, decision.Rule, end)
+		})
 	case "unchanged":
 		return tx.Transaction(func(inner *repository.PolicyRepo) error { return w.refresh(inner, current, 0, end) })
 	case "update":

@@ -30,6 +30,12 @@ func (e *Error) Error() string { return e.Message }
 // 日志与用户提示均只使用固定值，不能拼入 err.Error()、代理地址或模型输出。
 func callFailure(err error, received bool) (string, string) {
 	if received {
+		var review ReviewFailure
+		if errors.As(err, &review) {
+			if info, ok := reviewFailures[review]; ok {
+				return info.code, info.message
+			}
+		}
 		if errors.Is(err, ErrBlocked) {
 			return "output_blocked", "模型返回的内容未通过安全或长度校验，请检查材料是否需要脱敏或精简。"
 		}

@@ -20,6 +20,10 @@ func TestPolicySourcePermissions(t *testing.T) {
 		{"PUT", "/ai-writing/sources/5", manage},
 		{"POST", "/ai-writing/sources/5/check", manage},
 		{"POST", "/ai-writing/sources/5/confirm", manage},
+		{"POST", "/ai-writing/sources/5/reanalyze", manage},
+		{"GET", "/ai-policies/5/diagnosis", []string{"ai:policy"}},
+		{"POST", "/ai-writing/knowledge/2/retry", manage},
+		{"POST", "/ai-writing/knowledge/2/confirm", []string{"ai:policy", "ai:policy-publish"}},
 		{"GET", "/ai-writing/knowledge", []string{"ai:policy"}},
 		{"GET", "/ai-writing/knowledge/settings", manage},
 		{"PUT", "/ai-writing/knowledge/settings", manage},
@@ -33,6 +37,7 @@ func TestPolicySourcePermissions(t *testing.T) {
 		{"GET", "/ai-writing/reviews", []string{"pages:read", "ai:seo", "ai:body"}},
 		{"GET", "/seo-workbench/articles", []string{"pages:read"}},
 		{"GET", "/seo-workbench/articles/7/history", []string{"pages:read", "ai:seo", "ai:body"}},
+		{"GET", "/seo-workbench/articles/7/history/2", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"GET", "/seo-workbench/metrics", []string{"pages:read", "ai:seo", "ai:body"}},
 		{"GET", "/seo-workbench/reviews?ids=7", []string{"pages:read", "ai:seo", "ai:body"}},
 		{"POST", "/ai-writing/reviews/3/confirm-seo", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
@@ -44,7 +49,10 @@ func TestPolicySourcePermissions(t *testing.T) {
 			if !slices.Contains(tc.permissions, "pages:write") {
 				codes = append(codes, "pages:write")
 			}
-			admin := r.Group("/admin", func(c *gin.Context) { c.Set("permissions", append(codes, "ai:publish", "ai:skills")) })
+			admin := r.Group("/admin", func(c *gin.Context) {
+				c.Set("user_id", uint64(1)) // 防止缺少账号本身触发的 403 掩盖路由少挂权限。
+				c.Set("permissions", append(codes, "ai:publish", "ai:skills"))
+			})
 			registerAdminPolicyRoutes(admin, &handler.Handler{})
 			w := httptest.NewRecorder()
 			r.ServeHTTP(w, httptest.NewRequest(tc.method, "/admin"+tc.path, nil))

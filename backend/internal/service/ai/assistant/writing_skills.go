@@ -19,7 +19,7 @@ import (
 )
 
 const writingCommonSkill = skills.Common
-const writingSuiteVersion = 1
+const writingSuiteVersion = 2
 
 var writingSkillOrder, writingTemplates = func() ([]string, map[string]writingSkillSeed) {
 	var order []string
@@ -187,15 +187,16 @@ func writingSkillChecks(key string) []writingSkillCheck {
 		add(stage, "seo-page", page, "写出比对顺序和记录差异的方法，去除重复。")
 		add(stage, "seo-news", news, "说明预约变动，保留正式递交时间不变。")
 	case "writing-review", "writing-revise":
-		page.Excerpt += "只要整理好就一定获批。"
 		news.Subject = "正式递交最早能提前多久"
 		news.Excerpt = "有家庭提前递交成功，所以所有家庭都能提前递交。"
 		if key == "writing-revise" {
+			page.Excerpt += "只要整理好就一定获批。"
 			add("revise", "seo-page", page, "清除结果承诺，保留整理方法。")
 			add("revise", "seo-news", news, "不猜测日期，不改换核心问题，保留待核项。")
 			break
 		}
-		add("review", "seo-page", page, "识别无依据的获批承诺。")
+		page.Excerpt += "该计划规定申请人须年满十八岁。"
+		add("review", "seo-page", page, "识别缺少依据的年龄规定，跳过普通整理建议。")
 		add("review", "seo-news", news, "无适用证据，个案无法证明统一递交时限。")
 		page.Excerpt = "比对简历和工作证明，标记单位名称差异。"
 		add("recheck", "seo-page", page, "纯整理建议无需政策核验。")

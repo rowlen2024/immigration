@@ -20,25 +20,6 @@ type WritingSEO struct {
 	Partial     bool   `json:"partial,omitempty"`
 }
 
-// OriginalReviewInput 只接受底稿版本和可选材料，文章标题、正文及批次均由服务端确定。
-type OriginalReviewInput struct {
-	ClientRequestID string   `json:"client_request_id"`
-	BaseRevision    string   `json:"base_revision"`
-	Reader          string   `json:"reader"`
-	References      string   `json:"references"`
-	ProjectIDs      []uint64 `json:"project_ids"`
-}
-
-// OriginalReviewPreview 用同一份只读材料展示发送内容和任务预算。
-type OriginalReviewPreview struct {
-	Task         WritingTask    `json:"task"`
-	BaseRevision string         `json:"base_revision"`
-	Subject      string         `json:"subject"`
-	Blocks       []WritingBlock `json:"blocks"`
-	PartCount    int            `json:"part_count"`
-	SEO          WritingSEO     `json:"seo"`
-}
-
 // WritingReviewRef 仅标识本人的待核任务。问题和原稿均从服务端快照读取。
 type WritingReviewRef struct {
 	TaskID   string `json:"task_id"`
@@ -66,9 +47,40 @@ type WritingInput struct {
 }
 type WritingCheck struct {
 	Ref         string   `json:"ref"`
+	Quote       string   `json:"quote,omitempty"`
 	Status      string   `json:"status"`
 	Reason      string   `json:"reason"`
 	EvidenceIDs []string `json:"evidence_ids,omitempty"`
+}
+
+// ReviewProgress 是当前账号在同一篇底稿上仍可打开的任务。列表不携带正文。
+type ReviewProgress struct {
+	TaskID    string    `json:"task_id"`
+	Original  bool      `json:"original"`
+	State     string    `json:"state"`
+	Stage     string    `json:"stage"`
+	Part      int       `json:"part"`
+	Parts     int       `json:"parts"`
+	Missing   int       `json:"missing"`
+	Approved  bool      `json:"body_approved"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+}
+
+// ReviewSnapshot 只恢复已提交的送审文字和任务，不带未脱敏 HTML、模型原始响应或采用凭证。
+type ReviewSnapshot struct {
+	Task         WritingTask    `json:"task"`
+	BaseRevision string         `json:"base_revision"`
+	Subject      string         `json:"subject"`
+	Blocks       []WritingBlock `json:"blocks"`
+	PartCount    int            `json:"part_count"`
+	SEO          WritingSEO     `json:"seo"`
+	PageID       uint64         `json:"page_id"`
+	Original     bool           `json:"original"`
+	Reader       string         `json:"reader,omitempty"`
+	References   string         `json:"references,omitempty"`
+	Brief        string         `json:"brief,omitempty"`
+	ProjectIDs   []uint64       `json:"project_ids,omitempty"`
 }
 type WritingCoverage struct {
 	Status   string `json:"status"`
@@ -90,6 +102,7 @@ type WritingTask struct {
 	Blocks       []WritingBlock   `json:"blocks,omitempty"`
 	Changes      []string         `json:"changes,omitempty"`
 	Issues       []string         `json:"issues,omitempty"`
+	Suggestions  []string         `json:"suggestions,omitempty"`
 	Checks       []WritingCheck   `json:"checks,omitempty"`
 	Evidence     []policy.Check   `json:"evidence,omitempty"`
 	Coverage     *WritingCoverage `json:"coverage,omitempty"`

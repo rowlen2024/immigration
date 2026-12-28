@@ -26,8 +26,8 @@
             <strong>自动维护</strong>
             <el-switch v-model="form.review" aria-label="自动维护" />
           </div>
-          <p v-if="form.review">仅在定时监测开启时生效。核验通过后可自动发布政策版本，官网文章保持原样。</p>
-          <p v-else>关闭后暂停自动核验和发布。监测到原文变化时，旧依据仍会暂停引用。</p>
+          <p v-if="form.review">仅在定时监测开启时生效。系统会维护已有政策，并从新文件和有实质变化的关联原文中查找新增事项。核验通过后自动发布，官网文章保持原样。</p>
+          <p v-else>关闭后暂停自动核验和发布。已发现实质变化的依据仍会暂停引用。</p>
           <p v-if="form.monitor && form.review && body.model_daily_limit >= 2" class="warning">自动调用模型可能产生费用。</p>
         </div>
       </div>

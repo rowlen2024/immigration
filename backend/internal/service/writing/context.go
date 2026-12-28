@@ -57,8 +57,6 @@ func writingIllustration(raw string) bool {
 	return advice.MatchString(s) && adviceAction.MatchString(s) && !coverageQuantity.MatchString(normalized) && !strings.ContainsAny(s, "；;。！？!?，,")
 }
 
-const promiseIssue = "含结果保证、成功率或机构背书，请去掉承诺并核实可披露的事实。"
-
 // 必须结合谓语判断。单独出现“不能”“可以”“无法”不能推出法定义务，
 // 但明确的权利、限制、政策变化和收费，即便被标为 context 也要核验。
 var (
@@ -91,16 +89,108 @@ var (
 	scheduleException = regexp.MustCompile(`[0-9]{4}[-/.年]|发布|公告|根据|收费|上调|下调|上涨|下降|截至|承诺|保证|权威|报价|受聘|税|缴|工资标准|预审|字据|居住|停留|有效|雇佣|到期|届满|限于|不得|不低于|不高于`)
 )
 
-// 有其他未核断言时，仅凭这一句的代词或否定词很难区分前文规则与建议。
-// 明确的编辑、整理和推理动作可以独立理解。监管语境和带数值的限制仍须核对。
-func writingStandalonePractice(text string) bool {
-	return writingPractice.MatchString(text) && !policySignal.MatchString(text) &&
-		!writingRegulated.MatchString(text) && !writingStandard.MatchString(text) &&
-		!coverageQuantity.MatchString(text) && !writingDirective.MatchString(text)
+// 只有整句都在安排个人准备时间或整理记录时，才将相对时间视为建议。
+// 不接受递交、审批、缴费、法定期限或紧随其后的第二个事实判断。
+const practicePeriod = `[零〇一二三四五六七八九十两半0-9]+个?(?:小时|分钟|星期|周|天|月)`
+
+var personalSchedule = regexp.MustCompile(`(?:` + opinionStart.String() + `|` + advice.String() + `),?(?:` +
+	`(?:给自己)?(?:提前|预留|留出|花|用)` + practicePeriod + `(?:时间)?(?:来|用于)?` +
+	`(?:准备|整理|核对|梳理|复盘|练习|模拟)(?:申请材料|申请文件|材料|资料|文件|记录|清单|简历|面谈|面试|发音|表达)?` +
+	`|(?:把|将)(?:过去|近|最近)` + practicePeriod + `的?(?:收支|支出|消费|行程|活动|学习|工作)?记录(?:整理|汇总|列)(?:成|为)清单` +
+	`)(?:比较稳妥|更稳妥|更合适)?[。!;]?$`)
+
+func writingPersonalSchedule(u coverageUnit, text string) bool {
+	return u.kind != "table_row" && personalSchedule.MatchString(text)
+}
+
+// 只识别推理方法，保留被比较的内容和其他分句，避免掩盖另一个事实断言。
+var (
+	reasoningAction = regexp.MustCompile(`(?:不能|无法|不要|别)(?:仅|只)?(?:凭|用|根据|依据|从|通过)[^,;。!?]{1,32}(?:认定|推断|推导|预测|判断|得出)|(?:无法|不能)解释|解释不了` +
+		`|不能因为[^,;。!?]{1,32},?就(?:假设|认定|断定|推断)|不必(?:马上|立即|直接)?(?:假设|认定|断定|推断)` +
+		`|(?:不能|不要|不必|别)(?:把|将)(?:决策|选择|判断|分析)(?:压缩|简化|归结)(?:成|为)|不能(?:把|将)[^,;。!?]{1,20}(?:当作|视为|当成)` +
+		`|^建议(?:要求|请)?解释[^,;。!?]{1,48}(?:之间的关系|的联系)[。!]?$`)
+	reasoningRisk  = regexp.MustCompile(`权|效力|法定|资格|条件|免|须|保证|占比|比例|费|办理日期|工作|可以|允许|取得|适用|已获批|提交|递交|有效|享有|许可|只有|只要|应当|缴|批准|准予|自动|拒绝|限制|满足|要求|可办理|可申请|可获得|获准`)
+	reasoningCue   = regexp.MustCompile(`(?:不能|无法)(?:解释|把|将|因为|(?:仅|只)?(?:凭|用|根据|依据|从|通过))|不必(?:(?:把|将)(?:决策|选择|判断|分析)|(?:马上|立即|直接)?(?:假设|认定|断定|推断))|建议要求解释|可要求了解`)
+	equivalence    = regexp.MustCompile(`(?:当作|视为|当成)`)
+	officialTarget = regexp.MustCompile(`凭证|证件|年限|必要材料|必备材料|替代材料|合格材料`)
+)
+
+func writingReasoningAdvice(text string) bool {
+	if !reasoningAction.MatchString(text) || coverageQuantity.MatchString(text) || writingCharge.MatchString(text) ||
+		coveragePromise.MatchString(text) || writingIntake.MatchString(text) || writingCondition.MatchString(text) {
+		return false
+	}
+	if strings.Count(text, "不能")+strings.Count(text, "无法") > 1 {
+		return false
+	}
+	// 否认某材料的法律等效性也是政策主张。
+	if loc := equivalence.FindStringIndex(text); loc != nil {
+		target := text[loc[1]:]
+		if writingRegulated.MatchString(target) || officialTarget.MatchString(target) {
+			return false
+		}
+	}
+	rest := reasoningCue.ReplaceAllString(text, " ")
+	return !coverageRule.MatchString(rest) && !writingEligibility.MatchString(rest) &&
+		!writingStandard.MatchString(rest) && !reasoningRisk.MatchString(rest)
+}
+
+// 对作者分析、机构经营与联系信息不做事实评价。仅保留其中独立陈述的法规前提。
+// “我们预计收紧”和“规定已收紧”有不同的审校责任。
+var (
+	// 介绍统计主题只交代年份或季度时并未报告具体统计值。
+	reportingPeriod   = regexp.MustCompile(`(?:19|20)[0-9]{2}(?:年度?|Q[1-4]|第[一二三四1234]季度)?`)
+	personalTask      = regexp.MustCompile(`(?:必须|需要|应当)(?:提前|事先|认真)?(?:完成|做好|做足|做)的?(?:准备工作|功课|准备|调研)`)
+	serviceDuration   = regexp.MustCompile(`(?:最低|至少|最长)?[0-9]+年售后(?:跟进|服务)`)
+	serviceGoal       = strings.NewReplacer("法律审核", "审核", "移民局深化合作", "深化合作", "符合移民局要求", "", "符合入境处要求", "", "符合官方要求", "")
+	serviceProcess    = regexp.MustCompile(`(?:律师团队|本公司|我们|本机构|服务团队|顾问团队|移民团队|本司|顾问|移民公司|移民).{0,48}(?:双重审核|全程跟进|全程协助|办理指导|身份规划|核对材料|整理材料|代办|签约|提供服务|深化合作|售后跟进)`)
+	citedQuestion     = regexp.MustCompile(`(?:围绕|讨论|分析|探讨)[「“][^」”]{1,25}(?:能不能|可不可以|能否|是否)[^」”]{1,25}[」”]`)
+	attributedStats   = regexp.MustCompile(`(?:政府|港府|官方|移民局|入境处|劳工及福利局|统计局|主管部门|部门公布).{0,80}(?:公布|数据|数字|获批率|批准率|拒签率|统计|报告|通报|发布)`)
+	operatorStatement = regexp.MustCompile(`(?:本公司|本机构|团队|本所|我们|顾问|律所|服务|签约|案例|获客|转介绍|客户|机构|公司|中介|移民).{0,45}(?:业绩|成功率|续签率|通过率|获批率|案例|荣誉|经验|从业|行业年限|售后|在岗|履历|收费|费用清单|承诺|服务|客户|获奖|年历史|还款|转介绍|协助|帮助|办理过|办理了|背书|授权|好评)|(?:成功率|续签率|通过率|咨询顾问|成功案例|全程跟进|全程服务|长周期跟进|售后跟进|机构业绩|服务经验|转介绍率|合作项目|累计服务|累计帮助|服务承诺|联系我们|咨询电话|公众号|可咨询|欢迎咨询|官方指定代理|隐性收费)`)
+	authorFrame       = regexp.MustCompile(`^(?:误区[0-9一二三四五六七八九十]*[:：]|常见误区|谣言[:：]|(?:我们|个人|笔者|我|文章)?(?:预计|预判|预测|建议|认为|看好|推测|猜测|判断|观点|倾向于|不妨|觉得))`)
+	explicitRule      = regexp.MustCompile(`办理日期为|法律效力|(?:申请费|门槛|入境费|税率|法定年龄|获批名额|投资额|收入要求|居住要求|签证期限).{0,4}[0-9]|(?:最低|至少|不低于|不得少于|须满|年满|上限|下限|有效期|门槛|法规要求).{0,6}[0-9]|(?:申请|签证|续签|受理|申报|居留|递交|资格|户籍|入境).{0,6}(?:费为|期限为|有效期|时限为|上限为|限额|有资格|配额|缴纳|需提供|必须|均须|需满足)|计入申请年限|(?:无需|必须|须)提交|有资格|法规|法定|依法|政府|入境处|移民局|主管机关|官方(?:公布|规定|要求|统计|数据)|法律|条例|根据.{0,12}(?:规定|政策)|(?:申请人|配偶|受养人|雇主|父母|子女|续签|签证|申请|递交|居留|入籍|审批|政策|年收入|投资额|门槛|获批后).{0,16}(?:须|需提交|免|可以|有权|不得|不能|无需|要求|达到|至少|不得低于|统一|允许|禁止|仅限|只要|即可|生效|取消|已[经]?(?:停止|关闭)|为[0-9])|(?:可|无需|必须|不得|有权|不能|获准|允许|可以|即可)(?:直接|自由|合法|在港|在当地)?(?:受雇|工作|申请|办理|续签|入境|居留|随行|就业|就读|免签|递交|签发|获批)`)
+)
+
+func outsidePolicy(text string) bool {
+	if attributedStats.MatchString(text) {
+		return false
+	}
+	// “符合主管部门要求”本身仅描述服务目标。句子如另列门槛、法定材料等，仍需独立核查。
+	service := serviceProcess.MatchString(text)
+	if service {
+		text = serviceGoal.Replace(text)
+		text = serviceDuration.ReplaceAllString(text, "售后服务")
+	}
+	if explicitRule.MatchString(text) && !strings.HasPrefix(text, "误区") {
+		return false
+	}
+	return service || operatorStatement.MatchString(text) || authorFrame.MatchString(text) || coveragePromise.MatchString(text)
+}
+
+// context 由模型结合全文选出；此处仅拦截遗漏的直接政策陈述。
+// 单个数字、正文中另一事实、企业承诺或个人日程不再使一整批变成政策问题。
+func requiresPolicyCheck(u coverageUnit) string {
+	text := coverageText(u.text)
+	if text == "" || outsidePolicy(text) || coverageDisclaimer.MatchString(text) || (u.kind != "table_row" && asksWithoutClaim(text)) {
+		return ""
+	}
+	if attributedStats.MatchString(text) {
+		remainder := reportingPeriod.ReplaceAllString(text, "")
+		if coverageNumber.MatchString(remainder) || coverageQuantity.MatchString(remainder) {
+			return "请核对发布机构、统计时间、统计口径和数字。"
+		}
+		text = remainder
+	}
+	text = personalTask.ReplaceAllString(text, "准备工作")
+	if strings.Contains(text, "法律效力") || strings.Contains(text, "办理日期为") || strings.Contains(text, "计入申请年限") {
+		return "涉及政策效力、资格计算或办理时间，请核对原始规定。"
+	}
+	text = abstractNoun.ReplaceAllString(text, "${1}性")
+	return writingContextIssue(u, text)
 }
 
 func writingContextIssue(u coverageUnit, text string) string {
-	if u.kind == "table_row" && coverageNumber.MatchString(text) {
+	if u.kind == "table_row" && coverageNumber.MatchString(text) && (writingRegulated.MatchString(text) || writingStandard.MatchString(text) || strings.Contains(text, "家庭成员")) {
 		return "表格含数值，请按表头核对数值、单位及适用条件。"
 	}
 	if coverageDisclaimer.MatchString(text) {
@@ -110,6 +200,12 @@ func writingContextIssue(u coverageUnit, text string) string {
 	// 只排除纯提问。数值前提、引用中的保证及复句中的断言仍单独审。
 	if writingIntake.MatchString(text) {
 		return "涉及受理状态或规则变化，请核对正式通知、执行日期及适用范围。"
+	}
+	if citedQuestion.MatchString(text) && !explicitRule.MatchString(citedQuestion.ReplaceAllString(text, "")) {
+		return ""
+	}
+	if writingReasoningAdvice(text) {
+		return ""
 	}
 	if !quantity {
 		if parts := writingQuestion.FindStringSubmatch(text); parts != nil && !writingPremise.MatchString(text) &&
@@ -130,7 +226,7 @@ func writingContextIssue(u coverageUnit, text string) string {
 			!scheduleException.MatchString(text) && !writingStandard.MatchString(text) &&
 			!writingRegulated.MatchString(text) && !writingCharge.MatchString(text) &&
 			writingDuration.MatchString(text) && !coverageQuantity.MatchString(writingDuration.ReplaceAllString(text, " "))
-		if !planning && (writingStandard.MatchString(text) || !writingIllustration(u.text)) {
+		if !planning && !writingPersonalSchedule(u, text) && (writingStandard.MatchString(text) || writingCharge.MatchString(text) || explicitRule.MatchString(text) || coverageRule.MatchString(text)) && !writingIllustration(u.text) {
 			return "涉及数值或时限，请核对来源、单位和起算条件，演算需明确标为假设。"
 		}
 	}

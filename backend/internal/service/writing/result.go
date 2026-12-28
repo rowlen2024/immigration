@@ -12,6 +12,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
@@ -35,16 +37,35 @@ func writingJSON(raw string, out any) error {
 	return nil
 }
 
+func redactReviewNotes(notes []string, source string) bool {
+	changed := false
+	for i, note := range notes {
+		notes[i] = seo.RedactDocumentNote(note, source)
+		changed = changed || notes[i] != note
+	}
+	return changed
+}
+
 // parsePlan 核对提纲和所引用的候选政策编号。
 func (w *writingWork) parsePlan(raw string) error {
 	var p writingPlan
-	if writingJSON(raw, &p) != nil || strings.TrimSpace(p.Question) == "" || !evidence.Text(p.Question, 500) || len(p.Outline) == 0 || !review.SafeNotes(p.Outline) || len(p.References) > 8 {
+	if writingJSON(raw, &p) != nil || len(p.Outline) == 0 || len(p.Outline) > 24 || len(p.References) > 8 {
+		return ai.ErrBadRequest
+	}
+	source := w.in.Subject + "\n" + writingText(w.original)
+	question := seo.RedactDocumentNote(p.Question, source)
+	redacted := redactReviewNotes(p.Outline, source) || question != p.Question
+	p.Question = question
+	if strings.TrimSpace(p.Question) == "" || !evidence.Text(p.Question, 500) || !review.SafeNotes(p.Outline) {
 		return ai.ErrBadRequest
 	}
 	for i, v := range p.References {
 		if v.Key == 0 || slices.Contains(p.References[:i], v) || v.EventDate != "" && !evidence.Date(v.EventDate) {
 			return ai.ErrBadRequest
 		}
+	}
+	if redacted {
+		slog.Info("审核说明已隐去原文公文号", "stage", "plan", "field", "question_or_outline")
 	}
 	w.plan = p
 	return nil
@@ -110,7 +131,8 @@ func (w *writingWork) parseDraft(step Step, raw string) error {
 	w.title = d.ArticleTitle
 	w.changes = append(slices.Clone(w.changes), d.Changes...)
 	w.issues = append(slices.Clone(w.issues), d.Issues...)
-	if seo.Sensitive(w.title + writingText(w.candidate)) {
+	candidate := w.title + "\n" + writingText(w.candidate)
+	if containsOriginalMask(candidate) || !safeWritingText(candidate) {
 		return ai.ErrBlocked
 	}
 	return nil
@@ -119,52 +141,111 @@ func (w *writingWork) parseDraft(step Step, raw string) error {
 // parseReview 合并模型结论与逐句证据校验，决定继续、修订或待核。
 func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 	report, next, err := w.decodeReview(step, raw)
-	if err != nil || !review.SafeNotes(report.Issues) || len(report.Checks) == 0 || len(report.Checks) > 512 {
-		return Failed, ai.ErrBadRequest
+	if err != nil {
+		return Failed, err
+	}
+	if !review.SafeNotes(report.Issues) || !review.SafeNotes(report.Suggestions) {
+		return Failed, ai.ReviewIssues
+	}
+	if len(report.Checks) == 0 || len(report.Checks) > 512 {
+		return Failed, ai.ReviewCount
 	}
 	body := w.body(step.Part)
-	verified := w.verifiedByPosition(step.Part)
+	rejected := positionRejections{}
+	if step.Part == 1 {
+		w.links = make(map[string][]claimLink)
+	} else {
+		w.links = maps.Clone(w.links)
+		if w.links == nil {
+			w.links = make(map[string][]claimLink)
+		}
+	}
 	var reviews []coverageReview
-	for _, c := range report.Checks {
-		if !evidence.Text(c.Reason, 500) || !evidence.Text(c.Ref, 48) || !evidence.Text(c.Text, 4000) || len(c.EvidenceIDs) > 8 || !review.SafeNotes(c.EvidenceIDs) {
-			return Failed, ai.ErrBlocked
+	unresolved, skipped := false, false
+	for i := range report.Checks {
+		c := &report.Checks[i]
+		if !evidence.Text(c.Reason, 500) {
+			return Failed, ai.ReviewReasonRisk
+		}
+		if !evidence.Text(c.Ref, 48) || !evidence.Text(c.Text, 4000) {
+			return Failed, ai.ReviewTextRisk
+		}
+		if len(c.EvidenceIDs) > 8 || !review.SafeNotes(c.EvidenceIDs) {
+			return Failed, ai.ReviewEvidence
+		}
+		text := coverageText(c.Text)
+		if strings.Contains(c.Text, originalDamageMask) {
+			c.Verdict, c.Reason, c.Claims, c.EvidenceIDs = "unverified", "原稿此处有损坏字符，请核对原始材料并修复，尤其留意相邻数字。", nil, nil
+		} else if c.Verdict == "unverified" && outsidePolicy(text) && (serviceProcess.MatchString(text) || operatorStatement.MatchString(text)) {
+			c.Verdict, c.Reason = "context", "机构服务或推广内容，无需政策依据。"
+			skipped = true
+		}
+		unresolved = unresolved || c.Verdict == "unverified"
+		if len(c.Claims) > 0 && (step.Part == 1 || c.Ref != "H1") {
+			w.links[c.Ref] = c.Claims
 		}
 		reviews = append(reviews, coverageReview{
 			c.Ref,
 			c.Text,
 			c.Verdict,
-			c.EvidenceIDs,
+			c.EvidenceIDs, c.Claims,
 		})
 	}
+	verified := w.verifyPositions(step.Part, rejected)
 	result := checkWritingCoverage(body, reviews, verified)
 	if step.Part == 1 {
 		w.checks = nil
+		w.suggestions = nil
 		w.coverage = nil
 		w.needsEvidence = false
 	}
-	w.needsEvidence = w.needsEvidence || next == "evidence"
+	w.needsEvidence = w.needsEvidence || next == "evidence" && (!skipped || unresolved || len(report.Issues) > 0)
 	w.checks = slices.Clone(w.checks)
 	for _, u := range coverageUnits(body) {
-		if u.ref == "H1" && step.Part > 1 && !slices.Contains(result.missing, u.ref) && !slices.Contains(result.unverified, u.ref) {
+		if u.ref == "H1" && step.Part > 1 && !slices.Contains(result.missing, u.ref) {
+			// 全文标题只计一个位置；任何一批发现的问题均保留。
+			if slices.Contains(result.unverified, u.ref) && len(w.checks) > 0 && w.checks[0].Ref == "H1" {
+				h := &w.checks[0]
+				h.Status, h.EvidenceIDs = "unverified", nil
+				h.Reason = result.reasons[u.ref]
+				if h.Reason == "" {
+					for _, item := range report.Checks {
+						if item.Ref == u.ref {
+							h.Reason = item.Reason
+							break
+						}
+					}
+				}
+			}
 			result.total--
 			result.assessed--
 			continue
 		}
 		check := dto.WritingCheck{
 			Ref:    u.ref,
+			Quote:  u.text,
 			Status: "incomplete",
 			Reason: "该处未完整审核。",
 		}
 		for _, v := range report.Checks {
 			if v.Ref == u.ref && !slices.Contains(result.missing, u.ref) {
 				check.Status, check.Reason, check.EvidenceIDs = v.Verdict, v.Reason, v.EvidenceIDs
+				if v.Verdict == "supported" && len(v.Claims) > 0 {
+					var reasons []string
+					for _, l := range v.Claims {
+						reasons = appendDistinct(reasons, l.ID+" · "+l.Anchor)
+					}
+					check.Reason = ai.Clip(strings.Join(reasons, "；"), 480)
+				}
 				if slices.Contains(result.unverified, u.ref) {
 					check.Status = "unverified"
 					if step.Stage == "review" && writingEssential(w.in.Subject, w.plan.Question, u) {
 						w.essential = appendDistinct(slices.Clone(w.essential), u.ref+" "+u.text)
 					}
 					check.EvidenceIDs = nil
-					if reason := result.reasons[u.ref]; reason != "" {
+					if reason := result.reasons[u.ref]; reason == unmatchedEvidenceIssue {
+						check.Reason = rejected.explain(u.ref, v.EvidenceIDs, verified[u.ref])
+					} else if reason != "" {
 						check.Reason = reason
 					} else if strings.TrimSpace(v.Reason) == "" {
 						check.Reason = "原句尚未核实，请补充对应依据和适用条件。"
@@ -179,6 +260,10 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 	for _, issue := range report.Issues {
 		w.issues = appendDistinct(w.issues, issue)
 	}
+	w.suggestions = slices.Clone(w.suggestions)
+	for _, suggestion := range report.Suggestions {
+		w.suggestions = appendDistinct(w.suggestions, suggestion)
+	}
 	status := result.status
 	levels := []string{"no_policy", "supported", "missing_evidence", "incomplete"}
 	if old := w.coverage; old != nil {
@@ -188,7 +273,7 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 			status = old.Status
 		}
 	}
-	if step.Part == w.in.PartCount && status != "incomplete" {
+	if step.Part == w.in.PartCount && status != "incomplete" && w.in.Mode != "review" {
 		// 原选题本身要求政策答案时，删去核心断言改成普通导读不能通过。
 		for _, requirement := range writingAnswerRequirements(w.in.Subject, w.verifiedAnswers()...) {
 			status = "missing_evidence"
@@ -219,8 +304,8 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 		return Blocked, nil
 	}
 	// 必须补证的核心缺口无法靠复述补足。等各批均审完，再停在可检查的候选稿。
-	if step.Part == w.in.PartCount && (w.needsEvidence || len(w.questionDiagnostics(false)) > 0) {
-		if len(w.issues) == 0 {
+	if step.Part == w.in.PartCount && (w.needsEvidence || w.in.Mode != "review" && len(w.questionDiagnostics(false)) > 0) {
+		if len(w.issues) == 0 && !slices.ContainsFunc(w.checks, func(c dto.WritingCheck) bool { return c.Status == "unverified" }) {
 			w.issues = append(w.issues, "核心答案缺少适用依据，已保留候选稿。")
 		}
 		return Blocked, nil

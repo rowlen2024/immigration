@@ -1,0 +1,167 @@
+/** 纠错建议的采纳只针对编辑草稿，不代表写作审核或上线状态。 */
+export const correctionStates = {
+  queued: '排队中', running: '核查中', completed: '已完成', partial: '部分完成',
+  failed: '未完成', cancelled: '已取消', expired: '已过期',
+} as const;
+export type CorrectionStatus = keyof typeof correctionStates;
+
+export interface CorrectionTask {
+  id: number;
+  page_id: number;
+  title: string;
+  base_revision: string;
+  status: CorrectionStatus;
+  stage: string;
+  attempts: number;
+  calls: number;
+  tokens: number;
+  count: number;
+  created_at: string;
+  updated_at: string;
+  error: string;
+  stale: boolean;
+}
+export interface CorrectionSource {
+  title: string;
+  url: string;
+  excerpt: string;
+  page?: number;
+}
+export interface CorrectionFinding {
+  id: number;
+  line: number;
+  quote: string;
+  fix: string;
+  problem: string;
+  basis: string;
+  priority: '优先改' | '时效更新' | '补限定';
+  sources: CorrectionSource[];
+  decision: 'pending' | 'accepted' | 'ignored';
+}
+export interface CorrectionReport extends CorrectionTask {
+  lines: string[];
+  after: string[];
+  findings: CorrectionFinding[];
+  limits: string[];
+}
+export interface CorrectionList {
+  items: CorrectionTask[];
+  today: number;
+  active: number;
+  total: number;
+}
+export interface CorrectionTarget {
+  pageId: number;
+  taskId?: number;
+  title: string;
+  revision?: string;
+}
+export interface CorrectionSelection {
+  pageId: number;
+  taskId: number;
+  revision: string;
+  ids: number[];
+}
+export interface CorrectionDraft {
+  title: string;
+  content: string;
+  page_id: number;
+  base_revision: string;
+}
+
+export const inProgress = (t?: CorrectionTask) => t?.status === 'queued' || t?.status === 'running';
+export const isOutdated = (t: CorrectionTask, revision?: string) =>
+  t.stale || t.status === 'expired' || (!!revision && t.base_revision !== revision);
+
+export function correctionLabel(task?: CorrectionTask, revision?: string) {
+  if (!task) return 'AI 政策纠错';
+  if (isOutdated(task, revision)) return '底稿已更新';
+  if (task.status === 'completed') return task.count ? task.count + ' 处建议' : '暂无修改建议';
+  return correctionStates[task.status] + (task.status === 'partial' && task.count ? ' · ' + task.count + ' 处建议' : '');
+}
+
+export function officialLink(source: CorrectionSource) {
+  try {
+    const url = new URL(source.url);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || /[\s\\]/.test(source.url)) return;
+    if (source.page && Number.isSafeInteger(source.page) && source.page > 0) url.hash = 'page=' + source.page;
+    return url.href;
+  } catch {
+    return;
+  }
+}
+
+export interface TextChange {
+  before: string;
+  after: string;
+  finding?: CorrectionFinding;
+}
+export interface ComparisonLine {
+  line: number;
+  parts: TextChange[];
+  changed: boolean;
+}
+
+/** 使用原文中的唯一文本位置。高亮前先与服务器返回的完整优化稿比对，定位失效不生成替换稿。 */
+export function compareCorrections(task: CorrectionReport, skipIgnored = true): ComparisonLine[] | undefined {
+  if (!task.lines?.length || task.lines.length !== task.after?.length || task.count !== task.findings.length) return;
+  const grouped = task.lines.map(() => [] as { start: number; finding: CorrectionFinding }[]);
+  const seen = new Set<number>();
+  for (const finding of task.findings) {
+    const { id, line, quote } = finding;
+    const original = task.lines[line];
+    if (!Number.isInteger(line) || original === undefined || !quote || !Number.isSafeInteger(id) || id < 1 || seen.has(id)
+      || !finding.fix?.trim() || finding.fix === quote || !finding.sources?.length) return;
+    seen.add(id);
+    const start = original.indexOf(quote);
+    if (start < 0 || start !== original.lastIndexOf(quote)) return;
+    grouped[line].push({ start, finding });
+  }
+  const rows: ComparisonLine[] = [];
+  for (const [line, text] of task.lines.entries()) {
+    const parts: TextChange[] = [];
+    let cursor = 0;
+    const plain = (s: string) => { if (s) parts.push({ before: s, after: s }); };
+    for (const { start, finding } of grouped[line].sort((a, b) => a.start - b.start)) {
+      if (start < cursor) return;
+      plain(text.slice(cursor, start));
+      parts.push({ before: finding.quote, after: finding.fix, finding });
+      cursor = start + finding.quote.length;
+    }
+    plain(text.slice(cursor));
+    if (parts.map(item => item.after).join('') !== task.after[line]) return;
+    if (skipIgnored) {
+      for (const item of parts) {
+        if (item.finding?.decision !== 'ignored') continue;
+        item.after = item.before;
+        delete item.finding;
+      }
+    }
+    rows.push({ line, parts, changed: parts.some(item => !!item.finding) });
+  }
+  return rows;
+}
+
+/** 后端每次都从同一个已保存版本生成 HTML。单项操作保留这篇已选的其他修改。 */
+export function selectCorrections(task: CorrectionReport, one?: CorrectionFinding): CorrectionSelection {
+  const ids = task.findings.filter(item => item.decision !== 'ignored' &&
+    (!one || one.id === item.id || item.decision === 'accepted')).map(item => item.id);
+  return { pageId: task.page_id, taskId: task.id, revision: task.base_revision, ids };
+}
+
+export const correctionLocation = (line: number) => line === 0 ? '标题' : '第 ' + line + ' 段';
+
+export function correctionError(err: unknown) {
+  const e = err as { response?: { status: number }; data?: { message?: string } };
+  const messages: Record<number, string> = {
+    400: '请求无效，请重新选择文章或修改项。', 401: '登录已失效，请重新登录。',
+    403: '纠错权限已变化，请检查账号及关联项目权限。',
+    404: '未找到文章或纠错记录，请刷新后重试。',
+    409: '文章版本或任务状态已变化。请重新打开最新文章后再操作。',
+    422: '当前内容无法安全核查，原稿已保留。', 429: '调用频率或额度已达上限，请稍后重试。',
+    503: '纠错服务暂不可用，请检查 AI 渠道配置。',
+  };
+  const status = e?.response?.status || 0;
+  if ([400, 409, 422, 429, 503].includes(status) && typeof e.data?.message === 'string' && e.data.message) return e.data.message;
+  return messages[status] || '连接未完成。请刷新任务列表确认最新状态，避免重复发送。';
+}

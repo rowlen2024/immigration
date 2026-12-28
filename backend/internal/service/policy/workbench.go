@@ -2,6 +2,7 @@ package policy
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -104,12 +105,32 @@ func (s *Service) ReviewHistory(ctx context.Context, id uint64, page, size int) 
 		out.Total = total
 		for _, e := range events {
 			out.Items = append(out.Items, dto.ReviewHistoryItem{
-				ID: e.ID, CreatedAt: time.UnixMilli(e.CreatedAt), Action: e.Action, Result: e.Result, Total: e.Total, Assessed: e.Assessed, Missing: e.Missing, Current: digest == e.Digest,
+				ID: e.ID, CreatedAt: time.UnixMilli(e.CreatedAt), Action: e.Action, Result: e.Result,
+				Total: e.Total, Assessed: e.Assessed, Missing: e.Missing, Current: digest == e.Digest, HasDetail: e.HasDetail,
 			})
 		}
 		return nil
 	})
 	return out, err
+}
+
+// ReviewDetail 不重跑模型或查询当前政策。项目材料相关的历史与原任务保持相同读权限。
+func (s *Service) ReviewDetail(ctx context.Context, pageID, eventID uint64, canReadProjects bool) (dto.ReviewHistoryDetail, error) {
+	raw, err := s.repo.ForRequest(ctx).ArticleReviewDetail(pageID, eventID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return dto.ReviewHistoryDetail{}, &ai.Error{Code: 404, Message: "未找到可查看的审查明细"}
+	}
+	if err != nil {
+		return dto.ReviewHistoryDetail{}, err
+	}
+	var detail dto.ReviewHistoryDetail
+	if err := json.Unmarshal([]byte(raw), &detail); err != nil {
+		return dto.ReviewHistoryDetail{}, err
+	}
+	if detail.RequiresProjects && !canReadProjects {
+		return dto.ReviewHistoryDetail{}, &ai.Error{Code: 403, Message: "查看此记录还需要项目读取权限"}
+	}
+	return detail, nil
 }
 
 // currentReview 依据优先于过程记录。候选稿的待办只细分尚无审核依据的文章。

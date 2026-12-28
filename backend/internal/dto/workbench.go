@@ -1,6 +1,10 @@
 package dto
 
-import "time"
+import (
+	"time"
+
+	"mygo-immigration/backend/internal/policy"
+)
 
 // WorkbenchFilter 仅供工作台使用，不改变原待办和单政策清单语义。
 type WorkbenchFilter struct {
@@ -27,7 +31,8 @@ type WorkbenchSummary struct {
 
 type WorkbenchReview struct {
 	PolicyPageReview
-	ApprovedAt *time.Time `json:"approved_at,omitempty"`
+	ApprovedAt *time.Time       `json:"approved_at,omitempty"`
+	Progress   []ReviewProgress `json:"progress,omitempty"`
 }
 
 // WorkbenchRelated 仅提供跨页对照用的公开文案。
@@ -61,4 +66,13 @@ type ReviewHistoryItem struct {
 	Assessed  int       `json:"assessed"`
 	Missing   int       `json:"missing"`
 	Current   bool      `json:"current"`
+	HasDetail bool      `json:"has_detail"`
+}
+
+// ReviewHistoryDetail 仅记录当次政策核对结果，不保留全文、任务编号或写作材料。
+type ReviewHistoryDetail struct {
+	RequiresProjects bool           `json:"requires_projects,omitempty"`
+	Checks           []WritingCheck `json:"checks"`
+	Issues           []string       `json:"issues,omitempty"`
+	Evidence         []policy.Check `json:"evidence,omitempty"`
 }

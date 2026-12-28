@@ -68,7 +68,7 @@ func Excerpt(body, quote string) (string, string) {
 func SourceExcerpt(body string, src policy.Source) (string, string) {
 	_, fragment, hasFragment := strings.Cut(src.URL, "#")
 	if !hasFragment {
-		return Excerpt(body, src.Quote)
+		return Excerpt(policyfetch.PolicyText(body), src.Quote)
 	}
 	n, err := strconv.Atoi(strings.TrimPrefix(fragment, "page="))
 	if err != nil || n < 1 || policyfetch.ResourceURL(src.URL) == "" {

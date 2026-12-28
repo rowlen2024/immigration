@@ -21,7 +21,7 @@ import { Youtube } from '@tiptap/extension-youtube';
 import { Underline } from '@tiptap/extension-underline';
 import { effectScope, watch } from 'vue';
 import { useAdminSeoSession } from '~/composables/useAuth';
-import type { WritingBlock, WritingTask } from '~/composables/useWritingTask';
+import type { WritingBlock, WritingTask, ReviewSnapshot } from '~/composables/useWritingTask';
 import { linkRelAttrs } from './internal-link';
 import { captureWritingDocument } from './seo-writing-document';
 
@@ -72,7 +72,7 @@ export interface RevisionRequest {
   opinion: string;
   /** 仅用于辅助检索和写作的公开资料，不充当复审凭证。 */
   references: string;
-  /** 原稿审核后继续修订时保留本次填写的读者和已选项目。 */
+  /** 工作稿复审后继续修订时保留本次填写的读者和已选项目。 */
   reader?: string;
   projects?: { id: number; name: string }[];
 }
@@ -110,6 +110,7 @@ export function reviewReferences(task: WritingTask) {
 type Offer = {
   /** 既有任务只用于预览、复验和采用。 */
   task: WritingTask;
+  recovered?: ReviewSnapshot;
 } | {
   /** 新的修订请求不提供采用凭证。 */
   request: RevisionRequest;
@@ -134,12 +135,12 @@ type Transfer = Offer & {
 let pending: Transfer | undefined;
 
 // 和 useSeoHandoff 同次导航使用。正文只在本浏览器内存暂存，不随路由、服务端状态或本地缓存传递。
-export function setWritingHandoff(pageId: number, task: WritingTask, originalHTML: string, baseRevision: string) {
+export function setWritingHandoff(pageId: number, task: WritingTask, originalHTML: string, baseRevision: string, recovered?: ReviewSnapshot) {
   if (!task.blocks?.length) {
     pending?.clear();
     return;
   }
-  stageOffer(pageId, originalHTML, baseRevision, { task: JSON.parse(JSON.stringify(task)) });
+  stageOffer(pageId, originalHTML, baseRevision, { task: JSON.parse(JSON.stringify(task)), recovered });
 }
 
 /** 将修订要求交给同次导航的编辑器，用户核对材料和预算后才执行。 */

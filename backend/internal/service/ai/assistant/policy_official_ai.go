@@ -80,7 +80,17 @@ func (s *Service) AssessOfficial(ctx context.Context, settings maintenance.Autho
 				return err
 			}
 		}
-		_, err = s.complete(ctx, run, system, user, parse)
+		// 网关会把解析失败映射成通用 502。保留本地受控的校验错误供维护队列区分，
+		// 不把模型原始回答或上游错误写入状态。
+		var validation error
+		_, err = s.complete(ctx, run, system, user, func(raw string) (string, error) {
+			var result string
+			result, validation = parse(raw)
+			return result, validation
+		})
+		if validation != nil {
+			return validation
+		}
 		if err == nil && system == maintenance.VerifyInstruction {
 			return s.recheckPolicyRun(ctx, run)
 		}

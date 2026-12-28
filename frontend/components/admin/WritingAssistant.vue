@@ -10,6 +10,11 @@
       <button v-if="pageId || manualDraft" type="button" :aria-pressed="mode === 'review'" :disabled="saving || running" @click="switchMode('review')">手动修订与复审</button>
     </div>
     <div v-else class="single-mode">仅优化 SEO</div>
+    <details v-if="unmapped" class="pane">
+      <summary>查看并复制上次工作稿文字（不自动填入）</summary>
+      <h3>{{ unmapped.article_title }}</h3>
+      <p v-for="block in unmapped.blocks" :key="block.id">{{ block.text }}</p>
+    </details>
     <div v-if="!attempt" class="pane">
       <div class="columns">
         <div class="stack">
@@ -18,7 +23,21 @@
           </label>
           <div v-else-if="mode !== 'seo'" class="stack">
             <strong>{{ subject || '请填写下方页面标题' }}</strong>
-            <p v-if="source">已读取 {{ source.coverage.included }} / {{ source.coverage.total }} 个文本块，含 {{ source.coverage.readOnly }} 个只读块。保留 {{ source.coverage.preservedMedia }} 个图片或嵌入节点。</p>
+            <p v-if="source">
+              已识别 {{ source.coverage.total }} 个文本块和 {{ source.coverage.preservedMedia }} 个图片或嵌入节点。
+              <template v-if="source.coverage.complete">已编入 {{ source.batches.length }} 批，含 {{ source.coverage.readOnly }} 个只读块。</template>
+              <template v-else>预检未通过，暂未送审。</template>
+            </p>
+            <p v-for="note in source?.coverage.layoutNotes" :key="note" class="note warning">{{ note }}</p>
+            <details v-for="fix in source?.headerFixes" :key="fix.number">
+              <summary>第 {{ fix.number }} 张表缺少表头，预览首行</summary>
+              <p>{{ fix.preview }}</p>
+              <p>请确认首行是列名。仅将这一行设为表头，不会自动保存或送审。</p>
+              <button type="button" :disabled="saving || running || sourceMode"
+                @click="fix.apply() ? notify.success('已设为表头，尚未保存。可在编辑器中撤销。') : notify.error(null, '编辑稿已变动，请重新核对首行。')">
+                确认将首行设为表头
+              </button>
+            </details>
             <details v-if="source?.coverage.omitted.length">
               <summary>未覆盖位置</summary>
               <p v-for="item in source.coverage.omitted" :key="item.id">{{ item.id }} · {{ item.reason }}</p>
@@ -125,7 +144,10 @@
       <p v-if="expired && (!applied || category)" class="note warning">任务已过期，请重新生成。</p>
       <p v-if="notice" role="status" class="note" :class="{ warning: stale || invalidated || manualApplied }">{{ notice }}</p>
       <template v-if="!running">
-        <p v-if="!applied && pendingReview" class="note warning">待核稿仅在本次编辑中保留。请先核对下方问题和依据。原稿未变更。</p>
+        <p v-if="!applied && pendingReview" class="note warning">请先核对下方问题和依据。原稿未变更。</p>
+        <p v-if="!applied && task && published && pageId && ['review','optimize'].includes(mode) && ['needs_review','failed','done'].includes(task.state)" class="muted">
+          送审文字和进度暂存至 {{ reviewTime.format(new Date(task.expires_at)) }}，可在工作台「页面与新闻」重开。服务重启后失效，未提交的编辑和排版不随任务保存。
+        </p>
         <p v-if="manual && !applied">{{ manualScope }} 全文尚未通过审核，人工采用后按手工稿保存。</p>
         <p v-else-if="unmatched" class="note warning">候选稿与原稿结构无法完整对应，暂不能采用。原稿已保留。</p>
         <div v-if="applied || manual || actions.length || wantsRetry || pendingReview" class="row">
@@ -140,12 +162,13 @@
             @click="adoptManual">{{ manualLabel }}</button>
           <button v-if="wantsRetry" type="button" :class="{ primary: !manual && !actions.length }" :disabled="saving || stale || expired"
             @click="resume(extraBudget)">{{ task?.stage === 'seo' ? '只重试 SEO' : '继续任务' }}</button>
-          <template v-if="!applied && pendingReview && pageId && canWrite">
+          <template v-if="!applied && pendingReview && pageId && canWrite && !recovered">
             <button type="button" :disabled="saving" @click="reviseAgain('ai')">让 AI 按意见修订</button>
             <button type="button" :disabled="saving" @click="reviseAgain('manual')">手动修订</button>
           </template>
         </div>
-        <p v-if="wantsRetry" class="muted">已完成步骤会保留。重试可能产生费用{{ extraBudget ? '，本次追加 1 次调用额度' : '' }}。</p>
+        <p v-if="wantsRetry" class="muted">{{ task ? retryHint(task, attempt.parts.length) : '创建结果未知，将按原请求编号查询或继续。重试可能产生费用。' }}</p>
+        <p v-if="recovered && !applied" class="note">已恢复送审任务。对照基准为当前保存稿。请先核对修改，采用后可继续编辑。待核稿按手工稿处理。</p>
         <p v-if="applied?.proof && !category && !invalidated" class="muted">采用凭证最长有效 15 分钟。长时间校对后，保存时会重新核验，不调用模型。</p>
         <template v-if="!applied || canCompleteSeo">
           <p v-for="action in actions.filter(item => item.reason)" :key="action.label" class="muted">{{ action.label }}不可用，{{ action.reason }}</p>
@@ -169,12 +192,13 @@
 
 <script setup lang="ts">
 import { MagicStick } from '@element-plus/icons-vue';
-import { useWritingTask, type WritingAdoption, type WritingField, type WritingInput, type WritingTask } from '~/composables/useWritingTask';
+import { useWritingTask, retryHint, type WritingAdoption, type WritingField, type WritingInput, type WritingTask } from '~/composables/useWritingTask';
+import { reviewTime } from '~/utils/seo-review';
 import { useWritingMaterials, type WritingProps } from '~/composables/useWritingMaterials';
 import { manualCandidate, matchesWritingBlocks } from '~/utils/seo-writing-adoption';
 import { insertWritingDocument } from '~/utils/seo-writing-document';
 import { revisionSource, type RevisionRequest, type takeWritingHandoff } from '~/utils/seo-writing-handoff';
-import type { SeoAction } from '~/utils/seo-input';
+import { redact, type SeoAction } from '~/utils/seo-input';
 import PaginatedMultiSelect from './PaginatedMultiSelect.vue';
 import WritingPreview from './WritingPreview.vue';
 import WritingReviewIssues from './WritingReviewIssues.vue';
@@ -210,7 +234,8 @@ const startLabel = computed(() => ({
   review: '提交复审',
   seo: '生成 SEO 文案',
 })[mode.value]);
-const estimate = computed(() => mode.value === 'seo' ? '调用 1 次' : mode.value === 'review' || parts.value.length > 1
+const estimate = computed(() => source.value && !source.value.coverage.complete ? '预检未通过，尚未调用模型'
+  : mode.value === 'seo' ? '调用 1 次' : mode.value === 'review' || parts.value.length > 1
   ? '共 ' + parts.value.length + ' 批，最多调用 ' + input.value.budget + ' 次' : '预计调用 4–6 次，最多 6 次');
 // 策划和 SEO 处理整篇。分批步骤始终按本次提交的材料计数，即使编辑器内容后来有变。
 function stepLabel(state: WritingTask) {
@@ -242,6 +267,12 @@ const snapshot = () => ({
   source: source.value, doc: editor.value?.view.state.doc,
 });
 const attempt = shallowRef<ReturnType<typeof snapshot>>();
+const unmapped = shallowRef<WritingTask>();
+const recovered = computed(() => {
+  const offer = props.offer;
+  return offer && 'task' in offer && task.value?.task_id === offer.task.task_id ? offer.recovered : undefined;
+});
+watch([authorized, canWrite, canReadProjects], () => { unmapped.value = undefined; });
 type Applied = { signature: string; undo?: () => boolean } & (
   { proof: WritingAdoption; renewAt: number } | { proof?: undefined }
 );
@@ -359,6 +390,18 @@ watch([baseRevision, editor], () => {
     revise(offer.request);
     return;
   }
+  if (offer.recovered) {
+    const previous = offer.recovered;
+    if (previous.original || previous.page_id !== props.pageId || previous.base_revision !== baseRevision.value
+      || previous.task.task_id !== offer.task.task_id || (previous.project_ids?.length && !canReadProjects.value)) {
+      notice.value = '工作稿版本或权限已变化，请重新检查。';
+      return;
+    }
+    reader.value = previous.reader || '';
+    brief.value = previous.brief || '';
+    references.value = previous.references || '';
+    projectIds.value = previous.project_ids || [];
+  }
   // 工作台与编辑器有不同的节点编号。按同一份原稿重建完整编号，后续重试仍能核对剩余批次。
   const incoming = offer.task.blocks ?? [];
   const prefix = incoming[0]?.id.match(/^W\d+\./)?.[0];
@@ -367,7 +410,8 @@ watch([baseRevision, editor], () => {
   const blocks = mapped.flat();
   if (!source.value?.coverage.complete || !prefix || !(offer.task.body_approved
     ? matchesWritingBlocks(offer.task, blocks) : manualCandidate(offer.task, mapped))) {
-    notice.value = '无法对应工作台原稿结构，已保留当前正文。';
+    if (offer.recovered) unmapped.value = offer.task;
+    notice.value = '无法对应工作台原稿结构，已保留当前正文。' + (unmapped.value ? '可展开工作稿逐段复制，再提交复审。' : '');
     return;
   }
   // 服务端的核验位置、重试与凭证沿用工作台 ID，编辑器位置只供本地落笔。
@@ -497,11 +541,12 @@ function applyBody(state: WritingTask, manualFill = false) {
 }
 
 const publicationHint = () => props.published ? '保存后将更新官网。' : '';
+const layoutHint = () => attempt.value?.source?.coverage.layoutNotes?.join(' ') || '';
 async function adoptManual() {
   const state = task.value;
   const candidate = manual.value;
   if (!state || !candidate || !ready() || applied.value || running.value || verifying.value) return;
-  if (!await confirm(manualScope.value + '全文尚未通过审核，请人工核对。确认采用到编辑器吗？本次不会自动保存。' + publicationHint())) return;
+  if (!await confirm(manualScope.value + layoutHint() + '全文尚未通过审核，请人工核对。确认采用到编辑器吗？本次不会自动保存。' + publicationHint())) return;
   if (state !== task.value || !ready() || applied.value || running.value || verifying.value) return;
   verifying.value = true;
   try {
@@ -525,6 +570,15 @@ async function adoptManual() {
 async function adopt(fields: WritingField[]) {
   const state = task.value;
   if (!state || !ready() || running.value || verifying.value || (applied.value && !canCompleteSeo.value)) return;
+  const savedSEO = recovered.value?.seo;
+  const restoreTitle = savedSEO && !fields.includes('title') && redact(title.value) !== savedSEO.title;
+  const restoreDescription = savedSEO && !fields.includes('description') && redact(description.value) !== savedSEO.description;
+  const hint = [layoutHint(), restoreTitle ? '同步送审时的 SEO 标题「' + (savedSEO.title || '空') + '」。' : '',
+    restoreDescription ? '同步送审时的 SEO 描述「' + (savedSEO.description || '空') + '」。' : ''].join('');
+  if (fields.includes('body') && hint) {
+    if (!await confirm(hint + '确认按上述内容填入编辑器吗？本次不会保存。')) return;
+    if (!ready() || state !== task.value || running.value || verifying.value || applied.value) return;
+  }
   verifying.value = true;
   try {
     const renewAt = Date.now() + renewAfter;
@@ -540,6 +594,8 @@ async function adopt(fields: WritingField[]) {
       return;
     }
     if (body) subject.value = state.article_title!;
+    if (body && restoreTitle) title.value = savedSEO.title;
+    if (body && restoreDescription) description.value = savedSEO.description;
     const seo = state.seo?.suggestion;
     if (seo && fields.includes('title')) title.value = seo.title;
     if (seo && fields.includes('description')) description.value = seo.description;
@@ -548,7 +604,7 @@ async function adopt(fields: WritingField[]) {
       signature: signature(), undo: handle?.undo, renewAt,
       proof: { task_id: state.task_id, adoption_revision: revision, base_revision: baseRevision.value, fields },
     };
-    notice.value = (body && fields.length === 1 ? '已填入文章标题和正文，请核对原 SEO。' : '已填入表单。') + '尚未保存。';
+    notice.value = (body && fields.length === 1 ? '已填入文章标题和正文，请核对 SEO。' : '已填入表单。') + '尚未保存。';
   } finally {
     writing = verifying.value = false;
   }
@@ -586,7 +642,7 @@ const pendingCandidate = computed(() => !!attempt.value && !applied.value && (!!
 /** 在提交复审前关闭编辑器也需保护手改的正文。 */
 const revisedDraft = computed(() => !!baseline.value && baseline.value.signature !== signature());
 function confirmDiscardCandidate() {
-  return !pendingCandidate.value || confirm('未采用的候选稿只在本次编辑中保留。确定离开并停止后续步骤吗？');
+  return !pendingCandidate.value || confirm('候选稿尚未采用，未提交的编辑和排版会丢失。确定离开并停止后续步骤吗？');
 }
 async function confirmClose() {
   if (applied.value || retained.value || props.handoffDirty || revisedDraft.value) return confirm('已填入的文案尚未保存。确定离开并丢弃本次修改吗？');
@@ -655,11 +711,12 @@ async function confirmSave() {
     if (!current?.proof) return true;
   }
   if (!current) {
-    if (revisedDraft.value && !await confirm('尚未采用复审结果。确认按手工稿保存吗？这不会记录正文审核通过。')) return false;
+    if ((revisedDraft.value || (attempt.value && mode.value !== 'seo')) &&
+      !await confirm('尚未采用复审结果。请核对标题、正文、SEO 和事实依据。确认按手工稿保存吗？这不会记录正文审核通过。' + publicationHint())) return false;
     return snapshot === signature();
   }
   if (!current.proof || invalidated.value || !authorized.value || !task.value || snapshot !== current.signature || (props.category && expired.value)) {
-    if (!await confirm('稿件已修改或核验已失效。确认已人工复核，放弃 AI 证明并按手工稿保存吗？')) return false;
+    if (!await confirm('稿件已修改或核验已失效。确认已人工复核，放弃 AI 证明并按手工稿保存吗？本次不记录审核通过。' + publicationHint())) return false;
     if (snapshot !== signature()) return false;
     keepManualDraft();
   } else if (!props.category && (expired.value || Date.now() >= current.renewAt)) {
@@ -702,6 +759,9 @@ defineExpose({
   confirmClose,
   openSeo,
   editingRevision,
+  // 政策纠错与写作独立。正在生成时禁止改稿，有候选时由编辑器提示再清空。
+  writingBusy: computed(() => running.value || verifying.value),
+  hasSession: computed(() => !!(attempt.value || applied.value || baseline.value || retained.value || brief.value || reader.value || references.value || projectIds.value.length)),
   focusReview,
 });
 </script>

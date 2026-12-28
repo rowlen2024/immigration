@@ -209,6 +209,9 @@ func (s *Service) ConfirmSource(ctx context.Context, uid, id, revision uint64) (
 		if !ok {
 			return ai.ErrConflict
 		}
+		if err := r.FollowDiscoveryConfirmation(row.ID, row.Revision); err != nil {
+			return err
+		}
 		out = cfg.sourceView(row)
 		return r.RecordSourceCheck(&model.PolicySourceCheck{
 			SourceID:  id,

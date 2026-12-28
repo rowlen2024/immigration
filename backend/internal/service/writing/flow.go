@@ -204,10 +204,6 @@ func (f *Flow) Finish(s Step, result Outcome) error {
 		f.State = "needs_review"
 		return nil
 	case Fixable:
-		if s.Stage == "recheck" {
-			f.State = "needs_review"
-			return nil
-		}
 		f.needsRevision = true
 	}
 
@@ -224,8 +220,8 @@ func (f *Flow) Finish(s Step, result Outcome) error {
 		f.Stage = "review"
 	case "review", "recheck":
 		switch {
-		case f.needsRevision && f.mode == "review":
-			// 汇总各批意见后交还编辑，手动修订稿未经授权不能进入自动改写。
+		case f.needsRevision && (f.mode == "review" || f.Stage == "recheck"):
+			// 汇总完整一轮再交还编辑，手动稿及复审均不得再次自动改写。
 			f.State = "needs_review"
 		case f.needsRevision:
 			f.needsRevision = false

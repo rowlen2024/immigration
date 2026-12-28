@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -42,7 +43,7 @@ type writingProbe struct {
 	reply string
 }
 
-// newWritingProbe 为新稿和原文审核共用生产仓储和模拟模型。
+// newWritingProbe 为新稿和编辑稿复审共用生产仓储和模拟模型。
 func newWritingProbe(t *testing.T, repos *repository.Repository, subject string, id uint64) *writingProbe {
 	t.Helper()
 	probe := &writingProbe{}
@@ -104,7 +105,11 @@ func newWritingProbe(t *testing.T, repos *repository.Repository, subject string,
 			}
 			return parse(string(body))
 		}
-		return parse(probe.reply)
+		var in struct{ Batch string }
+		if err := json.Unmarshal([]byte(user), &in); err != nil {
+			t.Fatal(err)
+		}
+		return parse(strings.ReplaceAll(probe.reply, "TAG", in.Batch))
 	}
 	probe.service = writing.New(deps)
 	return probe
@@ -222,7 +227,7 @@ func TestWritingEvidenceMySQL(t *testing.T) {
 	if err := p.revalidate(t); err != nil {
 		t.Fatal(err)
 	}
-	p.step(t, fmt.Sprintf(`{"checks":[{"ref":"H1","text":%q,"verdict":"context","evidence_ids":[],"reason":"标题列出主题"},{"ref":"B1.S1","text":%q,"verdict":"supported","evidence_ids":[%q],"reason":"范围和原文吻合"}],"issues":[]}`, subject, rule.Conclusion, proof.ID))
+	p.step(t, fmt.Sprintf(`{"batch":"TAG","context":[1],"supported":[{"n":2,"evidence_ids":[%q]}],"issues":[],"next":"complete"}`, proof.ID))
 	if !p.task.BodyApproved || p.task.Coverage == nil || p.task.Coverage.Status != "supported" {
 		t.Fatalf("审核失败 %+v", p.task)
 	}
@@ -269,8 +274,8 @@ func TestWritingEvidenceMySQL(t *testing.T) {
 	}
 }
 
-// TestWritingOriginalReviewMySQL 验证已发布的旧稿不重存，保留原始空格、图片、SEO 和更新时间。
-func TestWritingOriginalReviewMySQL(t *testing.T) {
+// 编辑稿即使与已发布的正文完全一致，复审和申请采用凭据也不能改页面或登记原文通过。
+func TestWritingDraftReviewIsReadOnlyMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
@@ -299,39 +304,38 @@ func TestWritingOriginalReviewMySQL(t *testing.T) {
 	before := load()
 	base := snapshot.Page(before)
 	p := newWritingProbe(t, repos, before.Title, 0)
-	preview, err := p.service.StartOriginalReview(ctx, 7, article.ID, dto.OriginalReviewInput{
-		ClientRequestID: uuid.NewString(),
-		BaseRevision:    base,
+	task, err := p.service.StartWriting(ctx, 7, dto.WritingInput{
+		ClientRequestID: uuid.NewString(), BaseRevision: base, PageID: article.ID, Mode: "review",
+		Scene: "seo-news", Subject: before.Title, PartCount: 1, Budget: 3,
+		Blocks: []dto.WritingBlock{{ID: "W1.1", Kind: "paragraph", Text: "先把活动记录按时间整理好。"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.task = preview.Task
+	p.task = task
 	p.step(t, "")
-	p.step(t, `{"checks":[{"ref":"H1","text":"交流活动如何准备","verdict":"context","evidence_ids":[],"reason":"活动标题"},{"ref":"B1.S1","text":"先把活动记录按时间整理好。","verdict":"context","evidence_ids":[],"reason":"普通建议"}],"issues":[]}`)
+	p.step(t, `{"batch":"TAG","context":[1,2],"issues":[],"next":"complete"}`)
 	p.step(t, "")
 	rev, err := strconv.ParseUint(p.task.Revision, 10, 64)
 	if err != nil || !p.task.BodyApproved || p.task.State != "done" {
-		t.Fatalf("原文未通过审核 %+v %v", p.task, err)
+		t.Fatalf("候选稿未通过审核 %+v %v", p.task, err)
 	}
-	var first uint64
 	for i := 0; i < 2; i++ {
-		if err := p.service.RecordOriginalReview(ctx, 7, p.task.TaskID, rev); err != nil {
-			t.Fatal(err)
+		proof, err := p.service.VerifyWriting(ctx, 7, p.task.TaskID, rev, []string{"body"})
+		if err != nil || proof.BaseRevision != base || proof.AdoptionRevision == "" {
+			t.Fatal("候选稿未获得版本绑定凭证", err)
 		}
 		page := load()
 		if snapshot.Page(page) != base || page.Content != article.Content || !page.UpdatedAt.Equal(before.UpdatedAt) {
-			t.Fatalf("记录审核结果修改了页面 %+v", page)
+			t.Fatalf("候选稿复审修改了页面 %+v", page)
 		}
-		refs, versions, err := repos.Policies.ReviewData([]uint64{article.ID}, 0, 0)
-		if err != nil || len(refs) != 1 || refs[0].PolicyID != 0 || refs[0].Version != 0 ||
-			refs[0].BodyDigest != fmt.Sprintf("%x", page.BodyDigest()) || i > 0 && refs[0].ID != first {
-			t.Fatalf("无政策主张的审核记录缺失或重复替换 %+v %v", refs, err)
+		refs, _, err := repos.Policies.ReviewData([]uint64{article.ID}, 0, 0)
+		if err != nil || len(refs) != 0 {
+			t.Fatalf("未保存的候选稿写入了审核引用 %+v %v", refs, err)
 		}
-		first = refs[0].ID
-		items := evidence.ClassifyPages(repository.PolicyReviewsQuery{Today: evidence.Day(time.Now())}, []model.Page{page}, refs, versions)
-		if len(items) != 1 || items[0].Status != evidence.Unchanged {
-			t.Fatalf("复查清单未识别完整审核 %+v", items)
+		var events int64
+		if err := tx.Model(&model.ArticleReviewEvent{}).Where("page_id = ?", article.ID).Count(&events).Error; err != nil || events != 0 {
+			t.Fatalf("候选稿不能直接登记为原文审核通过 %d %v", events, err)
 		}
 	}
 }

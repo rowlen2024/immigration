@@ -32,11 +32,16 @@ func (r *PolicyRepo) LockRelease() error {
 type PolicySummary struct {
 	model.Policy
 	Blocked                                     bool
+	BlockReason                                 string
 	Authority, ValidFrom, ValidUntil, CheckedAt string
 }
 
 func (r *PolicyRepo) List(q dto.PolicyQuery) ([]PolicySummary, int64, error) {
 	db := r.db.Model(&model.Policy{})
+	if q.SourceID != 0 {
+		linked := r.sourcePolicies().Select("v.policy_id").Where("s.id=?", q.SourceID)
+		db = db.Where("ai_policies.id IN (?)", linked)
+	}
 	for _, pair := range [][2]string{{"jurisdiction", q.Jurisdiction}, {"program", q.Program}, {"topic", q.Topic}, {"state", q.State}} {
 		if pair[1] != "" {
 			db = db.Where("ai_policies."+pair[0]+" = ?", pair[1])
@@ -57,7 +62,8 @@ func (r *PolicyRepo) List(q dto.PolicyQuery) ([]PolicySummary, int64, error) {
 	const summary = `ai_policies.id, policy_key, title, ai_policies.jurisdiction, ai_policies.program,
 		ai_policies.topic, ai_policies.subject_type, current_version, draft_revision, base_version,
 		ai_policies.state, ai_policies.owner_id, ai_policies.review_due_at, ai_policies.updated_at,
-		(v.version IS NOT NULL AND (` + unavailablePolicyVersion + `)) AS blocked,
+		(v.version IS NOT NULL AND (` + unavailablePolicyVersion + `) AND NOT ` + withdrawnQuery + `) AS blocked,
+		CASE WHEN m.blocked THEN m.reason ELSE '' END AS block_reason,
 		JSON_UNQUOTE(JSON_EXTRACT(COALESCE(v.snapshot, draft_json), '$.sources[0].authority')) AS authority,
 		CASE WHEN ` + maintainedPolicyDates + ` THEN m.checked_on ELSE
 			JSON_UNQUOTE(JSON_EXTRACT(COALESCE(v.snapshot, draft_json), '$.checked_at')) END AS checked_at,
