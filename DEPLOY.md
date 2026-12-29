@@ -9,7 +9,7 @@
 | 场景 | 配置文件 | 数据库与文件 |
 | --- | --- | --- |
 | 生产镜像版 | 仓库 `docker-compose.deploy.yml` → 服务器 `docker-compose.yml` | MySQL 8.4.13，外部卷 `immigration_mysql84_data`，上传目录 `/root/workspace/immigration/uploads` |
-| 本地源码版 | 仓库 `docker-compose.yml` | 本地卷 `mysql_data`，宿主机端口 3307，上传目录 `./backend/uploads` |
+| 本地源码版 | 仓库 `docker-compose.yml` | MySQL 8.4，本地卷 `mysql84_data`，宿主机端口 3307，上传目录 `./backend/uploads` |
 | 本地前端联调 | 源码版叠加 [docker-compose.local.yml](docker-compose.local.yml) | 额外映射后端至 `127.0.0.1:8080` |
 
 两份主配置使用相同的容器名。生产机不要运行仓库的 `make up`、源码版 Compose 或本地联调配置。开发步骤见 [README](README.md)。

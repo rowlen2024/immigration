@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * node scripts/test-mysql.mjs 8.0|8.4|upgrade
+ * node scripts/test-mysql.mjs 8.4|restore
  * 使用新建的本地临时容器，不读取应用配置，不连接已有数据库。
  */
 import { spawnSync } from 'node:child_process'
@@ -8,8 +8,8 @@ import { randomBytes } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 const mode = process.argv[2]
-if (!['8.0', '8.4', 'upgrade'].includes(mode) || process.argv.length !== 3) {
-  console.error('用法：node scripts/test-mysql.mjs 8.0|8.4|upgrade')
+if (!['8.4', 'restore', 'upgrade'].includes(mode) || process.argv.length !== 3) {
+  console.error('用法：node scripts/test-mysql.mjs 8.4|restore')
   process.exit(2)
 }
 
@@ -27,13 +27,13 @@ function docker(args, options = {}) {
   return result.stdout
 }
 
-async function withMySQL(version, test) {
+async function withMySQL(test) {
   const rootPassword = randomBytes(24).toString('hex')
   const password = randomBytes(24).toString('hex')
   const id = docker([
     'run', '--detach', '--rm', '--publish', '127.0.0.1::3306',
     '--env', 'MYSQL_ROOT_PASSWORD', '--env', 'MYSQL_ROOT_HOST=localhost',
-    'mysql:' + version, '--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci',
+    'mysql:8.4', '--character-set-server=utf8mb4', '--collation-server=utf8mb4_unicode_ci',
   ], { env: { ...process.env, MYSQL_ROOT_PASSWORD: rootPassword } }).trim()
   if (!/^[0-9a-f]{64}$/.test(id)) throw new Error('无法识别本轮临时容器 ID')
 
@@ -71,7 +71,7 @@ async function withMySQL(version, test) {
         cwd: backend, env, windowsHide: true, stdio: 'inherit',
       })
       if (result.error) throw result.error
-      if (result.status !== 0) throw new Error('MySQL ' + version + ' 集成测试失败')
+      if (result.status !== 0) throw new Error('MySQL 8.4 集成测试失败')
     }
     return await test({ run, query, exec })
   } finally {
@@ -79,10 +79,10 @@ async function withMySQL(version, test) {
   }
 }
 
-async function upgrade() {
+async function restore() {
   // 只导出本轮生成的合成数据。先销毁源容器，再用全新的 8.4 数据目录恢复。
   const db = schemas.PROJECT_CATEGORY_TEST_DSN
-  const backup = await withMySQL('8.0', ({ run, query, exec }) => {
+  const backup = await withMySQL(({ run, query, exec }) => {
     run()
     query("INSERT INTO media (filename, variants) VALUES ('upgrade.jpg', JSON_OBJECT('thumb','升级验证.webp'));", db)
     return exec([
@@ -90,14 +90,15 @@ async function upgrade() {
       '--default-character-set=utf8mb4', '--skip-add-drop-table', '--no-tablespaces', db,
     ])
   })
-  await withMySQL('8.4', ({ run, query }) => {
+  await withMySQL(({ run, query }) => {
     query(backup, db)
     run()
     const thumb = query("SELECT JSON_UNQUOTE(JSON_EXTRACT(variants, '$.thumb')) FROM media WHERE filename='upgrade.jpg';", db)
     if (thumb.trim() !== '升级验证.webp') throw new Error('恢复后媒体变体数据不一致')
-    console.log('8.0 → 8.4 逻辑恢复和重启测试通过')
+    console.log('MySQL 8.4 逻辑恢复和重启测试通过')
   })
 }
 
-if (mode === 'upgrade') await upgrade()
-else await withMySQL(mode, ({ run }) => run())
+// 旧命令 upgrade 仍可执行，导出与恢复均使用 8.4。
+if (mode === '8.4') await withMySQL(({ run }) => run())
+else await restore()

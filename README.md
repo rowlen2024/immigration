@@ -10,9 +10,11 @@
 
 以下 PowerShell 命令从仓库根目录开始。推荐只用 Docker 运行 MySQL，在宿主机分别运行 Go 和 Nuxt，这样无需构建私有仓库的应用镜像或配置 HTTPS 证书。
 
-工作区使用 [Go 1.27.5](go.work)，Go 模块保持最低版本 1.25。前端使用 Node.js 24.15.0 和 npm，其他版本见 [engines](frontend/package.json)。使用容器数据库时需要已启动的 Docker 和 Compose v2。新空卷推荐 MySQL 8.4，已有 MySQL 8.0 实例时，先为开发创建独立的库和账号，跳过下方 Docker 命令。
+工作区使用 [Go 1.27.5](go.work)，Go 模块保持最低版本 1.25。前端使用 Node.js 24.15.0 和 npm，其他版本见 [engines](frontend/package.json)。使用容器数据库时需要已启动的 Docker 和 Compose v2。本地开发和数据库集成测试统一使用 MySQL 8.4。
 
 ### 1. 准备数据库
+
+**已有本地数据时先检查卷。** 本地 Compose 现在使用 `mysql84_data`，不再挂载旧卷 `mysql_data`。若只有旧卷，先停写并备份，再将数据迁移到独立的 8.4 卷。直接启动空卷将初始化新库。确认账号、业务数据和模型密钥可用之前保留原卷。
 
 Git 忽略根目录的 `.env`。本地开发保留已有文件，缺失时才从 [.env.example](.env.example) 复制。线上使用服务器部署目录自己的 `.env`，首次部署参考 [.env.production.example](.env.production.example)。从仍跟踪 `.env` 的旧版本更新前，先将该文件备份到仓库外，更新后检查并按需恢复。
 
@@ -22,9 +24,9 @@ docker compose up -d --wait mysql
 docker compose ps mysql
 ```
 
-[本地源码版 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。本地模板设置 `MYSQL_IMAGE=mysql:8.4`，源码版未指定时回退到 8.0。先确认原镜像版本，升级前按[隔离测试说明](docs/数据库测试.md)演练。
+[本地源码版 Compose](docker-compose.yml) 把 MySQL 的容器端口 `3306` 映射到宿主机 `3307`。首次初始化读取 `MYSQL_DATABASE`、`MYSQL_USER` 和 `MYSQL_PASSWORD`。Go 连接用的 `DB_NAME`、`DB_USER`、`DB_PASSWORD` 需分别与之对应。复用已有数据卷时，以库内已有账号和密码为准。本地模板和 Compose 默认均使用 `mysql:8.4`，已有 `.env` 中的 `MYSQL_IMAGE` 也应指向 8.4。
 
-**线上部署**使用仓库的 [docker-compose.deploy.yml](docker-compose.deploy.yml)，在服务器保存为 `/root/workspace/immigration/docker-compose.yml`。生产 MySQL 8.4.13 固定使用外部卷 `immigration_mysql84_data`。切勿把仓库的源码版 `docker-compose.yml` 复制到线上，否则可能接回旧卷 `immigration_mysql_data`。发布前按[部署指南](DEPLOY.md)核对实际挂载。
+**线上部署**使用仓库的 [docker-compose.deploy.yml](docker-compose.deploy.yml)，在服务器保存为 `/root/workspace/immigration/docker-compose.yml`。生产 MySQL 8.4.13 固定使用外部卷 `immigration_mysql84_data`。切勿把仓库的源码版 `docker-compose.yml` 复制到线上，生产环境必须保留镜像摘要、外部卷声明和只读迁移检查。发布前按[部署指南](DEPLOY.md)核对实际挂载。
 
 ### 2. 终端一启动后端
 
@@ -95,7 +97,7 @@ npm run dev
 | 根目录 | `node scripts/test-rich-editor.mjs` | 用已构建产物测试正文标题、链接属性、源码编辑与保存 |
 | 根目录 | `node scripts/test-ai-editor.mjs`、`node scripts/test-ai-admin.mjs`、`node scripts/test-seo-workbench.mjs` | 使用生产构建和模拟接口检查 SEO 采用、模型设置、技能试跑和发布、政策纠错及工作台，均纳入 `--browser` |
 | 根目录 | `node scripts/test-admin-projects.mjs` | 用本机 Chrome 和模拟接口验证登录页、后台表格与抽屉样式、权限、跨页选择及迟到响应。先构建前端 |
-| 根目录 | `node scripts/test-mysql.mjs 8.4` | Docker 临时库集成测试，也可指定 `8.0` 或 `upgrade` |
+| 根目录 | `node scripts/test-mysql.mjs 8.4` | Docker 临时库集成测试，`restore` 可单独演练 8.4 备份恢复 |
 | 根目录 | `node scripts/release-check.mjs --template` | 使用生产示例变量检查部署配置、镜像及外部卷声明，无需连接服务器 |
 | `backend/` | `go build ./...`、`go test -count=1 ./...` | 构建并测试，未配置 DSN 时跳过数据库用例 |
 | `backend/` | `go run ./cmd/server --help` | 查看迁移、图片变体及地区导航等子命令 |

@@ -33,10 +33,6 @@ jobs:
   integration:
     runs-on: ubuntu-latest
     timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        mysql: ['8.0', '8.4', 'upgrade']
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
@@ -46,4 +42,4 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24.15.0'
-      - run: node scripts/test-mysql.mjs ${{ matrix.mysql }}
+      - run: node scripts/test-mysql.mjs 8.4
