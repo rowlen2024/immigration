@@ -11,6 +11,7 @@ package project
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 
 	"mygo-immigration/backend/internal/dto"
@@ -174,20 +175,25 @@ func TestPublishedComparisonConfig(t *testing.T) {
 	}
 	svc := newTestProject(t, repo)
 	for _, tc := range []struct {
+		// stored 是保存在后台的原始配置。
 		stored string
-		want   string
+		// want 是公开响应中保留的项目，空值表示省略对比配置。
+		want []string
 	}{
-		{`["two","draft","one","two"]`, `["two","one"]`},
-		{`["two","draft","two"]`, ""},
-		{`["one","missing"]`, ""},
-		{`{"slug":"draft"}`, ""},
+		{
+			stored: `["two","draft","one","two"]`,
+			want:   []string{"two", "one"},
+		},
+		{stored: `["two","draft","two"]`},
+		{stored: `["one","missing"]`},
+		{stored: `{"slug":"draft"}`},
 	} {
 		cfg := &model.CompareConfig{CompareWith: []byte(tc.stored)}
 		got, err := svc.publicCompareConfig(cfg)
 		if err != nil || string(cfg.CompareWith) != tc.stored {
 			t.Fatalf("unexpected configuration change or error: %v, %v", cfg, err)
 		}
-		if tc.want == "" && got != nil || tc.want != "" && (got == nil || string(got.CompareWith) != tc.want) {
+		if tc.want == nil && got != nil || tc.want != nil && (got == nil || !slices.Equal(got.CompareWith, tc.want)) {
 			t.Errorf("stored %s: got %v, want %q", tc.stored, got, tc.want)
 		}
 	}

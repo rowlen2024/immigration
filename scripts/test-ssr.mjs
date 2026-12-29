@@ -30,6 +30,10 @@ let useProjectPages = false
 let articleVersion = 1
 // 只更新候选列表时，文章本身的版本保持不变。
 let projectVersion = 1
+/** 仅咨询用例临时撤下指定项目。 */
+let withdrawnOption = ''
+/** 保留同名查询参数，核对两个项目能在一次请求中按路径定位。 */
+const optionQueries = []
 let siteVersion = 'baseline-public:site-config'
 // homeVersion 代表与首页内容一同返回的版本。
 let homeVersion = 'baseline-public:home'
@@ -98,6 +102,29 @@ const backend = createServer((req, res) => {
   if (name === unavailable) {
     res.writeHead(failureStatus, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ code: failureStatus, message: 'fixture-internal-error' }))
+    return
+  }
+  if (name === 'projects/options') {
+    const params = url.searchParams
+    optionQueries.push(params)
+    const page = Number(params.get('page'))
+    const perPage = Number(params.get('per_page'))
+    const slugs = params.getAll('slug')
+    const keyword = params.get('keyword') || ''
+    const options = [
+      ...Array.from({ length: 500 }, (_, i) => ({
+        slug: 'choice-' + (i + 1),
+        name: '候选项目' + (i + 1),
+      })),
+      ...fixtures[name],
+    ].filter(item => item.slug !== withdrawnOption && (!slugs.length || slugs.includes(item.slug))
+      && (item.slug.includes(keyword) || item.name.includes(keyword)))
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify({
+      code: 200,
+      data: options.slice((page - 1) * perPage, page * perPage),
+      pagination: { total: options.length },
+    }))
     return
   }
   if (useProjectPages && name === 'projects' && url.searchParams.get('per_page') === '100') {
@@ -653,6 +680,12 @@ async function checkArticleNavigation(base) {
         if (url.pathname === '/api/v1/related-pages') requests.push(url.searchParams.get('slug'))
         if (url.pathname === '/api/v1/leads') {
           leads.push(route.request().postDataJSON())
+          if (leads.at(-1).interested_project === withdrawnOption && withdrawnOption) {
+            return route.fulfill({
+              status: 409,
+              json: { code: 409 },
+            })
+          }
           return route.fulfill({ json: { code: 200, data: { id: 1 } } })
         }
         return route.continue()
@@ -709,8 +742,24 @@ async function checkArticleNavigation(base) {
       assert.deepEqual(candidatePages.map(([number]) => number), ['1', '2'])
       projectVersion = 1
       console.log('文章接管、候选跨页和客户端导航通过', viewport.width)
+      optionQueries.length = 0
       await page.goto(base + '/contact?project=alpha&compare=beta', { waitUntil: 'networkidle' })
+      assert.deepEqual(optionQueries.map(query => query.getAll('slug')), [['alpha', 'beta']])
       const form = page.locator('form.contact-form')
+      const trigger = form.locator('#contact-project')
+      await trigger.press('Enter')
+      const dialog = page.locator('#contact-project-options')
+      await dialog.getByRole('button', { name: '候选项目1', exact: true }).waitFor()
+      await dialog.getByRole('button', { name: '下一页' }).click()
+      await dialog.getByRole('button', { name: '候选项目21', exact: true }).waitFor()
+      const search = dialog.getByRole('searchbox')
+      await search.fill('choice-322')
+      await dialog.getByRole('button', { name: '候选项目322' }).waitFor()
+      await search.press('Escape')
+      await trigger.filter({ hasText: 'Alpha' }).waitFor()
+      assert.ok(optionQueries.some(q => q.get('page') === '2' && q.get('per_page') === '20'))
+      assert.ok(optionQueries.some(q => q.get('page') === '1' && q.get('keyword') === 'choice-322'))
+      assert.equal(leads.length, 0)
       await form.locator('input[type="text"]').first().fill('测试顾客')
       await form.locator('input[type="tel"]').fill('+1 202 555 0142')
       await form.evaluate(el => {
@@ -721,6 +770,35 @@ async function checkArticleNavigation(base) {
       assert.equal(leads.length, 1)
       assert.equal(leads[0].interested_project, 'alpha')
       assert.match(leads[0].message, /Alpha.*Beta/)
+      await page.getByRole('button', { name: '再次提交' }).click()
+      await trigger.click()
+      await search.fill('候选项目322')
+      await dialog.getByRole('button', { name: '候选项目322' }).waitFor()
+      await search.press('ArrowDown')
+      await page.keyboard.press('Enter')
+      await trigger.filter({ hasText: '候选项目322' }).waitFor()
+      await form.locator('#message').fill('保留手写咨询')
+      withdrawnOption = 'choice-322'
+      projectVersion++
+      await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+      await form.getByText(/原意向项目已不可用/).waitFor()
+      await trigger.filter({ hasText: '请选择意向项目' }).waitFor()
+      assert.equal(await form.locator('#message').inputValue(), '保留手写咨询')
+      await trigger.click()
+      await search.fill('Alpha')
+      await dialog.getByRole('button', { name: 'Alpha' }).click()
+      await trigger.filter({ hasText: 'Alpha' }).waitFor()
+      await form.locator('#name').fill('测试顾客')
+      await form.locator('#phone').fill('+1 202 555 0142')
+      withdrawnOption = 'alpha'
+      await form.getByRole('button', { name: '提交咨询' }).click()
+      await form.getByText(/原意向项目已不可用/).waitFor()
+      assert.equal(leads.length, 2)
+      assert.equal(await form.locator('#message').inputValue(), '保留手写咨询')
+      assert.equal(await form.locator('#name').inputValue(), '测试顾客')
+      assert.equal(await page.locator('.success-message').count(), 0)
+      withdrawnOption = ''
+      projectVersion = 1
       assert.deepEqual(errors, [])
       console.log('咨询预填与防重复提交通过', viewport.width)
       await page.close()
@@ -752,7 +830,7 @@ try {
     '/pages/audit-news', '/pages/audit-news', '/pages/general', '/projects', '/projects',
     '/admin/login', '/', '/projects/category/demo', '/projects/category/gone',
     '/compare?a=alpha&b=beta', '/compare/alpha-vs-beta', '/sitemap.xml',
-    '/about', '/faq', '/contact', '/cases', '/robots.txt',
+    '/about', '/faq', '/contact', '/contact?project=alpha&compare=beta', '/contact?project=missing&compare=beta', '/cases', '/robots.txt',
   ]) {
     calls.length = 0
     let response
@@ -790,6 +868,15 @@ try {
       assert(markup.includes('Fixture article body') && markup.includes('Fixture Related'))
     }
     if (path === '/pages/general') assert.equal(count('related-pages'), 0)
+    if (path === '/contact') assert.equal(count('projects/options'), 0)
+    if (path.startsWith('/contact?')) {
+      assert.equal(count('projects/options'), 1)
+      assert(!html.includes('候选项目1'))
+      if (path.includes('project=alpha')) {
+        assert.match(markup, /已根据您浏览的项目预选/)
+        assert.match(markup, /我想咨询「Alpha」与「Beta」的对比/)
+      } else assert.doesNotMatch(markup, /已根据您浏览的项目预选|我想咨询/)
+    }
     if (path === '/projects/category/demo') {
       assert(markup.includes('Category Demo'))
       assert.match(markup, /name="robots" content="index, follow"/)

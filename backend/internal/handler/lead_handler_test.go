@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -123,5 +124,82 @@ func TestLeadHandler_CreateLead_MissingRequired(t *testing.T) {
 	// The handler will get error from ShouldBindJSON and return 400
 	if w.Code != http.StatusBadRequest {
 		t.Errorf("expected status 400 for missing required fields, got %d, body: %s", w.Code, w.Body.String())
+	}
+}
+
+// TestLeadProjectVisibility 核对官网提交时的项目可见性和查询失败响应。
+func TestLeadProjectVisibility(t *testing.T) {
+	for _, tc := range []struct {
+		// slug 是表单提交的原始意向项目。
+		slug string
+		// status 是预期的提交结果。
+		status int
+	}{
+		{
+			slug:   "other",
+			status: http.StatusCreated,
+		},
+		{
+			slug:   "missing",
+			status: http.StatusConflict,
+		},
+		{
+			slug:   "offline",
+			status: http.StatusConflict,
+		},
+		{
+			slug:   "Online ",
+			status: http.StatusConflict,
+		},
+		{
+			slug:   "failure",
+			status: http.StatusInternalServerError,
+		},
+	} {
+		t.Run(tc.slug, func(t *testing.T) {
+			saved := false
+			repo := &handlerMockLeadRepo{
+				create: func(row *model.Lead) error {
+					saved = true
+					if row.InterestedProject != tc.slug {
+						t.Fatalf("意向项目被改写为 %q", row.InterestedProject)
+					}
+					return nil
+				},
+			}
+			svc := lead.New(repo, leadProjectReader{}, handlerLeadNotifier{})
+			h := Handler{svc: &service.Service{Lead: svc}}
+			w := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(w)
+			c.Request = makePostRequest("/api/v1/leads", dto.LeadRequest{
+				Name:              "客户",
+				Phone:             "1234567890",
+				InterestedProject: tc.slug,
+			})
+			h.CreateLead(c)
+			if w.Code != tc.status || saved != (tc.status == http.StatusCreated) {
+				t.Fatalf("提交状态 %d，保存 %t，响应 %s", w.Code, saved, w.Body.String())
+			}
+		})
+	}
+}
+
+// leadProjectReader 模拟下架、排序规则宽松匹配和查询故障。
+type leadProjectReader struct{}
+
+// FindBySlugsLight 返回数据库按项目路径查到的原始记录。
+func (leadProjectReader) FindBySlugsLight(slugs []string) ([]model.Project, error) {
+	switch slugs[0] {
+	case "failure":
+		return nil, errors.New("项目查询失败")
+	case "offline":
+		return []model.Project{{Slug: "offline"}}, nil
+	case "Online ":
+		return []model.Project{{
+			Slug:   "online",
+			Status: 1,
+		}}, nil
+	default:
+		return nil, nil
 	}
 }

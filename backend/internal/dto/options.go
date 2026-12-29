@@ -8,6 +8,12 @@ type OptionPaginationRequest struct {
 type ProjectOptionRequest struct {
 	OptionPaginationRequest
 	Name string `form:"name"`
+	// ID 按编号定位已保存的项目。
+	ID *uint64 `form:"id"`
+	// Slugs 按原始路径定位轮播项目或咨询双方，可重复传入。
+	Slugs []string `form:"slug"`
+	// Keyword 同时匹配项目名称和路径中的文字。
+	Keyword string `form:"keyword"`
 }
 
 type CaseOptionRequest struct {

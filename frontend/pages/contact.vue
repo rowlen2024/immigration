@@ -86,11 +86,15 @@
                 search-label="搜索项目"
                 search-placeholder="例如 EB-5 或香港"
                 :options="projectOptions"
+                :remote="pickerState"
+                @search="searchProjects"
+                @change-page="changeProjectPage"
                 :loading="projectListPending"
-                :error="projectListError ? '项目列表加载失败，请重试' : undefined"
+                :error="projectListError ? '意向项目加载失败，请重试' : undefined"
                 @retry="refreshProjectList()"
               />
-              <p v-if="showProjectPrefillHint" class="field-hint">已根据您浏览的项目预选，可更改。</p>
+              <p v-if="projectUnavailable" role="status" class="field-hint">原意向项目已不可用，您可以重新选择或不选项目继续提交。</p>
+              <p v-else-if="showProjectPrefillHint" class="field-hint">已根据您浏览的项目预选，可更改。</p>
             </div>
 
             <PublicFormField v-slot="{ control }" id="message" class="form-group" label="留言（选填）">
@@ -235,29 +239,131 @@ useHead(() => {
   };
 });
 
+/** 单个公开项目选项。 */
 interface ProjectOption {
+  /** 用于咨询和对比的原始路径。 */
   slug: string;
+  /** 公开展示名称。 */
   name: string;
 }
 
-usePublicDataFreshness([{ versionKey: 'public:projects:list', dataKey: 'public:projects:options:contact' }])
+/** 官网项目选项保留原始分页响应。 */
+interface ProjectPage {
+  /** 当前页的可见项目。 */
+  data: ProjectOption[];
+  /** 筛选后的分页统计。 */
+  pagination: {
+    /** 匹配项目的总数。 */
+    total: number;
+  };
+}
 
+/** 访客手动选择后不再按来源项目覆盖。 */
+const projectOverride = ref<string | null>(null);
+/** 选择失效时保留其余表单内容，提示重新选择。 */
+const projectUnavailable = ref(false);
+/** 将来源和对比路径合并为一次精确查询，手动更换后只核对当前选择。 */
+const projectSlugs = computed(() => {
+  const primary = projectOverride.value ?? route.query.project;
+  if (typeof primary !== 'string' || !primary || primary === 'other') return [];
+  const secondary = route.query.compare;
+  return primary === route.query.project && typeof secondary === 'string' && secondary && secondary !== primary
+    ? [primary, secondary] : [primary];
+});
+
+/** 只有打开选择器时才读取候选项目。 */
+const projectQuery = ref<{
+  /** 从第一页开始搜索。 */
+  page: number;
+  /** 原样交给服务端匹配名称和路径。 */
+  keyword: string;
+} | null>(null);
+/** 每次只取一页意向项目。 */
+const projectPageSize = 20;
+/** 预填信息与候选列表独立刷新，搜索和翻页不影响已选项。 */
+const selectionKey = 'public:projects:options:contact';
+/** 仅弹窗打开时参与版本刷新。 */
+const pageKey = 'public:projects:options:contact-page';
+usePublicDataFreshness(() => (projectQuery.value ? [selectionKey, pageKey] : [selectionKey]).map(dataKey => ({
+  versionKey: 'public:projects:list',
+  dataKey,
+})));
+
+/** 按原始路径定位预填项目，返回空列表时不回填链接中的无效项目。 */
 const {
-  data: projectListRaw,
+  data: publishedProjects,
   pending: projectListPending,
   error: projectListError,
   refresh: refreshProjectList,
-} = await useFetch<{ data?: ProjectOption[] }>('/api/v1/projects/options', {
-  key: 'public:projects:options:contact',
-  query: { page: 1, per_page: 500 },
-})
+} = await useAsyncData(selectionKey, async (_app, { signal }) => {
+  const slugs = projectSlugs.value;
+  if (!slugs.length) return [];
+  const response = await $fetch<ProjectPage>('/api/v1/projects/options', {
+    query: {
+      slug: slugs,
+      page: 1,
+      per_page: slugs.length,
+    },
+    signal,
+  });
+  return response.data;
+}, { watch: [projectSlugs] });
 
-const publishedProjects = computed(() => projectListRaw.value?.data ?? []);
-const projectOptions = computed(() => [
-  { value: '', label: '暂不选择' },
-  ...publishedProjects.value.map(({ slug, name }) => ({ value: slug, label: name })),
-  { value: 'other', label: '其他或尚不确定' },
-]);
+/** 分页选项不进入首屏，后一次搜索取消仍在途的旧查询。 */
+const { data: candidates, pending: loadingPage, error: pageError } = useAsyncData(pageKey, (_app, { signal }) => {
+  if (!projectQuery.value) return Promise.resolve(null);
+  return $fetch<ProjectPage>('/api/v1/projects/options', {
+    query: {
+      ...projectQuery.value,
+      per_page: projectPageSize,
+    },
+    signal,
+  });
+}, {
+  server: false,
+  watch: [projectQuery],
+});
+
+/** 打开或输入搜索词回到第一页，关闭时取消未完成的查询。 */
+function searchProjects(keyword: string | null) {
+  projectQuery.value = keyword === null ? null : {
+    page: 1,
+    keyword,
+  };
+}
+
+/** 保留关键词翻页，重复当前页可重试失败的请求。 */
+function changeProjectPage(page: number) {
+  projectQuery.value = {
+    page,
+    keyword: projectQuery.value!.keyword,
+  };
+}
+
+// 项目下架可能让正在查看的末页消失，按本次查询总数回到最后一个有效页。
+watch(candidates, result => {
+  if (!result || !projectQuery.value) return;
+  const lastPage = Math.max(1, Math.ceil(result.pagination.total / projectPageSize));
+  if (projectQuery.value.page > lastPage) changeProjectPage(lastPage);
+});
+
+/** 空搜索保留两种非项目意向，搜索时仅显示匹配项。 */
+const projectOptions = computed(() => {
+  const keyword = projectQuery.value?.keyword ?? '';
+  const options = (candidates.value?.data ?? []).map(item => ({
+    value: item.slug,
+    label: item.name,
+  }));
+  if ('暂不选择'.includes(keyword)) options.unshift({
+    value: '',
+    label: '暂不选择',
+  });
+  if ('其他或尚不确定'.includes(keyword) || 'other'.includes(keyword.toLowerCase())) options.push({
+    value: 'other',
+    label: '其他或尚不确定',
+  });
+  return options;
+});
 
 const form = reactive({
   name: '',
@@ -265,14 +371,36 @@ const form = reactive({
   email: '',
 });
 
-const sourceProject = computed(() => publishedProjects.value.find(({ slug }) => slug === route.query.project));
-const sourceComparison = computed(() => publishedProjects.value.find(({ slug }) => slug === route.query.compare));
-const projectOverride = ref<string | null>(null);
+/** 链接预选仅使用公开接口实际返回的同路径项目。 */
+const sourceProject = computed(() => publishedProjects.value?.find(({ slug }) => slug === route.query.project));
+/** 下架或未命中的对比方不参与自动留言。 */
+const sourceComparison = computed(() => publishedProjects.value?.find(({ slug }) => slug === route.query.compare));
 const messageOverride = ref<string | null>(null);
 const selectedProject = computed({
   get: () => projectOverride.value ?? sourceProject.value?.slug ?? '',
-  set: (value) => { projectOverride.value = value; },
+  set: (value) => {
+    projectOverride.value = value;
+    projectUnavailable.value = false;
+  },
 });
+/** 仅在成功刷新后清除已下架的手动选项，网络失败时保留原选择。 */
+watch(publishedProjects, rows => {
+  const slug = projectOverride.value;
+  if (rows && slug && slug !== 'other' && !rows.some(item => item.slug === slug)) {
+    projectOverride.value = '';
+    projectUnavailable.value = true;
+  }
+});
+
+/** 弹窗选项与触发按钮的名称分别来自分页和精确查询。 */
+const pickerState = computed(() => ({
+  selectedLabel: selectedProject.value === 'other' ? '其他或尚不确定'
+    : publishedProjects.value?.find(item => item.slug === selectedProject.value)?.name,
+  page: projectQuery.value?.page ?? 1,
+  pages: Math.ceil((candidates.value?.pagination.total ?? 0) / projectPageSize),
+  pending: loadingPage.value,
+  failed: !!pageError.value,
+}));
 const showProjectPrefillHint = computed(() => projectOverride.value === null && !!sourceProject.value);
 const comparisonMessage = computed(() => {
   const primary = sourceProject.value;
@@ -350,7 +478,15 @@ async function handleSubmit() {
     submitSuccess.value = true;
     await nextTick();
     successRef.value?.focus();
-  } catch {
+  } catch (error) {
+    // 提交前可能刚好下架，保留手写内容，由访客确认是否改选后再提交。
+    if ((error as { status?: number }).status === 409) {
+      projectOverride.value = '';
+      projectUnavailable.value = true;
+      await nextTick();
+      formRef.value?.querySelector<HTMLElement>('#contact-project')?.focus();
+      return;
+    }
     submitError.value = '提交失败，请稍后重试';
   } finally {
     submitting.value = false;
@@ -362,6 +498,7 @@ async function resetForm() {
   form.phone = '';
   form.email = '';
   projectOverride.value = null;
+  projectUnavailable.value = false;
   messageOverride.value = null;
   submitSuccess.value = false;
   submitError.value = null;

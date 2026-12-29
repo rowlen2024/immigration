@@ -80,6 +80,9 @@ const backend = createServer((req, res) => {
     if (api === 'cases') data = []
   }
   if (api === 'projects' && searchParams.has('name')) data = data.filter(p => p.name.includes(searchParams.get('name')))
+  if (api === 'projects/options' && searchParams.has('slug')) {
+    data = data.filter(p => searchParams.getAll('slug').includes(p.slug))
+  }
   const pagination = searchParams.has('page')
     ? { total: data.length, page: Number(searchParams.get('page')), per_page: Number(searchParams.get('per_page')) }
     : undefined
@@ -264,6 +267,16 @@ async function check(viewport) {
     betaPublished = false
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   }
+  // 从对比页站内跳转，核对交换后的主项目和对比方。主项目下架时撤销预填。
+  await click(page.locator('.compare-consult-bar a'))
+  await page.waitForURL(base + '/contact?project=beta&compare=alpha')
+  await page.locator('#contact-project').filter({ hasText: '乙项' }).waitFor()
+  assert.match(await page.locator('#message').inputValue(), /乙项.*甲项/)
+  await withdraw()
+  await page.locator('#contact-project').filter({ hasText: '请选择意向项目' }).waitFor()
+  assert.equal(await page.locator('#message').inputValue(), '')
+  betaPublished = true
+  console.log(viewport.width, '对比页跳转咨询、项目预填与下架刷新通过')
   const gone = page.locator('.error-code').filter({ hasText: '404' })
   await open('/projects/beta')
   await withdraw()

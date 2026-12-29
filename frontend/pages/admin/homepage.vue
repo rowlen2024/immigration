@@ -246,7 +246,6 @@
       :title="slideEditIndex >= 0 ? '编辑 Slide' : '新增 Slide'"
       size="560px"
       destroy-on-close
-      @open="loadSlideProjects"
     >
       <el-form label-position="top">
         <el-form-item label="背景图" required>
@@ -259,9 +258,12 @@
           <el-input v-model="slideForm.desc" placeholder="描述文案(可选)" />
         </el-form-item>
         <el-form-item label="关联项目">
-          <el-select v-model="slideForm.project_slug" placeholder="(可选)" clearable :loading="slideProjectsLoading">
-            <el-option v-for="p in allProjects" :key="p.slug" :label="p.name" :value="p.slug" />
-          </el-select>
+          <AdminProjectSelect
+            v-model="slideProject"
+            value-key="slug"
+            placeholder="(可选)"
+            aria-label="关联项目"
+          />
         </el-form-item>
         <el-form-item label="背景渐变色">
           <el-input v-model="slideForm.gradient" placeholder="linear-gradient(135deg, #1a3a5c, #2d5a8e)" />
@@ -409,9 +411,6 @@ const projectShowcase = ref<ProjectShowcase>({
   section_subtitle: '',
   featured_project_ids: [],
 });
-const allProjects = ref<ProjectOption[]>([]);
-/** 轮播编辑中的项目选项加载状态。 */
-const slideProjectsLoading = ref(false);
 /** 当前待添加的项目标识，添加完成后清空选择器。 */
 const projectToAdd = ref<number | null>(null);
 /** 缓存配置明细和分页查询中的项目名称，供已选列表回显。 */
@@ -549,19 +548,11 @@ const slideForm = ref<HeroSlide>(blankSlide());
 const slideEditIndex = ref(-1);
 const slideSaving = ref(false);
 
-/** 打开轮播编辑时加载其原有项目选项，不占用展示区的初始加载请求。 */
-async function loadSlideProjects(): Promise<void> {
-  slideProjectsLoading.value = true;
-  try {
-    /** 轮播关联项目继续使用原有的选项查询。 */
-    const data = await useApi()<{ items: ProjectOption[] }>('/admin/projects/options?page=1&per_page=500');
-    allProjects.value = data.items;
-  } catch (e) {
-    notify.error(e, '加载轮播项目失败');
-  } finally {
-    slideProjectsLoading.value = false;
-  }
-}
+/** 轮播配置用空字符串表示未关联项目，单选组件清空时返回 null。 */
+const slideProject = computed({
+  get: () => slideForm.value.project_slug || null,
+  set: (slug: string | null) => { slideForm.value.project_slug = slug ?? ''; },
+});
 
 function blankSlide(): HeroSlide {
   return { title: '', desc: '', project_slug: '', gradient: '', image: '', link: '' };

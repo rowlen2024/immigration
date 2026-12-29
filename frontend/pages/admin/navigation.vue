@@ -135,24 +135,18 @@
         </el-form-item>
 
         <el-form-item v-if="form.link_type === 'project'" label="选择项目" prop="project_id">
-          <el-select
+          <AdminProjectSelect
             v-model="form.project_id"
+            value-key="id"
+            show-path
             placeholder="搜索并选择项目"
-            filterable
-            clearable
+            aria-label="选择项目"
             class="admin-full-width"
-            @change="onProjectChange"
           >
-            <el-option
-              v-for="p in projects"
-              :key="p.id"
-              :label="`${p.name} (/${p.slug})`"
-              :value="p.id"
-            />
-          </el-select>
-          <div v-if="form.project_id" class="link-preview">
-            链接预览：<code>/projects/{{ selectedProjectSlug }}</code>
-          </div>
+            <template #default="{ slug }">
+              <div class="link-preview">链接预览：<code>/projects/{{ slug }}</code></div>
+            </template>
+          </AdminProjectSelect>
         </el-form-item>
 
         <el-form-item v-if="form.link_type === 'page'" label="选择页面" prop="page_id">
@@ -261,12 +255,6 @@ interface NavItem {
   children: NavItem[];
 }
 
-interface ProjectBrief {
-  id: number;
-  name: string;
-  slug: string;
-}
-
 interface PageBrief {
   id: number;
   title: string;
@@ -277,7 +265,6 @@ const { hasPermission } = usePermissions();
 const isViewer = computed(() => !hasPermission('navigation:write'));
 
 const treeData = ref<NavItem[]>([]);
-const projects = ref<ProjectBrief[]>([]);
 const loading = ref(false);
 const saving = ref(false);
 const searchQuery = ref('');
@@ -324,12 +311,6 @@ const linkTypeTag = (t: string): 'info' | 'primary' | 'success' | 'warning' | 'd
   const map: Record<string, 'success' | 'warning' | 'primary' | 'info'> = { project: 'success', page: 'warning', category: 'primary', custom: 'info' };
   return map[t] || 'info';
 };
-
-const selectedProjectSlug = computed(() => {
-  if (!form.project_id) return '';
-  const p = projects.value.find((p) => p.id === form.project_id);
-  return p ? p.slug : '';
-});
 
 const rules = computed<FormRules>(() => ({
   label: [{ required: true, message: '请输入名称', trigger: 'blur' }],
@@ -412,16 +393,6 @@ const loadTree = async () => {
   }
 };
 
-const loadProjectOptions = async () => {
-  try {
-    const api = useApi();
-    const data = await api<{ items: ProjectBrief[] }>('/admin/projects/options?page=1&per_page=500');
-    projects.value = data?.items || [];
-  } catch {
-    // The project dropdown remains empty when its options cannot be loaded.
-  }
-};
-
 const loadPageOptions = async (request: PaginatedSelectRequest): Promise<PaginatedSelectResult<number>> => {
   const api = useApi();
   const data = await api<{ items: PageBrief[]; total: number }>('/admin/pages/options', {
@@ -471,10 +442,6 @@ const onLinkTypeChange = () => {
   form.category_id = null;
   editingCategory.value = null;
   form.link = '';
-};
-
-const onProjectChange = () => {
-  // auto-fill link preview is reactive via selectedProjectSlug
 };
 
 const openCreate = (parentId?: number) => {
@@ -565,7 +532,6 @@ const handleDelete = async (id: number) => {
 
 onMounted(() => {
   loadTree();
-  loadProjectOptions();
 });
 </script>
 

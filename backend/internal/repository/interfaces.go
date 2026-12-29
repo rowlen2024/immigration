@@ -57,6 +57,12 @@ type RBACRepository interface {
 
 // ProjectFilter holds optional query conditions for project list queries.
 type ProjectFilter struct {
+	// ID 是选项回显指定的项目编号。
+	ID *uint64
+	// Slugs 限定选项的原始项目路径。
+	Slugs []string
+	// Keyword 是名称或路径的选项搜索词。
+	Keyword   string
 	CardsOnly bool
 	Name      string
 	Country   string

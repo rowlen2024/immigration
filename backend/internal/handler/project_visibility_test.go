@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -47,6 +48,37 @@ func TestPublicProjectListForcesPublishedBeforePagination(t *testing.T) {
 		if !called || w.Code != http.StatusOK {
 			t.Fatalf("admin=%t query=%q: %d %s", tc.admin, tc.query, w.Code, w.Body.String())
 		}
+	}
+}
+
+// TestProjectOptionFilters 验证按路径定位、后台编号回显和搜索分页的参数传递。
+func TestProjectOptionFilters(t *testing.T) {
+	var filters []repository.ProjectFilter
+	repo := &handlerMockProjectRepo{
+		findOptions: func(filter repository.ProjectFilter) ([]repository.ProjectOptionRow, int64, error) {
+			filters = append(filters, filter)
+			return nil, 0, nil
+		},
+	}
+	h := &Handler{svc: &service.Service{Project: testProjectService(t, repo)}}
+	r := gin.New()
+	r.GET("/projects/options", h.ListProjectOptions)
+	r.GET("/admin/projects/options", h.AdminListProjectOptions)
+	for _, path := range []string{
+		"/projects/options?status=0&slug=Alpha%20&slug=beta&page=1&per_page=2",
+		"/admin/projects/options?id=501&per_page=1",
+		"/projects/options?keyword=choice-3&page=26&per_page=20",
+	} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, makeGetRequest(path))
+		if w.Code != http.StatusOK {
+			t.Fatalf("选项请求失败 %s：%s", path, w.Body.String())
+		}
+	}
+	if len(filters) != 3 || filters[0].Status != "1" || !slices.Equal(filters[0].Slugs, []string{"Alpha ", "beta"}) ||
+		filters[1].Status != "" || filters[1].ID == nil || *filters[1].ID != 501 || filters[1].PerPage != 1 ||
+		filters[2].Keyword != "choice-3" || filters[2].Page != 26 || filters[2].PerPage != 20 {
+		t.Fatalf("选项参数或公开范围错误：%+v", filters)
 	}
 }
 

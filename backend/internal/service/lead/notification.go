@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/service/internal/projectlink"
 )
 
 // leadNotificationSubject 是联系咨询通知的固定邮件主题。
@@ -43,12 +44,6 @@ type siteConfigReader interface {
 	NotificationEmail() (string, error)
 }
 
-// projectReader 为咨询列表和邮件通知提供轻量的意向项目查询。
-type projectReader interface {
-	// FindBySlugsLight 按原始 slug 查询项目记录。
-	FindBySlugsLight(slugs []string) ([]model.Project, error)
-}
-
 // notificationMailer 提供单收件人 HTML 邮件发送能力。
 type notificationMailer interface {
 	// SendHTML 按原值使用收件人、主题和 HTML 正文发送邮件。
@@ -60,13 +55,13 @@ type EmailNotifier struct {
 	// siteConfig 提供运营通知邮箱配置。
 	siteConfig siteConfigReader
 	// projects 提供意向项目对应的名称。
-	projects projectReader
+	projects projectlink.SlugReader
 	// mailer 负责 SMTP 传输。
 	mailer notificationMailer
 }
 
 // NewEmailNotifier 注入必需的网站设置读取器、项目读取器和邮件发送器。
-func NewEmailNotifier(siteConfig siteConfigReader, projects projectReader, mailer notificationMailer) *EmailNotifier {
+func NewEmailNotifier(siteConfig siteConfigReader, projects projectlink.SlugReader, mailer notificationMailer) *EmailNotifier {
 	return &EmailNotifier{
 		siteConfig: siteConfig,
 		projects:   projects,

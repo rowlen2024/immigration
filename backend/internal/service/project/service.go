@@ -127,7 +127,6 @@ func (s *Service) GetBySlug(slug string) (*dto.ProjectPublicDetail, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to check comparison targets: %w", err)
 	}
-	card.PopulateAvatars(project.Testimonials)
 	return &dto.ProjectPublicDetail{
 		ProjectListItem:    projectListItem(project),
 		InvestmentValue:    project.InvestmentValue,
@@ -144,14 +143,14 @@ func (s *Service) GetBySlug(slug string) (*dto.ProjectPublicDetail, error) {
 		SortOrder:          project.SortOrder,
 		IsPinned:           project.IsPinned,
 		Status:             project.Status,
-		Requirements:       project.Requirements,
-		CostItems:          project.CostItems,
-		TimelinePhases:     project.TimelinePhases,
-		Milestones:         project.Milestones,
-		Advantages:         project.Advantages,
-		FAQs:               project.FAQs,
+		Requirements:       publicRequirements(project.Requirements),
+		CostItems:          publicCostItems(project.CostItems),
+		TimelinePhases:     publicTimelinePhases(project.TimelinePhases),
+		Milestones:         publicMilestones(project.Milestones),
+		Advantages:         publicAdvantages(project.Advantages),
+		FAQs:               publicFAQs(project.FAQs),
 		Cases:              card.ProjectCases(project.Cases),
-		Testimonials:       project.Testimonials,
+		Testimonials:       card.Testimonials(project.Testimonials),
 		CompareConfig:      compareConfig,
 		News:               card.RelatedPages(project.News),
 	}, nil
@@ -159,7 +158,7 @@ func (s *Service) GetBySlug(slug string) (*dto.ProjectPublicDetail, error) {
 
 // 按配置顺序展示已发布的项目，不修改已保存的列表。
 // 同一项目重复出现时仍按一个项目计算，至少两个不同项目才展示对比表。
-func (s *Service) publicCompareConfig(cfg *model.CompareConfig) (*model.CompareConfig, error) {
+func (s *Service) publicCompareConfig(cfg *model.CompareConfig) (*dto.PublicCompareConfig, error) {
 	var slugs []string
 	if cfg == nil || json.Unmarshal(cfg.CompareWith, &slugs) != nil || len(slugs) < 2 {
 		return nil, nil
@@ -178,9 +177,14 @@ func (s *Service) publicCompareConfig(cfg *model.CompareConfig) (*model.CompareC
 	if len(targets) < 2 {
 		return nil, nil
 	}
-	filtered := *cfg
-	filtered.CompareWith, err = json.Marshal(targets)
-	return &filtered, err
+	return &dto.PublicCompareConfig{
+		ID:            cfg.ID,
+		ProjectID:     cfg.ProjectID,
+		CompareWith:   targets,
+		CompareFields: json.RawMessage(cfg.CompareFields),
+		CreatedAt:     cfg.CreatedAt,
+		UpdatedAt:     cfg.UpdatedAt,
+	}, nil
 }
 
 // list 按调用方选择详情字段或公开卡片字段并查询列表。

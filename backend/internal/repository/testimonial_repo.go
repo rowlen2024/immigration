@@ -6,6 +6,9 @@ import (
 	"gorm.io/gorm"
 )
 
+// publicTestimonialColumns 供公开列表和项目详情共用，头像变体由服务层生成。
+const publicTestimonialColumns = projectItemColumns + ", avatar_url, nickname, rating, content"
+
 type TestimonialRepo struct {
 	db *gorm.DB
 }
@@ -35,7 +38,7 @@ func (r *TestimonialRepo) FindAll(filter TestimonialFilter) ([]model.Testimonial
 
 	q := r.db.Model(&model.Testimonial{})
 	if filter.Public {
-		q = q.Where(publicProjectAssociation)
+		q = q.Where(publicProjectAssociation).Select(publicTestimonialColumns)
 	}
 	if filter.ProjectID != nil {
 		q = q.Where("project_id = ?", *filter.ProjectID)

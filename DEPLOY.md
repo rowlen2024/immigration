@@ -4,7 +4,7 @@
 
 ## 选择部署方式
 
-生产的 `release-backups/` 仅保留最近两次经验证的应用发布备份。下文旧版本路径用于说明当次部署，历史文件可能已轮换。发布成功后先核对两套备份的校验和、SQL 完成标志、归档可读性、挂载及发布前后数据，再持有发布锁逐项清理更早的发布目录。共享上传归档可能通过硬链接复用，不得截断或覆盖。保留运行数据卷、凭据卷、独立密钥备份、证书、发布记录和锁文件。
+生产的 `release-backups/` 仅保留最近两次经验证的应用发布备份。[历史发布和备份指纹](docs/归档/发布与备份记录.md)仅供核对，历史文件可能已轮换。发布成功后先核对两套备份的校验和、SQL 完成标志、归档可读性、挂载及发布前后数据，再持有发布锁逐项清理更早的发布目录。共享上传归档可能通过硬链接复用，不得截断或覆盖。保留运行数据卷、凭据卷、独立密钥备份、证书、发布记录和锁文件。
 
 | 场景 | 配置文件 | 数据库与文件 |
 | --- | --- | --- |
@@ -16,22 +16,14 @@
 
 ## 配置镜像、环境和入口
 
-2026-12-18 已完成 MySQL 8.0.27 → 8.4.13 升级。生产 Compose 项目名为 `immigration`，只对外发布 Nginx 的 80 和 443 端口。
+生产 Compose 项目名为 `immigration`，只对外发布 Nginx 的 80 和 443 端口。
 
-| 服务 | 生产配置 | 发布时核对 |
+| 服务 | 仓库部署模板 | 发布时核对 |
 | --- | --- | --- |
 | MySQL | `mysql:8.4.13` 及文件中的 SHA-256 镜像摘要 | `mysql84_data` 声明为 `external: true`，实际卷名 `immigration_mysql84_data`，容器目录 `/var/lib/mysql` |
 | 后端 | `immigration/immgration:v2.11.1` | 上传目录和独立的 `/app/ai-secrets` 卷可写，`MIGRATION_MODE: check` |
 | 前端 | `immigration/immigration_frontend:v2.11.0` | `BACKEND_URL=http://backend:8080` |
 | Nginx | `immigration/immgration_nginx:v2.4.1` | `/etc/ssl/cert:/etc/ssl/cert`，官网和后台各用一套证书 |
-
-2026-12-23 为独立后台启用 HTTPS。仅更新 Nginx，当时前后端保持 `v2.4.0`，与上表中部署模板的应用标签不同。更新入口时保留服务器正在使用的应用标签。入口镜像摘要和原配置分别见生产目录的 `releases/nginx-v2.4.1-admin-tls/` 和 `release-backups/nginx-v2.4.1-admin-tls/`。
-
-`v2.1.0` 同步发布文案助手的前后端，新增四项迁移与独立凭据卷。镜像摘要和对应提交记录在生产目录 `releases/v2.1.0-<短提交号>/images.txt`，同名备份位于 `release-backups/`。回退时可恢复上一版应用镜像和配置，保留新增表和凭据卷。
-
-2026-12-19 前端更新到 `v2.0.4`，基于 `f20233e` 和[官网自托管字体](docs/官网首屏性能.md#官网自托管字体)改动单独构建。版本标识 `f20233e-fonts-29ed84cabf31` 包含前端文件清单摘要。镜像和源码清单摘要见 `releases/v2.0.4-f20233e-fonts-29ed84cabf31/images.txt`。本次只重建前端并重载 Nginx，原配置和容器信息见 `release-backups/v2.0.4-f20233e-fonts-29ed84cabf31/`。
-
-同日前后端从 `v2.0.2` 更新到 `v2.0.3`，对应提交 `f20233e`。当时只读检查迁移，未重建 MySQL 和 Nginx。部署目录中的 `releases/v2.0.3-f20233e/images.txt` 记录镜像摘要，`release-backups/v2.0.3-f20233e/previous-ids.txt` 记录原镜像摘要。备份包含生产密钥和业务数据，仅限授权运维人员访问。
 
 表中应用镜像省略了私仓域名，仓库名沿用线上拼写。发布新版本时只更新相应服务的 `image`，保留其他服务的版本，记录新旧镜像摘要。应用与 Nginx 可以独立发布。镜像、数据卷和后端迁移模式直接写在生产 Compose 文件中，修改 `.env` 里的 `RELEASE_TAG`、`MYSQL_IMAGE` 或 `MIGRATION_MODE` 不会改变它们。
 
@@ -199,9 +191,9 @@ if data.get("type") != "volume" or data.get("source") != "mysql84_data" or data.
 
 ### 2. 准备应用镜像
 
-后端 v2.11.1 和前端 v2.11.0 在本地验收后以镜像文件导入生产机，未推送镜像仓库。复现该版本需从已验证的主机导出同一对镜像，或者另行构建并完成发布。不要假定可以从私仓直接拉取上表标签。
+先核对镜像来源。模板中的应用镜像曾通过文件导入，版本和摘要见[发布记录](docs/归档/发布与备份记录.md#v211-生产备份核对)。确认私仓已有目标镜像再拉取，离线镜像按下方步骤导入。
 
-使用仓库发布的版本时，只拉取变更的应用镜像。先确认私仓登录状态和标签，记录镜像摘要。
+使用私仓时只拉取变更的应用镜像，并记录镜像摘要。
 
 ```bash
 docker compose -f docker-compose.yml pull backend frontend
@@ -232,6 +224,8 @@ docker compose -f docker-compose.yml pull backend frontend
 [000051](backend/database/migrations/000051_page_policy_body_digest.up.sql) 为 `page_policy_refs` 增加 `body_digest`。先提醒编辑保存本地草稿、结束在途任务。SEO 任务和采用凭证仅保存在单个进程，重启后失效。按下述步骤先迁移、后切换后端和前端，同步更新[巡检和推送脚本](docs/官网搜索优化与验收.md#生产定时巡检与推送)。检查仅改 SEO 的待复核提示、旧记录和政策撤回，确认两种站点地图只保留 `/about`。原有记录默认空摘要，首次仅改 SEO 时按锁定的整稿摘要确认是否可补录，无需全表重算。
 
 #### 执行迁移
+
+仅运行后端迁移命令。[三份 SEO 一次性修复 SQL](docs/官网搜索优化与验收.md#历史数据修复)会改写已有内容或网站配置，不随应用发布执行。旧媒体 SQL 只供[历史核对](docs/归档/发布与备份记录.md#旧媒体-sql)。
 
 先按[备份与回滚](#备份与回滚)保存可恢复的数据库和文件备份。用新后端镜像检查 [SQL 迁移](backend/database/migrations)的完整文件名登记及关键列。
 
@@ -315,20 +309,9 @@ docker compose -f docker-compose.yml logs --tail 100 nginx frontend backend
 - **数据库回滚**需单独安排停写、核对升级后新增的咨询和后台修改、验证数据恢复。原卷 `immigration_mysql_data` 停留在切换前的 8.0.27，不能直接切回。不要让 8.0 打开 8.4 的卷。
 - 普通停机使用 `docker compose -f docker-compose.yml stop`。保留两个数据库卷，不要用 `down -v` 或卷清理命令排障。
 
-### v2.11 生产备份核对
-
-首次上线和后端修复版的备份分别位于服务器部署目录下的 `release-backups/v2.11.0-correction/` 和 `release-backups/v2.11.1-correction/`。两份备份各自导出了数据库，上传文件未变，第二份通过硬链接复用上传归档。以下指纹仅供核对这两次发布。两份生产备份均未做整库恢复演练，回退前请在隔离环境验证，并按[版本切换说明](#切换政策纠错和-seo-优化)核对数据库兼容性。
-
-| 验收项 | SHA-256 |
-| --- | --- |
-| 后端修复版 v2.11.1 | `948db9c05d6349e570cd5623117f63fe9d01d48be7c37f1f5546c9c4f01f05fd` |
-| 后端初版 v2.11.0 | `ea969021bbef3177186f662bbf95d120f094d58bf6528f70f851a4b2152c5c93` |
-| 前端 v2.11.0 | `6f2d5b5c886ff8a9777670429cdcdedcdebc7d2a6f3a0d563f5cf6438112f651` |
-| 页面内容汇总 | `274289285422adfd17e52b1b5cf2ba937b8d0383c22de276eb48b4754795c17c` |
-
 ### 数据库版本升级
 
-2026-12-18 的升级备份在服务器 `/root/workspace/immigration/release-backups/20261218-mysql84/`。原卷只用于回退准备。后续更换数据库版本前，先按[数据库测试指南](docs/数据库测试.md)演练，在独立卷恢复并比对数据，验证真实应用镜像，再安排最终停写备份与切换。参考 [MySQL 支持的升级路径](https://dev.mysql.com/doc/refman/8.4/en/upgrade-paths.html)。
+更换数据库版本前，先按[数据库测试指南](docs/数据库测试.md)演练，在独立卷恢复并比对数据，验证真实应用镜像，再安排最终停写备份与切换。参考 [MySQL 支持的升级路径](https://dev.mysql.com/doc/refman/8.4/en/upgrade-paths.html)。
 
 ### 新主机与源码部署
 

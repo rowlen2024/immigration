@@ -14,7 +14,6 @@ import (
 	"strings"
 
 	"mygo-immigration/backend/internal/model"
-	"mygo-immigration/backend/internal/repository"
 )
 
 // Visible 判断项目能否出现在官网链接和展示卡片中。
@@ -22,8 +21,14 @@ func Visible(p *model.Project) bool {
 	return p != nil && p.Status == 1 && !p.DeletedAt.Valid
 }
 
+// SlugReader 只读取核对公开项目路径所需的轻量记录。
+type SlugReader interface {
+	// FindBySlugsLight 按路径读取项目，包含尚未发布的项目。
+	FindBySlugsLight(slugs []string) ([]model.Project, error)
+}
+
 // PublishedSlugs 按官网可见范围筛选地址，后台和咨询通知的底层查询仍可读取历史项目。
-func PublishedSlugs(repo repository.ProjectRepository, slugs []string) (map[string]bool, error) {
+func PublishedSlugs(repo SlugReader, slugs []string) (map[string]bool, error) {
 	visible := make(map[string]bool)
 	if len(slugs) == 0 {
 		return visible, nil

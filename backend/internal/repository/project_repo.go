@@ -21,23 +21,37 @@ func orderedProjectItems(db *gorm.DB) *gorm.DB {
 	return db.Order("sort_order asc, id desc")
 }
 
+// projectDetailColumns 在公开卡片之外保留详情旧契约中的正文、展示设置和时间。
+const projectDetailColumns = projectCardColumns + ", projects.created_at, investment_value, investment_currency, overview_title, " +
+	"policy_title, policy_text, costs_total, costs_note, cta_text, hero_title, hero_desc, hero_gradient, sort_order, is_pinned, status"
+
+// projectItemColumns 包含关联装配、稳定排序及旧响应需要的公共列。
+const projectItemColumns = "id, project_id, sort_order, created_at, updated_at"
+
+// publicProjectItems 按原顺序预加载指定的公开子项列。
+func publicProjectItems(columns string) func(*gorm.DB) *gorm.DB {
+	return func(db *gorm.DB) *gorm.DB {
+		return orderedProjectItems(db).Select(columns)
+	}
+}
+
+// withProjectDetails 为详情主表和各子项分别限定公开列。
 func withProjectDetails(db *gorm.DB) *gorm.DB {
-	sorted := orderedProjectItems
-	return db.
-		Preload("Requirements", sorted).
-		Preload("CostItems", sorted).
-		Preload("TimelinePhases", func(db *gorm.DB) *gorm.DB { return db.Order("sort_order asc, id asc") }).
-		Preload("Milestones", sorted).
-		Preload("FAQs", sorted).
-		Preload("Cases", func(db *gorm.DB) *gorm.DB {
-			return sorted(db).Select(caseCardColumns + ", investment_amount, processing_period")
+	return db.Select(projectDetailColumns).
+		Preload("Requirements", publicProjectItems(projectItemColumns+", label, is_required")).
+		Preload("CostItems", publicProjectItems(projectItemColumns+", name, amount, amount_value, amount_currency, note")).
+		Preload("TimelinePhases", func(db *gorm.DB) *gorm.DB {
+			// 同序流程按编号升序，其余子项沿用编号降序。
+			return db.Select(projectItemColumns + ", phase_number, phase_name, duration, title, description").Order("sort_order asc, id asc")
 		}).
-		Preload("Advantages", sorted).
-		Preload("News", func(db *gorm.DB) *gorm.DB {
-			return sorted(db).Where("pages.status = ?", "published").Select(pageCardColumns)
+		Preload("Milestones", publicProjectItems(projectItemColumns+", title, description")).
+		Preload("FAQs", publicProjectItems(projectItemColumns+", question, answer, is_global")).
+		Preload("Cases", publicProjectItems(caseCardColumns+", investment_amount, processing_period")).
+		Preload("Advantages", publicProjectItems(projectItemColumns+", icon, icon_type, title, description")).
+		Preload("CompareConfig", func(db *gorm.DB) *gorm.DB {
+			return db.Select("id, project_id, compare_with, compare_fields, created_at, updated_at")
 		}).
-		Preload("CompareConfig").
-		Preload("Testimonials", sorted)
+		Preload("Testimonials", publicProjectItems(publicTestimonialColumns))
 }
 
 func (r *ProjectRepo) FindByID(id uint64) (*model.Project, error) {
@@ -63,6 +77,14 @@ func (r *ProjectRepo) FindPublishedBySlug(slug string) (*model.Project, error) {
 	err := withProjectDetails(r.db).
 		Where("slug = ? AND status = 1", slug).
 		First(&project).Error
+	if err != nil {
+		return nil, err
+	}
+	// 单个项目的资讯可直接联表取卡片，避免先读取整行关联表再按文章编号查询。
+	err = r.db.Select(pageCardColumns).
+		Joins("JOIN project_news ON project_news.page_id = pages.id").
+		Where("project_news.project_id = ? AND pages.status = ?", project.ID, "published").
+		Order("pages.sort_order asc, pages.id desc").Find(&project.News).Error
 	if err != nil {
 		return nil, err
 	}
@@ -93,6 +115,16 @@ func (r *ProjectRepo) FindAll(filter ProjectFilter) ([]model.Project, int64, err
 
 func (r *ProjectRepo) FindOptions(filter ProjectFilter) ([]ProjectOptionRow, int64, error) {
 	q := r.listQuery(filter).Select("id", "slug", "name")
+	if filter.ID != nil {
+		q = q.Where("id = ?", *filter.ID)
+	}
+	if len(filter.Slugs) > 0 {
+		// 先利用 slug 索引缩小候选，再按字节排除排序规则视为相同的大小写和尾空格。
+		q = q.Where("slug IN ? AND CAST(slug AS BINARY) IN ?", filter.Slugs, filter.Slugs)
+	}
+	if filter.Keyword != "" {
+		q = q.Where("LOCATE(?, name) > 0 OR LOCATE(?, slug) > 0", filter.Keyword, filter.Keyword)
+	}
 	return findPinnedList[ProjectOptionRow](q, filter.Page, filter.PerPage)
 }
 

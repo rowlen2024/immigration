@@ -1,6 +1,6 @@
 // 本地与 CI 共用。数据库集成测试由 test-mysql.mjs 单独启动。
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, globSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, globSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -41,8 +41,8 @@ for (const doc of ['AGENTS.md', 'CLAUDE.md', 'README.md', 'DEPLOY.md', ...listDo
     if (!existsSync(resolve(dirname(file), decodeURIComponent(target)))) throw new Error(doc + ' 链接缺失 ' + target)
   }
 }
-const legacy = readdirSync(resolve(root, 'database/migrations'))
-if (legacy.some(file => !/^000024_add_media_variants\.(up|down)\.sql$/.test(file))) {
+// 历史媒体脚本已归档，干净检出时根目录下没有迁移目录。
+if (globSync('database/migrations/**/*', { cwd: root }).length) {
   throw new Error('新增 SQL 应放在 backend/database/migrations/')
 }
 

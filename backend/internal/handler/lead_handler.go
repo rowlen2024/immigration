@@ -1,10 +1,12 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/logging"
+	"mygo-immigration/backend/internal/service/lead"
 
 	"github.com/gin-gonic/gin"
 )
@@ -21,14 +23,18 @@ func (h *Handler) CreateLead(c *gin.Context) {
 		return
 	}
 
-	lead, err := h.svc.Lead.Create(&req)
+	created, err := h.svc.Lead.Create(&req)
+	if errors.Is(err, lead.ErrProjectUnavailable) {
+		c.JSON(http.StatusConflict, dto.Error(http.StatusConflict, err.Error()))
+		return
+	}
 	if err != nil {
-		logging.Logger.Warn("business error in CreateLead", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		logging.Logger.Error("保存咨询失败", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(http.StatusInternalServerError, "internal server error"))
 		return
 	}
 
-	c.JSON(http.StatusCreated, dto.Success(lead))
+	c.JSON(http.StatusCreated, dto.Success(created))
 }
 
 func (h *Handler) AdminListLeads(c *gin.Context) {

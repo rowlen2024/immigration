@@ -182,6 +182,18 @@ func TestPublicProjectsMySQL(t *testing.T) {
 			t.Fatalf("public=%v options total %d, err %v", tc.public, total, err)
 		}
 	}
+	// 回显和关键词必须先按权限筛选，再执行分页和计数。
+	matches, count, err := svc.Project.Options(dto.ProjectOptionRequest{
+		Slugs:   []string{b.Slug, draft.Slug, removed.Slug, strings.ToUpper(a.Slug), a.Slug + " "},
+		Keyword: prefix,
+	}, true)
+	if err != nil || count != 1 || len(matches) != 1 || matches[0].ID != b.ID {
+		t.Fatalf("公开路径定位错误：%v %d %v", matches, count, err)
+	}
+	matches, count, err = svc.Project.Options(dto.ProjectOptionRequest{ID: &draft.ID}, false)
+	if err != nil || count != 1 || len(matches) != 1 || matches[0].Slug != draft.Slug {
+		t.Fatalf("后台未回显下架项目：%v %d %v", matches, count, err)
+	}
 	assertTargets := func(want ...string) {
 		t.Helper()
 		p, err := svc.Project.GetBySlug(a.Slug)
@@ -197,9 +209,7 @@ func TestPublicProjectsMySQL(t *testing.T) {
 		}
 		var got []string
 		if p.CompareConfig != nil {
-			if err := json.Unmarshal(p.CompareConfig.CompareWith, &got); err != nil {
-				t.Fatal(err)
-			}
+			got = p.CompareConfig.CompareWith
 		}
 		if !slices.Equal(got, want) {
 			t.Fatalf("public comparison targets %v, want %v", got, want)

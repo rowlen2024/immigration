@@ -15,20 +15,14 @@
         class="admin-search-input"
         @input="onSearch"
       />
-      <el-select
+      <AdminProjectSelect
         v-model="projectFilter"
+        value-key="id"
         placeholder="按项目筛选"
-        clearable
+        aria-label="按项目筛选"
         class="admin-project-filter"
         @change="onFilterChange"
-      >
-        <el-option
-          v-for="p in projects"
-          :key="p.id"
-          :label="p.name"
-          :value="String(p.id)"
-        />
-      </el-select>
+      />
       <el-button :icon="Refresh" circle @click="searchQuery='';projectFilter=null;loadList()" :loading="loading" />
     </AdminToolbar>
 
@@ -95,9 +89,13 @@
           <el-input v-model="form.answer" type="textarea" :rows="4" />
         </el-form-item>
         <el-form-item label="所属项目" prop="project_id">
-          <el-select v-model="form.project_id" placeholder="选择项目（留空为全局）" clearable filterable>
-            <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
-          </el-select>
+          <AdminProjectSelect
+            v-model="form.project_id"
+            value-key="id"
+            :initial-name="list.find(row => row.id === editingId)?.project_name"
+            placeholder="选择项目（留空为全局）"
+            aria-label="所属项目"
+          />
         </el-form-item>
         <el-row :gutter="12">
           <el-col :span="12">
@@ -138,7 +136,8 @@ interface Faq {
   id: string;
   question: string;
   answer: string;
-  project_id: string | null;
+  /** 所属项目编号，未关联时为空。 */
+  project_id: number | null;
   project_name: string;
   is_global: boolean;
   sort_order: number;
@@ -150,14 +149,13 @@ const saving = ref(false);
 const page = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
-const projects = ref<{ id: string; name: string }[]>([]);
 
 const drawerVisible = ref(false);
 const editingId = ref<string | null>(null);
 const formRef = ref<FormInstance>();
 
 const searchQuery = ref('');
-const projectFilter = ref<string | null>(null);
+const projectFilter = ref<number | null>(null);
 
 let searchTimer: ReturnType<typeof setTimeout>;
 const onSearch = () => {
@@ -176,7 +174,7 @@ const onFilterChange = () => {
 const defaultForm = () => ({
   question: '',
   answer: '',
-  project_id: null as string | null,
+  project_id: null as number | null,
   is_global: false,
   sort_order: 0,
 });
@@ -186,16 +184,6 @@ const form = reactive(defaultForm());
 const rules: FormRules = {
   question: [{ required: true, message: '请输入问题', trigger: 'blur' }],
   answer: [{ required: true, message: '请输入回答', trigger: 'blur' }],
-};
-
-const loadProjects = async () => {
-  try {
-    const api = useApi();
-    const data = await api<{ items: { id: string; name: string }[] }>('/admin/projects/options?page=1&per_page=500');
-    projects.value = data.items ?? [];
-  } catch {
-    projects.value = [];
-  }
 };
 
 const loadList = async () => {
@@ -269,7 +257,6 @@ const handleDelete = async (id: string) => {
 };
 
 onMounted(() => {
-  loadProjects();
   loadList();
 });
 </script>

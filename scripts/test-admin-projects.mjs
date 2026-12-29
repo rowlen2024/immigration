@@ -75,7 +75,15 @@ function homeConfig() {
   const image = '/favicon.ico'
   const image_variants = { thumb: { url: image, width: 64, height: 64 } }
   return {
-    hero_slides: [1, 2].map(id => ({ title: '轮播' + id, desc: '', project_slug: '', gradient: '', link: '', image, image_variants })),
+    hero_slides: [1, 2].map(id => ({
+      title: '轮播' + id,
+      desc: '',
+      project_slug: id === 1 ? 'p-420' : '',
+      gradient: '',
+      link: '',
+      image,
+      image_variants,
+    })),
     advantage_items: [1, 2].map(id => ({ title: '优势' + id, icon: 'star', icon_type: 'lucide', description: '' })),
     advantage_section: { section_title: '优势', section_subtitle: '服务', image, image_variants },
     hero_trust: [1, 2].map(id => ({ number: String(id), label: '数据' + id })),
@@ -185,8 +193,39 @@ async function scenario(permissions, target = path) {
     }
     if (api === 'projects/options') {
       const keyword = searchParams.get('name') || ''
-      return paginate(options.filter(item => item.name.includes(keyword)))
+      const search = searchParams.get('keyword') || ''
+      const id = searchParams.get('id')
+      const slug = searchParams.get('slug')
+      return paginate(options.filter(item => (!id || String(item.id) === id) && (!slug || item.slug === slug)
+        && item.name.includes(keyword) && (item.slug.includes(search) || item.name.includes(search))))
     }
+    if (api === 'cases') return paginate([{
+      id: 12,
+      name: '编辑案例样本',
+      country_from: '中国',
+      content: '<p>项目选择</p>',
+      project_id: 420,
+      project: project(420),
+    }])
+    if (api === 'faqs') return paginate([{
+      id: 12,
+      question: '编辑问答样本',
+      answer: '答复',
+      project_id: 420,
+      project_name: '测试项目420',
+    }])
+    if (api === 'navigation') return respond([{
+      id: 12,
+      label: '编辑导航样本',
+      link: '/projects/p-420',
+      link_type: 'project',
+      project_id: 420,
+      status: true,
+      sort_order: 0,
+      display_position: 'header',
+      children: [],
+    }])
+    if (['cases/12', 'faqs/12', 'navigation/12'].includes(api) && req.method() === 'PUT') return respond()
     errors.push('意料外的请求 ' + api)
     return route.fulfill({ status: 400, json: { code: 400 } })
   })
@@ -441,6 +480,85 @@ async function checkHomepage() {
   console.log('首页读取权限、只读展示、六入口七键保存、排序与清空、项目去重和优势双键失败重试通过')
 }
 
+/** 逐个验证项目单选框的编辑回显、分页、搜索和保存字段。 */
+async function checkProjectSelectors() {
+  for (const resource of ['cases', 'faqs', 'navigation', 'homepage']) {
+    const { page, calls } = await scenario([resource + ':read', resource + ':write', 'projects:read'], '/admin/' + resource)
+    const nav = resource === 'navigation'
+    const slide = resource === 'homepage'
+    const queries = () => calls.filter(call => call.api === 'projects/options').map(call => call.query)
+    const edit = nav ? page.locator('.tree-node-actions .action-btn').nth(1) : page.getByRole('button', { name: '编辑', exact: true }).first()
+    await edit.waitFor()
+    assert.equal(queries().length, 0, resource + ' 未展开先取了项目')
+    await edit.click()
+    const drawer = page.locator('.el-drawer:visible')
+    const field = drawer.locator('.el-form-item').filter({ hasText: /所属项目|选择项目|关联项目/ })
+    await field.getByText(/测试项目420/).waitFor()
+    if (nav || slide) {
+      assert.equal(queries()[0][nav ? 'id' : 'slug'], nav ? '420' : 'p-420')
+      assert.equal(queries()[0].per_page, '1')
+    } else assert.equal(queries().length, 0, '编辑行已有项目名称')
+    const input = field.getByRole('combobox')
+    await field.locator('.el-select__wrapper').click()
+    await page.locator('.el-select-dropdown:visible .el-pager').getByText('26', { exact: true }).click()
+    await page.getByRole('option', { name: /^测试项目501/ }).click()
+    await field.getByText(/测试项目501/).waitFor()
+    if (nav) await drawer.getByText('/projects/p-501', { exact: true }).waitFor()
+    await field.locator('.el-select__wrapper').click()
+    await input.fill(nav ? 'p-322' : '项目322')
+    await page.getByRole('option', { name: /^测试项目322/ }).waitFor()
+    await input.press('Escape')
+    await field.getByText(/测试项目501/).waitFor()
+    const pages = queries().filter(q => q.per_page !== '1')
+    assert.ok(pages.every(q => q.per_page === '20'))
+    assert.ok(pages.some(q => q.page === '26'))
+    assert.ok(pages.some(q => q.page === '1' && (q.name === '项目322' || q.keyword === 'p-322')))
+    const saved = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(slide ? 'home-config' : resource + '/12'))
+    await drawer.locator('.admin-drawer-footer .el-button--primary').click()
+    const body = (await saved).postDataJSON()
+    if (slide) assert.equal(body.hero_slides[0].project_slug, 'p-501')
+    else assert.equal(body.project_id, 501)
+    // 保存后页面还会刷新列表，等抽屉关闭再操作，避免提前销毁浏览器的接口模拟。
+    await drawer.waitFor({ state: 'hidden' })
+    if (resource === 'faqs') {
+      const filter = page.locator('.admin-project-filter')
+      await filter.locator('.el-select__wrapper').click()
+      await filter.getByRole('combobox').fill('项目501')
+      const filtered = page.waitForRequest(req => req.url().includes('/admin/faqs?') && req.url().includes('project_id=501'))
+      await page.getByRole('option', { name: '测试项目501' }).click()
+      await filtered
+    }
+    if (resource === 'faqs' || slide) {
+      // 轮播直接使用刚保存的表单，FAQ 列表由模拟接口重新返回原关联。
+      await edit.click()
+      await field.getByText(slide ? '测试项目501' : '测试项目420').waitFor()
+      await field.locator('.el-select__wrapper').hover()
+      await field.locator('.el-select__clear').click()
+      const cleared = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith(slide ? 'home-config' : 'faqs/12'))
+      await drawer.locator('.admin-drawer-footer .el-button--primary').click()
+      const payload = (await cleared).postDataJSON()
+      if (slide) assert.equal(payload.hero_slides[0].project_slug, '')
+      else assert.equal(payload.project_id, null)
+      await drawer.waitFor({ state: 'hidden' })
+    }
+    await page.close()
+    console.log(resource, '项目单选的第 501 项、回显、搜索和保存通过')
+  }
+  // 只有 FAQ 编辑权限时，保留原编号和行内名称，不发起项目选项请求。
+  const { page, button, calls } = await scenario(['faqs:read', 'faqs:write'], '/admin/faqs')
+  await button('编辑').click()
+  const drawer = page.locator('.el-drawer:visible')
+  await drawer.getByText('测试项目420').waitFor()
+  assert.equal(await drawer.getByRole('combobox').isDisabled(), true)
+  const saved = page.waitForRequest(req => req.method() === 'PUT' && req.url().endsWith('faqs/12'))
+  await drawer.locator('.admin-drawer-footer .el-button--primary').click()
+  assert.equal((await saved).postDataJSON().project_id, 420)
+  await drawer.waitFor({ state: 'hidden' })
+  assert.equal(calls.some(call => call.api === 'projects/options'), false)
+  await page.close()
+  console.log('无项目读取权限保留 FAQ 关联、轮播与 FAQ 清空提交通过')
+}
+
 async function checkUnpublish() {
   const { page, button, calls } = await scenario(['projects:read', 'projects:write'])
   const action = page.locator('.table-actions [aria-label="下架"]')
@@ -557,6 +675,7 @@ try {
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await checkLogin()
+  await checkProjectSelectors()
   await checkHomepage()
   await checkStatusActions()
   await checkNewsProjects()

@@ -24,7 +24,13 @@ const server = spawn(process.execPath, ['.output/server/index.mjs'], {
 const legacy = '<h1 id="legacy">旧标题</h1><p class="legacy">旧正文</p>'
 const article = { id: '1', title: '测试文章', slug: 'test', content: legacy, status: 'published', tags: [], base_revision: 'v1' }
 const submittedVersions = []
-const example = { id: '2', name: '测试案例', project_id: '7', country_from: '中国', content: '<p>站内链接</p>' }
+const example = {
+  id: '2',
+  name: '测试案例',
+  project_id: 7,
+  country_from: '中国',
+  content: '<p>站内链接</p>',
+}
 const errors = []
 const writes = []
 let uploads = 0
@@ -49,7 +55,12 @@ async function mockApi(route) {
   }
   if (api === 'pages') return list(article)
   if (api === 'cases') return list(example)
-  if (api === 'projects/options' || api === 'projects') return list({ id: '7', name: '测试项目', slug: 'p-7', status: 1 })
+  if (api === 'projects/options' || api === 'projects') return list({
+    id: 7,
+    name: '测试项目',
+    slug: 'p-7',
+    status: 1,
+  })
   if (api === 'projects/regions') return respond([])
   if (api === 'project-categories/options') return list({ id: 1, name: '测试分类' })
   if (api === 'projects/7/cases') {

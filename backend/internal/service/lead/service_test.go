@@ -73,7 +73,15 @@ func TestLead_Create_Success(t *testing.T) {
 		},
 	}
 
-	svc := New(repo, testmail.UnexpectedProjects(t), stubLeadNotifier{})
+	svc := New(repo, testmail.ProjectReaderFunc(func(slugs []string) ([]model.Project, error) {
+		if len(slugs) != 1 || slugs[0] != "project-a" {
+			t.Fatalf("意向项目查询参数有误：%v", slugs)
+		}
+		return []model.Project{{
+			Slug:   "project-a",
+			Status: 1,
+		}}, nil
+	}), stubLeadNotifier{})
 
 	lead, err := svc.Create(&dto.LeadRequest{
 		Name:              "John Doe",
@@ -447,7 +455,15 @@ func TestLead_Create_AllFieldsPopulated(t *testing.T) {
 		},
 	}
 
-	svc := New(repo, testmail.UnexpectedProjects(t), stubLeadNotifier{})
+	svc := New(repo, testmail.ProjectReaderFunc(func(slugs []string) ([]model.Project, error) {
+		if len(slugs) != 1 || slugs[0] != "project-xyz" {
+			t.Fatalf("意向项目查询参数有误：%v", slugs)
+		}
+		return []model.Project{{
+			Slug:   "project-xyz",
+			Status: 1,
+		}}, nil
+	}), stubLeadNotifier{})
 
 	lead, err := svc.Create(&dto.LeadRequest{
 		Name:              "Alice Smith",

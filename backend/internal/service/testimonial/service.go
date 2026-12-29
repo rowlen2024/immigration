@@ -50,15 +50,21 @@ func (s *Service) RegisterPublicVersions(reg publicversion.Registry) {
 
 // List 查询后台客户评价列表。
 func (s *Service) List(req dto.TestimonialListRequest) ([]model.Testimonial, int64, error) {
-	return s.list(req, false)
+	items, total, err := s.list(req, false)
+	card.PopulateAvatars(items)
+	return items, total, err
 }
 
 // ListPublic 按官网可见范围读取客户评价。
-func (s *Service) ListPublic(req dto.TestimonialListRequest) ([]model.Testimonial, int64, error) {
-	return s.list(req, true)
+func (s *Service) ListPublic(req dto.TestimonialListRequest) ([]dto.PublicTestimonial, int64, error) {
+	items, total, err := s.list(req, true)
+	if err != nil {
+		return nil, 0, err
+	}
+	return card.Testimonials(items), total, nil
 }
 
-// list 按访问范围查询评价并补充头像变体。
+// list 按访问范围查询评价。
 func (s *Service) list(req dto.TestimonialListRequest, public bool) ([]model.Testimonial, int64, error) {
 	items, total, err := s.repo.FindAll(repository.TestimonialFilter{
 		Public:    public,
@@ -71,7 +77,6 @@ func (s *Service) list(req dto.TestimonialListRequest, public bool) ([]model.Tes
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list testimonials: %w", err)
 	}
-	card.PopulateAvatars(items)
 	return items, total, nil
 }
 

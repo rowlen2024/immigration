@@ -26,6 +26,9 @@ func (s *Service) Options(req dto.ProjectOptionRequest, publishedOnly bool) ([]d
 
 	rows, total, err := s.deps.Projects.FindOptions(repository.ProjectFilter{
 		Name:    req.Name,
+		ID:      req.ID,
+		Slugs:   req.Slugs,
+		Keyword: req.Keyword,
 		Status:  status,
 		Page:    page,
 		PerPage: perPage,

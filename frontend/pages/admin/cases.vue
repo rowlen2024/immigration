@@ -92,9 +92,13 @@
           <el-input v-model="form.country_from" />
         </el-form-item>
         <el-form-item label="所属项目" prop="project_id">
-          <el-select v-model="form.project_id" placeholder="选择项目" filterable>
-            <el-option v-for="p in projects" :key="p.id" :label="p.name" :value="p.id" />
-          </el-select>
+          <AdminProjectSelect
+            v-model="form.project_id"
+            value-key="id"
+            :initial-name="list.find(row => row.id === editingId)?.project?.name"
+            placeholder="选择项目"
+            aria-label="所属项目"
+          />
         </el-form-item>
         <el-form-item label="封面图片">
           <ImageInput v-model="form.photo_url" placeholder="图片 URL 或上传" size-hint="推荐 800×450px (16:9 横向)" context="case" />
@@ -147,8 +151,10 @@ interface CaseItem {
   id: string;
   name: string;
   country_from: string;
-  project: string;
-  project_id: string;
+  /** 后台案例列表已附带关联项目名称。 */
+  project?: { name: string };
+  /** 所属项目编号，未关联时为空。 */
+  project_id: number | null;
   photo_url: string;
   photo_variants?: ImageVariants;
   content: string;
@@ -165,7 +171,6 @@ const saving = ref(false);
 const page = ref(1);
 const pageSize = ref(10);
 const total = ref(0);
-const projects = ref<{ id: string; name: string }[]>([]);
 
 const drawerVisible = ref(false);
 const editingId = ref<string | null>(null);
@@ -186,7 +191,7 @@ const onSearch = () => {
 const defaultForm = () => ({
   name: '',
   country_from: '',
-  project_id: '',
+  project_id: null as number | null,
   photo_url: '',
   content: '',
   investment_amount: '',
@@ -202,16 +207,6 @@ const rules: FormRules = {
   name: [{ required: true, message: '请输入姓名', trigger: 'blur' }],
   country_from: [{ required: true, message: '请输入来源国家', trigger: 'blur' }],
   project_id: [{ required: true, message: '请选择项目', trigger: 'blur' }],
-};
-
-const loadProjects = async () => {
-  try {
-    const api = useApi();
-    const data = await api<{ items: { id: string; name: string }[] }>('/admin/projects/options?page=1&per_page=500');
-    projects.value = data.items ?? [];
-  } catch {
-    projects.value = [];
-  }
 };
 
 const loadList = async () => {
@@ -289,7 +284,6 @@ const handleDelete = async (id: string) => {
 };
 
 onMounted(() => {
-  loadProjects();
   loadList();
 });
 </script>
