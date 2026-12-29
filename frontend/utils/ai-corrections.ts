@@ -52,6 +52,7 @@ export interface CorrectionFinding {
   decision: 'pending' | 'accepted' | 'ignored';
 }
 export interface CorrectionReport extends CorrectionTask {
+  page_status: 'draft' | 'published';
   lines: string[];
   after: string[];
   findings: CorrectionFinding[];
@@ -75,11 +76,12 @@ export interface CorrectionSelection {
   revision: string;
   ids: number[];
 }
-export interface CorrectionDraft {
+export interface SavedCorrection {
   title: string;
   content: string;
   page_id: number;
   base_revision: string;
+  updated_at: string;
 }
 
 export const inProgress = (t?: CorrectionTask) => t?.status === 'queued' || t?.status === 'running';
@@ -128,7 +130,7 @@ export interface ComparisonLine {
 }
 
 /** 使用原文中的唯一文本位置。高亮前先与服务器返回的完整优化稿比对，定位失效不生成替换稿。 */
-export function compareCorrections(task: CorrectionReport, skipIgnored = true): ComparisonLine[] | undefined {
+export function compareCorrections(task: CorrectionReport, skipIgnored = true, selected?: number[]): ComparisonLine[] | undefined {
   if (!task.lines?.length || task.lines.length !== task.after?.length || task.count !== task.findings.length) return;
   const grouped = task.lines.map(() => [] as { start: number; finding: CorrectionFinding }[]);
   const seen = new Set<number>();
@@ -155,9 +157,12 @@ export function compareCorrections(task: CorrectionReport, skipIgnored = true): 
     }
     plain(text.slice(cursor));
     if (parts.map(item => item.after).join('') !== task.after[line]) return;
-    if (skipIgnored) {
+    // 先校验整份报告，再按本次选择还原未采用的片段。同一段可能只有部分改句被选中。
+    if (skipIgnored || selected) {
       for (const item of parts) {
-        if (item.finding?.decision !== 'ignored') continue;
+        if (!item.finding) continue;
+        const ignored = skipIgnored && item.finding.decision === 'ignored';
+        if (!ignored && (!selected || selected.includes(item.finding.id))) continue;
         item.after = item.before;
         delete item.finding;
       }
@@ -167,10 +172,10 @@ export function compareCorrections(task: CorrectionReport, skipIgnored = true): 
   return rows;
 }
 
-/** 后端每次都从同一个已保存版本生成 HTML。单项操作保留这篇已选的其他修改。 */
-export function selectCorrections(task: CorrectionReport, one?: CorrectionFinding): CorrectionSelection {
-  const ids = task.findings.filter(item => item.decision !== 'ignored' &&
-    (!one || one.id === item.id || item.decision === 'accepted')).map(item => item.id);
+/** 以完整报告为准，列表筛选不改变保存范围。 */
+export function selectCorrections(task: CorrectionReport, scope: 'selected' | 'all'): CorrectionSelection {
+  const ids = task.findings.filter(item => scope === 'all' ? item.decision !== 'ignored' : item.decision === 'accepted')
+    .map(item => item.id);
   return { pageId: task.page_id, taskId: task.id, revision: task.base_revision, ids };
 }
 

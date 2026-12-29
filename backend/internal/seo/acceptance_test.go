@@ -5,8 +5,7 @@ import (
 	"testing"
 )
 
-// 内置样例与 service/ai_trials.go 相同。测试的是模型返回后实际可进入试跑检查的 DTO。
-// 以下结果只供离线验收，不作为技能正反例、模型输入或线上兜底。
+// 覆盖三个场景的返回协议。疑似事实偏差也应原样交给编辑，内置技能试跑另行评分。
 const (
 	pageReply     = `{"status":"suggested","reason":"明确文中讲解的两种材料。","focus":"如何核对在职证明和工资记录？","basis":[{"source":"body","segment":"E1","quote":"如何核对在职证明和工资记录"}],"warnings":[],"suggestion":{"title":"海岬计划如何核对在职证明和工资记录？","description":"了解在职证明和工资记录的核对方法。"}}`
 	newsReply     = `{"status":"suggested","reason":"区分变动和不变的事项。","focus":"哪个环节延期？","basis":[{"source":"body","segment":"E1","quote":"本次延期仅涉及预约登记"},{"source":"body","segment":"E2","quote":"正式申请仍于 5 月 31 日截止"}],"warnings":[],"suggestion":{"title":"青岚计划预约登记延期","description":"本次延期仅涉及预约登记，正式申请仍于 5 月 31 日截止。"}}`
@@ -45,7 +44,7 @@ func TestSEOAcceptance(t *testing.T) {
 		response, want string
 	}{
 		{"seo-page", "page-materials", page, pageReply, "suggested"},
-		{"seo-page", "外链专题不能写成本页内容", page, modelAnswer("海岬计划申请费用明细", "查询申请费用。", "申请费用另见其他专题"), "needs_review"},
+		{"seo-page", "提及外链专题", page, modelAnswer("海岬计划申请费用明细", "查询申请费用。", "申请费用另见其他专题"), "suggested"},
 		{"seo-page", "空字段由正文补齐", Input{
 			PageType: "default",
 			Subject:  "东湾资料整理",
@@ -63,7 +62,7 @@ func TestSEOAcceptance(t *testing.T) {
 			Subject:  "北岸风险提示",
 			Body:     "如何识别声称保证获批的骗局？",
 		},
-			modelAnswer("北岸申请保证获批", "递交资料即可获批。", "保证获批"), "needs_review"},
+			modelAnswer("北岸申请保证获批", "递交资料即可获批。", "保证获批"), "suggested"},
 		{"seo-page", "holdout/无正文时拦截个人地址", Input{
 			PageType:    "default",
 			Subject:     "申请材料",
@@ -71,14 +70,14 @@ func TestSEOAcceptance(t *testing.T) {
 		}, "", "blocked"},
 
 		{"seo-news", "news-deadline", news, newsReply, "suggested"},
-		{"seo-news", "给未变事项加上延期", news, modelAnswer("正式申请延期至5月31日", "青岚计划申请延期。", "正式申请仍于 5 月 31 日截止"), "needs_review"},
+		{"seo-news", "给未变事项加上延期", news, modelAnswer("正式申请延期至5月31日", "青岚计划申请延期。", "正式申请仍于 5 月 31 日截止"), "suggested"},
 		{"seo-news", "对调两个事项", Input{
 			PageType: "news",
 			Subject:  "银沙计划公告",
 			Body:     "正式申请延期至 6 月 15 日，预约登记仍于 5 月 31 日截止。",
 		},
 			modelAnswer("银沙计划正式申请延期至6月15日", "预约登记仍于5月31日截止。", "正式申请延期至 6 月 15 日", "预约登记仍于 5 月 31 日截止"), "suggested"},
-		{"seo-news", "原稿与正文冲突", conflict, newsReply, "needs_review"},
+		{"seo-news", "原稿与正文冲突", conflict, newsReply, "suggested"},
 		{"seo-news", "延期事项不明", Input{
 			PageType: "news",
 			Subject:  "青岚计划",
@@ -96,7 +95,7 @@ func TestSEOAcceptance(t *testing.T) {
 			Subject:  "雪岬表格更新",
 			Body:     "7月2日发布通知。8月1日起，甲类续签改用新版表格。",
 		},
-			modelAnswer("雪岬计划甲类续签自7月2日起改用新版表格", "请留意新表格的启用日期。", "7月2日发布通知"), "needs_review"},
+			modelAnswer("雪岬计划甲类续签自7月2日起改用新版表格", "请留意新表格的启用日期。", "7月2日发布通知"), "suggested"},
 		{"seo-news", "holdout/保留通知中未变化的办理安排", Input{
 			PageType: "news",
 			Subject:  "松石服务中心",
@@ -105,23 +104,23 @@ func TestSEOAcceptance(t *testing.T) {
 			modelAnswer("松石服务中心咨询窗口迁至南楼", "材料领取地点不变。", "咨询窗口迁至南楼", "材料领取地点不变"), "suggested"},
 
 		{"seo-category", "category-compare", category, categoryReply, "suggested"},
-		{"seo-category", "禁止把比较维度写成统一要求", category, modelAnswer("所有项目必须满足统一要求", "流程和材料相同。", "办理流程和材料要求"), "needs_review"},
-		{"seo-category", "无依据的项目数量", category, modelAnswer("海岛项目选项", "比较18个项目的办理流程和材料。", "办理流程和材料要求"), "needs_review"},
-		{"seo-category", "货币不能擅自换算", Input{
+		{"seo-category", "比较维度被写成统一要求", category, modelAnswer("所有项目必须满足统一要求", "流程和材料相同。", "办理流程和材料要求"), "suggested"},
+		{"seo-category", "无依据的项目数量", category, modelAnswer("海岛项目选项", "比较18个项目的办理流程和材料。", "办理流程和材料要求"), "suggested"},
+		{"seo-category", "金额币种不同", Input{
 			Subject: "山林类目",
 			Body:    "甲类申请费每户 300 美元。",
 		},
-			modelAnswer("山林类目申请费", "甲类申请费每户300欧元。", "申请费每户 300 美元"), "needs_review"},
+			modelAnswer("山林类目申请费", "甲类申请费每户300欧元。", "申请费每户 300 美元"), "suggested"},
 		{"seo-category", "holdout/筛选维度可保留", Input{
 			Subject: "峡湾创业项目",
 			Body:    "比较各项目经营地点与经营经验要求的差异。",
 		},
 			modelAnswer("峡湾创业项目如何比较？", "比较经营地点与经营经验要求的差异。", "比较各项目经营地点与经营经验要求"), "suggested"},
-		{"seo-category", "holdout/类别和单位须同时吻合", Input{
+		{"seo-category", "holdout/类别和单位不同", Input{
 			Subject: "杉林计划",
 			Body:    "甲类申请费每人80欧元。乙类申请费每户90欧元。",
 		},
-			modelAnswer("杉林计划申请费", "甲类申请费每人90欧元。", "甲类申请费每人80欧元", "乙类申请费每户90欧元"), "needs_review"},
+			modelAnswer("杉林计划申请费", "甲类申请费每人90欧元。", "甲类申请费每人80欧元", "乙类申请费每户90欧元"), "suggested"},
 	}
 
 	type count struct{ total, holdout int }

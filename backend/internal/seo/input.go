@@ -84,7 +84,6 @@ var (
 	personal        = regexp.MustCompile(`(?i)(?:微信号?|手机号?|联系(?:人|电话|方式)|电话|QQ号?|wx|护照(?:号码?)?|身份证(?:号码?)?|证件号码?|客户编号|姓名|住址|地址|账号|帐号|账户|银行卡号|用户名|登录名|支付宝|收款人|account|username)[:=][\p{Han}\w+@.-]{2,}|(?:客户|申请人|当事人)[\p{Han}]{1,4}(?:先生|女士|小姐|同学)|[\p{Han}]{1,3}(?:先生|女士)的?(?:个案|案例|申请|护照|电话)`)
 	address         = regexp.MustCompile(`[\p{Han}]{2,16}(?:路|街|巷|村|大道|胡同|弄)\d+号|\d+(?:栋|幢|单元)\d+(?:室|号|单元)`)
 	phoneSeparators = strings.NewReplacer("-", "", "(", "", ")", "", "·", "")
-	referral        = regexp.MustCompile(`(?:参阅|另见|详见|请见|请看|请点击|点击查看|参见|另文|另一篇|跳转至|见下方链接|查看链接)`)
 )
 
 // compact 仅用于检查，不改写原文、数值、金额或时间单位。
@@ -288,10 +287,4 @@ func Validate(in Input, scene string) (invalid string, unsafe bool) {
 func Empty(in Input) bool {
 	return strings.TrimSpace(in.Subject) == "" && strings.TrimSpace(in.Title) == "" &&
 		strings.TrimSpace(in.Description) == "" && strings.TrimSpace(in.Body) == ""
-}
-
-func sentences(text string) []string {
-	return strings.FieldsFunc(text, func(r rune) bool {
-		return strings.ContainsRune("。！？!?；;\n\r", r)
-	})
 }

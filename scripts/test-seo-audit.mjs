@@ -57,8 +57,13 @@ test('政策纠错按底稿定位，保留空白、引号和非 BMP 字符，采
   const render = rows => rows.map(row => row.parts.map(part => part.after).join(''))
   assert.deepEqual(render(compareCorrections(report)), [' 𠀀 "改题" ', '📅 五年，十万元。'])
   assert.deepEqual(render(compareCorrections(report, false)), report.after)
-  assert.deepEqual(selectCorrections(report, report.findings[2]).ids, [2, 3])
-  assert.deepEqual(selectCorrections(report).ids, [2, 3])
+  const selected = selectCorrections(report, 'selected').ids
+  assert.deepEqual(selected, [2])
+  assert.deepEqual(render(compareCorrections(report, true, selected)), [' 𠀀 "改题" ', '📅 三年，十万元。'])
+  assert.deepEqual(selectCorrections(report, 'all').ids, [2, 3])
+  report.findings[0].decision = 'accepted'
+  assert.deepEqual(render(compareCorrections(report, true, [1])), [' 𠀀 "标题" ', '📅 三年，六万元。'])
+  assert.equal(compareCorrections({ ...report, after: report.lines }, true, [1]), undefined)
   assert.equal(officialLink(sources[0]), 'https://example.gov/item.pdf#page=4')
 })
 

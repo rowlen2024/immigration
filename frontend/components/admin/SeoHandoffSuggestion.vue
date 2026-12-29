@@ -8,12 +8,18 @@
     <template v-else>
       <p>仅填入 SEO 标题和描述，按手工编辑保存。请核对后再保存。</p>
       <dl>
-        <dt>建议标题</dt><dd>{{ offer.suggestion.title }}</dd>
-        <dt>建议描述</dt><dd>{{ offer.suggestion.description }}</dd>
+        <dt>建议标题</dt><dd>{{ offer.suggestion.title || '留空，沿用官网回退' }}</dd>
+        <dt>建议描述</dt><dd>{{ offer.suggestion.description || '留空，沿用官网回退' }}</dd>
       </dl>
       <div>
         <el-button v-if="applied" :disabled="saving || changed" @click="undo">撤销填入</el-button>
-        <el-button v-else type="primary" :loading="checking" :disabled="saving || !!blocked" @click="apply">填入建议</el-button>
+        <template v-else>
+          <el-button type="primary" :loading="checking" :disabled="saving || !!blocked" @click="apply()">填入建议</el-button>
+          <template v-if="offer.suggestion.title !== original.title && offer.suggestion.description !== original.description">
+            <el-button :disabled="checking || saving || !!blocked" @click="apply('title')">仅采用标题</el-button>
+            <el-button :disabled="checking || saving || !!blocked" @click="apply('description')">仅采用描述</el-button>
+          </template>
+        </template>
         <span role="status">{{ status }}</span>
       </div>
     </template>
@@ -42,13 +48,13 @@ const originalDraft = JSON.stringify(props.draft);
 // 应用和撤销建议也会修改表单，按最终值判断是否仍需提示。
 const dirty = computed(() => originalDraft !== JSON.stringify(props.draft));
 const checking = ref(false);
-const applied = ref(false);
+const applied = shallowRef<SeoFields>();
 const expired = ref(false);
 let disposed = false;
 onScopeDispose(() => { disposed = true; });
 
 const equal = (pair: SeoFields) => title.value === pair.title && description.value === pair.description;
-const changed = computed(() => !equal(applied.value ? props.offer.suggestion : original));
+const changed = computed(() => !equal(applied.value || original));
 const sourceChanged = computed(() => source !== JSON.stringify(props.source));
 const blocked = computed(() => {
   if (expired.value) return '原记录或权限无法核实，请返回工作台重新检查。';
@@ -69,7 +75,7 @@ function setFields(pair: SeoFields) {
   title.value = pair.title;
   description.value = pair.description;
 }
-async function apply() {
+async function apply(field?: keyof SeoFields) {
   if (checking.value || props.saving || applied.value || blocked.value) return;
   checking.value = true;
   try {
@@ -78,8 +84,9 @@ async function apply() {
       return;
     }
     if (disposed || props.saving || props.offer.disabled || blocked.value) return;
-    setFields(props.offer.suggestion);
-    applied.value = true;
+    const pair = props.offer.suggestion;
+    applied.value = field ? { ...original, [field]: pair[field] } : pair;
+    setFields(applied.value);
   } finally {
     checking.value = false;
   }
@@ -87,14 +94,14 @@ async function apply() {
 function undo() {
   if (!applied.value || props.saving || changed.value) return;
   setFields(original);
-  applied.value = false;
+  applied.value = undefined;
 }
 
 // 撤权后逐字段移除仍与建议相同的内容，手动改写过的字段保持原样。
 function discardSuggestion() {
-  if (title.value === props.offer.suggestion.title) title.value = original.title;
-  if (description.value === props.offer.suggestion.description) description.value = original.description;
-  applied.value = false;
+  if (title.value === applied.value?.title) title.value = original.title;
+  if (description.value === applied.value?.description) description.value = original.description;
+  applied.value = undefined;
 }
 
 async function confirmSave() {
@@ -118,7 +125,10 @@ async function confirmSave() {
   }
   return true;
 }
-defineExpose({ confirmSave, dirty });
+function saved() {
+  if (applied.value && !equal(original) && !props.offer.disabled) props.offer.saved();
+}
+defineExpose({ confirmSave, saved, dirty });
 </script>
 
 <style scoped>

@@ -222,8 +222,9 @@ var (
 
 // checkSEOTrial 仅核对发布所需的内置样例，编辑自带的材料不参与评分。
 func checkSEOTrial(scene string, result seo.Result) (bool, string) {
-	// SEO 解析器只会在标题和描述可同时采用时返回建议。
-	if result.Status != "suggested" {
+	// 只有内置发布样例要求同时提供可定位的原文和完整候选，不限制编辑日常选用。
+	if result.Status != "suggested" || result.Suggestion == nil || result.Apply == nil ||
+		!result.Apply.Both.Allowed || len(result.Basis) == 0 || len(result.Issues) != 0 {
 		return false, "应生成有依据、可同时采用的标题和描述"
 	}
 	if scene == "seo-page" && !strings.Contains(result.Suggestion.Title, "{site_name}") {

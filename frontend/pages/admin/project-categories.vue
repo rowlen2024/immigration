@@ -394,6 +394,7 @@ const saveCategory = async () => {
     const body = { ...form };
     if (id === null) await api('/admin/project-categories', { method: 'POST', body });
     else await api(`/admin/project-categories/${id}`, { method: 'PUT', body });
+    handoffPanel.value?.saved();
     notify.success('类目已保存');
     editorVisible.value = false;
     await loadList();

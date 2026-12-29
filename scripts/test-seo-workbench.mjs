@@ -67,6 +67,7 @@ async function open(permissions = perms, width = 1370, articles = pages) {
       const scope = req.method() === 'POST' ? req.postDataJSON() : undefined
       if (scope) test.scopes.push(scope)
       if (test.pauseCheck) await test.pauseCheck.promise
+      if (test.failCheck) return route.fulfill({ status: 500 })
       return ok(checkFixture(test, searchParams, scope?.keys))
     }
     if (api === 'admin/seo-workbench/paths') return ok(pathFixture(test))
@@ -82,7 +83,11 @@ async function open(permissions = perms, width = 1370, articles = pages) {
       return raw ? ok(raw) : route.fulfill({ status: 409 })
     }
     if (req.method() === 'GET') {
-      if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: test.revision ?? 'base', updated_at: pages[0].updated_at })
+      if (api === 'site-config') return ok({ site_name: '演示站点' })
+      if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) {
+        const page = test.pages.find(row => row.id === Number(api.split('/')[3]))
+        return ok({ base_revision: test.revision ?? page.base_revision, updated_at: page.updated_at })
+      }
       if (api === 'admin/me/permissions') return ok({ permissions: test.permissions })
       if (api === 'admin/site-config') return ok({
         revision: 1,
@@ -110,7 +115,7 @@ async function open(permissions = perms, width = 1370, articles = pages) {
         })
       }
     }
-    if (req.method() === 'PUT' && api === 'admin/pages/1/seo') {
+    if (req.method() === 'PUT' && /^admin\/pages\/\d+\/seo$/.test(api)) {
       // 只更新两项搜索字段，重读列表时用新版本重算重复项。
       const body = req.postDataJSON()
       if (test.conflict) return route.fulfill({ status: 409 })
@@ -118,7 +123,7 @@ async function open(permissions = perms, width = 1370, articles = pages) {
         api,
         body,
       })
-      Object.assign(test.pages.find(page => page.id === 1), body, { base_revision: 'new-revision' })
+      Object.assign(test.pages.find(page => page.id === Number(api.split('/')[2])), body, { base_revision: 'new-revision' })
       return ok(null)
     }
     if (req.method() === 'PUT' && /^admin\/(pages|project-categories)\/\d+$/.test(api)) {
@@ -151,7 +156,7 @@ async function open(permissions = perms, width = 1370, articles = pages) {
     if (api.endsWith('/cancel')) return ok({ ...test.task, state: 'cancelled' })
     if (api.endsWith('/step')) {
       if (test.delay) await sleep(test.delay)
-      const task = { ...test.task, revision: '3', calls: 1, state: 'done', seo: result }
+      const task = { ...test.task, revision: '3', calls: 1, state: 'done', seo: test.seoResult ?? result }
       if (test.needsInput) task.seo = {
         status: test.needsInput,
         basis: [],
@@ -159,6 +164,7 @@ async function open(permissions = perms, width = 1370, articles = pages) {
         warnings: [],
       }
       test.task = task
+      if (test.pauseStep) await test.pauseStep.promise
       return route.fulfill({ status: test.status, json: { code: test.status, data: task } }).catch(() => {})
     }
     errors.push(req.method() + ' ' + api)
@@ -520,8 +526,9 @@ async function workflow() {
   assert.equal(t.calls[0].seo.body, '申请人可按家庭情况准备材料。')
   await button('到编辑器核对').click()
   await p.getByText(/仅填入 SEO 标题和描述，按手工编辑保存/).waitFor()
-  await button('填入建议').click()
+  await button('仅采用标题').click()
   await button('撤销填入').waitFor()
+  assert.equal(await p.locator('.seo-editor textarea').inputValue(), pages[0].meta_description)
   assert.ok((await p.locator('.el-drawer input').evaluateAll(all => all.map(e => e.value))).includes(suggestion.title))
   await button('撤销填入').click()
   assert.ok((await p.locator('.el-drawer input').evaluateAll(all => all.map(e => e.value))).includes(pages[0].meta_title))
@@ -537,6 +544,8 @@ async function workflow() {
   await button('保存').click()
   await p.getByText('更新成功').waitFor()
   assertManualPageSave(t, pages[0])
+  await button('返回 SEO 工作台').click()
+  await p.locator('.entry').getByText('已保存', { exact: true }).waitFor()
   await p.close()
   console.log('工作台诊断、CSV 本地隔离、新闻人工填入、撤销、原稿保存与返回通过')
 }
@@ -702,7 +711,7 @@ async function fullBodySeo() {
   assert.ok((await panel.locator('.body-text').textContent()).endsWith(lines.join('\n')))
   assert.equal(t.calls.length, 0)
   await button('生成 SEO 建议').click()
-  await button('填入建议').waitFor()
+  await button('全部采用').waitFor()
   assert.equal(t.calls[0].seo.body, lines.join('\n'))
   await button('返回列表').click()
   await p.locator('.audit-row .el-checkbox').first().click()
@@ -712,12 +721,227 @@ async function fullBodySeo() {
   assert.equal(t.calls.length, 1)
   await button('确认生成 1 条').click()
   await button('核对 SEO').click()
-  await button('填入建议').waitFor()
+  await button('全部采用').waitFor()
   assert.equal(t.calls.length, 2)
   assert.deepEqual(t.calls[1].seo, t.calls[0].seo)
   assert.equal(t.writes.length, 0)
   await p.close()
   console.log('单篇和批量使用一致的完整脱敏正文，核对建议不重复生成通过')
+}
+
+/** 单篇复核只有原因和引文，必须明确说明如何保存，不能把提示写入搜索字段。 */
+async function reviewWithoutSuggestion() {
+  const t = await open()
+  const { p, button } = t
+  await button('优化 SEO').first().click()
+  const drawer = p.getByRole('dialog', { name: '优化 SEO 标题与描述' })
+  const title = drawer.getByRole('textbox', { name: 'SEO 标题', exact: true })
+  const reason = '该组合会丢失适用人群限定，请保留适用人群。'
+  t.seoResult = {
+    status: 'needs_review', reason, warnings: [], basis: result.basis,
+    issues: [{ code: 'verify', quote: '申请人可按家庭情况准备材料。', reason, blocking: true }],
+  }
+  t.pauseStep = Promise.withResolvers()
+  const step = p.waitForRequest(req => req.url().endsWith('/step'))
+  await button('生成 SEO 建议').click()
+  await step
+  const loading = button('生成中…')
+  await loading.locator('.is-loading').waitFor()
+  assert.ok(await loading.isDisabled())
+  assert.ok(await title.isDisabled())
+  assert.ok(await button('停止生成').isEnabled())
+  assert.equal(t.calls.length, 1)
+  t.pauseStep.resolve()
+  await drawer.getByRole('status').filter({ hasText: /没有可采用的建议.*手动修改标题或描述/ }).waitFor()
+  assert.equal(await drawer.getByText(reason, { exact: true }).count(), 1)
+  assert.equal(await button('全部采用').count(), 0)
+  assert.equal(await title.inputValue(), pages[0].meta_title)
+  assert.ok(await button('保存并复查').isDisabled())
+  assert.equal(t.writes.length, 0)
+  await title.fill('手工核对后的标题')
+  await button('保存并复查').click()
+  await button('确定').click()
+  await drawer.getByText(/已保存并复查/).waitFor()
+  assert.deepEqual(t.writes, [{ api: 'admin/pages/1/seo', body: {
+    base_revision: 'base', meta_title: '手工核对后的标题', meta_description: pages[0].meta_description,
+  } }])
+  await p.close()
+  console.log('单篇 SEO 等待提示、复核原因去重、手工修改和保存复查通过')
+}
+
+/** 小屏幕展开较长的对照内容时，操作区仍能看到停止、失败和未填入状态。 */
+async function singleSeoRetry() {
+  const t = await open(perms, 375)
+  const { p, button } = t
+  await button('优化 SEO').first().click()
+  const drawer = p.getByRole('dialog', { name: '优化 SEO 标题与描述' })
+  const footer = drawer.locator('.el-drawer__footer')
+  t.pauseStep = Promise.withResolvers()
+  const step = p.waitForRequest(req => req.url().endsWith('/step'))
+  await button('生成 SEO 建议').click()
+  await step
+  await button('停止生成').click()
+  t.pauseStep.resolve()
+  await footer.getByText(/已停止生成/).waitFor()
+  assert.equal(await button('全部采用').count(), 0)
+  t.status = 504
+  await button('生成 SEO 建议').click()
+  await footer.getByRole('alert').filter({ hasText: /超时/ }).waitFor()
+  t.status = 200
+  t.seoResult = { status: 'keep', reason: '当前文案已包含申请条件。', basis: [], warnings: [] }
+  await button('生成 SEO 建议').click()
+  await footer.getByText(/无需保存/).waitFor()
+  assert.ok(await button('保存并复查').isDisabled())
+  t.seoResult = result
+  await button('生成 SEO 建议').click()
+  await footer.getByText(/采用只会填入编辑框/).waitFor()
+  assert.ok(await button('保存并复查').isDisabled())
+  await p.keyboard.press('Tab')
+  assert.ok(await button('全部采用').evaluate(el => el === document.activeElement))
+  await p.keyboard.press('Enter')
+  assert.ok(await button('保存并复查').isEnabled())
+  assert.equal(t.calls.length, 4)
+  assert.equal(t.writes.length, 0)
+  assert.ok(await footer.evaluate(el => el.scrollWidth <= el.clientWidth))
+  await p.close()
+  console.log('小屏单篇 SEO 停止、失败、重试和显式填入通过')
+}
+
+/** 单篇按当前列表继续。跳过暂存手改，保留原文清除手改，继续本身不调用模型。 */
+async function singleChoices() {
+  const t = await open(['pages:read', 'pages:write', 'ai:seo'], 375)
+  const { p, button } = t
+  const drawer = p.getByRole('dialog', { name: '优化 SEO 标题与描述' })
+  const title = drawer.getByRole('textbox', { name: 'SEO 标题', exact: true })
+  const description = drawer.getByRole('textbox', { name: 'SEO 描述', exact: true })
+  await button('优化 SEO').first().click()
+  t.seoResult = { ...result, basis: [], issues: [{ code: 'reference', reason: '有一条引文已省略。', blocking: false }] }
+  await button('生成 SEO 建议').click()
+  await drawer.getByText('有一条引文已省略。').waitFor()
+  await button('采用标题').click()
+  assert.equal(await title.inputValue(), suggestion.title)
+  assert.equal(await description.inputValue(), pages[0].meta_description)
+  await title.fill('保留这段手改')
+  await button('采用描述').click()
+  assert.equal(await title.inputValue(), '保留这段手改')
+  assert.equal(await description.inputValue(), suggestion.description)
+  await button('暂时跳过').click()
+  await drawer.getByText(pages[1].title, { exact: true }).waitFor()
+  await button('返回列表').click()
+  await button('优化 SEO').first().click()
+  assert.equal(await title.inputValue(), '保留这段手改')
+  await button('保留原文并继续').click()
+  await button('取消').click()
+  assert.equal(await title.inputValue(), '保留这段手改')
+  await button('保留原文并继续').click()
+  await button('确定').click()
+  await drawer.getByText(pages[1].title, { exact: true }).waitFor()
+  await button('保留原文').click()
+  await drawer.waitFor({ state: 'hidden' })
+  await button('优化 SEO').first().click()
+  assert.equal(await title.inputValue(), pages[0].meta_title)
+  assert.equal(await description.inputValue(), pages[0].meta_description)
+  await button('采用描述').click()
+  await button('保存并继续').click()
+  await button('确定').click()
+  await drawer.getByText(pages[1].title, { exact: true }).waitFor()
+  assert.equal(t.calls.length, 1)
+  assert.deepEqual(t.writes, [{ api: 'admin/pages/1/seo', body: {
+    base_revision: 'base', meta_title: pages[0].meta_title, meta_description: suggestion.description,
+  } }])
+  await p.close()
+  console.log('单篇分字段采用、保留手改、跳过、放弃确认及保存后继续通过')
+}
+
+/** 混合批次在失败时停留，完成时跳过已处理项，类目单项交接保留空字段。 */
+async function batchChoices() {
+  const t = await open()
+  const { p, button } = t
+  await p.getByText('选择本页可生成项').click()
+  await button('批量优化 SEO').click()
+  await button('确认生成 3 条').click()
+  const progress = (n, saved, kept) => p.locator('.batch-progress')
+    .filter({ hasText: '待处理 ' + n + ' 条 · 已保存 ' + saved + ' 条 · 已保留原文 ' + kept + ' 条' })
+  const drawer = p.getByRole('dialog', { name: '优化 SEO 标题与描述' })
+  const entries = p.locator('.entry')
+  await progress(3, 0, 0).waitFor()
+  await entries.first().getByRole('button', { name: '保留原文', exact: true }).click()
+  await progress(2, 0, 1).waitFor()
+  assert.equal(t.writes.length, 0)
+  await entries.first().getByRole('button', { name: '撤销保留' }).click()
+  await progress(3, 0, 0).waitFor()
+  await button('处理下一篇').click()
+  await button('保留原文并继续').click()
+  await drawer.getByText(pages[1].title, { exact: true }).waitFor()
+  await button('返回列表').click()
+  await progress(2, 0, 1).waitFor()
+  await entries.first().getByRole('button', { name: '撤销保留' }).click()
+  await progress(3, 0, 0).waitFor()
+  await button('处理下一篇').click()
+  await button('保留原文并继续').click()
+  await drawer.getByText(pages[1].title, { exact: true }).waitFor()
+  await button('采用标题').click()
+  t.pages[1].base_revision = 'other-version'
+  await button('保存并继续').click()
+  await button('确定').click()
+  await drawer.getByText(/原稿已变更或不可用/).waitFor()
+  assert.equal(t.writes.length, 0)
+  t.pages[1].base_revision = pages[1].base_revision
+  t.conflict = true
+  await button('保存并继续').click()
+  await button('确定').click()
+  await drawer.getByText(/页面已被修改/).waitFor()
+  assert.equal(t.writes.length, 0)
+  assert.equal(await drawer.getByRole('textbox', { name: 'SEO 标题', exact: true }).inputValue(), suggestion.title)
+  t.conflict = false
+  await button('保存并继续').click()
+  await button('确定').click()
+  await drawer.getByText(cat.name, { exact: true }).waitFor()
+  assert.deepEqual(t.writes, [{ api: 'admin/pages/2/seo', body: {
+    base_revision: 'base', meta_title: suggestion.title, meta_description: pages[1].meta_description,
+  } }])
+  await button('采用描述').click()
+  await button('到类目编辑器核对').click()
+  await button('填入建议').click()
+  await button('撤销填入').waitFor()
+  await button('保存').click()
+  await p.getByText('类目已保存').waitFor()
+  assert.equal(t.writes.length, 2)
+  assert.equal(t.writes[1].body.seo_title, '')
+  assert.equal(t.writes[1].body.seo_description, suggestion.description)
+  await button('返回 SEO 工作台').click()
+  await progress(0, 2, 1).waitFor()
+  assert.equal(await button('处理下一篇').count(), 0)
+  assert.equal(t.calls.length, 3)
+  await p.close()
+  console.log('混合批次保留及撤销、冲突保稿、保存继续、类目单字段交接及完成统计通过')
+}
+
+/** 标题格式异常不牵连描述。保存成功但复查失败时不能跳走或再次提交。 */
+async function partialAdoption() {
+  const articles = structuredClone(pages)
+  articles[0].meta_title += ' | {site_name}'
+  const t = await open(perms, 1370, articles)
+  const { p, button } = t
+  const blocked = { allowed: false, reason: '请保留站点名称占位符。' }
+  t.seoResult = { ...result, apply: { title: blocked, description: allowed, both: blocked } }
+  await button('优化 SEO').first().click()
+  await button('生成 SEO 建议').click()
+  await button('采用描述').waitFor()
+  assert.ok(await button('采用标题').isDisabled())
+  assert.ok(await button('全部采用').isDisabled())
+  await button('采用描述').click()
+  t.failCheck = true
+  await button('保存并继续').click()
+  await button('确定').click()
+  const drawer = p.getByRole('dialog', { name: '优化 SEO 标题与描述' })
+  await drawer.getByText(/已保存，尚未取得最新检查结果/).waitFor()
+  assert.equal(await button('保存并继续').count(), 0)
+  assert.equal(t.writes.length, 1)
+  assert.equal(t.writes[0].body.meta_title, articles[0].meta_title)
+  assert.equal(t.writes[0].body.meta_description, suggestion.description)
+  await p.close()
+  console.log('标题模板限制、仅采用描述和保存后复查失败停留通过')
 }
 
 /** 批量结果缺少依据可手工修正，重新生成和保存须维持原文及版本约束。 */
@@ -742,7 +966,7 @@ async function editSEO() {
   assert.equal(t.calls.length, 1)
   t.needsInput = ''
   await button('生成 SEO 建议').click()
-  await button('填入建议').click()
+  await button('全部采用').click()
   assert.equal(t.calls[1].seo.title, '青岚手写标题')
   assert.equal(t.calls[1].seo.body, '申请人可按家庭情况准备材料。')
   assert.ok(!t.requests.some(path => path.startsWith('admin/ai-policies')))
@@ -750,7 +974,7 @@ async function editSEO() {
   t.conflict = true
   await button('保存并复查').click()
   await button('确定').click()
-  await p.locator('.review-panel').getByText(/页面已被修改/).waitFor()
+  await p.getByRole('dialog', { name: '优化 SEO 标题与描述' }).getByText(/页面已被修改/).waitFor()
   assert.equal(await title.inputValue(), suggestion.title)
   t.conflict = false
   await button('保存并复查').click()
@@ -778,24 +1002,27 @@ async function clearSeoBatch() {
   await button('确认生成 2 条').click()
   await button('核对 SEO').nth(1).waitFor()
   await button('核对 SEO').first().click()
-  await button('填入建议').waitFor()
+  await button('全部采用').waitFor()
   const title = p.getByRole('textbox', { name: 'SEO 标题', exact: true })
   const description = p.getByRole('textbox', { name: 'SEO 描述', exact: true })
   await title.fill('手写标题')
   await description.fill('手写描述')
   await button('返回列表').click()
 
+  // 从批次列表保留原文也先确认放弃手改。取消后不影响后续忽略和恢复。
+  await button('保留原文').first().click()
+  await button('取消').click()
   // 第一篇忽略后撤销，仍应能查看原建议。第二篇忽略后在站内检查中单独生成。
   await button('忽略此条').first().click()
   await button('撤销忽略').click()
   await button('核对 SEO').first().click()
-  await button('填入建议').waitFor()
+  await button('全部采用').waitFor()
   await button('返回列表').click()
   await button('忽略此条').nth(1).click()
   await t.tab('站内检查')
   await button('优化 SEO').nth(1).click()
   await button('生成 SEO 建议').click()
-  await button('填入建议').waitFor()
+  await button('全部采用').waitFor()
   await button('返回列表').click()
   await button('继续当前批次').click()
   await button('清空批次').click()
@@ -804,10 +1031,10 @@ async function clearSeoBatch() {
   await button('优化 SEO').first().click()
   assert.equal(await title.inputValue(), '手写标题')
   assert.equal(await description.inputValue(), '手写描述')
-  assert.equal(await button('填入建议').count(), 0)
+  assert.equal(await button('全部采用').count(), 0)
   await button('返回列表').click()
   await button('优化 SEO').nth(1).click()
-  await button('填入建议').waitFor()
+  await button('全部采用').waitFor()
   assert.equal(t.calls.length, 3)
   assert.equal(t.writes.length, 0)
   await p.close()
@@ -858,6 +1085,7 @@ async function batchReviewEntry() {
   await checkButtonContrast(button('核对 SEO'))
   await button('核对 SEO').click()
   await p.locator('.review-panel').getByText('缺少可用于标题的正文依据').waitFor()
+  await p.getByRole('status').filter({ hasText: /没有可采用的建议.*手动修改/ }).waitFor()
   await p.keyboard.press('Escape')
   await p.locator('.review-panel').waitFor({ state: 'detached' })
   assert.equal(t.calls.length, 1)
@@ -914,6 +1142,11 @@ try {
   await testCorrectionWorkflow(open)
   await batchReviewEntry()
   await fullBodySeo()
+  await reviewWithoutSuggestion()
+  await singleSeoRetry()
+  await singleChoices()
+  await batchChoices()
+  await partialAdoption()
   await editSEO()
   await clearSeoBatch()
   await homePermissions()

@@ -241,6 +241,7 @@ func TestAITrialGuards(t *testing.T) {
 	aitest.RequireCode(t, err, 422)
 	bad := seo.Result{
 		Status: "suggested",
+		Basis:  []seo.Basis{{Source: "body", Quote: "各项目的办理要求可能不同"}},
 		Apply: &seo.Apply{
 			Both: seo.Decision{
 				Allowed: true,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -17,6 +18,7 @@ import (
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/homepage"
 	"mygo-immigration/backend/internal/service/project"
+	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/servicetest"
 )
 
@@ -208,6 +210,108 @@ func TestCorrectionProjectDeletionMySQL(t *testing.T) {
 	}
 }
 
+// TestCorrectionSaveMySQL 直接从报告写回选中片段，版本、引用和选用记录必须一起提交。
+func TestCorrectionSaveMySQL(t *testing.T) {
+	ctx := t.Context()
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const uid = 70115
+	repo := repository.New(tx)
+	codes := []string{"pages:read", "pages:write", "ai:seo", "ai:body"}
+	s := New(repo, &fakeChannel{authorized: true}, func(uint64) ([]string, error) { return codes, nil })
+	for _, status := range []string{"draft", "published"} {
+		p := model.Page{Slug: uuid.NewString(), Title: "材料须知", PageType: "news", Status: status,
+			Content:   `<p class="legacy">需<strong>七天</strong>。</p><img src="/uploads/keep.jpg">`,
+			MetaTitle: "搜索标题", MetaDescription: "搜索描述", Tags: []string{"保留"}, IsPinned: true, SortOrder: 9}
+		must(tx.Create(&p).Error)
+		prior, err := repo.Page.FindByID(p.ID)
+		must(err)
+		task := model.CorrectionTask{RequestID: uuid.NewString(), UserID: uid, PageID: p.ID, Title: p.Title,
+			Status: "partial", FindingCount: 2, BaseRevision: snapshot.Page(*prior)}
+		must(tx.Create(&task).Error)
+		must(tx.Create(&model.CorrectionReport{TaskID: task.ID, Body: []byte("test")}).Error)
+		items := storeFindings(task, []ce.Finding{
+			{Line: 1, Quote: "七天", Fix: "十天", Priority: "优先改"},
+			{Line: 0, Quote: "须知", Fix: "说明", Priority: "补限定"},
+		})
+		must(tx.Create(&items).Error)
+		ref := model.PagePolicyRef{PageID: p.ID, SavedDigest: fmt.Sprintf("%x", prior.ReviewDigest())}
+		must(tx.Create(&ref).Error)
+		ids := []uint64{items[0].ID}
+		save := func() (SavedArticle, error) { return s.Save(ctx, uid, task.ID, task.BaseRevision, ids) }
+		for _, bad := range [][]uint64{nil, {items[0].ID, items[0].ID}, {items[1].ID + 500}} {
+			if _, err := s.Save(ctx, uid, task.ID, task.BaseRevision, bad); !errors.Is(err, ai.ErrBadRequest) {
+				t.Fatal("错误的建议编号", bad, err)
+			}
+		}
+		if _, err := s.Save(ctx, uid+1, task.ID, task.BaseRevision, ids); !errors.Is(err, notFound) {
+			t.Fatal("不能保存其他账号的任务", err)
+		}
+		if _, err := s.Save(ctx, uid, task.ID, "old", ids); !errors.Is(err, ai.ErrConflict) {
+			t.Fatal("不能保存过期版本", err)
+		}
+		codes = codes[:3]
+		if _, err := save(); !errors.Is(err, forbidden) {
+			t.Fatal("撤销权限后不能保存", err)
+		}
+		codes = codes[:4]
+		if status == "published" {
+			ids = append(ids, items[1].ID)
+			failure := errors.New("模拟政策引用写入失败")
+			must(tx.Callback().Update().Before("gorm:update").Register("test:correction_ref", func(db *gorm.DB) {
+				if db.Statement.Table == ref.TableName() {
+					db.AddError(failure)
+				}
+			}))
+			_, err = save()
+			must(tx.Callback().Update().Remove("test:correction_ref"))
+			if !errors.Is(err, failure) {
+				t.Fatal("未报告引用更新错误", err)
+			}
+			_, choices, err := repo.Corrections(ctx).Report(task.ID)
+			must(err)
+			if choices[0].Decision != "pending" || choices[1].Decision != "pending" {
+				t.Fatal("保存失败未回滚选择")
+			}
+		}
+		out, err := save()
+		must(err)
+		current, err := repo.Page.FindByID(p.ID)
+		must(err)
+		if out.BaseRevision == task.BaseRevision || out.BaseRevision != snapshot.Page(*current) || out.PageID != p.ID ||
+			out.Content != current.Content || out.Title != current.Title || !out.UpdatedAt.Equal(current.UpdatedAt) {
+			t.Fatal("返回值与实际落库版本不符", out)
+		}
+		want := *prior
+		want.Content = strings.Replace(want.Content, "七天", "十天", 1)
+		want.UpdatedAt = current.UpdatedAt
+		if status == "published" {
+			want.Title = "材料说明"
+		}
+		if snapshot.Page(want) != out.BaseRevision {
+			t.Fatal("修改范围不符", current)
+		}
+		must(tx.First(&ref, ref.ID).Error)
+		if !ref.Stale || ref.BodyDigest != fmt.Sprintf("%x", prior.BodyDigest()) {
+			t.Fatal("未同步原稿政策引用", ref)
+		}
+		_, choices, err := repo.Corrections(ctx).Report(task.ID)
+		must(err)
+		if choices[0].Decision != "accepted" || (choices[1].Decision == "accepted") != (status == "published") {
+			t.Fatal("选用记录与保存内容不一致")
+		}
+		if _, err := save(); !errors.Is(err, ai.ErrConflict) {
+			t.Fatal("不能重复写入", err)
+		}
+	}
+}
+
 // TestCorrectionLifecycleMySQL 核对任务领取、取消、重试、报告采用和历史可见范围。
 func TestCorrectionLifecycleMySQL(t *testing.T) {
 	ctx := t.Context()
@@ -320,7 +424,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	must(r.Finish(next, "completed", "完成", "", encrypted, storeFindings(next, findings)))
 	detail, e := s.Detail(ctx, uid, next.ID)
 	must(e)
-	if detail.Count != 2 || len(detail.Findings) != 2 || len(detail.Findings[0].Sources) != 1 || detail.Findings[0].Sources[0].Page != 2 || !slices.Equal(detail.After, after) {
+	if detail.PageStatus != "draft" || detail.Count != 2 || len(detail.Findings) != 2 || len(detail.Findings[0].Sources) != 1 || detail.Findings[0].Sources[0].Page != 2 || !slices.Equal(detail.After, after) {
 		t.Fatal(detail)
 	}
 	fid := detail.Findings[0].ID
@@ -330,6 +434,9 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	_, e = s.Decide(ctx, uid, fid, "ignored")
 	must(e)
 	selection := []uint64{fid, detail.Findings[1].ID}
+	if _, e = s.Save(ctx, uid, next.ID, next.BaseRevision, selection); e == nil {
+		t.Fatal("不能写入已忽略的建议")
+	}
 	if _, e = s.Draft(ctx, uid, next.ID, next.BaseRevision, append(selection, 999999)); !errors.Is(e, ai.ErrBadRequest) {
 		t.Fatal(e)
 	}
@@ -351,6 +458,9 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 		t.Fatal("采用草稿不应保存正文")
 	}
 	must(tx.Model(&p).Update("title", "已另行编辑").Error)
+	if _, e = s.Save(ctx, uid, next.ID, next.BaseRevision, selection); !errors.Is(e, ai.ErrConflict) {
+		t.Fatal("不能覆盖其他编辑的新稿", e)
+	}
 	if _, e = s.Draft(ctx, uid, next.ID, next.BaseRevision, selection); !errors.Is(e, ai.ErrConflict) {
 		t.Fatal(e)
 	}

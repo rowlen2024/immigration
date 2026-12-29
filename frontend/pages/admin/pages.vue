@@ -2,7 +2,7 @@
   <div>
     <AdminPageHeader title="页面管理">
       <template #actions>
-        <el-button v-if="fromWorkbench || correctionRequest" @click="navigateTo('/admin/seo-workbench')">返回 SEO 工作台</el-button>
+        <el-button v-if="fromWorkbench" @click="navigateTo('/admin/seo-workbench')">返回 SEO 工作台</el-button>
         <el-button type="primary" @click="openCreate">新建页面</el-button>
       </template>
     </AdminPageHeader>
@@ -124,7 +124,8 @@
     />
 
     <CorrectionDrawer v-if="canCorrect && correctionVisible && correctionTarget" :target="correctionTarget"
-      editing :apply="applyCorrection" @close="correctionVisible = false" />
+      editing :save-blocked="correctionBlock" :seo-active="assistant?.hasSession || !!offer"
+      @saved="onCorrectionSaved" @close="correctionVisible = false" />
     <el-drawer v-model="drawerVisible" :title="editingId ? '编辑页面' : '新建页面'" size="min(900px, 100%)"
       :before-close="closeEditor" destroy-on-close>
       <SeoHandoffSuggestion
@@ -137,29 +138,20 @@
         :saving="saving"
         :source="[form.title, form.slug, form.page_type, form.status, form.content, !!bodyEditor?.isSourceMode()]"
       />
-      <div v-if="canCorrect || appliedCorrection" class="editor-correction">
+      <div v-if="canCorrect" class="editor-correction">
         <div>
-          <strong v-if="appliedCorrection">已填入 {{ appliedCorrection.count }} 处政策纠错建议，尚未保存</strong>
-          <strong v-else>查证文章中的政策与官方数据</strong>
-          <p v-if="appliedCorrection">保留原 SEO。{{ form.status === 'published' ? '点击保存后将更新官网。' : '保存前请确认标题与正文。' }}</p>
-          <p v-else-if="bodyEditor?.isSourceMode()">请先应用或取消源码修改。</p>
+          <strong>查证文章中的政策与官方数据</strong>
+          <p v-if="bodyEditor?.isSourceMode()">请先应用或取消源码修改。</p>
           <p v-else>联网核查已保存的标题和正文，未保存的编辑不会发送。</p>
         </div>
-        <el-button v-if="appliedCorrection" :disabled="correctionLocked || !sameBody(appliedCorrection.next) || !!assistant?.hasSession"
-          @click="undoCorrection">撤销填入</el-button>
-        <el-button v-if="canCorrect" type="primary" plain :disabled="correctionLocked" @click="correctionVisible = true">AI 政策纠错</el-button>
+        <el-button type="primary" plain :disabled="correctionLocked" @click="correctionVisible = true">AI 政策纠错</el-button>
       </div>
       <el-form ref="formRef" :model="form" :rules="rules" label-position="top">
-        <el-button v-if="appliedCorrection" link type="primary" class="toggle-writing"
-          :aria-expanded="showAssistant" @click="showAssistant = !showAssistant">
-          {{ showAssistant ? '收起 AI 文案助手' : '展开 AI 文案助手' }}
-        </el-button>
         <WritingAssistant
-          v-show="!appliedCorrection || showAssistant"
           v-if="drawerVisible"
           ref="assistant"
-          :handoff-dirty="handoffPanel?.dirty || correctionDirty"
-          :key="(editingId ?? 'new') + '-' + assistantVersion"
+          :handoff-dirty="handoffPanel?.dirty"
+          :key="editingId ?? 'new'"
           :subject="form.title"
           :content="form.content"
           v-model:title="form.meta_title"
@@ -212,7 +204,7 @@
           v-model:description="form.meta_description"
           :slug="form.slug"
           :saving="saving"
-          @optimize="openWritingSeo"
+          @optimize="assistant?.openSeo()"
         />
         <el-form-item label="是否置顶" prop="is_pinned">
           <el-switch v-model="form.is_pinned" active-text="是" inactive-text="否" />
@@ -266,7 +258,7 @@ import { generateSlugFromText } from '~/utils/slug';
 import ImageInput from '~/components/admin/ImageInput.vue';
 import NewsProjectsDrawer from '~/components/admin/NewsProjectsDrawer.vue';
 import CorrectionDrawer from '~/components/admin/CorrectionDrawer.vue';
-import { correctionError, type CorrectionTarget, type CorrectionDraft, type CorrectionSelection } from '~/utils/ai-corrections';
+import type { CorrectionTarget, SavedCorrection } from '~/utils/ai-corrections';
 import { LEGACY_ABOUT_SLUG } from '~/utils/seo-indexing';
 import WritingAssistant from '~/components/admin/WritingAssistant.vue';
 import WritingSeoFields from '~/components/admin/WritingSeoFields.vue';
@@ -423,120 +415,61 @@ const openEdit = (row: Page) => {
   editingRevision.value = row.base_revision;
   saveConflict.value = '';
   Object.assign(form, buildPagePayload(row));
-  originalBody.value = snapshotBody();
+  originalBody.value = { title: row.title, content: row.content };
   correctionTarget.value = ['news', 'default'].includes(row.page_type) && row.slug.trim().replace(/^\/+|\/+$/g, '') !== LEGACY_ABOUT_SLUG
     ? { pageId: Number(row.id), title: row.title, revision: row.base_revision } : undefined;
   drawerVisible.value = true;
 };
 
-// 纠错操作始终绑定打开编辑器时的保存版本。交接只在本次路由生效，服务端校验后才填入表单。
+// 纠错只提交保存稿中的指定片段，编辑器的其他字段仍由用户单独保存。
 const correctionApi = useCorrections();
-const correctionRequest = useCorrectionHandoff().take();
 const correctionTarget = shallowRef<CorrectionTarget>();
 const correctionVisible = ref(false);
-const correctionDirty = ref(false);
-const correctionBusy = ref(false);
-const assistantVersion = ref(0);
-const showAssistant = ref(false);
-async function openWritingSeo() {
-  showAssistant.value = true;
-  await nextTick();
-  await assistant.value?.openSeo();
-}
-type Body = Pick<PageForm, 'title' | 'content'>;
-const originalBody = shallowRef<Body>();
-const appliedCorrection = shallowRef<{ previous: Body; next: Body; count: number }>();
-const snapshotBody = (): Body => ({ title: form.title, content: form.content });
-const sameBody = (other?: Body) => !!other && form.title === other.title && form.content === other.content;
-const correctionLocked = computed(() => correctionBusy.value || saving.value || !!bodyEditor.value?.isSourceMode()
-  || !!assistant.value?.writingBusy);
+const originalBody = shallowRef<Pick<PageForm, 'title' | 'content'>>();
+const correctionLocked = computed(() => saving.value || !!bodyEditor.value?.isSourceMode() || !!assistant.value?.writingBusy);
 const canCorrect = computed(() => correctionApi.allowed.value && !!editingId.value && !!editingRevision.value
-  && !!originalBody.value && correctionTarget.value && drawerVisible.value);
+  && !!correctionTarget.value && drawerVisible.value);
+const correctionBlock = computed(() => {
+  if (correctionLocked.value) return '编辑器正在处理其他操作，请稍后再保存。';
+  const original = originalBody.value;
+  if (!original || form.title !== original.title || form.content !== original.content) {
+    return '编辑器中有未保存的标题或正文。请先保存或撤销这些编辑，再核查最新稿。';
+  }
+  if (handoffPanel.value?.dirty) return '工作台转交的表单有未保存的修改。请先保存或撤销这些编辑，再核查最新稿。';
+  return '';
+});
 watch(drawerVisible, open => {
   if (open) return;
-  appliedCorrection.value = originalBody.value = correctionTarget.value = undefined;
-  correctionVisible.value = correctionDirty.value = false;
+  originalBody.value = correctionTarget.value = undefined;
+  correctionVisible.value = false;
 });
 watch(correctionApi.allowed, value => { if (!value) correctionVisible.value = false; });
-function setBody(next: Body) {
-  assistantVersion.value++;
-  showAssistant.value = false;
-  form.title = next.title;
-  form.content = next.content;
-  correctionDirty.value = !sameBody(originalBody.value);
-}
-function updateDraft(data: CorrectionDraft, choice: CorrectionSelection) {
-  if (data.page_id !== Number(editingId.value) || data.page_id !== choice.pageId || !data.title
-    || data.base_revision !== editingRevision.value || data.base_revision !== choice.revision || !data.content) {
-    notify.error(null, '纠错稿版本或内容不完整，原稿已保留。');
-    return false;
+function onCorrectionSaved(article: SavedCorrection) {
+  void loadList();
+  if (article.page_id !== Number(editingId.value) || !drawerVisible.value) return;
+  if (correctionBlock.value) {
+    saveConflict.value = '纠错已保存，编辑期间的本地改动仍在表单中。请先复制修改，再打开最新稿核对。';
+    return;
   }
-  const previous = snapshotBody();
-  const next = { title: data.title, content: data.content };
-  setBody(next);
-  appliedCorrection.value = { previous, next, count: choice.ids.length };
-  return true;
-}
-async function applyCorrection(choice: CorrectionSelection) {
-  if (!canCorrect.value || correctionLocked.value || choice.pageId !== Number(editingId.value)) return false;
-  const saved = snapshotBody();
-  const conflict = !sameBody(originalBody.value) && !sameBody(appliedCorrection.value?.next);
-  const hasWriting = assistant.value?.hasSession;
-  if (conflict || hasWriting) {
-    const hint = (conflict ? '将以保存版本生成的优化稿替换未保存的标题和正文。' : '')
-      + (hasWriting ? '当前 SEO 任务及尚未采用的建议将从表单中移除。' : '') + '确定继续吗？';
-    if (!await notify.confirm(hint, '填入政策纠错稿').then(() => true, () => false)) return false;
-  }
-  if (!sameBody(saved) || correctionLocked.value || !canCorrect.value || choice.revision !== editingRevision.value) return false;
-  correctionBusy.value = true;
-  try {
-    const draft = await correctionApi.draft(choice);
-    if (!sameBody(saved) || !canCorrect.value || saving.value || bodyEditor.value?.isSourceMode() || assistant.value?.writingBusy) {
-      notify.error(null, '编辑内容已变化，未替换表单。');
-      return false;
-    }
-    return updateDraft(draft, choice);
-  } finally { correctionBusy.value = false; }
-}
-function undoCorrection() {
-  const current = appliedCorrection.value;
-  if (!current || !sameBody(current.next) || correctionLocked.value || assistant.value?.hasSession) return;
-  setBody(current.previous);
-  appliedCorrection.value = undefined;
-  notify.success('已恢复填入前的编辑稿。纠错记录中的选用状态仍保留。');
-}
-async function openCorrectionDraft() {
-  if (!correctionRequest || !correctionApi.active() || drawerVisible.value) return;
-  const { taskId, pageId, revision } = correctionRequest;
-  correctionBusy.value = true;
-  try {
-    const record = await correctionApi.page<Page>(taskId);
-    if (Number(record.id) !== pageId || record.base_revision !== revision || drawerVisible.value || !correctionApi.active()) {
-      notify.error(null, '原文状态已变化，请返回工作台检查最新稿。');
-      return;
-    }
-    const draft = await correctionApi.draft(correctionRequest);
-    if (drawerVisible.value || !correctionApi.active()) return;
-    openEdit(record);
-    updateDraft(draft, correctionRequest);
-  } catch (error) {
-    if (correctionApi.active()) notify.error(null, correctionError(error));
-  } finally { correctionBusy.value = false; }
-}
-function protectCorrection(event: BeforeUnloadEvent) {
-  if (!correctionDirty.value) return;
-  event.preventDefault();
-  event.returnValue = '';
+  // 原工作台建议只适用于旧底稿，已填入或手动改过的表单由上方检查保护。
+  offer.value = undefined;
+  form.title = article.title;
+  form.content = article.content;
+  originalBody.value = { title: article.title, content: article.content };
+  editingRevision.value = article.base_revision;
+  editingUpdatedAt.value = article.updated_at;
+  correctionTarget.value = { pageId: article.page_id, title: article.title, revision: article.base_revision };
+  saveConflict.value = '';
 }
 
-const canCloseEditor = async () => !saving.value && !correctionBusy.value && (!assistant.value || await assistant.value.confirmClose());
+const canCloseEditor = async () => !saving.value && !correctionVisible.value && (!assistant.value || await assistant.value.confirmClose());
 const closeEditor = async (done: () => void) => { if (await canCloseEditor()) done(); };
 onBeforeRouteLeave(canCloseEditor);
 
 const responseStatus = (error: unknown) => (error as { response?: { status: number } } | null)?.response?.status;
 
 const handleSave = async () => {
-  if (saving.value || correctionBusy.value || correctionVisible.value) return;
+  if (saving.value || correctionVisible.value) return;
   if (editingId.value && !editingRevision.value) {
     saveConflict.value = '缺少页面版本，未保存。请先复制修改，再刷新列表重新编辑。';
     return;
@@ -562,6 +495,7 @@ const handleSave = async () => {
         method: 'PUT',
         body: adoption ? payload : { ...payload, base_revision: editingRevision.value },
       });
+      handoffPanel.value?.saved();
       notify.success('更新成功');
     } else {
       await api('/admin/pages', { method: 'POST', body: payload });
@@ -638,21 +572,15 @@ const generateSlug = () => {
   form.slug = slug;
 };
 
-onMounted(() => {
-  window.addEventListener('beforeunload', protectCorrection);
-  void openCorrectionDraft();
-  loadList();
-});
+onMounted(loadList);
 
 onBeforeUnmount(() => {
-  window.removeEventListener('beforeunload', protectCorrection);
   clearTimeout(searchTimer);
   listRequest++;
 });
 </script>
 
 <style scoped>
-.toggle-writing { margin-bottom: 16px; }
 .editor-correction { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 12px 14px; background: #f0f8f6; border: 1px solid #d1e7e2; border-radius: 10px; margin-bottom: 14px; color: #174b44; font-size: 14px; }
 .editor-correction > div { flex: 1 1 235px; }
 .editor-correction p { font-size: 13px; color: #486762; margin: 4px 0 0; line-height: 1.5; }

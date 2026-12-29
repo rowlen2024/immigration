@@ -20,7 +20,7 @@
         </div>
         <aside class="stack">
           <strong>生成搜索文案</strong>
-          <p>独立校验标题、描述及组合。</p>
+          <p>可只采用标题、只采用描述或全部采用，保存前可继续修改。</p>
           <p class="muted">调用 1 次。通过后台配置的 Sub2API 或 OpenAI 渠道发送，可能产生费用。HTTP 传输可能为明文。</p>
           <details>
             <summary>查看发送内容</summary>
@@ -387,7 +387,7 @@ defineExpose({
   proof,
   confirmClose,
   openSeo,
-  // 生成 SEO 建议时禁止填入纠错稿，已有建议时由编辑器提示再清空。
+  // 生成或复验 SEO 建议时，暂不允许纠错修改底稿。
   writingBusy: computed(() => running.value || verifying.value),
   hasSession: computed(() => !!(attempt.value || retained.value)),
 });

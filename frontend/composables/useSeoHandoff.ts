@@ -23,6 +23,8 @@ interface Transfer {
 export interface SeoOffer {
   suggestion: SeoFields;
   verify: () => Promise<boolean>;
+  /** 在目标编辑器成功保存后更新当前批次。 */
+  saved: () => void;
   /** 本次交接已失去 AI 权限，不能重新启用。 */
   disabled: boolean;
 }
@@ -38,9 +40,12 @@ function allowed(row: AuditRow, suggestion?: SeoFields) {
   if (row.kind === 'home') return row.id === 0 && !suggestion;
   if (!Number.isSafeInteger(row.id) || row.id < 1 || !row.revision) return false;
   if (!suggestion) return true;
+  const { title, description } = suggestion;
+  if (typeof title !== 'string' || typeof description !== 'string' ||
+    Array.from(title).length > 128 || Array.from(description).length > 512) return false;
+  // 类目面板允许只改一项，另一项留空时继续使用官网回退。
   return row.kind !== 'project' && row.indexable === true && row.path !== LEGACY_ABOUT_PATH
-    && !!suggestion.title?.trim() && Array.from(suggestion.title).length <= 128
-    && !!suggestion.description?.trim() && Array.from(suggestion.description).length <= 512;
+    && (row.kind === 'category' ? !!(title.trim() || description.trim()) : !!(title.trim() && description.trim()));
 }
 
 export function useSeoHandoff() {
@@ -116,6 +121,7 @@ export function useSeoEditorHandoff<T>(
   if (!entry) return { fromWorkbench, offer, takeRequest: () => undefined };
 
   const { row, suggestion, expires, baseRevision } = entry;
+  const { markSaved } = useSeoReviewSession();
   const { permissions, hasPermission, loaded } = usePermissions();
   const api = useApi();
   const router = useRouter();
@@ -187,6 +193,9 @@ export function useSeoEditorHandoff<T>(
       if (suggestion) offer.value = {
         suggestion,
         verify,
+        saved: () => {
+          if (baseRevision && active() && attached && Number(editingId.value) === row.id) markSaved(row, baseRevision);
+        },
         disabled: false,
       };
     };

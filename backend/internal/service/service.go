@@ -93,7 +93,7 @@ type Service struct {
 	Workbench *workbenchseo.Service
 	// Writing 负责 SEO 建议任务与采用保存。
 	Writing *writing.Service
-	// Corrections 只生成联网纠错建议和编辑稿，不变更页面状态。
+	// Corrections 核查已保存文章，按用户确认的建议写回，保留发布状态。
 	Corrections *correction.Service
 }
 

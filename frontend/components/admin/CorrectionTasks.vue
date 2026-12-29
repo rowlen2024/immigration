@@ -6,7 +6,7 @@
       <span>排队与核查中 <b>{{ list?.active ?? '—' }}</b> 篇次</span>
       <el-button class="refresh" :loading="loading" @click="reload()">刷新任务</el-button>
     </div>
-    <p>统计本人创建的任务。纠错建议仅用于编辑，原文不会自动更新。任务预算在发送前预占，实际请求次数可能更少。</p>
+    <p>统计本人创建的任务。可在报告中对比并保存修改，核查不会自动更新文章。任务预算在发送前预占，实际请求次数可能更少。</p>
     <form class="line filters" @submit.prevent="search">
       <el-input v-model="query" placeholder="输入文章编号" aria-label="纠错文章编号" clearable @clear="search" />
       <el-select :model-value="status" clearable aria-label="纠错任务状态" placeholder="全部状态" @change="filter">

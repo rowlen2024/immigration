@@ -40,7 +40,7 @@ const allow = { allowed: true, reason: '' }
 const seo = {
   status: 'suggested', reason: '介绍准备阶段。', basis: [], warnings: [],
   suggestion: { title: '申请材料准备', description: '梳理申请材料与准备顺序。' },
-  apply: { title: { allowed: false, reason: '标题缺少条件' }, description: allow, both: allow },
+  apply: { title: allow, description: allow, both: allow },
 }
 const permissions = ['pages:read', 'pages:write', 'ai:seo', 'ai:body', 'projects:read', 'projects:write']
 
@@ -233,7 +233,7 @@ async function independentSeo() {
   assert.equal(calls[0].input.scene, 'seo-category')
   assert.equal(calls[0].input.seo.body, category.intro)
   assert.doesNotMatch(JSON.stringify(calls), /不能传给模型|预览项目|guide_questions/)
-  assert.ok(await button('采用标题').isDisabled())
+  assert.ok(await button('采用标题').isEnabled())
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
   await button('采用描述').click()
   await button('再采用标题').waitFor()
@@ -249,7 +249,7 @@ async function independentSeo() {
   assert.equal(writes[0].ai_adoption, undefined)
   assert.deepEqual(writes[0].guide_questions, category.guide_questions)
   await page.close()
-  console.log('窄屏类目、项目资料预览、字段组合限制和原保存契约通过')
+  console.log('窄屏类目、项目资料预览、单项及补充采用和原保存契约通过')
 }
 
 async function guards() {

@@ -55,6 +55,7 @@ export function useWritingMaterials(props: WritingProps, title: Ref<string>, des
 
   async function readBase() {
     if (!props.pageId || !authorized.value || checkingBase.value || baseRevision.value) return;
+    const revision = props.originalRevision;
     checkingBase.value = true;
     baseError.value = '';
     try {
@@ -71,9 +72,15 @@ export function useWritingMaterials(props: WritingProps, title: Ref<string>, des
       baseError.value = '未能核实编辑前的页面版本，请稍后重试。';
     } finally {
       checkingBase.value = false;
+      // 首次读取尚未完成时也可能保存了纠错稿。旧请求结束后再核对新版本。
+      if (revision !== props.originalRevision && !lifetime.signal.aborted) void readBase();
     }
   }
   onMounted(readBase);
+  watch(() => props.originalRevision, () => {
+    baseRevision.value = '';
+    void readBase();
+  });
   watch(authorized, ok => { if (ok) void readBase(); });
   onScopeDispose(() => lifetime.abort());
 

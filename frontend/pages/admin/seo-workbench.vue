@@ -92,28 +92,32 @@
             <div class="batch">
               <div>
                 <h3>待生成 {{ ready.length }} 条 · 本批已确认调用 {{ queue.sent }} 次</h3>
-                <p>每条调用 AI 一次，仅生成标题和描述，需逐条核对并保存。</p>
+                <p class="batch-progress" role="status">待处理 {{ pending.length }} 条 · 已保存 {{ savedCount }} 条 · 已保留原文 {{ keptCount }} 条</p>
+                <p>每条调用 AI 一次。可采用标题、描述或两项，修改后再保存，也可直接保留原文。</p>
                 <p>发送脱敏后的完整正文或类目简介、主题和现有 SEO。搜索词和统计数据留在本机。</p>
                 <p>按顺序生成，失败不自动重试。已发出的请求可能计费，刷新会清空批次。</p>
               </div>
               <div class="controls">
-                <span>本轮最多</span>
-                <input v-model.number="budget" class="budget" type="number" aria-label="本轮请求预算" min="1" max="20" step="1" :disabled="!!busy || !ready.length" />
-                <span>次</span>
-                <el-button type="primary" :disabled="!!busy || !planned.length || !Number.isInteger(budget) || budget < 1 || budget > 20" :loading="busy === 'generate'" @click="start">确认生成 {{ planned.length }} 条</el-button>
+                <el-button v-if="pending.length" type="primary" :disabled="!!busy" @click="openReview(pending[0]!.row)">处理下一篇</el-button>
+                <template v-if="ready.length || busy === 'generate'">
+                  <span>本轮最多</span>
+                  <input v-model.number="budget" class="budget" type="number" aria-label="本轮请求预算" min="1" max="20" step="1" :disabled="!!busy || !ready.length" />
+                  <span>次</span>
+                  <el-button type="primary" :disabled="!!busy || !planned.length || !Number.isInteger(budget) || budget < 1 || budget > 20" :loading="busy === 'generate'" @click="start">确认生成 {{ planned.length }} 条</el-button>
+                </template>
                 <el-button v-if="busy === 'generate'" @click="stop">停止本轮</el-button>
                 <el-button v-else :disabled="!!busy" @click="discard">清空批次</el-button>
               </div>
             </div>
             <article v-for="e in queue.entries" :key="e.row.key" class="entry">
               <div class="entry-header">
-                <el-tag :type="e.phase === 'error' || e.phase === 'stale' ? 'warning' : 'info'">
-                  {{ e.phase === 'done' && e.result ? outcomes[e.result.status] : phases[e.phase] }}
+                <el-tag :type="e.phase === 'saved' ? 'success' : e.phase === 'done' ? 'primary' : e.phase === 'error' || e.phase === 'stale' ? 'warning' : 'info'">
+                  {{ phases[e.phase] }}
                 </el-tag>
                 <h3>{{ e.row.subject }}</h3>
                 <small>{{ e.row.path }}</small>
               </div>
-              <details v-if="e.input">
+              <details v-if="e.input && e.phase !== 'kept'">
                 <summary>{{ e.result ? '查看已发送的内容' : '查看将发送的内容' }}</summary>
                 <div class="source">
                   <strong>{{ e.input.subject }}</strong>
@@ -122,8 +126,9 @@
                 </div>
               </details>
               <p v-if="e.message" class="warning" role="alert">{{ e.message }}</p>
-              <template v-if="e.result">
+              <template v-if="e.result && e.phase !== 'kept'">
                 <p>{{ e.result.reason }}</p>
+                <p v-for="issue in e.result.issues" :key="issue.code + issue.quote" class="warning">{{ issue.reason }}</p>
                 <p v-for="warning in e.result.warnings" :key="warning" class="warning">{{ warning }}</p>
                 <div v-if="e.result.suggestion && e.original" class="diff">
                   <div v-for="key in (['title','description'] as const)" :key="key">
@@ -138,10 +143,12 @@
               </template>
               <div class="controls">
                 <el-button v-if="e.phase === 'done'" type="primary" plain :disabled="!!busy" @click="openReview(e.row)">核对 SEO</el-button>
+                <el-button v-if="e.phase === 'done'" :disabled="!!busy" @click="retainReview(e.row)">保留原文</el-button>
                 <el-button v-if="canOpenResult(e)" type="primary" :disabled="!!busy" @click="openEditor(e.row,e)">到编辑器核对</el-button>
                 <el-button v-if="e.phase === 'error'" :disabled="!!busy" @click="requeue(e)">重新排队</el-button>
-                <el-button v-if="['done','ready','error'].includes(e.phase)" :disabled="!!busy" @click="e.phase = 'ignored'">忽略此条</el-button>
+                <el-button v-if="['done','ready','error'].includes(e.phase)" :disabled="!!busy" title="从本批待办中移除，保留手改，不计入已保留原文" @click="e.phase = 'ignored'">忽略此条</el-button>
                 <el-button v-if="e.phase === 'ignored'" :disabled="!!busy" @click="restoreEntry(e)">撤销忽略</el-button>
+                <el-button v-if="e.phase === 'kept'" :disabled="!!busy" @click="restoreEntry(e)">撤销保留</el-button>
                 <el-button v-if="e.phase === 'opened'" :disabled="!!busy" @click="restoreEntry(e)">重新核对</el-button>
                 <small v-if="e.phase === 'opened'">已转交编辑器，保存状态请在原表单确认。</small>
               </div>
@@ -149,11 +156,11 @@
           </template>
         </el-tab-pane>
       </el-tabs>
-      <CorrectionDrawer v-if="correction && correctionAllowed" :target="correction" :apply="applyCorrection"
-        @close="correction = undefined" @changed="onCorrectionChange" />
+      <CorrectionDrawer v-if="correction && correctionAllowed" :target="correction"
+        @close="correction = undefined" @changed="onCorrectionChange" @saved="onCorrectionSaved" />
       <SeoReviewPanel v-if="panel" :key="panel.row.key" v-bind="panel" :related="panel.row.related"
         :busy="busy" :saved="saved" :message="message" :has-next="!!nextRow"
-        @close="panel = undefined" @next="nextReview" @save="saveAndCheck" @stop="stop" @suggest="suggest" />
+        @close="panel = undefined" @next="nextReview" @retain="keepAndContinue" @save="saveAndCheck" @stop="stop" @suggest="suggest" />
     </template>
   </div>
 </template>
@@ -167,14 +174,14 @@ import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
 import CorrectionDrawer from '~/components/admin/CorrectionDrawer.vue';
 import CorrectionSummary from '~/components/admin/CorrectionSummary.vue';
 import CorrectionTasks from '~/components/admin/CorrectionTasks.vue';
-import { correctionError, type CorrectionSelection, type CorrectionTarget } from '~/utils/ai-corrections';
+import { correctionError, type SavedCorrection, type CorrectionTarget } from '~/utils/ai-corrections';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 import type { AuditKey, AuditRow } from '~/utils/seo-audit';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, paths, readPaths, correctionRevision, busy, message,
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
-  panel, inspect, suggest, saveReview, saved, kinds, scope, page, total, filters, summary, planned } = useSeoWorkbench();
+  panel, inspect, suggest, saveReview, retainReview, saved, kinds, scope, page, total, filters, summary, planned } = useSeoWorkbench();
 /** 通过链接定位文章时，只接受正整数编号。 */
 const route = useRoute();
 const router = useRouter();
@@ -199,15 +206,17 @@ const names = {
 const phases = {
   ready: '待生成',
   sending: '正在生成',
-  done: '已返回',
+  done: '待处理',
+  kept: '已保留原文',
   error: '调用失败',
   stale: '未发送或已失效',
   ignored: '已忽略',
   opened: '已转交',
-  /** 仅工作台实际保存成功时显示。 */
-  saved: '已保存搜索文案',
+  saved: '已保存',
 };
-const outcomes = { suggested: '待核对建议', keep: '建议保留', needs_review: '需人工复核', needs_input: '需补材料' };
+const pending = computed(() => queue.value?.entries.filter(entry => entry.phase === 'done') || []);
+const savedCount = computed(() => queue.value?.entries.filter(entry => entry.phase === 'saved').length || 0);
+const keptCount = computed(() => queue.value?.entries.filter(entry => entry.phase === 'kept').length || 0);
 /** 翻页保留轻量选择快照，预览时再次校验底稿。 */
 const selection = shallowRef<AuditRow[]>([]);
 const chosen = computed(() => selection.value.map(row => row.key));
@@ -216,7 +225,6 @@ const badge = (s: string) => /缺失/.test(s) ? 'danger' : /相似|重复|待核
 const notify = useNotify();
 const corrections = useCorrections();
 const correctionAllowed = corrections.allowed;
-const correctionHandoff = useCorrectionHandoff();
 const correction = shallowRef<CorrectionTarget>();
 const taskList = ref<InstanceType<typeof CorrectionTasks>>();
 const correcting = ref(false);
@@ -245,12 +253,12 @@ function onCorrectionChange() {
   else void refreshCorrections(true);
 }
 watch(correctionAllowed, value => { if (!value) correction.value = undefined; });
-async function applyCorrection(choice: CorrectionSelection) {
-  if (!corrections.active() || !await correctionHandoff.open(choice)) {
-    notify.error(null, '无法打开编辑器，原文已保留。请刷新后重试。');
-    return false;
-  }
-  return true;
+function onCorrectionSaved(article: SavedCorrection) {
+  if (correction.value?.pageId !== article.page_id) return;
+  correction.value = { ...correction.value, revision: article.base_revision, title: article.title };
+  selection.value = selection.value.filter(row => !canCorrect(row) || row.id !== article.page_id);
+  if (tab.value === 'corrections') void taskList.value?.reload(true);
+  void scan(page.value, true);
 }
 async function startCorrections() {
   if (!canBatchCorrect.value || correcting.value || busy.value) return;
@@ -275,30 +283,40 @@ const pageSelected = computed(() => !!selectable.value.length && selectable.valu
 const remaining = shallowRef<string[]>([]);
 /** 下一条使用重新检查后的版本，跳过被下架或已经失权的记录。 */
 const nextRow = computed(() => remaining.value.map(key => {
-  if (tab.value === 'review') return queue.value?.entries.find(entry => entry.row.key === key && entry.phase === 'done')?.row;
+  if (tab.value === 'review') return pending.value.find(entry => entry.row.key === key)?.row;
   return byKey.value.get(key);
 }).find(row => row && canGenerate(row)));
 
 /** 在相同底稿上打开批量生成的结果，不会再次调用 AI。 */
-function openReview(row: AuditRow) {
-  const entries = queue.value?.entries.filter(e => e.phase === 'done') || [];
-  const order = tab.value === 'review' ? entries.map(e => e.row) : rows.value;
-  remaining.value = order.slice(order.findIndex(item => item.key === row.key) + 1).map(item => item.key);
-  /** 只复用与当前底稿版本一致的批量结果。 */
-  const entry = entries.find(e => e.row.key === row.key && e.row.revision === row.revision);
-  return inspect(row, entry?.result, entry?.baseRevision);
+async function openReview(row: AuditRow) {
+  const order = tab.value === 'review' ? pending.value.map(e => e.row) : rows.value;
+  const entry = pending.value.find(e => e.row.key === row.key && e.row.revision === row.revision);
+  await inspect(row, entry?.result, entry?.baseRevision);
+  // 下一篇无法打开时，保留当前稿及继续处理的顺序。
+  if (panel.value?.row.key === row.key) {
+    remaining.value = order.slice(order.findIndex(item => item.key === row.key) + 1).map(item => item.key);
+  }
 }
 
-/** 在当前可编辑的 SEO 记录中继续核对。 */
+/** 暂时跳过不改变本条状态，已完成时若没有下一条则回到列表。 */
 function nextReview() {
   if (nextRow.value) void openReview(nextRow.value);
+  else panel.value = undefined;
 }
 
-/** 重新检查后保留当前筛选，修正消失的末页。 */
-async function saveAndCheck() {
-  await saveReview();
-  if (!saved.value) return;
+async function keepAndContinue() {
+  if (panel.value && await retainReview(panel.value.row)) nextReview();
+}
+
+/** 等保存及复查完成后再找下一篇，出错时留在当前记录。 */
+async function saveAndCheck(advance: boolean) {
+  const reviewed = await saveReview();
+  if (!saved.value || !panel.value) return;
   selection.value = selection.value.filter(row => row.key !== panel.value?.row.key);
+  if (advance && reviewed) {
+    notify.success('《' + panel.value.row.subject + '》' + saved.value);
+    nextReview();
+  }
 }
 
 watch(summary, value => { if (!value) selection.value = []; });
@@ -432,6 +450,7 @@ async function discard() {
 .source { border-left: 3px solid #9ab4cb; padding: 6px 14px; background: #f5f8fc; white-space: pre-line; overflow-wrap: anywhere; }
 .workbench .warning { color: #954b00; }
 .batch { background: #f3f8fd; }
+.batch-progress { font-weight: 600; color: #115e59; }
 .controls { margin-top: 14px; }
 .budget { width: 68px; min-height: 32px; border: 1px solid #b5c7d7; background: #fff; border-radius: 5px; padding: 0 8px; font: inherit; }
 .diff { display: grid; gap: 16px; grid-template-columns: 1fr 2fr; padding: 12px 0; }

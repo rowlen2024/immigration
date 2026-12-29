@@ -13,6 +13,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/page"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
@@ -32,7 +33,8 @@ func (s *Service) Detail(ctx context.Context, uid, id uint64) (Detail, error) {
 // buildDetail 复用已授权的任务和当前底稿，仅在任务已生成报告时读取加密快照和引文。
 func (s *Service) buildDetail(ctx context.Context, t model.CorrectionTask, p model.Page) (Detail, error) {
 	out := Detail{
-		Task: summary(t, p),
+		Task:       summary(t, p),
+		PageStatus: p.Status,
 		Body: Body{
 			Lines:  []string{},
 			After:  []string{},
@@ -107,7 +109,7 @@ func (s *Service) Latest(ctx context.Context, uid, pid uint64) (*Detail, error) 
 	return &d, nil
 }
 
-// 反馈和生成草稿都锁定任务与当前页面，页面写入仍走已有编辑器保存入口。
+// 反馈、生成草稿和确认保存共用任务与页面行锁，防止跨版本写回。
 func (s *Service) edit(ctx context.Context, uid, id uint64, fn func(*repository.CorrectionRepo, model.CorrectionTask, model.Page) error) error {
 	projects, err := s.access(ctx, uid)
 	if err != nil {
@@ -146,7 +148,17 @@ func (s *Service) Decide(ctx context.Context, uid, fid uint64, decision string) 
 }
 
 func (s *Service) Draft(ctx context.Context, uid, id uint64, revision string, ids []uint64) (Draft, error) {
-	var out Draft
+	out, err := s.applySelection(ctx, uid, id, revision, ids, false)
+	return out.Draft, err
+}
+
+// Save 在同一个事务内记录选择、修改文章并更新历史政策引用。
+func (s *Service) Save(ctx context.Context, uid, id uint64, revision string, ids []uint64) (SavedArticle, error) {
+	return s.applySelection(ctx, uid, id, revision, ids, true)
+}
+
+func (s *Service) applySelection(ctx context.Context, uid, id uint64, revision string, ids []uint64, save bool) (SavedArticle, error) {
+	var out SavedArticle
 	if revision == "" || !unique(ids, 48) {
 		return out, ai.ErrBadRequest
 	}
@@ -162,6 +174,9 @@ func (s *Service) Draft(ctx context.Context, uid, id uint64, revision string, id
 		var selected []ce.Finding
 		for _, f := range items {
 			if slices.Contains(ids, f.ID) {
+				if save && f.Decision == "ignored" {
+					return &ai.Error{Code: 409, Message: "所选建议已被忽略，请刷新报告后重新选择。"}
+				}
 				selected = append(selected, readFinding(f))
 			} else if f.Decision == "accepted" {
 				reset = append(reset, f.ID)
@@ -184,11 +199,26 @@ func (s *Service) Draft(ctx context.Context, uid, id uint64, revision string, id
 		if e = tx.Decide(id, ids, "accepted"); e != nil {
 			return e
 		}
-		out = Draft{PageID: p.ID, BaseRevision: t.BaseRevision, Title: after[0], Content: html}
+		out.Draft = Draft{PageID: p.ID, BaseRevision: t.BaseRevision, Title: after[0], Content: html}
+		if !save {
+			return nil
+		}
+		// apply 只替换并转义已定位的纯文本，保留存量标签、属性和媒体，不接收客户端 HTML。
+		next := p
+		next.Title, next.Content = after[0], html
+		if e = page.ValidatePublication(&next); e != nil {
+			return e
+		}
+		saved, e := tx.SaveArticle(p, next)
+		if e != nil {
+			return e
+		}
+		out.BaseRevision = snapshot.Page(saved)
+		out.UpdatedAt = saved.UpdatedAt
 		return nil
 	})
 	if err != nil {
-		return Draft{}, err
+		return SavedArticle{}, err
 	}
 	return out, nil
 }

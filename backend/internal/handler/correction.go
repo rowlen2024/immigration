@@ -136,18 +136,28 @@ func (h *Handler) CorrectionDecision(c *gin.Context) {
 	out, err := h.svc.Corrections.Decide(c.Request.Context(), c.GetUint64("user_id"), id, in.Decision)
 	aiReply(c, out, err)
 }
+
+type correctionSelection struct {
+	Base string   `json:"base_revision"`
+	IDs  []uint64 `json:"finding_ids"`
+}
+
 func (h *Handler) CorrectionDraft(c *gin.Context) {
 	id := correctionID(c)
-	if id == 0 {
-		return
-	}
-	var in struct {
-		Base string   `json:"base_revision"`
-		IDs  []uint64 `json:"finding_ids"`
-	}
-	if !aiRead(c, &in, "base_revision", "finding_ids") {
+	var in correctionSelection
+	if id == 0 || !aiRead(c, &in, "base_revision", "finding_ids") {
 		return
 	}
 	out, err := h.svc.Corrections.Draft(c.Request.Context(), c.GetUint64("user_id"), id, in.Base, in.IDs)
+	aiReply(c, out, err)
+}
+
+func (h *Handler) CorrectionSave(c *gin.Context) {
+	id := correctionID(c)
+	var in correctionSelection
+	if id == 0 || !aiRead(c, &in, "base_revision", "finding_ids") {
+		return
+	}
+	out, err := h.svc.Corrections.Save(c.Request.Context(), c.GetUint64("user_id"), id, in.Base, in.IDs)
 	aiReply(c, out, err)
 }

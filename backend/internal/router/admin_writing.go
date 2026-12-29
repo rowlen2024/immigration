@@ -23,6 +23,7 @@ func registerWritingRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	corrections.POST("/tasks/:id/cancel", h.CorrectionCancel)
 	corrections.POST("/tasks/:id/retry", h.CorrectionRetry)
 	corrections.POST("/tasks/:id/draft", h.CorrectionDraft)
+	corrections.POST("/tasks/:id/save", h.CorrectionSave)
 	corrections.POST("/findings/:id/decision", h.CorrectionDecision)
 	corrections.POST("/pages/:id", h.StartCorrection)
 	corrections.GET("/pages/:id/report", h.CorrectionLatest)

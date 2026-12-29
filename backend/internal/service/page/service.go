@@ -236,7 +236,7 @@ func (s *Service) Create(req *dto.CreatePageRequest) (*model.Page, error) {
 		return nil, err
 	}
 	page.Content = media.SanitizeRichText(page.Content)
-	if err := validatePagePublication(page); err != nil {
+	if err := ValidatePublication(page); err != nil {
 		return nil, err
 	}
 	if err := s.repo.Create(page); err != nil {
@@ -250,9 +250,9 @@ var (
 	ErrPageInput    = errors.New("页面参数有误")
 )
 
-// validatePagePublication 在保存净化后的正文或锁定底稿切换状态时，检查官网能否展示该稿件。
+// ValidatePublication 在整稿保存、纠错写回或切换状态时，检查官网能否展示该稿件。
 // 草稿可以暂时留空，存量异常页也必须能下架。
-func validatePagePublication(page *model.Page) error {
+func ValidatePublication(page *model.Page) error {
 	// MySQL 枚举可按不区分大小写的排序规则匹配。必须按接口枚举判断，避免绕过发布检查。
 	switch page.Status {
 	case "", "draft":
@@ -321,7 +321,7 @@ func (s *Service) UpdateStatus(id uint64, req dto.UpdatePageStatusRequest) error
 			return err
 		}
 		page.Status = req.Status
-		return validatePagePublication(&page)
+		return ValidatePublication(&page)
 	})
 }
 
@@ -391,7 +391,7 @@ func (s *Service) UpdateWithOriginal(id uint64, req dto.UpdatePageRequest) (*mod
 		page.Status = req.Status
 		page.SortOrder = req.SortOrder
 		page.IsPinned = req.IsPinned
-		return validatePagePublication(page)
+		return ValidatePublication(page)
 	})
 	return saved, original, err
 }

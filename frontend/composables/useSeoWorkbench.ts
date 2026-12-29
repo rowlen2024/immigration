@@ -1,11 +1,11 @@
+import { useSeoReviewSession, type Entry } from './useSeoReviewSession';
 import { useWritingTask } from './useWritingTask';
 import { loadAuditPaths, loadAuditSource, loadAuditSources, scanSeoAudit, type AuditKey, type AuditPath, type AuditRow } from '~/utils/seo-audit';
-import { prepareSeoInput, type SeoDraft, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
+import { prepareSeoInput, type SeoDraft, type SeoInput, type SeoResult } from '~/utils/seo-input';
 import { emptyFilters, type ReviewNote, type WorkbenchSummary } from '~/utils/seo-review';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
 import { canonicalOrigin, LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 
-type Phase = 'ready' | 'sending' | 'done' | 'error' | 'stale' | 'ignored' | 'opened' | 'saved';
 /** 单篇优化只持有打开时读取的底稿，不在批次中缓存额外的原始 HTML。 */
 interface ReviewPanel {
   /** 检查行及当时的版本。 */
@@ -14,32 +14,6 @@ interface ReviewPanel {
   draft: SeoDraft;
   /** 当前会话的搜索文案草稿和生成结果。 */
   note: ReviewNote;
-}
-/** 一条待生成或已返回的搜索文案。 */
-interface Entry {
-  /** 在列表中选中的记录和版本。 */
-  row: AuditRow;
-  /** 任务状态。 */
-  phase: Phase;
-  /** 失败或无法发送的原因。 */
-  message: string;
-  /** 用户确认的脱敏内容。 */
-  input?: SeoInput;
-  /** 生成、交接和采用前再次核对的完整版本。 */
-  baseRevision?: string;
-  /** 脱敏前的搜索字段，仅用于对照和恢复未改动的字段。 */
-  original?: SeoFields;
-  /** 当前记录的 SEO 生成结果。 */
-  result?: SeoResult;
-}
-/** 仅暂存在当前登录会话的 SEO 批次。 */
-interface Batch {
-  /** 创建批次时的会话编号。 */
-  session: number;
-  /** 按选择顺序保存的条目。 */
-  entries: Entry[];
-  /** 已确认的调用次数。 */
-  sent: number;
 }
 
 function validSuggestion(result: SeoResult) {
@@ -51,7 +25,8 @@ function validSuggestion(result: SeoResult) {
   const pair = result.suggestion;
   return pair && typeof pair.title === 'string' && typeof pair.description === 'string'
     && pair.title.trim() && pair.description.trim() && [...pair.title].length <= 128
-    && [...pair.description].length <= 512 && result.apply?.both?.allowed === true
+    && [...pair.description].length <= 512
+    && (['title', 'description', 'both'] as const).every(key => typeof result.apply?.[key]?.allowed === 'boolean')
     && !result.issues?.some(issue => issue.blocking);
 }
 
@@ -63,6 +38,7 @@ const failure: Record<number, string> = {
 
 export function useSeoWorkbench() {
   const api = useApi();
+  const notify = useNotify();
   const { permissions, hasPermission: can, hasAnyPermission, loaded, loadPermissions } = usePermissions();
   const { session, valid } = useAdminSeoSession();
   const handoff = useSeoHandoff();
@@ -96,11 +72,10 @@ export function useSeoWorkbench() {
   /** 关闭面板后释放本次读取的原始 HTML。 */
   const panel = shallowRef<ReviewPanel>();
   /** 同一登录会话内保留未保存的搜索文案。 */
-  const notes = useState<Record<string, ReviewNote>>('seo-review-notes', () => ({}));
+  const { cache, notes, markSaved } = useSeoReviewSession();
   /** 区分本次单篇保存与批量生成。 */
   const saved = ref('');
   const budget = ref(1);
-  const cache = useState<Batch | null>('seo-workbench-queue', () => null);
   const allowed = computed(() => loaded.value && valid(owner)
     && hasAnyPermission(['pages:read', 'projects:read', 'settings:read']));
   const canEdit = (row: AuditRow) => {
@@ -125,6 +100,7 @@ export function useSeoWorkbench() {
     work?.abort();
     work = null;
     if (busy.value === 'scan') message.value = '站内检查已停止。可重新检查或选择内容类型。';
+    if (busy.value === 'suggest') message.value = '已停止生成，已发出的请求仍可能计费。';
     if (busy.value === 'generate') {
       const item = queue.value?.entries.find(e => e.phase === 'sending');
       if (item) {
@@ -297,8 +273,9 @@ export function useSeoWorkbench() {
       }
       // 再生成后批次和面板共用新结果，避免从“到编辑器核对”继续转交旧建议。
       const batch = queue.value;
-      const entry = batch?.entries.find(e => e.row.key === row.key && e.baseRevision === note.baseRevision && e.phase === 'done');
+      const entry = batch?.entries.find(e => e.row.key === row.key && e.baseRevision === note.baseRevision && (e.phase === 'done' || e.phase === 'kept'));
       if (entry && batch) {
+        entry.phase = 'done';
         batch.sent += task.calls;
         entry.input = input;
         entry.result = task.seo;
@@ -307,18 +284,46 @@ export function useSeoWorkbench() {
     });
   }
 
+  /** 列表和面板共用保留操作。只放弃同一底稿的手改，保留原建议供撤销后使用。 */
+  async function retainReview(row: AuditRow) {
+    const current = panel.value;
+    if (busy.value || (current && (saved.value || current.row.key !== row.key))) return false;
+    const entry = queue.value?.entries.find(e => e.phase === 'done' && e.row.key === row.key && e.row.revision === row.revision);
+    const original = current?.draft ?? entry?.original;
+    if (!original) return false;
+    const note = notes.value[row.key];
+    const revision = current?.note.baseRevision ?? entry?.baseRevision;
+    if (note && note.baseRevision === revision && (note.title !== original.title || note.description !== original.description)) {
+      if (!await notify.confirm('将放弃本条未保存的标题和描述，保留原文。确认继续？', '保留原文')
+        .then(() => true, () => false)) return false;
+      if (leaving || busy.value || !valid(owner) || current !== panel.value || notes.value[row.key] !== note) return false;
+      note.title = original.title;
+      note.description = original.description;
+    }
+    if (entry && entry.baseRevision === revision) entry.phase = 'kept';
+    if (current) panel.value = undefined;
+    notify.success('《' + row.subject + '》已保留原文');
+    return true;
+  }
+
   /** 类目仍由原编辑器确认，文章保存后按原来的检查范围复查。 */
   async function saveReview() {
     const { row, note } = panel.value!;
     let committed = false;
     await perform('save', async signal => {
-      await loadAuditSource(api, row, signal, note.baseRevision);
+      const drafts = await loadAuditSources(api, [row], signal, note.baseRevision);
       if (signal.aborted || !valid(owner)) return;
+      if (drafts.get(row.key)?.baseRevision !== note.baseRevision) {
+        message.value = '原稿已变更或不可用，未保存。请先复制编辑内容，重新检查最新稿。';
+        return;
+      }
       if (row.kind === 'category') {
-        await handoff.open(row, {
+        const entry = queue.value?.entries.find(e => e.row.key === row.key && e.baseRevision === note.baseRevision);
+        const opened = await handoff.open(row, {
           title: note.title,
           description: note.description,
         }, note.baseRevision);
+        if (opened && entry && valid(owner)) entry.phase = 'opened';
         return;
       }
       await api('/admin/pages/' + row.id + '/seo', {
@@ -333,21 +338,14 @@ export function useSeoWorkbench() {
       });
       if (signal.aborted || !valid(owner)) return;
       committed = true;
-      delete notes.value[row.key];
-      // 同时从对应批次移除已保存的旧材料。
-      const entry = queue.value?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision);
-      if (entry) {
-        entry.phase = 'saved';
-        entry.input = entry.result = undefined;
-        entry.message = '';
-      }
+      markSaved(row, note.baseRevision);
       saved.value = '已保存，正在复查站内搜索文案…';
     });
     if (!committed) return;
     // 跨页批次、筛选结果移除当前文章时仍要给出最新的全局 SEO 对照结果。
     await scan(page.value, true);
     let current = rows.value.find(item => item.key === row.key);
-    if (!current && panel.value) {
+    if (!current && panel.value && scanned.value) {
       await perform('open', async signal => {
         [current] = (await scanSeoAudit(api, signal, 1, { ...emptyFilters(), focusId: row.id })).rows;
       });
@@ -355,6 +353,7 @@ export function useSeoWorkbench() {
     if (!panel.value) return;
     saved.value = !current ? '已保存，尚未取得最新检查结果，请重新检查。'
       : '已保存并复查。' + (current.issues.length ? '仍有' + current.issues.join('、') : '当前检查范围内未发现标题或描述问题。');
+    return !!current && !message.value;
   }
 
   /** 批量生成前合并读取勾选的底稿，供编辑展开核对。 */
@@ -470,7 +469,7 @@ export function useSeoWorkbench() {
 
   /** 只有确认可用的标题和描述才可直接送往编辑器。 */
   function canOpenResult(entry: Entry) {
-    return entry.phase === 'done' && !!entry.result?.suggestion;
+    return entry.phase === 'done' && !!entry.result?.suggestion && entry.result.apply?.both?.allowed === true;
   }
 
   /** 撤销忽略或从编辑器返回时，保留失败状态和重新排队入口。 */
@@ -529,6 +528,7 @@ export function useSeoWorkbench() {
     inspect,
     suggest,
     saveReview,
+    retainReview,
     saved,
     kinds,
     scope,

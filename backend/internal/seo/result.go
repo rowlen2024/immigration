@@ -26,8 +26,6 @@ type Suggestion struct {
 type Basis struct {
 	Source string `json:"source"`
 	Quote  string `json:"quote"`
-	// 段号仅供服务端回查原句，不能让另一段的同名数字替换本段证据。
-	segment string
 }
 
 type Apply struct {
@@ -69,15 +67,10 @@ func verifyBasis(in Input, raw json.RawMessage) (Basis, bool, error) {
 	if b.Source == "body" {
 		for _, p := range fragments(in.Body) {
 			if (segment == "" || segment == p.ID) && strings.Contains(p.Text, b.Quote) {
-				if b.segment != "" {
-					// 旧格式未标段号且有多个同文片段，只可证明引文存在。
-					b.segment = ""
-					return b, true, nil
-				}
-				b.segment = p.ID
+				return b, true, nil
 			}
 		}
-		return b, b.segment != "", nil
+		return Basis{}, false, nil
 	}
 	value, ok := map[string]string{"subject": in.Subject, "title": in.Title, "description": in.Description}[b.Source]
 	if !ok || segment != "" {
@@ -86,8 +79,8 @@ func verifyBasis(in Input, raw json.RawMessage) (Basis, bool, error) {
 	return b, strings.Contains(value, b.Quote), nil
 }
 
-// checkResult 不采纳模型的 request_id、apply 及任何额外字段。
-func checkResult(in Input, raw string) (Result, error) {
+// Parse 只核对输出格式和敏感内容。模型不能指定采用权限，候选文案由编辑决定是否采用。
+func Parse(in Input, raw string) (Result, error) {
 	var r Result
 	var refs []json.RawMessage
 	var recommendation json.RawMessage
@@ -104,6 +97,10 @@ func checkResult(in Input, raw string) (Result, error) {
 		if !validText(w, 200) {
 			return Result{}, errFormat
 		}
+	}
+	// 兼容旧提示词。模型在说明疑点的同时给出完整候选时，仍供编辑选择。
+	if r.Status == "needs_review" && recommendation != nil {
+		r.Status = "suggested"
 	}
 	switch r.Status {
 	case "suggested":
@@ -128,8 +125,11 @@ func checkResult(in Input, raw string) (Result, error) {
 			return Result{}, err
 		}
 		if !verified {
-			r = review(r.Basis, "建议中的依据无法在当前材料中找到，请核实原文。")
-			return r, nil
+			// 只展示能在本次材料中定位的原文。丢弃不匹配的引文，继续检查其余字段。
+			if len(r.Issues) == 0 {
+				r.Issues = []Issue{{Code: "reference", Reason: "部分引文与本次材料不符，已省略。"}}
+			}
+			continue
 		}
 		if strings.HasPrefix(b.Source, "P") {
 			r.ContextBasis = append(r.ContextBasis, ContextBasis{b.Source, b.Quote})
@@ -137,105 +137,34 @@ func checkResult(in Input, raw string) (Result, error) {
 			r.Basis = append(r.Basis, b)
 		}
 	}
-	return r, nil
-}
-
-// 复核未通过时只反馈安全提示及已经匹配的原文，丢弃不安全文案和相关说明。
-func review(basis []Basis, reason string) Result {
-	return Result{Status: "needs_review", Reason: reason, Warnings: []string{}, Basis: basis}
-}
-
-func decision(changed bool, issue string) Decision {
-	if !changed {
-		return Decision{Reason: "该字段没有变化。"}
-	}
-	return Decision{Allowed: issue == "", Reason: issue}
-}
-
-// Parse 先严格解析一份模型响应，再独立核对整组和两种单项采用后的最终文案。
-func Parse(in Input, raw string) (Result, error) {
-	r, err := checkResult(in, raw)
-	if err != nil {
-		return Result{}, err
-	}
-	if found := draftArithmeticIssues(in); len(found) > 0 {
-		r = review(r.Basis, found[0].Reason)
-		r.Issues = found
+	s := r.Suggestion
+	if s == nil {
 		return r, nil
 	}
-	out := validateResult(in, r)
-	if out.Status == "needs_review" && len(out.Issues) == 0 {
-		item := Issue{Code: "verify", Reason: out.Reason, Blocking: true}
-		if len(out.Basis) > 0 {
-			item.Field = out.Basis[0].Source
-			item.Quote = out.Basis[0].Quote
-			item.Segment = out.Basis[0].segment
-		}
-		out.Issues = []Issue{item}
-	}
-	return out, nil
-}
-
-func validateResult(in Input, r Result) Result {
-	if r.Status == "needs_review" || r.Status == "needs_input" {
-		return r
-	}
-	if issue := originalConflict(in); issue != "" {
-		return review(r.Basis, issue)
-	}
-	if r.Status == "keep" {
-		return r
-	}
-
-	s := r.Suggestion
-	if len(r.Basis)+len(r.ContextBasis) == 0 {
-		return review(r.Basis, "文案缺少可以核实的原文依据。")
-	}
-	// 原稿已逐字段核算。整组和单项采用均复用同一份建议，只需核算一次新增文案。
-	if found := arithmeticIssues("", "", s.Title+"。"+s.Description); len(found) > 0 {
-		return review(r.Basis, found[0].Reason)
-	}
-	check := func(title, description string) string {
-		current := in
-		if in.Extra != nil && len(r.ContextBasis) > 0 {
-			for _, b := range r.ContextBasis {
-				// 类目补充资料仅支持举例，不能证明金额、期限或门槛。
-				current.Body += "\n" + figure.ReplaceAllString(b.Quote, "")
-				for _, p := range in.Extra.Projects {
-					if p.Ref == b.Ref && p.Name == b.Quote {
-						title = maskProgramCode(title, p.Name)
-						description = maskProgramCode(description, p.Name)
-					}
-				}
-			}
-		}
-		return checkPair(current, r.Basis, title, description)
-	}
-	if issue := check(s.Title, s.Description); issue != "" {
-		return review(r.Basis, issue)
-	}
-	if in.Title == s.Title && in.Description == s.Description {
+	titleChanged := s.Title != in.Title
+	descriptionChanged := s.Description != in.Description
+	if !titleChanged && !descriptionChanged {
 		r.Status = "keep"
 		r.Suggestion = nil
 		r.Reason = "建议与现有文案相同，可保留原文。"
-		return r
-	}
-	oldTitle := strings.TrimSpace(in.Title)
-	if oldTitle == "" {
-		oldTitle = strings.TrimSpace(in.Subject)
-	}
-	titleIssue := "原描述留空，无法核实官网回退内容，请全部采用。"
-	if strings.TrimSpace(in.Description) != "" {
-		titleIssue = check(s.Title, in.Description)
-	}
-	descIssue := "原标题留空，无法核实官网回退内容，请全部采用。"
-	if oldTitle != "" {
-		descIssue = check(oldTitle, s.Description)
+		return r, nil
 	}
 	r.Apply = &Apply{
-		Title:       decision(s.Title != in.Title, titleIssue),
-		Description: decision(s.Description != in.Description, descIssue),
+		Title:       decision(titleChanged),
+		Description: decision(descriptionChanged),
 		Both:        Decision{Allowed: true},
 	}
-	return r
+	// 站名模板属于标题格式。模板有误时仍可单独采用描述。
+	if n := strings.Count(s.Title, "{site_name}"); n > 1 || n != strings.Count(in.Title, "{site_name}") {
+		r.Apply.Title = Decision{Reason: "请保留原有的站点名模板并避免重复品牌。"}
+		r.Apply.Both = r.Apply.Title
+	}
+	return r, nil
+}
+
+func decision(changed bool) Decision {
+	if !changed {
+		return Decision{Reason: "该字段没有变化。"}
+	}
+	return Decision{Allowed: true}
 }

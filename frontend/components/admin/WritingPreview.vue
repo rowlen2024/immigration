@@ -1,6 +1,6 @@
 <template>
   <div>
-    <p class="muted">本次只核对搜索文案和发送材料，政策事实需另行纠错。</p>
+    <p class="muted">请对照原文决定是否采用。政策事实可通过「政策纠错」另行核查。</p>
     <details v-if="seo.issues?.length" class="issues" :open="seo.issues.length <= 4">
       <summary>文案提示（{{ seo.issues.length }} 条）</summary>
       <p v-for="(issue, i) in seo.issues" :key="i">{{ issue.quote ? '「' + issue.quote + '」' : '' }}{{ issue.reason }}</p>

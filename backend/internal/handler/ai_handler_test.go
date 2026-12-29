@@ -120,9 +120,13 @@ func TestCorrectionRequest(t *testing.T) {
 	reject(h.StartCorrection, `{`+input+`,"title":"另一个标题"}`)
 	reject(h.StartCorrection, `{`+input+`,"content":"另一篇文章"}`)
 	reject(h.StartCorrection, `{`+input+`,"project_ids":[1]}`)
-	reject(h.CorrectionDraft, `{"base_revision":"base"}`)
-	reject(h.CorrectionDraft, `{"finding_ids":[1]}`)
-	reject(h.CorrectionDraft, `{"base_revision":"base","finding_ids":[1],"content":"外部内容"}`)
+	for _, action := range []gin.HandlerFunc{h.CorrectionDraft, h.CorrectionSave} {
+		reject(action, `{"base_revision":"base"}`)
+		reject(action, `{"finding_ids":[1]}`)
+		reject(action, `{"base_revision":"base","finding_ids":[1],"content":"外部内容"}`)
+		reject(action, `{"base_revision":"base","finding_ids":[1],"status":"published"}`)
+		reject(action, `{"base_revision":"base","finding_ids":[1],"finding_ids":[2]}`)
+	}
 }
 
 func TestWritingEditorOptionalPermissions(t *testing.T) {

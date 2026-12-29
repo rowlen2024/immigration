@@ -1,6 +1,10 @@
 <template>
   <section ref="container" class="report">
-    <div class="bar">
+    <div v-if="previewIds" ref="preview" tabindex="-1" class="bar preview" role="status">
+      <strong>{{ saved ? '已保存' : '本次将保存' }} {{ previewIds.length }} 处修改</strong>
+      <span>仅显示有改动的段落</span>
+    </div>
+    <div v-else class="bar">
       <div class="switcher" role="group" aria-label="纠错结果">
         <button v-for="item in views" :key="item.id" type="button" :aria-pressed="view === item.id"
           @click="view = item.id">{{ item.label }}</button>
@@ -9,7 +13,7 @@
     </div>
     <p v-if="!comparisons" class="warning" role="alert">段落与修改位置无法完整对应。以下仅展示原文和建议，无法采用。请重新核查。</p>
     <p v-else-if="!report.findings.length" class="notice">本次没有可采用的修改建议，已保留原文。</p>
-    <template v-if="view === 'changes'">
+    <template v-if="!previewIds && view === 'changes'">
       <div class="filters">
         <el-select v-model="priority" aria-label="修改类型" placeholder="全部类型" clearable>
           <el-option v-for="item in priorities" :key="item" :value="item" :label="item" />
@@ -46,14 +50,14 @@
             <el-button v-if="item.decision !== 'pending'" size="small" :disabled="busy"
               @click="emit('decision', item, 'pending')">{{ item.decision === 'ignored' ? '撤销忽略' : '取消选用' }}</el-button>
             <el-button v-if="item.decision === 'pending'" size="small" :disabled="busy" @click="emit('decision', item, 'ignored')">忽略</el-button>
-            <el-button v-if="item.decision !== 'ignored'" size="small" type="primary" plain :disabled="busy"
-              @click="emit('adopt', item)">{{ item.decision === 'accepted' ? '重新填入编辑器' : '采用到编辑稿' }}</el-button>
+            <el-button v-if="item.decision === 'pending'" size="small" type="primary" plain :disabled="busy"
+              @click="emit('decision', item, 'accepted')">选用</el-button>
           </template>
         </div>
       </article>
     </template>
     <template v-else-if="comparisons">
-      <div class="reading-options">
+      <div v-if="!previewIds" class="reading-options">
         <div class="switcher" role="group" aria-label="阅读版本">
           <button v-for="(label, key) in versions" :key="key" type="button" :aria-pressed="side === key" @click="side = key">{{ label }}</button>
         </div>
@@ -65,7 +69,7 @@
         tabindex="-1" :data-line="row.line">
         <div class="meta"><span>{{ correctionLocation(row.line) }}</span>
           <template v-for="(part, index) in row.parts" :key="index">
-            <button v-if="part.finding" type="button" class="jump"
+            <button v-if="part.finding && !previewIds" type="button" class="jump"
               @click="showFinding(part.finding.id)">查看修改 {{ order.get(part.finding.id) }} 的依据 ↗</button>
           </template>
         </div>
@@ -75,7 +79,7 @@
             <p><template v-for="(part, index) in row.parts" :key="index"><del v-if="part.finding">{{ part.before }}</del><template v-else>{{ part.before }}</template></template></p>
           </div>
           <div v-if="side === 'after' || (side === 'both' && row.changed)" class="after">
-            <small v-if="row.changed">优化稿</small>
+            <small v-if="row.changed">{{ previewIds ? (saved ? '已保存' : '修改后') : '优化稿' }}</small>
             <p><template v-for="(part, index) in row.parts" :key="index"><ins v-if="part.finding">{{ part.after }}</ins><template v-else>{{ part.after }}</template></template></p>
           </div>
         </div>
@@ -92,9 +96,14 @@
 <script setup lang="ts">
 import { compareCorrections, officialLink, correctionLocation, type CorrectionFinding, type CorrectionReport } from '~/utils/ai-corrections';
 
-const props = defineProps<{ report: CorrectionReport; editable: boolean; busy: boolean }>();
+const props = defineProps<{
+  report: CorrectionReport;
+  editable: boolean;
+  busy: boolean;
+  previewIds?: number[];
+  saved?: boolean;
+}>();
 const emit = defineEmits<{
-  adopt: [one: CorrectionFinding];
   decision: [item: CorrectionFinding, decision: CorrectionFinding['decision']];
 }>();
 const notify = useNotify();
@@ -106,7 +115,7 @@ const resetFilters = () => { priority.value = ''; decision.value = ''; };
 const filtered = computed(() => props.report.findings.filter(item => (!priority.value || item.priority === priority.value)
   && (!decision.value || item.decision === decision.value)));
 const order = computed(() => new Map(props.report.findings.map((f, n) => [f.id, n + 1])));
-const comparisons = computed(() => compareCorrections(props.report));
+const comparisons = computed(() => compareCorrections(props.report, true, props.previewIds));
 const ignored = computed(() => props.report.findings.filter(item => item.decision === 'ignored').length);
 const changes = computed(() => props.report.findings.length - ignored.value);
 const views = computed(() => [
@@ -117,8 +126,15 @@ const view = ref<'text' | 'changes'>(props.report.findings.length ? 'changes' : 
 const versions = { both: '对照', before: '原文', after: '优化稿' };
 const side = ref<keyof typeof versions>('both');
 const only = ref(false);
-const visible = computed(() => comparisons.value?.filter(item => !only.value || !changes.value || item.changed));
+const visible = computed(() => comparisons.value?.filter(item => item.changed || (!props.previewIds && (!only.value || !changes.value))));
 const container = ref<HTMLElement>();
+const preview = ref<HTMLElement>();
+watch(() => props.previewIds, ids => {
+  if (!ids) return;
+  side.value = 'both';
+  preview.value?.focus({ preventScroll: true });
+  container.value?.scrollIntoView({ block: 'start' });
+}, { flush: 'post' });
 
 async function focus(selector: string) {
   await nextTick();
@@ -173,6 +189,8 @@ function copyDraft() {
 .report { color: #1f384d; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
 .bar, .filters, .reading-options, .actions, .meta, .switcher { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .bar { position: sticky; top: -20px; background: white; z-index: 1; border-bottom: 1px solid #dce5ed; padding: 10px 0; justify-content: space-between; }
+.preview { color: #126054; }
+.preview span { color: #536a7a; font-size: 13px; }
 .switcher { border-radius: 8px; padding: 3px; background: #eef3f6; gap: 2px; }
 .switcher button, .jump { font: inherit; font-size: 13px; line-height: 1.6; background: none; color: #395368; border: 0; cursor: pointer; }
 .switcher button { padding: 4px 10px; border-radius: 6px; }

@@ -5,12 +5,12 @@ const perms = ['pages:read', 'pages:write', 'ai:seo', 'ai:body']
 const guide = { title: '材料指南', url: 'https://example.gov/guide.pdf', excerpt: '列明所需材料。', page: 3 }
 export function correctionFixture(test) {
   const rows = test.corrections = []
-  const drafts = test.correctionDrafts = []
+  const saves = test.correctionSaves = []
   function create(pageId) {
     const page = test.pages.find(row => row.id === pageId)
     const id = rows.length + 1
     const t = {
-      id, page_id: pageId, base_revision: page.base_revision, title: page.title,
+      id, page_id: pageId, page_status: page.status, base_revision: page.base_revision, title: page.title,
       status: test.initialState || 'completed', count: 2, stage: '联网核对',
       calls: test.initialState === 'queued' ? 0 : 2,
       tokens: test.initialState === 'queued' ? 0 : 1000,
@@ -29,7 +29,7 @@ export function correctionFixture(test) {
     return t
   }
   function summary(t) {
-    const { lines, after, findings, limits, ...fields } = t
+    const { lines, after, findings, limits, page_status, ...fields } = t
     return fields
   }
   return (route, api, ok, query) => {
@@ -67,10 +67,10 @@ export function correctionFixture(test) {
         return ok({ items: items.map(summary), total: items.length })
       }
       assert.equal(request.method(), 'POST')
-      if (rows.some(row => row.page_id === id && row.stale)) {
+      if (!input.base_revision && rows.some(row => row.page_id === id && row.stale)) {
         assert.deepEqual(Object.keys(input), ['client_request_id'])
       } else {
-        assert.equal(input.base_revision, 'base')
+        assert.equal(input.base_revision, test.pages.find(page => page.id === id).base_revision)
         assert.deepEqual(Object.keys(input).sort(), ['base_revision', 'client_request_id'])
       }
       assert.match(input.client_request_id, /^[\da-f-]{36}$/i)
@@ -88,19 +88,28 @@ export function correctionFixture(test) {
       return ok(summary(task))
     }
     if (action === 'retry') return ok(summary(create(task.page_id)))
-    if (action === 'page') return ok(test.pages.find(item => item.id === task.page_id))
-    if (action === 'draft') {
+    if (action === 'save') {
+      const page = test.pages.find(item => item.id === task.page_id)
+      assert.equal(request.method(), 'POST')
+      assert.deepEqual(Object.keys(input).sort(), ['base_revision', 'finding_ids'])
       assert.equal(input.base_revision, task.base_revision)
-      assert.ok(input.finding_ids.length)
-      if (test.draftConflict) return route.fulfill({ status: 409 })
-      drafts.push(input.finding_ids)
+      assert.ok(input.finding_ids.length && input.finding_ids.every(id => task.findings.some(f => f.id === id && f.decision !== 'ignored')))
+      if (test.saveConflict || page.base_revision !== input.base_revision) return route.fulfill({ status: 409 })
+      saves.push(input.finding_ids)
       for (const item of task.findings) {
         if (input.finding_ids.includes(item.id)) item.decision = 'accepted'
         else if (item.decision === 'accepted') item.decision = 'pending'
       }
       const [title, text, contact] = task.lines.map((line, i) => task.findings[i]?.decision === 'accepted' ? task.after[i] : line)
-      return ok({ page_id: task.page_id, base_revision: task.base_revision, title, content: '<p>' + text + '</p><p>' + contact + '</p>' })
+      const saved = {
+        title, content: '<p>' + text + '</p><p>' + contact + '</p>',
+        base_revision: 'saved-' + task.id, updated_at: new Date().toISOString(),
+      }
+      Object.assign(page, saved)
+      for (const row of rows) if (row.page_id === page.id) row.stale = true
+      return ok({ page_id: task.page_id, ...saved })
     }
+    assert.equal(action, undefined, '审核面板不再请求整稿和旧编辑器草稿')
     return ok(task)
   }
 }
@@ -134,7 +143,7 @@ async function checkPartialReport(panel) {
 
 const manyLimits = Array.from({ length: 14 }, (_, i) => '未核实第 ' + (i + 1) + ' 段的适用日期。')
 
-async function editorWorkflow(open) {
+async function reportWorkflow(open) {
   const t = await open(perms)
   const { p, button } = t
   await button('AI 政策纠错').first().click()
@@ -167,45 +176,104 @@ async function editorWorkflow(open) {
   assert.equal(await panel.locator('ins').count(), 1)
   await click(panel, '问题与依据 2')
   await click(changes.first(), '撤销忽略')
-  await click(changes.first(), '采用到编辑稿')
-  const editor = p.getByRole('dialog', { name: '编辑页面', exact: true })
-  await editor.getByText('已填入 1 处政策纠错建议，尚未保存').waitFor()
-  assert.deepEqual(t.correctionDrafts, [[11]])
-  assert.equal(t.writes.length, 0)
-  await click(editor, 'AI 政策纠错')
-  await click(changes.nth(1), '采用到编辑稿')
-  await editor.getByText('已填入 2 处政策纠错建议，尚未保存').waitFor()
-  await editor.locator('.ProseMirror').getByText('申请人须按清单准备材料。').waitFor()
-  assert.deepEqual(t.correctionDrafts, [[11], [11, 12]])
-  await click(editor, '撤销填入')
-  await editor.locator('.ProseMirror').getByText('申请人可按家庭情况准备材料。').waitFor()
-  await editor.locator('.ProseMirror').press('End')
-  await p.keyboard.insertText('新增手写内容')
-  await click(editor, 'AI 政策纠错')
-  await click(panel, '全部采用到编辑稿')
-  await confirm(p, false)
-  assert.equal(t.correctionDrafts.length, 2)
-  t.draftConflict = true
-  await click(panel, '全部采用到编辑稿')
-  await confirm(p)
+  await click(changes.first(), '选用')
+  await click(panel, '保存已选（1）')
+  await panel.getByText('本次将保存 1 处修改').waitFor()
+  assert.equal(await panel.locator('ins').count(), 1)
+  assert.equal(await panel.locator('ins').innerText(), t.corrections[0].after[0])
+  await click(panel, '返回选择')
+  await click(changes.nth(1), '选用')
+  await click(panel, '保存已选（2）')
+  assert.equal(await panel.locator('ins').count(), 2)
+  await click(panel, '返回选择')
+  await click(changes.first(), '取消选用')
+  await click(changes.first(), '忽略')
+  await changes.first().getByText('已忽略').waitFor()
+  await click(panel, '保存已选（1）')
+  await panel.getByText(/文章已发布，保存后将更新官网/).waitFor()
+  assert.equal(await panel.locator('ins').innerText(), '须按清单')
+  assert.equal(t.correctionSaves.length, 0)
+  t.saveConflict = true
+  await click(panel, '保存并更新官网')
   await panel.getByText(/文章版本或任务状态已变化/).waitFor()
-  await click(panel, '关闭')
-  await editor.locator('.ProseMirror').getByText(/新增手写内容/).waitFor()
+  assert.equal(t.correctionSaves.length, 0)
+  assert.equal(await panel.locator('.finding').count(), 2)
+  t.saveConflict = false
+  await click(panel, '刷新结果')
+  await click(panel, '保存已选（1）')
+  await click(panel, '保存并更新官网')
+  await panel.getByText('已保存 1 处修改。已更新官网。').waitFor()
+  assert.deepEqual(t.correctionSaves, [[12]])
   assert.equal(t.writes.length, 0)
-  t.draftConflict = false
-  await click(editor, 'AI 政策纠错')
-  await click(panel, '全部采用到编辑稿')
+  assert.equal(t.pageRequests.length, 0)
+  assert.equal(t.pages[0].title, t.corrections[0].lines[0])
+  assert.equal(t.pages[0].content, '<p>申请人须按清单准备材料。</p><p>联系 123 456 789</p>')
+  assert.equal(await panel.locator('ins').innerText(), '须按清单')
+  assert.equal(new URL(p.url()).pathname, '/admin/seo-workbench')
+  assert.equal(await p.getByRole('dialog', { name: '编辑页面' }).count(), 0)
+  await checkSummary(p.locator('.audit-row').first(), '底稿已更新')
+  await click(panel, '查看报告')
+  assert.equal(await button('保存并更新官网').count(), 0)
+  assert.equal(await button('选用').count(), 0)
+  await click(panel, '重新核查')
   await confirm(p)
-  await editor.getByText('已填入 2 处政策纠错建议，尚未保存').waitFor()
+  await click(panel, '全部采用')
+  await panel.getByText('本次将保存 2 处修改').waitFor()
+  assert.equal(t.corrections[0].base_revision, 'saved-1')
+  await click(panel, '返回选择')
+  await click(panel, '关闭')
+  assert.equal(t.correctionSaves.length, 1)
+  await p.close()
+}
+
+async function editorSave(open) {
+  const t = await open(perms)
+  const { p, button } = t
+  t.pages[0].status = 'draft'
+  await p.goto(new URL('/admin/pages', p.url()).href)
+  await button('编辑').first().click()
+  const editor = p.getByRole('dialog', { name: '编辑页面', exact: true })
+  const title = editor.locator('.el-form-item').first().locator('input')
+  const panel = drawer(p)
+  const original = t.pages[0].title
+  await title.fill('手写标题')
+  await click(editor, 'AI 政策纠错')
+  await click(panel, '开始联网纠错')
+  await click(panel, '全部采用')
+  await panel.getByText(/编辑器中有未保存的标题或正文/).waitFor()
+  assert.ok(await button('保存草稿').isDisabled())
+  await click(panel, '返回选择')
+  await click(panel, '关闭')
+  assert.equal(await title.inputValue(), '手写标题')
+  assert.equal(t.correctionSaves.length, 0)
+  await title.fill(original)
+  await editor.locator('.seo-editor input').fill('未保存的 SEO')
+  await click(editor, 'AI 政策纠错')
+  await click(panel, '全部采用')
+  await panel.getByText('本次将保存 2 处修改').waitFor()
+  assert.equal(await button('保存并更新官网').count(), 0)
+  await click(panel, '保存草稿')
+  await panel.getByText('已保存 2 处修改。文章仍为草稿。').waitFor()
+  assert.deepEqual(t.correctionSaves, [[11, 12]])
+  assert.equal(t.pages[0].meta_title, '青岚申请说明')
+  assert.equal(t.writes.length, 0)
+  await click(panel, '关闭')
+  assert.equal(await title.inputValue(), original + '说明')
+  await editor.locator('.ProseMirror').getByText('申请人须按清单准备材料。').waitFor()
+  assert.equal(await editor.locator('.seo-editor input').inputValue(), '未保存的 SEO')
+  await click(editor, '生成 SEO 文案')
+  await editor.getByText('搜索展示示意', { exact: true }).waitFor()
+  assert.equal(t.calls[0].base_revision, 'saved-1')
+  assert.match(t.calls[0].seo.body, /申请人须按清单准备材料/)
+  await click(editor, '返回输入')
+  await confirm(p)
   await click(editor, '保存')
   await editor.waitFor({ state: 'hidden' })
   assert.equal(t.writes.length, 1)
-  const [{ body }] = t.writes
-  assert.equal(body.title, t.corrections[0].after[0])
-  assert.equal(body.content, '<p>申请人须按清单准备材料。</p><p>联系 123 456 789</p>')
-  assert.equal(body.base_revision, 'base')
-  assert.equal(body.meta_title, t.pages[0].meta_title)
-  assert.ok(!Object.hasOwn(body, 'ai_adoption'))
+  assert.equal(t.writes[0].body.base_revision, 'saved-1')
+  assert.equal(t.writes[0].body.title, t.pages[0].title)
+  assert.equal(t.writes[0].body.content, t.pages[0].content)
+  assert.equal(t.writes[0].body.meta_title, '未保存的 SEO')
   await p.close()
 }
 
@@ -249,11 +317,11 @@ async function batchWorkflow(open) {
   await checkSummary(panel, '底稿已更新')
   await panel.getByText('核查范围与限制（14）').waitFor()
   assert.equal(await panel.locator('.summary details').evaluate(el => el.open), false)
-  assert.equal(await panel.getByRole('button', { name: '采用到编辑稿', exact: true }).count(), 0)
+  assert.equal(await panel.getByRole('button', { name: '选用', exact: true }).count(), 0)
   t.initialState = 'completed'
   await click(panel, '重新核查')
   await confirm(p)
-  await panel.getByRole('button', { name: '全部采用到编辑稿' }).waitFor()
+  await panel.getByRole('button', { name: '全部采用' }).waitFor()
   await checkSummary(panel, '核查完成', '2 处修改建议')
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
   assert.ok(await panel.locator('.el-drawer__body').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
@@ -266,7 +334,20 @@ async function batchWorkflow(open) {
   await click(panel, '刷新')
   await checkSummary(panel, '核查完成', '暂无修改建议')
   assert.doesNotMatch(await panel.innerText(), /未核实|未能核实|核查范围与限制/)
-  assert.equal(t.writes.length + t.correctionDrafts.length, 0)
+  assert.equal(t.writes.length + t.correctionSaves.length, 0)
+  await click(panel, '重新核查')
+  await confirm(p)
+  await click(panel.locator('.finding').first(), '忽略')
+  await panel.getByText('已忽略', { exact: true }).waitFor()
+  await click(panel, '全部采用')
+  await panel.getByText('本次将保存 1 处修改').waitFor()
+  assert.equal(await panel.locator('ins').innerText(), '须按清单')
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  await click(panel, '保存并更新官网')
+  await panel.getByText('已保存 1 处修改。已更新官网。').waitFor()
+  assert.deepEqual(t.correctionSaves, [[t.corrections[0].findings[1].id]])
+  await checkSummary(region.locator('.task').first(), '底稿已更新')
+  assert.equal(new URL(p.url()).pathname, '/admin/seo-workbench')
   await p.close()
 }
 
@@ -296,15 +377,15 @@ async function pollingAndGuards(open) {
   next.after[0] = '重算异常'
   await click(panel, '刷新')
   await panel.getByText(/段落与修改位置无法完整对应/).waitFor()
-  assert.equal(await button('全部采用到编辑稿').count(), 0)
-  assert.equal(await button('采用到编辑稿').count(), 0)
+  assert.equal(await button('全部采用').count(), 0)
+  assert.equal(await button('选用').count(), 0)
   // 空结果不能显示审核通过，也不可生成空改稿。
   Object.assign(next, { count: 0, findings: [], after: [...next.lines] })
   await click(panel, '刷新')
   await panel.getByText(/本次没有可采用/).waitFor()
   await checkSummary(panel, '核查受限', '暂无修改建议')
   await panel.getByText('未核实第 14 段的适用日期。').waitFor()
-  assert.equal(await button('全部采用到编辑稿').count(), 0)
+  assert.equal(await button('全部采用').count(), 0)
   // 在可查看建议和无建议的历史任务之间切换，不沿用上一份报告的手动展开或收起状态。
   await panel.locator('.summary summary').click()
   await click(panel, '重新核查')
@@ -322,17 +403,18 @@ async function pollingAndGuards(open) {
   await click(panel, '刷新')
   await panel.waitFor({ state: 'hidden' })
   assert.equal(await button('AI 政策纠错').count(), 0)
-  assert.equal(t.correctionDrafts.length + t.writes.length, 0)
+  assert.equal(t.correctionSaves.length + t.writes.length, 0)
   await p.close()
 }
 
 export async function testCorrectionWorkflow(open) {
-  await editorWorkflow(open)
+  await reportWorkflow(open)
+  await editorSave(open)
   await batchWorkflow(open)
   await pollingAndGuards(open)
   const t = await open(['pages:read', 'ai:seo', 'ai:body'])
   assert.equal(await t.button('AI 政策纠错').count(), 0)
   assert.equal(t.requests.filter(item => item.includes('ai-corrections')).length, 0)
   await t.p.close()
-  console.log('政策纠错、批量与历史、来源及定位、忽略、累积采用、撤销与冲突保稿通过')
+  console.log('政策纠错、批量与历史、来源及定位、忽略、选择预览、审核页保存与冲突保稿通过')
 }

@@ -44,7 +44,8 @@ type Body struct {
 type Detail struct {
 	Task
 	Body
-	Findings []Finding `json:"findings"`
+	PageStatus string    `json:"page_status"`
+	Findings   []Finding `json:"findings"`
 }
 type List struct {
 	Items  []Task `json:"items"`
@@ -57,4 +58,9 @@ type Draft struct {
 	BaseRevision string `json:"base_revision"`
 	Title        string `json:"title"`
 	Content      string `json:"content"`
+}
+
+type SavedArticle struct {
+	Draft
+	UpdatedAt time.Time `json:"updated_at"`
 }
