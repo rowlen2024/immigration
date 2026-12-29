@@ -110,7 +110,7 @@ func (s *Service) fail(ctx context.Context, t model.CorrectionTask, cause error)
 	}
 }
 
-// 仅允许同一账号、底稿和配置继续已领取的任务。
+// 复核账号、底稿和启用状态。切换连接时由保存事务撤销旧任务租约。
 func (s *Service) check(ctx context.Context, t model.CorrectionTask) (model.Page, error) {
 	projects, err := s.access(ctx, t.UserID)
 	if err != nil {
@@ -127,7 +127,7 @@ func (s *Service) check(ctx context.Context, t model.CorrectionTask) (model.Page
 	if err != nil {
 		return p, err
 	}
-	if linked != t.RequiresProjects || snapshot.Page(p) != t.BaseRevision || m.Version != t.SettingsVersion || !m.Enabled {
+	if linked != t.RequiresProjects || snapshot.Page(p) != t.BaseRevision || !m.Enabled {
 		return p, errStale
 	}
 	return p, nil
@@ -156,7 +156,7 @@ func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
 			if _, err := s.check(ctx, t); err != nil {
 				return nil, err
 			}
-			data, tokens, err := s.models.CorrectionCall(ctx, t.UserID, t.SettingsVersion, system, user, web, func() error {
+			data, tokens, err := s.models.CorrectionCall(ctx, t.UserID, system, user, web, func() error {
 				if _, e := s.check(ctx, t); e != nil {
 					return e
 				}

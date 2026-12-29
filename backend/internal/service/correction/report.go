@@ -18,7 +18,7 @@ import (
 )
 
 func binding(t model.CorrectionTask, kind string) string {
-	return fmt.Sprintf("correction/%s/%d/%d/%d/%s/%d", kind, t.UserID, t.PageID, t.ID, t.BaseRevision, t.SettingsVersion)
+	return fmt.Sprintf("correction/%s/%d/%d/%d/%s", kind, t.UserID, t.PageID, t.ID, t.BaseRevision)
 }
 
 // Detail 按任务编号读取本人有权查看的历史报告。

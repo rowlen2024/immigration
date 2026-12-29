@@ -160,7 +160,7 @@ func (s Executor) complete(ctx context.Context, run Call, logger *slog.Logger, s
 		}
 	}
 	logger.Info("AI 模型调用", "request_id", id, "user", run.User, "kind", run.Kind, "scene", run.Scene,
-		"provider", cfg.Provider, "model", cfg.Model, "settings_version", cfg.Version,
+		"provider", cfg.Provider, "model", cfg.Model,
 		"latency_ms", time.Since(start).Milliseconds(),
 		"status", status, "failure", failure, "tokens", out.Tokens)
 	if err != nil {

@@ -119,4 +119,12 @@ FROM expected_keys e LEFT JOIN actual_keys a
 GROUP BY e.tbl, e.col, e.parent_tbl, e.fk, e.on_delete
 HAVING COUNT(a.CONSTRAINT_NAME) <> 1 OR MAX(a.CONSTRAINT_NAME) <> e.fk OR NOT MAX(a.single_fk)
     OR MAX(a.col) <> e.col OR MAX(a.parent_tbl) <> e.parent_tbl OR MAX(a.on_delete) <> e.on_delete
+UNION ALL
+SELECT CONCAT('已退役的列 ', TABLE_NAME, '.', COLUMN_NAME)
+FROM information_schema.COLUMNS
+WHERE TABLE_SCHEMA = DATABASE() AND (TABLE_NAME, COLUMN_NAME) IN (
+    ('ai_model_settings', 'version'),
+    ('ai_skill_versions', 'model_settings_version'),
+    ('ai_correction_tasks', 'settings_version')
+)
 ORDER BY problem;

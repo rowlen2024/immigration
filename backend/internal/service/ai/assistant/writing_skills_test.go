@@ -162,7 +162,6 @@ func TestWritingSkillReleaseReceipts(t *testing.T) {
 			},
 			settings: model.AISettings{
 				Enabled: true,
-				Version: 3,
 			},
 			deps: map[string]uint64{},
 		}
@@ -177,13 +176,12 @@ func TestWritingSkillReleaseReceipts(t *testing.T) {
 				t.Fatalf("%s accepted incomplete suite", key)
 			}
 			test := model.AITest{
-				TestID:               "test-" + f.ID,
-				ActiveVersion:        version,
-				DraftRevision:        2,
-				ModelSettingsVersion: 3,
-				SuiteVersion:         writingSuiteVersion,
-				Dependencies:         st.deps,
-				Passed:               true,
+				TestID:        "test-" + f.ID,
+				ActiveVersion: version,
+				DraftRevision: 2,
+				SuiteVersion:  writingSuiteVersion,
+				Dependencies:  st.deps,
+				Passed:        true,
 			}
 			st.row.Tests[f.ID] = test
 			ids = append(ids, test.TestID)

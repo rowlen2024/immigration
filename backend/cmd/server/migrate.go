@@ -89,6 +89,7 @@ func migrationFiles() ([]string, error) {
 		"000058_retire_article_creation.up.sql",
 		"000059_deduplicate_indexes_and_foreign_keys.up.sql",
 		"000060_align_legacy_schema.up.sql",
+		"000061_remove_model_settings_version.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)

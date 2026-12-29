@@ -46,6 +46,18 @@ func (r *AIRepo) UpdateSettings(m *model.AISettings) error {
 	return r.db.Model(m).Select("*").Updates(m).Error
 }
 
+// InvalidateModelWork 与连接变更在同一事务内执行。旧连接的试跑不能发布，
+// 已领取的纠错任务失去租约，避免把同一篇文章继续发往新渠道。
+func (r *AIRepo) InvalidateModelWork() error {
+	if err := r.db.Model(&model.AISkill{}).Where("tests IS NOT NULL").UpdateColumn("tests", nil).Error; err != nil {
+		return err
+	}
+	return r.db.Model(&model.CorrectionTask{}).Where("status IN ('queued','running')").Updates(map[string]any{
+		"status": "expired", "stage": "模型设置已更新", "error": "请重新发起纠错。",
+		"checkpoint": nil, "owner": "", "lease_until": 0,
+	}).Error
+}
+
 // Insert the counter lazily. The conditional increment cannot cross the daily cap
 // even if several requests arrive for the same account at midnight.
 func (r *AIRepo) Reserve(user uint64, day string, limit int) (bool, error) {

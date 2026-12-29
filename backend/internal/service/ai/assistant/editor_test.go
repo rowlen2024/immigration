@@ -162,12 +162,8 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal("旧稿版本未阻断", err)
 	}
 	// 纠错用同一账号占完余下的三次额度，后续 SEO 调用应先等待，再受日额度限制。
-	cfg, err := models.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	for range 3 {
-		if _, _, err := models.CorrectionCall(ctx, uid, cfg.Version, "纠错", "普通文本", false, func() error { return nil }); err != nil {
+		if _, _, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", false, func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -201,7 +197,7 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	}
 	// 纠错先占任务预算，再申请共享日额度。日额度已满时网关不应收到请求。
 	reserved := 0
-	_, tokens, err := models.CorrectionCall(ctx, uid, cfg.Version, "纠错", "普通文本", true, func() error {
+	_, tokens, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", true, func() error {
 		reserved++
 		return nil
 	})
@@ -216,10 +212,6 @@ func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 	defer tx.Rollback()
 	models, gateway := seoTestGateway(t, repository.New(tx).AI)
 	ctx := t.Context()
-	cfg, err := models.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	// 使两项技能均无可用版本，两类纠错调用仍应使用纠错流程自己的提示词。
 	if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key IN ?", writingSkillOrder).Error; err != nil {
 		t.Fatal(err)
@@ -231,7 +223,7 @@ func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 		return nil
 	}
 	for _, web := range []bool{true, false} {
-		_, tokens, err := models.CorrectionCall(ctx, 72943, cfg.Version, "政策核查", "材料", web, reserve)
+		_, tokens, err := models.CorrectionCall(ctx, 72943, "政策核查", "材料", web, reserve)
 		if err != nil || web && tokens != 12 || !web && tokens != 0 {
 			t.Fatalf("纠错网关调用失败 web=%v tokens=%d err=%v", web, tokens, err)
 		}

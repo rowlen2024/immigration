@@ -19,13 +19,11 @@
             </span>
             <strong v-if="saved.model">{{ saved.provider === 'openai' ? 'OpenAI' : 'Sub2API' }} · {{ saved.model }}</strong>
             <span v-if="saved.model" class="admin-row-meta">{{ savedRoute }}</span>
-            <span class="admin-row-meta">版本 {{ saved.version }}</span>
           </div>
           <div v-if="saved.updated_at" class="admin-row-meta">最近更新 · 用户 #{{ saved.updated_by }} · {{ formatDateTime(saved.updated_at) }}</div>
         </div>
         <el-button v-if="saved.enabled" type="danger" plain :disabled="!!busy" @click="stop('disable')">立即停用</el-button>
       </section>
-      <el-alert v-if="conflict" type="warning" title="设置已被其他人更新，当前修改已保留。重新加载后再操作。" :closable="false" />
       <el-alert
         v-if="adminHttp" type="warning" show-icon :closable="false"
         title="后台正在使用 HTTP。浏览器与后台之间传输的登录凭据和新 Token 可能被截获或篡改，建议改用 HTTPS。"
@@ -99,7 +97,7 @@
             <span v-if="newTarget" class="help warning">渠道或基址已变更，请重新输入凭据并测试。保存后会替换原连接及凭据，切回时需重新输入。</span>
           </el-form-item>
           <div class="line">
-            <el-button :loading="busy === 'test'" :disabled="!ready || conflict" @click="test">测试连接</el-button>
+            <el-button :loading="busy === 'test'" :disabled="!ready" @click="test">测试连接</el-button>
             <span class="help-inline">仅发送固定虚构样例，可能产生费用。测试不会应用设置。</span>
           </div>
           <div aria-live="polite">
@@ -146,7 +144,6 @@ const limits = [
 ] as const;
 type Limits = Record<typeof limits[number]['key'], number>;
 interface Settings extends Limits {
-  version: number;
   enabled: boolean;
   provider: 'sub2api' | 'openai';
   use_proxy: boolean;
@@ -172,7 +169,6 @@ const token = ref('');
 const replacing = ref(false);
 const ticket = ref<Ticket>();
 const testError = ref('');
-const conflict = ref(false);
 const busy = ref('');
 let expiry: ReturnType<typeof setTimeout> | undefined;
 let disposed = false;
@@ -230,7 +226,6 @@ const validTimeout = computed(() => Number.isInteger(form.timeout_seconds) && fo
 const ready = computed(() => !proxyMissing.value && !internalMissing.value && !!endpoint.value && !!form.model.trim()
   && (!replaceToken.value || !!token.value.trim()) && validTimeout.value);
 const help = computed(() => {
-  if (conflict.value) return '请重新加载后核对版本';
   if (proxyMissing.value) return '请恢复服务器代理，或主动选择直连并重新测试';
   if (internalMissing.value) return '请使用服务器预设的内网基址或公网地址';
   if (!validTimeout.value) return `请求超时须为 1–${AI_MAX_TIMEOUT_SECONDS} 秒的整数`;
@@ -267,7 +262,7 @@ function restore(value: Settings) {
 }
 function connection() {
   return {
-    version: saved.value!.version, provider: form.provider, protocol: 'chat_completions',
+    provider: form.provider, protocol: 'chat_completions',
     ...(openAI.value ? { use_proxy: form.use_proxy } : {}),
     base_url: base.value, model: form.model.trim(), timeout_seconds: form.timeout_seconds,
     ...(replaceToken.value ? { token_action: 'replace', token: token.value.trim() } : { token_action: 'keep' }),
@@ -280,7 +275,6 @@ async function reload() {
     const data = await api<Settings>(endpointPath, { retry: 0, cache: 'no-store' });
     if (!allowed.value) return;
     restore(data);
-    conflict.value = false;
   } catch (e) {
     handleError(e, '读取模型设置失败');
   } finally {
@@ -302,7 +296,7 @@ onBeforeUnmount(() => {
 });
 
 async function test() {
-  if (busy.value || !allowed.value || !ready.value || conflict.value) return;
+  if (busy.value || !allowed.value || !ready.value) return;
   resetTest();
   busy.value = 'test';
   try {
@@ -316,7 +310,7 @@ async function test() {
       testError.value = '测试结果已过期，请重新测试。';
     }, Math.max(0, Date.parse(data.expires_at) - Date.now()));
   } catch (e) {
-    conflict.value = handleError(e, aiTimeoutHint(e, '连接测试失败')) === 409;
+    handleError(e, aiTimeoutHint(e, '连接测试失败'));
     testError.value = '连接未通过，原配置未变。';
   } finally {
     busy.value = '';
@@ -343,15 +337,14 @@ async function save(action: 'apply' | 'disable' | 'clear_token') {
     ...connection(), action, enabled: true,
     max_concurrent: form.max_concurrent, per_minute: form.per_minute, per_day: form.per_day,
     ...(needsTest.value ? { test_ticket: ticket.value?.test_ticket } : {}),
-  } : { version: saved.value.version, action };
+  } : { action };
   try {
     const value = await api<Settings>(endpointPath, { method: 'PUT', body, retry: 0 });
     restore(value);
-    conflict.value = false;
     notify.success(action === 'apply' ? '模型设置已生效' : '模型已停用');
   } catch (e) {
     resetTest();
-    conflict.value = handleError(e, '操作失败，请核对设置后重试') === 409;
+    handleError(e, '操作失败，请核对设置后重试');
   } finally {
     busy.value = '';
   }

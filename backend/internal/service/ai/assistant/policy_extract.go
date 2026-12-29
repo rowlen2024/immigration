@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  政策提取调用计量和模型配置版本复验
+//  政策提取调用计量和模型连接复验
 //
 //  Date: 2026-12-23
 //  Author: mixlinker
@@ -35,7 +35,7 @@ func (s *Service) ExtractPolicy(ctx context.Context, uid uint64, system, user st
 	return id, nil
 }
 
-// recheckPolicyRun 在模型响应返回后复查本次绑定的模型配置版本，防止在途变更后采纳旧结果。
+// recheckPolicyRun 在模型响应返回后复查本次绑定的模型连接，防止在途变更后采纳旧结果。
 func (s *Service) recheckPolicyRun(ctx context.Context, run ai.Call) error {
 	cfg, err := s.repo.ForRequest(ctx).Settings(false)
 	if err != nil {
@@ -44,7 +44,7 @@ func (s *Service) recheckPolicyRun(ctx context.Context, run ai.Call) error {
 	if !cfg.Enabled {
 		return ai.ErrDisabled
 	}
-	if cfg.Version != run.Settings.Version {
+	if !ai.SameConnection(cfg, run.Settings) {
 		return ai.ErrConflict
 	}
 	return nil

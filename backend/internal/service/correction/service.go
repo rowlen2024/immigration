@@ -20,7 +20,7 @@ import (
 
 type Models interface {
 	ActiveUser(context.Context, uint64) bool
-	CorrectionCall(context.Context, uint64, uint64, string, string, bool, func() error) ([]byte, int, error)
+	CorrectionCall(context.Context, uint64, string, string, bool, func() error) ([]byte, int, error)
 }
 type Service struct {
 	repo        *repository.Repository
@@ -166,7 +166,7 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 			}
 			pages[i] = p
 			inserts[i] = model.CorrectionTask{UserID: uid, PageID: id, RequestID: request, RequestHash: hash, BaseRevision: base,
-				RequiresProjects: linked, SettingsVersion: settings.Version, Title: p.Title, Status: "queued", Stage: "排队等待联网核查"}
+				RequiresProjects: linked, Title: p.Title, Status: "queued", Stage: "排队等待联网核查"}
 		}
 		if e := tx.Enqueue(inserts); e != nil {
 			return e

@@ -58,7 +58,7 @@ func (s *Service) AssessOfficial(ctx context.Context, settings maintenance.Autho
 		if err != nil {
 			return err
 		}
-		if !active.Enabled || active.Version != cfg.Version || !current.Allows(settings) {
+		if !active.Enabled || !ai.SameConnection(active, cfg) || !current.Allows(settings) {
 			return ai.ErrDisabled
 		}
 		for _, src := range sources {

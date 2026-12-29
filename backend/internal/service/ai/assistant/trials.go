@@ -148,15 +148,14 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 		if required {
 			st.row.Tests = st.validTests()
 			st.row.Tests[in.SampleID] = model.AITest{
-				TestID:               id,
-				UpdatedAt:            time.Now(),
-				UpdatedBy:            uid,
-				Message:              "尚未通过，请完成本次试跑",
-				ActiveVersion:        in.ActiveVersion,
-				DraftRevision:        in.DraftRevision,
-				Dependencies:         st.deps,
-				ModelSettingsVersion: in.ModelSettingsVersion,
-				SuiteVersion:         writingSuiteVersion,
+				TestID:        id,
+				UpdatedAt:     time.Now(),
+				UpdatedBy:     uid,
+				Message:       "尚未通过，请完成本次试跑",
+				ActiveVersion: in.ActiveVersion,
+				DraftRevision: in.DraftRevision,
+				Dependencies:  st.deps,
+				SuiteVersion:  writingSuiteVersion,
 			}
 		}
 		return nil
@@ -179,7 +178,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 		passed, message = checkSEOTrial(in.Scene, result)
 	}
 	view, err := s.withSkill(ctx, key, required, func(_ *repository.AIRepo, st *skillState) error {
-		if !st.matches(in.AIVersions) {
+		if !st.matches(in.AIVersions) || !ai.SameConnection(st.settings, run.Settings) {
 			return ai.ErrConflict
 		}
 		if required {

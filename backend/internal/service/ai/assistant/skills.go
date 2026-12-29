@@ -70,7 +70,7 @@ type skillState struct {
 
 func (st *skillState) matches(v dto.AIVersions) bool {
 	return st.row.ActiveVersion == v.ActiveVersion && st.row.DraftRevision == v.DraftRevision &&
-		st.settings.Version == v.ModelSettingsVersion && v.SuiteVersion == writingSuiteVersion && maps.Equal(st.deps, v.Dependencies)
+		v.SuiteVersion == writingSuiteVersion && maps.Equal(st.deps, v.Dependencies)
 }
 
 func (st *skillState) validTests() map[string]model.AITest {
@@ -82,11 +82,10 @@ func (st *skillState) validTests() map[string]model.AITest {
 			continue
 		}
 		if st.matches(dto.AIVersions{
-			ActiveVersion:        t.ActiveVersion,
-			DraftRevision:        t.DraftRevision,
-			ModelSettingsVersion: t.ModelSettingsVersion,
-			SuiteVersion:         t.SuiteVersion,
-			Dependencies:         t.Dependencies,
+			ActiveVersion: t.ActiveVersion,
+			DraftRevision: t.DraftRevision,
+			SuiteVersion:  t.SuiteVersion,
+			Dependencies:  t.Dependencies,
 		}) {
 			out[sample.ID] = t
 		}
@@ -111,17 +110,16 @@ func testSummaries(tests map[string]model.AITest) map[string]dto.AITestSummary {
 func (st *skillState) detail() dto.AISkillDetail {
 	seed := writingTemplates[st.row.SkillKey]
 	return dto.AISkillDetail{
-		Initial:              seed.rules,
-		AISkillInfo:          skillInfo(st.row),
-		BaseVersion:          st.row.BaseVersion,
-		Dependencies:         st.deps,
-		ModelSettingsVersion: st.settings.Version,
-		SuiteVersion:         writingSuiteVersion,
-		CanTest:              st.settings.Enabled && len(st.settings.TokenCipher) > 0,
-		Active:               st.active.Rules,
-		Draft:                st.row.Draft,
-		Samples:              aiSamples(st.row.SkillKey),
-		Tests:                testSummaries(st.validTests()),
+		Initial:      seed.rules,
+		AISkillInfo:  skillInfo(st.row),
+		BaseVersion:  st.row.BaseVersion,
+		Dependencies: st.deps,
+		SuiteVersion: writingSuiteVersion,
+		CanTest:      st.settings.Enabled && len(st.settings.TokenCipher) > 0,
+		Active:       st.active.Rules,
+		Draft:        st.row.Draft,
+		Samples:      aiSamples(st.row.SkillKey),
+		Tests:        testSummaries(st.validTests()),
 	}
 }
 
@@ -283,15 +281,14 @@ func (s *Service) releaseSkill(ctx context.Context, uid uint64, key string, in d
 		}
 		row := &st.row
 		next := model.AISkillVersion{
-			SkillKey:             key,
-			Version:              row.ActiveVersion + 1,
-			Note:                 note,
-			PublishedBy:          uid,
-			PublishedAt:          time.Now(),
-			Dependencies:         st.deps,
-			ModelSettingsVersion: st.settings.Version,
-			SuiteVersion:         writingSuiteVersion,
-			RollbackFrom:         previous,
+			SkillKey:     key,
+			Version:      row.ActiveVersion + 1,
+			Note:         note,
+			PublishedBy:  uid,
+			PublishedAt:  time.Now(),
+			Dependencies: st.deps,
+			SuiteVersion: writingSuiteVersion,
+			RollbackFrom: previous,
 		}
 		if previous != 0 {
 			if previous >= row.ActiveVersion {
@@ -342,17 +339,16 @@ func aiVersionError(err error) error {
 
 func aiHistory(v model.AISkillVersion, detail bool) dto.AIHistory {
 	item := dto.AIHistory{
-		Key:                  v.SkillKey,
-		Version:              v.Version,
-		Note:                 v.Note,
-		EditedBy:             v.EditedBy,
-		PublishedBy:          v.PublishedBy,
-		PublishedAt:          v.PublishedAt,
-		RollbackFrom:         v.RollbackFrom,
-		Dependencies:         v.Dependencies,
-		ModelSettingsVersion: v.ModelSettingsVersion,
-		SuiteVersion:         v.SuiteVersion,
-		Tests:                testSummaries(v.Tests),
+		Key:          v.SkillKey,
+		Version:      v.Version,
+		Note:         v.Note,
+		EditedBy:     v.EditedBy,
+		PublishedBy:  v.PublishedBy,
+		PublishedAt:  v.PublishedAt,
+		RollbackFrom: v.RollbackFrom,
+		Dependencies: v.Dependencies,
+		SuiteVersion: v.SuiteVersion,
+		Tests:        testSummaries(v.Tests),
 	}
 	if detail {
 		item.Rules = &v.Rules

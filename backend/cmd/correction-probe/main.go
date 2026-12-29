@@ -17,21 +17,22 @@ import (
 	ce "mygo-immigration/backend/internal/correctionengine"
 	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/ai/assistant"
 )
 
 func main() {
-	version := flag.Uint64("confirm-model-version", 0, "显式确认当前渠道版本并同意最多三次计费请求")
+	model := flag.String("confirm-model", "", "显式确认当前模型 ID 并同意最多三次计费请求")
 	flag.Parse()
-	if flag.NArg() != 0 || *version == 0 {
+	if flag.NArg() != 0 || *model == "" {
 		flag.Usage()
 		os.Exit(2)
 	}
-	if !probe(*version) {
+	if !probe(*model) {
 		os.Exit(1)
 	}
 }
-func probe(version uint64) bool {
+func probe(model string) bool {
 	cfg := config.Load()
 	db, err := database.InitMySQL(cfg)
 	if err != nil {
@@ -46,8 +47,8 @@ func probe(version uint64) bool {
 	defer pool.Close()
 	repo := repository.New(db)
 	m, err := repo.AI.Settings(false)
-	if err != nil || !m.Enabled || m.Version != version {
-		fmt.Println("渠道未启用或版本不符")
+	if err != nil || !m.Enabled || m.Model != model {
+		fmt.Println("渠道未启用或模型 ID 不符")
 		return false
 	}
 	s := assistant.New(repo.AI, cfg)
@@ -57,8 +58,9 @@ func probe(version uint64) bool {
 	input := ce.Input{Lines: []string{"香港入境政策问答", "香港高端人才通行证计划的 A 类申请人，紧接申请前一年的全年收入门槛是 25 万港元。"}, Date: day, Published: day}
 	calls, tools, checks := 0, 0, 0
 	result, err := ce.Run(ctx, input, func(ctx context.Context, system, user string, web bool) ([]byte, error) {
-		raw, _, e := s.CorrectionCall(ctx, 0, version, system, user, web, func() error {
-			if calls >= 3 {
+		raw, _, e := s.CorrectionCall(ctx, 0, system, user, web, func() error {
+			current, err := repo.AI.Settings(false)
+			if err != nil || !ai.SameConnection(m, current) || calls >= 3 {
 				return context.Canceled
 			}
 			calls++

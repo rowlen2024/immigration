@@ -67,6 +67,12 @@ func RunMigrations(db *gorm.DB, migrationsDir string) error {
 
 		log.Printf("Applying migration: %s", m.Name)
 		if err := db.Transaction(func(tx *gorm.DB) error {
+			// 旧报告和断点的认证数据含待删除列，必须先用原密钥重新加密。
+			if m.Name == "000061_remove_model_settings_version.up.sql" {
+				if err := rebindCorrections(tx); err != nil {
+					return err
+				}
+			}
 			for _, stmt := range splitStatements(m.SQL) {
 				stmt = strings.TrimSpace(stmt)
 				if stmt == "" {

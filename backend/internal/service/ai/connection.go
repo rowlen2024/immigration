@@ -9,6 +9,7 @@
 package ai
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 	"time"
@@ -29,6 +30,12 @@ func ValidTimeout(seconds int) bool {
 
 // Target 返回用于加解密和校验凭据绑定关系的渠道标识。
 func Target(m model.AISettings) string { return m.Provider + "|" + m.Protocol + "|" + m.BaseURL }
+
+// SameConnection 比较实际的连接和凭据，调整限额或超时不改变连接。
+func SameConnection(a, b model.AISettings) bool {
+	return a.Enabled == b.Enabled && Target(a) == Target(b) && a.UseProxy == b.UseProxy &&
+		a.Model == b.Model && bytes.Equal(a.TokenCipher, b.TokenCipher)
+}
 
 // Request 将试连和正式调用使用的连接信息组装成网关请求。
 func Request(m model.AISettings, token, system, user string, policyOutput bool) aigateway.Request {
