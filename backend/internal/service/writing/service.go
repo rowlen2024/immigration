@@ -22,16 +22,8 @@ import (
 type Pages interface {
 	// Create 创建页面。
 	Create(*dto.CreatePageRequest) (*model.Page, error)
-	// Update 按已验证的底稿版本更新页面。
-	Update(uint64, dto.UpdatePageRequest) (*model.Page, error)
-}
-
-// SaveTx 的所有操作必须共用一个数据库事务。
-type SaveTx struct {
-	// LockPage 读取并锁定待覆盖的页面。
-	LockPage func(uint64) (model.Page, error)
-	// Pages 复用同一事务中的页面服务。
-	Pages Pages
+	// UpdateWithOriginal 返回更新结果与行锁内用于版本校验的原稿。
+	UpdateWithOriginal(uint64, dto.UpdatePageRequest) (*model.Page, model.Page, error)
 }
 
 // Models 只向 SEO 任务提供生效配置、技能和带计量的调用。
@@ -55,11 +47,11 @@ type Dependencies struct {
 	// Permissions 查询当前账号的有效权限。
 	Permissions func(uint64) ([]string, error)
 	// Page 读取编辑底稿，不持有保存事务的锁。
-	Page func(context.Context, uint64) (model.Page, error)
+	Page func(context.Context, uint64) (*model.Page, error)
 	// Category 重新生成类目材料以核对预览版本。
 	Category func(context.Context, uint64, uint64) (ai.CategoryPreview, error)
 	// Transaction 在原子事务内锁定、复核并保存页面。
-	Transaction func(context.Context, func(SaveTx) error) error
+	Transaction func(context.Context, func(Pages) error) error
 	// AdoptionTime 提供采用凭证签发和校验所用的时间。
 	AdoptionTime func() time.Time
 }

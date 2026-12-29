@@ -45,7 +45,6 @@ func (g *retryGateway) Complete(ctx context.Context, req aigateway.Request) (aig
 func TestWritingCancelExtendedRetryMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	models, client := seoTestGateway(t, repos.AI)
 	rbac := identity.NewRBACService(repos.RBAC, repos.User)

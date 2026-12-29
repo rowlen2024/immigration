@@ -27,7 +27,6 @@ import (
 func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	ctx := t.Context()
 	repo := repository.New(tx).Policies
 	s := New(repo)

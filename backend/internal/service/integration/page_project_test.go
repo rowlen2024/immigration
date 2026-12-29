@@ -32,7 +32,6 @@ func TestAdminPageProjectsMySQL(t *testing.T) {
 	}
 	defer tx.Rollback()
 	repos := repository.New(tx)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{})
 	prefix := fmt.Sprintf("news-projects-%d", time.Now().UnixNano())
 	projects := []model.Project{

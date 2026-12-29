@@ -65,7 +65,6 @@ func TestPolicySettingsValidation(t *testing.T) {
 func TestPolicySettingsMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	s := New(repos.Policies)
 	home := homepage.New(repos.HomeConfig, repos.Project, repos.Case, repos.Testimonial, repos.PublicVersion)

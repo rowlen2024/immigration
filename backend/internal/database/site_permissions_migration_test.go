@@ -71,7 +71,6 @@ func TestSitePermissionsMigration(t *testing.T) {
 	run(`INSERT INTO user_permission_overrides (user_id,permission_id,effect)
 		SELECT IF(action='read',4,5),id,'deny' FROM permissions WHERE module='settings'`)
 
-	defer repository.SetDefaultDB(nil)
 	rbac := repository.New(db).RBAC
 	// check 通过实际角色和个人覆盖计算路径核对网站范围，不依赖权限编号。
 	check := func(uid uint64, want ...string) {

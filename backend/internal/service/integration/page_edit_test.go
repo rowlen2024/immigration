@@ -35,7 +35,6 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 	}
 	defer tx.Rollback()
 	repos := repository.New(tx)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{})
 	slug := fmt.Sprintf("edit-news-%d", time.Now().UnixNano())
 	editor := model.User{
@@ -216,7 +215,6 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 func TestPageEditConcurrentMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 	svc := page.New(repos.Page, repos.Nav, repos.PublicVersion)
 	row := model.Page{
 		Slug:    fmt.Sprintf("concurrent-page-%d", time.Now().UnixNano()),

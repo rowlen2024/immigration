@@ -45,7 +45,6 @@ func TestPolicySeedData(t *testing.T) {
 func TestPolicySeedWorkflowMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	svc := New(repository.New(tx).Policies)
 	ctx := t.Context()
 	today := evidence.Day(time.Now())

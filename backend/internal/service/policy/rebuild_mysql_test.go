@@ -31,7 +31,6 @@ import (
 func TestPolicyRebuildMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	repo := repos.Policies
 	ctx := t.Context()

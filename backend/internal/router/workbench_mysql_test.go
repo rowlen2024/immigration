@@ -8,7 +8,6 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/handler"
 	"mygo-immigration/backend/internal/model"
-	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/servicetest"
 )
 
@@ -16,7 +15,6 @@ import (
 func TestWorkbenchHTTPMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	role := model.Role{Code: "workbench-test", Name: "测试审查"}
 	user := model.User{Username: "workbench-test", Role: role.Code}
 	for _, v := range []any{&role, &user} {

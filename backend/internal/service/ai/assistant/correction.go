@@ -52,6 +52,7 @@ func (s *Service) CorrectionCall(ctx context.Context, userID, version uint64, sy
 	if ctx.Err() != nil {
 		return nil, 0, ctx.Err()
 	}
+	// 先确认任务租约并占用任务预算，日额度不足时保留这次预算记录，但不外发。
 	if err := reserve(); err != nil {
 		return nil, 0, err
 	}

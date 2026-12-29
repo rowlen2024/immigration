@@ -253,13 +253,9 @@ func (r *PageRepo) Search(keyword string) ([]model.Page, error) {
 	return pages, nil
 }
 
-// WritingPage 按编辑版本读取页面，采用 SEO 建议时可在保存事务中加锁。
-func (r *PageRepo) WritingPage(ctx context.Context, id uint64, lock bool) (model.Page, error) {
-	var p model.Page
-	q := r.db.WithContext(ctx)
-	if lock {
-		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+// ForRequest 让底稿读取和编辑事务中的行锁等待遵循请求的取消信号。
+func (r *PageRepo) ForRequest(ctx context.Context) *PageRepo {
+	return &PageRepo{
+		db: r.db.WithContext(ctx),
 	}
-	err := q.First(&p, id).Error
-	return p, err
 }

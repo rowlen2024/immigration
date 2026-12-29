@@ -13,6 +13,7 @@ export interface CorrectionTask {
   status: CorrectionStatus;
   stage: string;
   attempts: number;
+  /** 任务预占的请求预算次数，包含因日额度不足而未发出的请求。 */
   calls: number;
   tokens: number;
   count: number;

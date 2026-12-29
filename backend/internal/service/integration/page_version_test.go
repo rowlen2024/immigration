@@ -27,7 +27,6 @@ func TestPageProjectVersionMySQL(t *testing.T) {
 	}
 	defer tx.Rollback()
 	repos := repository.New(tx)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{})
 	prefix := fmt.Sprintf("page-version-%d", time.Now().UnixNano())
 	// 页面日期晚于项目，单看最大更新时间无法感知关联变更。

@@ -82,19 +82,31 @@ type CorrectionRows struct {
 	Total, Active, Today int64
 }
 
+// visibleTasks 按本人、发起时的项目权限要求和文章当前关联限定可见任务。
+func (r *CorrectionRepo) visibleTasks(uid uint64, projects bool) *gorm.DB {
+	q := r.db.Model(&model.CorrectionTask{}).Where("user_id=?", uid)
+	pages := r.db.Model(&model.Page{}).Select("pages.id").
+		Where("BINARY pages.page_type IN ('news','default') AND BINARY TRIM(BOTH '/' FROM TRIM(pages.slug)) <> 'about'")
+	if !projects {
+		q = q.Where("requires_projects=0")
+		pages = pages.Where("(pages.project_id IS NULL OR pages.project_id=0) AND NOT EXISTS(SELECT 1 FROM project_news n WHERE n.page_id=pages.id)")
+	}
+	return q.Where("page_id IN (?)", pages)
+}
+
+// Latest 按编号取该文章最新的可见任务，保留排队、失败和取消等状态。
+func (r *CorrectionRepo) Latest(uid, pid uint64, projects bool) (model.CorrectionTask, error) {
+	var task model.CorrectionTask
+	err := r.visibleTasks(uid, projects).Where("page_id=?", pid).
+		Omit("checkpoint").Order("id DESC").Take(&task).Error
+	return task, err
+}
+
 // List 权限过滤、按文章取最新记录、分页和今日统计使用同一账号范围。
 func (r *CorrectionRepo) List(f CorrectionFilter, since time.Time) (CorrectionRows, error) {
 	rows := CorrectionRows{Pages: make(map[uint64]model.Page)}
-	scope := func() *gorm.DB {
-		q := r.db.Model(&model.CorrectionTask{}).Where("user_id=?", f.UserID)
-		pages := r.db.Model(&model.Page{}).Select("pages.id").
-			Where("BINARY pages.page_type IN ('news','default') AND BINARY TRIM(BOTH '/' FROM TRIM(pages.slug)) <> 'about'")
-		if !f.Projects {
-			q = q.Where("requires_projects=0")
-			pages = pages.Where("(pages.project_id IS NULL OR pages.project_id=0) AND NOT EXISTS(SELECT 1 FROM project_news n WHERE n.page_id=pages.id)")
-		}
-		return q.Where("page_id IN (?)", pages)
-	}
+	// 每次重新构造查询，避免筛选条件影响全局统计。
+	scope := func() *gorm.DB { return r.visibleTasks(f.UserID, f.Projects) }
 	if err := scope().Where("status IN ('queued','running')").Count(&rows.Active).Error; err != nil {
 		return rows, err
 	}

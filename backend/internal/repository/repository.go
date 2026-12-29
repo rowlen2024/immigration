@@ -30,13 +30,8 @@ type Repository struct {
 	PublicVersion    *PublicVersionRepo
 }
 
+// New 将所有子仓储绑定到传入的数据库连接或事务。
 func New(db *gorm.DB) *Repository {
-	SetDefaultDB(db)
-	return newRepository(db)
-}
-
-// A transaction-scoped repository must never replace the default connection.
-func newRepository(db *gorm.DB) *Repository {
 	return &Repository{
 		db:               db,
 		AI:               &AIRepo{db: db},
@@ -64,8 +59,9 @@ func newRepository(db *gorm.DB) *Repository {
 	}
 }
 
-// Tx executes fn within a database transaction, passing a new Repository whose
-// repos all share the same tx. If fn returns an error the tx is rolled back.
+// Tx 在当前实例的连接上开启事务，回调内各仓储共享事务，回调出错时回滚。
 func (r *Repository) Tx(fn func(txRepo *Repository) error) error {
-	return withTransaction(r.db, fn)
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		return fn(New(tx))
+	})
 }

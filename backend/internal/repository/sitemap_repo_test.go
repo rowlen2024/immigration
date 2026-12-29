@@ -9,7 +9,7 @@ import (
 
 func TestSitemapResourcesSQL(t *testing.T) {
 	db, recorder := newDryRunDB(t)
-	repo := newRepository(db)
+	repo := New(db)
 	for _, tc := range []struct {
 		table string
 		load  func() ([]model.SitemapResource, error)

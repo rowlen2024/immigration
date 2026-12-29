@@ -160,7 +160,6 @@ func TestAISettingsAndSkillsMySQL(t *testing.T) {
 func TestAIProxyChangeMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	s := New(repository.New(tx).AI, config.Load())
 	s.vault.Directory = t.TempDir()
 	g := &fakeAI{Client: aigateway.NewClient("http://proxy.example:7890", "")}
@@ -234,7 +233,6 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
 	repo := repository.New(tx)
-	defer repository.SetDefaultDB(nil)
 	ctx := t.Context()
 	s := New(repo.AI, config.Load())
 	s.vault.Directory = t.TempDir()

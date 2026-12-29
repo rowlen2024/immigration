@@ -26,7 +26,7 @@ func (r *PolicyRepo) ReplacePolicies(reviewer uint64, install func(*PolicyRepo) 
 		if prior != 0 {
 			return errors.New("已重建过政策知识库，禁止覆盖重建后的记录")
 		}
-		repos := newRepository(tx)
+		repos := New(tx)
 		active, err := repos.AI.ActiveUser(reviewer)
 		if err != nil {
 			return err

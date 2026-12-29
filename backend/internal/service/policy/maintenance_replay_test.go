@@ -107,7 +107,6 @@ func TestPolicySyntheticMaintenanceMySQL(t *testing.T) {
 		t.Fatal(tx.Error)
 	}
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx).Policies
 	user := model.User{
 		Username:     "replay-" + uuid.NewString(),

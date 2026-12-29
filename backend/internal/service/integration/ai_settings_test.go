@@ -21,7 +21,6 @@ import (
 func TestApplicationAISettingsMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 	// check 通过应用统一入口读取网关能力，不发起外部请求。
 	check := func(cfg *config.Config, wantProxy bool) {
 		t.Helper()

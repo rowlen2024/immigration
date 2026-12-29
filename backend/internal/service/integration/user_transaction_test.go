@@ -27,7 +27,6 @@ import (
 func TestUserPermissionTransactionMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{}).User
 	name := fmt.Sprintf("user-tx-%d", time.Now().UnixNano())
 	t.Cleanup(func() {

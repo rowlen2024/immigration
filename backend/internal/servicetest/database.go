@@ -79,9 +79,6 @@ func DryRun(t *testing.T) *repository.Repository {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		repository.SetDefaultDB(nil)
-		pool.Close()
-	})
+	t.Cleanup(func() { pool.Close() })
 	return repository.New(db)
 }

@@ -65,7 +65,6 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 		t.Fatal(tx.Error)
 	}
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx).Policies
 	svc := New(repo)
 	ctx := t.Context()

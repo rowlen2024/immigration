@@ -34,7 +34,6 @@ func TestConfigRoutesMySQL(t *testing.T) {
 	logging.Init("error")
 	tx := db.Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	cfg := &config.Config{
 		JWTSecret: "config-test-only",

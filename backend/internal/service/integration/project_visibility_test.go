@@ -37,7 +37,6 @@ func TestPublicProjectsMySQL(t *testing.T) {
 	testimage.Prepare(t, "news.png", 720, 480)
 	testimage.WriteLegacy(t, "news_thumb.jpg", 200, 133)
 	repos := repository.New(tx)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{})
 
 	prefix := fmt.Sprintf("visibility-%d", time.Now().UnixNano())

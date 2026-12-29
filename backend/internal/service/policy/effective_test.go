@@ -93,7 +93,6 @@ func TestPolicyEffectiveOn(t *testing.T) {
 func TestPolicyEffectiveOnWorkflowMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	svc := New(repository.New(tx).Policies)
 	ctx := t.Context()
 	const uid = 601

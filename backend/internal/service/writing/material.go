@@ -112,20 +112,31 @@ func (s *Service) WritingPageRevision(ctx context.Context, uid, id uint64) (map[
 		return nil, err
 	}
 	return map[string]any{
-		"base_revision": snapshot.Page(page),
+		"base_revision": snapshot.Page(*page),
 		"updated_at":    page.UpdatedAt,
 	}, nil
 }
 
-// writingRun 绑定模型、场景技能与材料，在每次执行和采用前复核依赖。
+// writingRun 在任务创建、查询、推进及签发凭证时复核当前底稿与生成条件。
 func (s *Service) writingRun(ctx context.Context, t *seoTask) (ai.Run, error) {
-	var run ai.Run
 	if t.in.PageID != 0 {
 		p, err := s.deps.Page(ctx, t.in.PageID)
-		if err != nil || snapshot.Page(p) != t.in.BaseRevision {
-			return run, ai.ErrConflict
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ai.Run{}, ai.ErrConflict
+		}
+		if err != nil {
+			return ai.Run{}, err
+		}
+		if snapshot.Page(*p) != t.in.BaseRevision {
+			return ai.Run{}, ai.ErrConflict
 		}
 	}
+	return s.bindWritingRun(ctx, t)
+}
+
+// bindWritingRun 核对模型、技能和类目材料版本，页面保存时由编辑事务核对底稿。
+func (s *Service) bindWritingRun(ctx context.Context, t *seoTask) (ai.Run, error) {
+	var run ai.Run
 	var projects ai.CategoryPreview
 	if t.in.CategoryID != 0 {
 		preview, err := s.deps.Category(ctx, t.owner, t.in.CategoryID)

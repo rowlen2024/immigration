@@ -18,17 +18,12 @@ import (
 
 // BindRepositories 在同一事务内核对底稿并保存采用 SEO 建议的页面。
 func BindRepositories(repo *repository.Repository, deps Dependencies) Dependencies {
-	deps.Page = func(ctx context.Context, id uint64) (model.Page, error) {
-		return repo.Page.WritingPage(ctx, id, false)
+	deps.Page = func(ctx context.Context, id uint64) (*model.Page, error) {
+		return repo.Page.ForRequest(ctx).FindByID(id)
 	}
-	deps.Transaction = func(ctx context.Context, save func(SaveTx) error) error {
+	deps.Transaction = func(ctx context.Context, save func(Pages) error) error {
 		return repo.Tx(func(tx *repository.Repository) error {
-			return save(SaveTx{
-				LockPage: func(id uint64) (model.Page, error) {
-					return tx.Page.WritingPage(ctx, id, true)
-				},
-				Pages: page.New(tx.Page, tx.Nav, tx.PublicVersion),
-			})
+			return save(page.New(tx.Page.ForRequest(ctx), tx.Nav, tx.PublicVersion))
 		})
 	}
 	return deps

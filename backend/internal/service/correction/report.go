@@ -3,10 +3,12 @@ package correction
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
+	"gorm.io/gorm"
 	ce "mygo-immigration/backend/internal/correctionengine"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
@@ -18,17 +20,30 @@ func binding(t model.CorrectionTask, kind string) string {
 	return fmt.Sprintf("correction/%s/%d/%d/%d/%s/%d", kind, t.UserID, t.PageID, t.ID, t.BaseRevision, t.SettingsVersion)
 }
 
-// 原始段落仅以加密快照保留，不能从报告接口取得模型的完整调用记录。
+// Detail 按任务编号读取本人有权查看的历史报告。
 func (s *Service) Detail(ctx context.Context, uid, id uint64) (Detail, error) {
 	t, p, err := s.load(ctx, uid, id)
 	if err != nil {
 		return Detail{}, err
 	}
-	out := Detail{Task: summary(t, p), Body: Body{Lines: []string{}, After: []string{}, Limits: []string{}}, Findings: []Finding{}}
+	return s.buildDetail(ctx, t, p)
+}
+
+// buildDetail 复用已授权的任务和当前底稿，仅在任务已生成报告时读取加密快照和引文。
+func (s *Service) buildDetail(ctx context.Context, t model.CorrectionTask, p model.Page) (Detail, error) {
+	out := Detail{
+		Task: summary(t, p),
+		Body: Body{
+			Lines:  []string{},
+			After:  []string{},
+			Limits: []string{},
+		},
+		Findings: []Finding{},
+	}
 	if !ready(t) {
 		return out, nil
 	}
-	report, items, err := s.repo.Corrections(ctx).Report(id)
+	report, items, err := s.repo.Corrections(ctx).Report(t.ID)
 	if err != nil {
 		return Detail{}, safe(err)
 	}
@@ -63,15 +78,29 @@ func storeFindings(t model.CorrectionTask, items []ce.Finding) []model.Correctio
 
 func ready(t model.CorrectionTask) bool { return t.Status == "completed" || t.Status == "partial" }
 
+// Latest 直接查询单篇文章的最新可见任务，无记录时返回空结果。
 func (s *Service) Latest(ctx context.Context, uid, pid uint64) (*Detail, error) {
 	if pid == 0 {
 		return nil, ai.ErrBadRequest
 	}
-	list, err := s.List(ctx, repository.CorrectionFilter{UserID: uid, PageID: pid, Page: 1, Size: 1})
-	if err != nil || len(list.Items) == 0 {
+	projects, err := s.access(ctx, uid)
+	if err != nil {
 		return nil, err
 	}
-	d, err := s.Detail(ctx, uid, list.Items[0].ID)
+	r := s.repo.Corrections(ctx)
+	t, err := r.Latest(uid, pid, projects)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	// 查询任务后页面可能已重新关联项目，读取当前底稿时沿用详情权限检查。
+	p, err := taskArticle(r, t, projects, false)
+	if err != nil {
+		return nil, err
+	}
+	d, err := s.buildDetail(ctx, t, p)
 	if err != nil {
 		return nil, err
 	}

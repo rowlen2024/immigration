@@ -28,7 +28,6 @@ import (
 func TestPolicyMonitorMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	t.Setenv("AI_POLICY_SOURCE_URLS", testPolicyURL)
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "false")
 	ctx := t.Context()
@@ -110,7 +109,6 @@ func TestPolicyMonitorMySQL(t *testing.T) {
 func TestPolicyPageReviewsMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	ctx := t.Context()
 	repo := repository.New(tx).Policies
 	s := New(repo)

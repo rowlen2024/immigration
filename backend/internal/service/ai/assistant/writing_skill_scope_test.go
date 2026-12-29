@@ -27,7 +27,6 @@ import (
 func TestWritingSkillScopeMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	models, g := seoTestGateway(t, repos.AI)
 	rbac := identity.NewRBACService(repos.RBAC, repos.User)

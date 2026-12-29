@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 	ce "mygo-immigration/backend/internal/correctionengine"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
@@ -18,8 +19,10 @@ import (
 )
 
 type fakeChannel struct {
-	calls      int
-	fail       bool
+	calls int
+	fail  bool
+	// dailyLimit 在任务预占预算后模拟账号日额度耗尽。
+	dailyLimit bool
 	authorized bool
 }
 
@@ -27,6 +30,9 @@ func (f *fakeChannel) ActiveUser(context.Context, uint64) bool { return f.author
 func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, _ uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
 	if err := reserve(); err != nil {
 		return nil, 0, err
+	}
+	if f.dailyLimit {
+		return nil, 0, ai.ErrRateLimited
 	}
 	if strings.Contains(user, "13812345678") || strings.Contains(user, "secret@") {
 		return nil, 0, ai.ErrBlocked
@@ -38,12 +44,83 @@ func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, _ uint64, syst
 	return []byte(`{"status":"completed","output":[{"type":"web_search_call","status":"completed","action":{"type":"open_page","url":"https://www.gov.hk/" }},{"type":"message","content":[{"type":"output_text","text":"{\"items\":[],\"limits\":[]}"}]}]}`), 123, nil
 }
 
+// TestCorrectionLatestReadsMySQL 验证最新任务按需读取，跳过列表统计、执行断点和旧报告。
+func TestCorrectionLatestReadsMySQL(t *testing.T) {
+	ctx := t.Context()
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	repo := repository.New(tx)
+	page := model.Page{
+		Title:    "最新任务查询",
+		Slug:     uuid.NewString(),
+		PageType: "default",
+	}
+	if err := tx.Create(&page).Error; err != nil {
+		t.Fatal(err)
+	}
+	// uid 为当前查询账号，另一账号有更新的任务。
+	const uid = 70112
+	var queued uint64
+	for _, status := range []string{"completed", "queued", "running"} {
+		task := model.CorrectionTask{
+			PageID:     page.ID,
+			UserID:     uid,
+			RequestID:  uuid.NewString(),
+			Status:     status,
+			Checkpoint: []byte("不应读取的运行断点"),
+		}
+		if status == "running" {
+			task.UserID++
+		}
+		if err := tx.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+		if status == "queued" {
+			queued = task.ID
+		}
+	}
+	var checks int
+	s := New(repo, &fakeChannel{
+		authorized: true,
+	}, func(uint64) ([]string, error) {
+		checks++
+		return []string{"pages:read", "pages:write", "ai:seo", "ai:body"}, nil
+	})
+	var tables []string
+	// 旧路径会额外查询今日完成、活动数、总数，并重复读取页面与任务。
+	if err := tx.Callback().Query().After("gorm:query").Register("test:latest_reads", func(q *gorm.DB) {
+		// GORM 拼接可见页面子查询时也会触发回调，只有外层语句实际发往 MySQL。
+		if q.DryRun {
+			return
+		}
+		tables = append(tables, q.Statement.Table)
+		if q.Statement.Table == "ai_correction_tasks" {
+			task, ok := q.Statement.Dest.(*model.CorrectionTask)
+			if !ok || len(task.Checkpoint) != 0 {
+				t.Error("最新任务不应读取列表、统计或运行断点")
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s.Latest(ctx, uid, page.ID)
+	if err != nil || latest == nil || latest.ID != queued || checks != 1 ||
+		!slices.Equal(tables, []string{"ai_correction_tasks", "pages", "project_news"}) {
+		t.Fatal("排队任务的读取范围异常", latest, tables, checks, err)
+	}
+	tables = nil
+	latest, err = s.Latest(ctx, uid+2, page.ID)
+	if err != nil || latest != nil || !slices.Equal(tables, []string{"ai_correction_tasks"}) {
+		t.Fatal("无本人任务时不应再查文章或报告", latest, tables, err)
+	}
+}
+
+// TestCorrectionLifecycleMySQL 核对任务领取、取消、重试、报告采用和历史可见范围。
 func TestCorrectionLifecycleMySQL(t *testing.T) {
 	ctx := t.Context()
 	db := servicetest.Open(t)
 	tx := db.Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
 	r := repo.Corrections(ctx)
 	must := func(e error) {
@@ -114,8 +191,12 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	}
 	_, e = s.Cancel(ctx, uid, claimed.ID)
 	must(e)
-	_, e = s.Cancel(ctx, uid, claimed.ID)
+	cancelled, e := s.Cancel(ctx, uid, claimed.ID)
 	must(e)
+	if _, e := s.caller(claimed, stepCache{})(ctx, "纠错", "取消后尝试调用", true); !errors.Is(e, repository.ErrCorrectionConflict) ||
+		cancelled.Status != "cancelled" || cancelled.Calls != 0 || c.calls != 0 {
+		t.Fatal("取消后不能预占预算或发送请求", cancelled, c.calls, e)
+	}
 	if e = r.Finish(claimed, "completed", "", "", nil, nil); !errors.Is(e, repository.ErrCorrectionConflict) {
 		t.Fatal(e)
 	}
@@ -190,7 +271,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	}
 	retry, e := s.Retry(ctx, uid, claimed.ID)
 	must(e)
-	if retry.ID == claimed.ID {
+	if retry.ID == claimed.ID || retry.Calls != 0 || retry.Attempts != 0 {
 		t.Fatal("重试覆盖历史")
 	}
 	// 无明确问题仍须有联网事件，保留原文。
@@ -209,19 +290,57 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	}
 	started, e := s.Start(ctx, uid, []uint64{q.ID}, uuid.NewString(), done.BaseRevision)
 	must(e)
+	latest, e = s.Latest(ctx, uid, q.ID)
+	must(e)
+	if latest == nil || latest.ID != started[0].ID || latest.Status != "queued" || len(latest.Lines) != 0 {
+		t.Fatal("排队任务不应回退到旧报告", latest)
+	}
 	job, e = r.Claim("fail", time.Now(), lease)
 	must(e)
 	c.fail = true
 	s.execute(ctx, job)
-	failure, e := s.Detail(ctx, uid, started[0].ID)
+	failure, e := s.Latest(ctx, uid, q.ID)
 	must(e)
-	if failure.Status != "failed" || strings.Contains(failure.Error, "机密") {
+	if failure == nil || failure.ID != job.ID || failure.Status != "failed" || failure.Calls != 1 ||
+		len(failure.Lines) != 0 || strings.Contains(failure.Error, "机密") {
 		t.Fatal(failure)
 	}
 	c.fail = false
-	// 同一版断点恢复不再次调用模型。
-	_, e = s.Retry(ctx, uid, job.ID)
+	// 日额度耗尽会用掉任务预算，但没有外发请求和令牌用量。
+	limited, e := s.Retry(ctx, uid, job.ID)
 	must(e)
+	job, e = r.Claim("limited", time.Now(), lease)
+	must(e)
+	c.dailyLimit = true
+	sent := c.calls
+	s.execute(ctx, job)
+	c.dailyLimit = false
+	latest, e = s.Latest(ctx, uid, q.ID)
+	must(e)
+	if latest == nil || latest.ID != limited.ID || latest.Status != "failed" || latest.Error != ai.ErrRateLimited.Message ||
+		latest.Calls != 1 || latest.Tokens != 0 || c.calls != sent {
+		t.Fatal("日额度耗尽时计量异常", latest, c.calls)
+	}
+	// 按任务编号倒序保留各次结果，重试不改变失败、完成和取消记录。
+	history, e := s.List(ctx, repository.CorrectionFilter{
+		UserID: uid,
+		PageID: q.ID,
+		Page:   1,
+		Size:   10,
+	})
+	must(e)
+	if history.Total != 4 || len(history.Items) != 4 || history.Items[0].ID != limited.ID ||
+		history.Items[0].Calls != 1 || history.Items[0].Tokens != 0 || history.Items[1].ID != failure.ID ||
+		history.Items[2].ID != done.ID || history.Items[2].Tokens != 123 || history.Items[3].ID != cancelled.ID ||
+		history.Items[3].Status != "cancelled" || history.Items[3].Calls != 0 {
+		t.Fatal("历史任务或预算记录被覆盖", history)
+	}
+	// 同一版断点恢复不再次调用模型。
+	retry, e = s.Retry(ctx, uid, job.ID)
+	must(e)
+	if retry.ID == limited.ID || retry.Calls != 0 || retry.Tokens != 0 {
+		t.Fatal("重试应使用独立预算", retry)
+	}
 	job, e = r.Claim("cache", time.Now(), lease)
 	must(e)
 	_, e = s.caller(job, stepCache{})(ctx, "test", "input", true)
@@ -245,10 +364,16 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if _, e = s.Detail(ctx, uid, next.ID); !errors.Is(e, forbidden) {
 		t.Fatal(e)
 	}
+	if latest, e = s.Latest(ctx, uid, p.ID); e != nil || latest != nil {
+		t.Fatal("当前关联项目的文章不应返回无权读取的报告", latest, e)
+	}
 	codes = append(codes, "projects:read")
 	scopedRequest := uuid.NewString()
 	scoped, e := s.Start(ctx, uid, []uint64{p.ID}, scopedRequest, "")
 	must(e)
+	if latest, e = s.Latest(ctx, uid, p.ID); e != nil || latest == nil || latest.ID != scoped[0].ID {
+		t.Fatal("有项目权限时应能读取最新任务", latest, e)
+	}
 	must(tx.Exec("DELETE FROM project_news WHERE project_id=? AND page_id=?", project.ID, p.ID).Error)
 	codes = codes[:4]
 	if _, e = s.Detail(ctx, uid, scoped[0].ID); !errors.Is(e, forbidden) {
@@ -263,13 +388,22 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if len(list.Items) != 1 || list.Items[0].ID != next.ID {
 		t.Fatal("应仅返回当前有权读取的最近记录", list)
 	}
+	if latest, e = s.Latest(ctx, uid, p.ID); e != nil || latest == nil || latest.ID != next.ID || !latest.Stale {
+		t.Fatal("解绑及撤权后最新报告应与可见列表一致", latest, e)
+	}
 	must(tx.Model(&p).Update("page_type", "other").Error)
 	list, e = s.List(ctx, filter)
 	must(e)
 	if list.Total != 0 || list.Today != 1 {
 		t.Fatal("非纠错文章不得出现在统计和列表", list)
 	}
+	if latest, e = s.Latest(ctx, uid, p.ID); e != nil || latest != nil {
+		t.Fatal("非纠错文章不应返回报告", latest, e)
+	}
 	codes = codes[:3]
+	if _, e = s.Latest(ctx, uid, q.ID); !errors.Is(e, forbidden) {
+		t.Fatal("撤销纠错权限后仍可读取报告", e)
+	}
 	if _, e = s.Detail(ctx, uid, next.ID); !errors.Is(e, forbidden) {
 		t.Fatal(e)
 	}

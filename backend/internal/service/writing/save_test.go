@@ -10,14 +10,17 @@ package writing
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/page"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
@@ -25,6 +28,8 @@ import (
 type adoptionStore struct {
 	// page 是加锁前读取的底稿。
 	page model.Page
+	// readErr 模拟任务复验读取底稿失败。
+	readErr error
 	// locked 是进入事务时读到的底稿。
 	locked model.Page
 	// writes 为实际进入页面写入步骤的次数。
@@ -44,10 +49,13 @@ func (s *adoptionStore) Create(req *dto.CreatePageRequest) (*model.Page, error) 
 	}, nil
 }
 
-// Update 核对锁定页面的版本，并返回本次保存内容。
-func (s *adoptionStore) Update(id uint64, req dto.UpdatePageRequest) (*model.Page, error) {
-	if id != s.locked.ID || req.BaseRevision != snapshot.Page(s.locked) {
-		panic("更新未使用已经锁定的页面版本")
+// UpdateWithOriginal 模拟页面服务的锁内版本检查，返回本次保存内容与原稿。
+func (s *adoptionStore) UpdateWithOriginal(id uint64, req dto.UpdatePageRequest) (*model.Page, model.Page, error) {
+	if id == 0 || id != s.locked.ID {
+		return nil, model.Page{}, gorm.ErrRecordNotFound
+	}
+	if req.BaseRevision != snapshot.Page(s.locked) {
+		return nil, model.Page{}, page.ErrPageConflict
 	}
 	s.writes++
 	return &model.Page{
@@ -57,7 +65,7 @@ func (s *adoptionStore) Update(id uint64, req dto.UpdatePageRequest) (*model.Pag
 		PageType:        req.PageType,
 		MetaTitle:       req.MetaTitle,
 		MetaDescription: req.MetaDescription,
-	}, nil
+	}, s.locked, nil
 }
 
 // writingTestDependencies 注入完整的测试依赖，具体用例只开放预期发生的模型调用与保存事务。
@@ -82,10 +90,10 @@ func writingTestDependencies(live *adoptionStore) Dependencies {
 		},
 		ActiveUser:   func(context.Context, uint64) bool { return true },
 		Permissions:  func(uint64) ([]string, error) { return []string{"ai:seo", "pages:write", "pages:read"}, nil },
-		Page:         func(context.Context, uint64) (model.Page, error) { return live.page, nil },
+		Page:         func(context.Context, uint64) (*model.Page, error) { return &live.page, live.readErr },
 		Category:     func(context.Context, uint64, uint64) (ai.CategoryPreview, error) { panic("不应读取类目") },
 		AdoptionTime: time.Now,
-		Transaction: func(context.Context, func(SaveTx) error) error {
+		Transaction: func(context.Context, func(Pages) error) error {
 			panic("未预期的保存事务")
 		},
 	}
@@ -125,16 +133,8 @@ func TestWritingAdoptionTransaction(t *testing.T) {
 				},
 			}, nil
 		}
-		deps.Transaction = func(_ context.Context, save func(SaveTx) error) error {
-			return save(SaveTx{
-				LockPage: func(pageID uint64) (model.Page, error) {
-					if id == 0 || pageID != id {
-						t.Fatalf("不应锁定页面 %d", pageID)
-					}
-					return live.locked, nil
-				},
-				Pages: live,
-			})
+		deps.Transaction = func(_ context.Context, save func(Pages) error) error {
+			return save(live)
 		}
 		svc := New(deps)
 		in := dto.WritingInput{
@@ -198,6 +198,21 @@ func TestWritingAdoptionTransaction(t *testing.T) {
 		}
 		proof.Fields[0] = "title"
 		if id != 0 {
+			live.readErr = gorm.ErrRecordNotFound
+			if _, err := svc.VerifyWriting(ctx, 3, task.TaskID, 3, proof.Fields); err != ai.ErrConflict {
+				t.Fatal("已删除的底稿应使复验失效", err)
+			}
+			live.readErr = errors.New("读取底稿失败")
+			if _, err := svc.VerifyWriting(ctx, 3, task.TaskID, 3, proof.Fields); !errors.Is(err, live.readErr) {
+				t.Fatal("底稿读取故障被误报为版本冲突", err)
+			}
+			// 保存直接使用锁内原稿，不再读取锁外底稿，也不能信任普通表单版本。
+			req.BaseRevision = "与凭证无关的表单版本"
+			live.locked.ID = 0
+			if err := save(); err != ai.ErrConflict || live.writes != 0 {
+				t.Fatal("锁内底稿不存在仍可写入", err)
+			}
+			live.locked = live.page
 			live.locked.Title = "并发编辑"
 			if err := save(); err != ai.ErrConflict || live.writes != 0 {
 				t.Fatal("锁内底稿变化后仍可写入", err)

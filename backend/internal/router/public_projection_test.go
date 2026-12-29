@@ -10,7 +10,6 @@ import (
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/handler"
 	"mygo-immigration/backend/internal/model"
-	"mygo-immigration/backend/internal/repository"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/mysql"
@@ -40,7 +39,6 @@ func TestPublicSiteAndSitemap(t *testing.T) {
 	}
 	r := gin.New()
 	registerPublicRoutes(r.Group("/api/v1"), handler.New(db, &config.Config{}))
-	defer repository.SetDefaultDB(nil)
 	get := func(path string) map[string]json.RawMessage {
 		t.Helper()
 		w := httptest.NewRecorder()

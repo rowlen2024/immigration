@@ -198,7 +198,6 @@ func traceKnowledgeReads(t testing.TB, db *gorm.DB) *knowledgeReads {
 func TestPolicyKnowledgeReadsMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Session(&gorm.Session{Logger: logger.Discard}).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	now := time.Now().Truncate(time.Second)
 	n := seedKnowledgeScale(t, tx, now, 1)
 	repo := repository.New(tx).Policies
@@ -286,7 +285,6 @@ func BenchmarkPolicyKnowledgeScaleMySQL(b *testing.B) {
 			// 批量夹具包含大段合成原文，不将慢插入的整条 SQL 输出到测试日志。
 			tx := db.Session(&gorm.Session{Logger: logger.Discard}).Begin()
 			defer tx.Rollback()
-			defer repository.SetDefaultDB(nil)
 			now := time.Now().Truncate(time.Second)
 			n := seedKnowledgeScale(b, tx, now, copies)
 			repo := repository.New(tx).Policies

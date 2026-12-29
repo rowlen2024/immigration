@@ -15,7 +15,6 @@ import (
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/media"
 
 	"github.com/gin-gonic/gin"
@@ -38,7 +37,6 @@ func uploadTestImage(t *testing.T, context string, padding int) *dto.MediaUpload
 		t.Fatal(err)
 	}
 	defer pool.Close()
-	defer repository.SetDefaultDB(nil)
 	h := New(db, &config.Config{})
 	var raw, body bytes.Buffer
 	if err := png.Encode(&raw, image.NewNRGBA(image.Rect(0, 0, 320, 240))); err != nil {

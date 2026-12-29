@@ -18,7 +18,7 @@ import (
 	"mygo-immigration/backend/internal/service/site"
 )
 
-// HomeVersions 提供与空关联数据对应的稳定版本，不访问包级事务连接。
+// HomeVersions 提供与空关联数据对应的稳定版本，不访问数据库。
 type HomeVersions struct{}
 
 // SiteConfigVersion 禁止额外读取网站版本。

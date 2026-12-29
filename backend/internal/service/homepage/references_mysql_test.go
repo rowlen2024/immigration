@@ -35,7 +35,6 @@ func TestHomeSameTimeVersionMySQL(t *testing.T) {
 		NowFunc: func() time.Time { return now },
 	}).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	svc := New(repos.HomeConfig, repos.Project, repos.Case, repos.Testimonial, repos.PublicVersion)
 	registry := publicversion.New(svc, websettings.New(repos.HomeConfig, repos.PublicVersion))
@@ -93,7 +92,6 @@ func TestHomeSameTimeVersionMySQL(t *testing.T) {
 func TestHomeReferenceRepairMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	if err := repos.HomeConfig.SaveHomeSections(map[string]json.RawMessage{
 		"case_showcase":        json.RawMessage(`{"section_title":"案例","featured_case_ids":[1]}`),
@@ -139,7 +137,6 @@ func TestHomeReferenceRepairMySQL(t *testing.T) {
 func TestHomeCascadeCleanupMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	if err := repos.HomeConfig.SaveHomeSections(map[string]json.RawMessage{
 		"case_showcase":        json.RawMessage(`{"section_title":"案例","featured_case_ids":[4,1,5]}`),

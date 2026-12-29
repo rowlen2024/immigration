@@ -13,7 +13,6 @@ import (
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/model"
-	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/servicetest"
 )
 
@@ -25,7 +24,6 @@ func TestProjectSubScopeMySQL(t *testing.T) {
 		NowFunc: func() time.Time { return now },
 	}).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	user := model.User{
 		Username: "project-sub-scope",
 		Role:     "admin",

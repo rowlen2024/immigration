@@ -37,7 +37,6 @@ func TestPolicySourceInvalidInterval(t *testing.T) {
 func TestPolicyMonitorSlotsMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	now := time.Now()
 	r := repository.New(tx).Policies
 	if row, err := r.TakeDueSource(now, source.CheckGap); err != nil || row.ID != 0 {

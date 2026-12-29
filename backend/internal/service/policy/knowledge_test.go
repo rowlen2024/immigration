@@ -83,7 +83,6 @@ func TestPolicySourceDriftAndRetry(t *testing.T) {
 func TestPolicyKnowledgeMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	t.Setenv("AI_POLICY_SOURCE_URLS", testPolicyURL)
 	t.Setenv("AI_POLICY_SOURCE_PREFIXES", testPolicyURL+"news/")
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")

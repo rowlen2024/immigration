@@ -25,7 +25,7 @@ const URL = "https://www.immd.gov.hk/hks/"
 func Repo(t *testing.T) (*repository.PolicyRepo, time.Time) {
 	t.Helper()
 	tx := servicetest.Open(t).Begin()
-	t.Cleanup(func() { tx.Rollback(); repository.SetDefaultDB(nil) })
+	t.Cleanup(func() { tx.Rollback() })
 	t.Setenv("AI_POLICY_SOURCE_URLS", URL)
 	t.Setenv("AI_POLICY_SOURCE_PREFIXES", URL+"news/")
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")

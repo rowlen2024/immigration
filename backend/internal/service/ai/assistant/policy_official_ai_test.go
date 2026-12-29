@@ -87,7 +87,6 @@ func officialTestGateway(t *testing.T, r *repository.PolicyRepo) (*Service, *fak
 func TestPolicyCallsWithoutSkillsMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
 	t.Setenv("AI_POLICY_AUTO_REVIEW", "true")
 	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "10")
@@ -216,7 +215,6 @@ func TestPolicyMonitorGatewayMySQL(t *testing.T) {
 			ctx := t.Context()
 			tx := db.Begin()
 			defer tx.Rollback()
-			defer repository.SetDefaultDB(nil)
 			repo := repository.New(tx)
 			models := New(repo.AI, cfg)
 			policies := policy.New(repo.Policies)

@@ -35,7 +35,6 @@ import (
 func TestWorkbenchCheckMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
 	// must 在准备样例或变更授权失败时立即终止测试。
 	must := func(err error) {

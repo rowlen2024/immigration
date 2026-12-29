@@ -121,7 +121,6 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	db := servicetest.Open(t).Begin()
 	defer db.Rollback()
 	repo := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 	svc := New(repo.Policies)
 	ctx := t.Context()
 	const uid = uint64(110)
@@ -270,7 +269,6 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 func TestPolicyConcurrentPublicationMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	svc := New(repository.New(db).Policies)
-	defer repository.SetDefaultDB(nil)
 	ctx := t.Context()
 	ids := []uint64{}
 	defer func() {
@@ -329,7 +327,6 @@ func TestPolicyEventScopeMySQL(t *testing.T) {
 	db := servicetest.Open(t).Begin()
 	defer db.Rollback()
 	svc := New(repository.New(db).Policies)
-	defer repository.SetDefaultDB(nil)
 	ctx := t.Context()
 	rule := examplePolicy()
 	rule.EventType = "首次签发"

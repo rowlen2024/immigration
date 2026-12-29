@@ -23,7 +23,6 @@ import (
 func TestPolicyResearchMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx).Policies
 	svc := New(repo)
 	ctx := t.Context()

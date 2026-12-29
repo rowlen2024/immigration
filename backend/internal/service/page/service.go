@@ -338,18 +338,26 @@ func (s *Service) UpdateSEO(id uint64, revision, title, description string) erro
 	return err
 }
 
-// Update 在页面行锁内校验版本并保存，避免检查与写入之间被其他编辑覆盖。
+// Update 保存整稿，普通编辑只返回更新后的页面。
 func (s *Service) Update(id uint64, req dto.UpdatePageRequest) (*model.Page, error) {
+	saved, _, err := s.UpdateWithOriginal(id, req)
+	return saved, err
+}
+
+// UpdateWithOriginal 在页面行锁内校验版本并保存，同时返回本次更新依据的原稿。
+func (s *Service) UpdateWithOriginal(id uint64, req dto.UpdatePageRequest) (*model.Page, model.Page, error) {
+	var original model.Page
 	if id == 0 {
-		return nil, errors.New("page id is required")
+		return nil, original, errors.New("page id is required")
 	}
 	if strings.TrimSpace(req.BaseRevision) == "" {
-		return nil, fmt.Errorf("%w，缺少底稿版本，请刷新页面后重新编辑", ErrPageInput)
+		return nil, original, fmt.Errorf("%w，缺少底稿版本，请刷新页面后重新编辑", ErrPageInput)
 	}
-	return s.repo.Edit(id, func(page *model.Page, pages repository.PageRepository, nav repository.NavigationRepository) error {
+	saved, err := s.repo.Edit(id, func(page *model.Page, pages repository.PageRepository, nav repository.NavigationRepository) error {
 		if err := checkPageRevision(*page, req.BaseRevision); err != nil {
 			return err
 		}
+		original = *page
 		if req.Slug != "" && req.Slug != page.Slug {
 			other, err := pages.FindBySlug(req.Slug)
 			if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
@@ -385,6 +393,7 @@ func (s *Service) Update(id uint64, req dto.UpdatePageRequest) (*model.Page, err
 		page.IsPinned = req.IsPinned
 		return validatePagePublication(page)
 	})
+	return saved, original, err
 }
 
 // Delete 删除指定编号的页面。

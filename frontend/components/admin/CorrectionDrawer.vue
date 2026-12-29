@@ -15,7 +15,7 @@
         <div v-for="item in records?.items" :key="item.id" class="row record">
           <div>
             <strong>#{{ item.id }} · {{ correctionLabel(item, target.revision) }}</strong>
-            <div>{{ reviewTime.format(new Date(item.created_at)) }} · 已调用 {{ item.calls }} 次</div>
+            <div>{{ reviewTime.format(new Date(item.created_at)) }} · 任务预算已用 {{ item.calls }} 次</div>
           </div>
           <el-button :disabled="writing" @click="openTask(item.id)">查看记录</el-button>
         </div>
@@ -44,7 +44,7 @@
               <span>{{ reviewTime.format(new Date(task.updated_at)) }}</span>
               <el-button size="small" :loading="loading" :disabled="writing" @click="refresh()">刷新</el-button>
             </div>
-            <span v-if="task.stage">{{ task.stage }} · </span>已调用 {{ task.calls }} 次
+            <span v-if="task.stage">{{ task.stage }} · </span>任务预算已用 {{ task.calls }} 次
             <span v-if="task.tokens"> · 已记录 {{ task.tokens.toLocaleString() }} tokens</span>
             <p v-if="running"><progress aria-label="政策纠错进行中"></progress>任务在后台执行，可关闭面板稍后查看。</p>
             <p v-if="task.error" class="error">{{ task.error }}</p>

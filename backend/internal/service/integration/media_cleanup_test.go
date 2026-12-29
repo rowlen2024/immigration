@@ -30,7 +30,6 @@ import (
 func TestMediaCleanupRechecksCoverMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{}).Media
 
 	t.Chdir(t.TempDir())

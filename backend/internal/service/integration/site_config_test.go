@@ -39,7 +39,6 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 	tx = tx.Session(&gorm.Session{NowFunc: func() time.Time { return now }})
 	repos := repository.New(tx)
 	svc := service.New(repos, &config.Config{})
-	defer repository.SetDefaultDB(nil)
 
 	if err := tx.Exec("UPDATE site_settings SET config_value=NULL, revision=0 WHERE id=1").Error; err != nil {
 		t.Fatal(err)
@@ -123,7 +122,6 @@ func TestSiteStorageBoundariesMySQL(t *testing.T) {
 		t.Fatal(tx.Error)
 	}
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	svc := service.New(repos, &config.Config{})
 	if err := tx.Exec(`INSERT INTO home_configs(config_key,config_value) VALUES('site', '{"notification_email":"stale@example.com","site_logo":"/uploads/stale.png"}')`).Error; err != nil {
@@ -205,7 +203,6 @@ func TestSiteStorageBoundariesMySQL(t *testing.T) {
 func TestConcurrentConfigMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{})
 	site, err := repos.HomeConfig.SiteSettings()
 	if err != nil || site.ConfigValue != nil {

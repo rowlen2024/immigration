@@ -10,15 +10,18 @@ package writing
 
 import (
 	"context"
+	"errors"
 	"regexp"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/page"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
@@ -120,24 +123,23 @@ func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.U
 		snapshot.Digest(a) != t.AdoptionDigest || !s.deps.AdoptionTime().Before(t.VerifiedUntil) {
 		return nil, ai.ErrConflict
 	}
-	if _, err := s.writingRun(ctx, t); err != nil {
+	if _, err := s.bindWritingRun(ctx, t); err != nil {
 		return nil, err
 	}
 	var saved *model.Page
-	err = s.deps.Transaction(ctx, func(tx SaveTx) error {
+	err = s.deps.Transaction(ctx, func(pages Pages) error {
 		var previous model.Page
 		var err error
 		if id == 0 {
 			create := dto.CreatePageRequest(req)
-			saved, err = tx.Pages.Create(&create)
+			saved, err = pages.Create(&create)
 		} else {
-			previous, err = tx.LockPage(id)
-			if err != nil || snapshot.Page(previous) != a.BaseRevision {
+			// 版本以凭证为准。复用编辑事务的锁内原稿核对未采用字段。
+			req.BaseRevision = a.BaseRevision
+			saved, previous, err = pages.UpdateWithOriginal(id, req)
+			if errors.Is(err, page.ErrPageConflict) || errors.Is(err, gorm.ErrRecordNotFound) {
 				return ai.ErrConflict
 			}
-			// 采用只能使用已验证凭证绑定的底稿，不能信任普通更新字段。
-			req.BaseRevision = a.BaseRevision
-			saved, err = tx.Pages.Update(id, req)
 		}
 		if err != nil {
 			return err

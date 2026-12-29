@@ -160,8 +160,9 @@ func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
 				if _, e := s.check(ctx, t); e != nil {
 					return e
 				}
+				// 此处只预占任务预算，账号日额度获批后才会向模型发出请求。
 				spent++
-				return s.repo.Corrections(ctx).Reserve(t, maxCalls, fmt.Sprintf("%s（第 %d 次请求）", stage, spent))
+				return s.repo.Corrections(ctx).Reserve(t, maxCalls, stage)
 			})
 			if err != nil {
 				if !retryable(err) || attempt > 0 || web && errors.Is(err, aigateway.ErrTimeout) {

@@ -9,6 +9,7 @@
 package assistant
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
@@ -33,7 +35,6 @@ import (
 func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
 	models, g := seoTestGateway(t, repo.AI)
 	rbac := identity.NewRBACService(repo.RBAC, repo.User)
@@ -198,13 +199,21 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	if got := step(1); got.State != "failed" || got.Calls != 0 || len(g.calls) != 4 || !strings.Contains(got.Reason, "今日额度") {
 		t.Fatalf("超日额度仍发送 %+v", got)
 	}
+	// 纠错先占任务预算，再申请共享日额度。日额度已满时网关不应收到请求。
+	reserved := 0
+	_, tokens, err := models.CorrectionCall(ctx, uid, cfg.Version, "纠错", "普通文本", true, func() error {
+		reserved++
+		return nil
+	})
+	if !errors.Is(err, ai.ErrRateLimited) || reserved != 1 || tokens != 0 || len(g.calls) != 4 {
+		t.Fatal("日额度耗尽时的任务预算或实际调用不符", reserved, tokens, len(g.calls), err)
+	}
 }
 
 // TestCorrectionWithoutSEOSkillsMySQL 验证政策纠错只依赖模型配置和调用额度。
 func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	models, gateway := seoTestGateway(t, repository.New(tx).AI)
 	ctx := t.Context()
 	cfg, err := models.Settings(ctx)
@@ -240,7 +249,6 @@ func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 func TestAICategoryPreviewMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	s := New(repository.New(tx).AI, config.Load())
 	cat := model.ProjectCategory{
 		Name:   "材料示例",
@@ -310,7 +318,6 @@ func TestAICategoryPreviewMySQL(t *testing.T) {
 func TestSEOAdoptionScopeMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	models, gateway := seoTestGateway(t, repos.AI)
 	rbac := identity.NewRBACService(repos.RBAC, repos.User)
@@ -324,6 +331,23 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 	if err := tx.Create(&editor).Error; err != nil {
 		t.Fatal(err)
 	}
+	var reads, locks int
+	var lockErr error
+	// 仅统计底稿查询，模型配置、权限和技能仍需各自复验。
+	if err := tx.Callback().Query().Before("gorm:query").Register("test:adoption_read", func(q *gorm.DB) {
+		if q.Statement.Table != "pages" {
+			return
+		}
+		reads++
+		if _, ok := q.Statement.Clauses["FOR"]; ok {
+			locks++
+			if lockErr != nil {
+				q.AddError(lockErr)
+			}
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	for i, fields := range [][]string{{"title"}, {"description"}, {"title", "description"}, nil} {
 		page := model.Page{
 			Slug:            fmt.Sprintf("seo-adoption-%d", i),
@@ -335,10 +359,15 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 			Template:        "default",
 			Status:          "draft",
 		}
+		// 只采用标题时，描述中未发送给模型的网址必须保留原值。
+		previewDescription := page.MetaDescription
+		if i == 0 {
+			page.MetaDescription += " https://example.org/guide"
+		}
 		if err := tx.Create(&page).Error; err != nil {
 			t.Fatal(err)
 		}
-		before, err := repos.Page.WritingPage(ctx, page.ID, false)
+		before, err := repos.Page.FindByID(page.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -353,14 +382,14 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 		input := dto.WritingInput{
 			ClientRequestID: uuid.NewString(),
 			PageID:          page.ID,
-			BaseRevision:    snapshot.Page(before),
+			BaseRevision:    snapshot.Page(*before),
 			Scene:           "seo-page",
 			Mode:            "seo",
 			Budget:          1,
 			Subject:         page.Title,
 			SEO: dto.WritingSEO{
 				Title:       page.MetaTitle,
-				Description: page.MetaDescription,
+				Description: previewDescription,
 				Body:        "本页介绍如何核对在职证明和工资记录。\n申请费用另见其他专题。",
 			},
 		}
@@ -407,10 +436,35 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 		if slices.Contains(fields, "description") {
 			req.MetaDescription = result.SEO.Suggestion.Description
 		}
+		if i == 0 {
+			lockErr = errors.New("模拟页面加锁失败")
+			if _, err := writer.SaveWritingPage(ctx, editor.ID, page.ID, req); !errors.Is(err, lockErr) {
+				t.Fatal("行锁读取故障未原样返回", err)
+			}
+			lockErr = nil
+			// 即使脱敏后相同，替换未采用的原始网址也应回滚页面和政策引用。
+			changed := req
+			changed.MetaDescription += "-other"
+			if _, err := writer.SaveWritingPage(ctx, editor.ID, page.ID, changed); err != ai.ErrConflict {
+				t.Fatal("未拒绝对原始网址的篡改", err)
+			}
+			current, err := repos.Page.FindByID(page.ID)
+			if err != nil || snapshot.Page(*current) != input.BaseRevision {
+				t.Fatal("采用失败后未回滚页面", err)
+			}
+			var unchanged model.PagePolicyRef
+			if err := tx.First(&unchanged, ref.ID).Error; err != nil || unchanged.Stale {
+				t.Fatal("采用失败后政策引用被标记过期", err)
+			}
+		}
+		reads, locks = 0, 0
 		saved, err := writer.SaveWritingPage(ctx, editor.ID, page.ID, req)
 		if err != nil || saved.Title != before.Title || saved.Content != before.Content || saved.BodyDigest() != before.BodyDigest() ||
 			saved.MetaTitle != req.MetaTitle || saved.MetaDescription != req.MetaDescription {
 			t.Fatal(fields, err, saved)
+		}
+		if reads != 1 || locks != 1 {
+			t.Fatalf("采用保存应只锁定读取一次页面，实际读取 %d 次，加锁 %d 次", reads, locks)
 		}
 		var current model.PagePolicyRef
 		if err := tx.First(&current, ref.ID).Error; err != nil || !current.Stale || current.SavedDigest != ref.SavedDigest || current.BodyDigest != ref.BodyDigest {

@@ -35,7 +35,6 @@ func TestPublicProjectAssociationsMySQL(t *testing.T) {
 	defer tx.Rollback()
 	testimage.Prepare(t, "demo.png", 360, 240)
 	repos := repository.New(tx)
-	defer repository.SetDefaultDB(nil)
 	svc := service.New(repos, &config.Config{})
 	prefix := fmt.Sprintf("assoc-%d", time.Now().UnixNano())
 	projects := []model.Project{

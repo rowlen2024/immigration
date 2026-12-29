@@ -11,7 +11,9 @@ export function correctionFixture(test) {
     const id = rows.length + 1
     const t = {
       id, page_id: pageId, base_revision: page.base_revision, title: page.title,
-      status: test.initialState || 'completed', count: 2, calls: 2, tokens: 1000, stage: '联网核对',
+      status: test.initialState || 'completed', count: 2, stage: '联网核对',
+      calls: test.initialState === 'queued' ? 0 : 2,
+      tokens: test.initialState === 'queued' ? 0 : 1000,
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(), stale: false,
       lines: [page.title, '申请人可按家庭情况准备材料。', '联系 123 456 789'],
       after: [page.title + '说明', '申请人须按清单准备材料。', '联系 123 456 789'],
@@ -207,6 +209,7 @@ async function batchWorkflow(open) {
   await region.getByLabel('纠错文章编号').fill('1')
   await click(region, '查询')
   await region.getByText('共 1 条任务').waitFor()
+  await region.getByText('任务预算已用 0 次').waitFor()
   await click(region, '查看进度')
   const panel = drawer(p)
   await click(panel, '取消任务')
@@ -216,10 +219,14 @@ async function batchWorkflow(open) {
   await click(panel, '重试任务')
   await confirm(p)
   await checkPartialReport(panel)
+  await panel.getByText(/任务预算已用 2 次/).waitFor()
   assert.equal(await panel.locator('.finding').count(), 2)
   assert.equal(t.corrections.length, 3)
   await click(panel, '历史记录')
   await panel.locator('.record').nth(1).waitFor()
+  await panel.locator('.record').first().getByText(/任务预算已用 2 次/).waitFor()
+  await panel.locator('.record').nth(1).getByText(/任务预算已用 0 次/).waitFor()
+  assert.doesNotMatch(await panel.innerText(), /已调用/)
   t.corrections[0].stale = true
   await panel.getByRole('button', { name: '查看记录' }).first().click()
   await panel.getByText(/旧结果仅供对照/).waitFor()
@@ -245,8 +252,10 @@ async function pollingAndGuards(open) {
   await click(panel, '开始联网纠错')
   await panel.getByText(/任务在后台执行/).waitFor()
   const task = t.corrections[0]
-  Object.assign(task, { status: 'failed', error: '模型响应超时' })
-  await panel.getByText('模型响应超时').waitFor()
+  Object.assign(task, { status: 'failed', error: '调用过于频繁或已达今日上限，请稍后手动重试', calls: 1, tokens: 0 })
+  await panel.getByText(/已达今日上限/).waitFor()
+  await panel.getByText(/任务预算已用 1 次/).waitFor()
+  assert.doesNotMatch(await panel.innerText(), /已调用|已记录 .* tokens/)
   assert.equal(t.corrections.length, 1)
   t.initialState = 'partial'
   t.correctionLimits = manyLimits

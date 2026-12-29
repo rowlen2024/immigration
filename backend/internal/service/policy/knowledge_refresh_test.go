@@ -30,7 +30,6 @@ import (
 func TestPolicyKnowledgeRefreshMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Session(&gorm.Session{Logger: logger.Discard}).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	now := time.Date(2026, 12, 22, 15, 59, 59, 0, time.UTC)
 	n := seedKnowledgeScale(t, tx, now, 1)
 	svc := New(repository.New(tx).Policies)
@@ -223,7 +222,6 @@ func TestPolicyKnowledgeRefreshMySQL(t *testing.T) {
 // TestPolicyKnowledgeConcurrentMySQL 直接使用连接池，覆盖真实的只读事务和并发首次读取。
 func TestPolicyKnowledgeConcurrentMySQL(t *testing.T) {
 	db := servicetest.Open(t)
-	defer repository.SetDefaultDB(nil)
 	svc := New(repository.New(db).Policies)
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

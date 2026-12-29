@@ -31,7 +31,6 @@ import (
 func TestProjectDeleteRollbackAndRetryMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 
 	projects := make([]model.Project, 2)
 	for i := range projects {
@@ -153,7 +152,6 @@ func TestProjectDeleteRollbackAndRetryMySQL(t *testing.T) {
 func TestConcurrentProjectDeletesMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)
-	defer repository.SetDefaultDB(nil)
 	services := service.New(repos, &config.Config{})
 	svc := services.Project
 	projects := make([]model.Project, 2)

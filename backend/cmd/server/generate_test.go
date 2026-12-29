@@ -85,7 +85,6 @@ func scanTestRepos(t *testing.T, onQuery func(*gorm.DB)) *repository.Repository 
 	if err := db.Callback().Query().Before("gorm:query").Register("test_scan", onQuery); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { repository.SetDefaultDB(nil) })
 	return repository.New(db)
 }
 

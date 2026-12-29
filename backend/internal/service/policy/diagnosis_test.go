@@ -278,7 +278,6 @@ func TestPolicyDiagnosisParentChangesMySQL(t *testing.T) {
 
 func TestPolicyManualRetryPreservesNewBlockMySQL(t *testing.T) {
 	db := servicetest.Open(t)
-	defer repository.SetDefaultDB(nil)
 	r := repository.New(db).Policies
 	s := New(r)
 	t.Setenv("AI_POLICY_SOURCE_PREFIXES", automationtest.URL+"news/")
@@ -346,7 +345,6 @@ func TestPolicyManualRetryPreservesNewBlockMySQL(t *testing.T) {
 func TestPolicySourceLinksScaleMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	n := seedKnowledgeScale(t, tx, time.Now().Truncate(time.Second), 2)
 	s := New(repository.New(tx).Policies)
 	reads := traceKnowledgeReads(t, tx)

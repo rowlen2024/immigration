@@ -35,7 +35,6 @@ func TestHomeSingleDeleteMySQL(t *testing.T) {
 	logging.Init("error")
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	services := service.New(repos, &config.Config{})
 	project := model.Project{
@@ -170,8 +169,6 @@ func TestHomeFeaturedTestimonialsMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos := repository.New(tx)
-	// New 会注册包级事务连接，结束后恢复其他单元测试的未初始化状态。
-	t.Cleanup(func() { repository.SetDefaultDB(nil) })
 	svc := homepage.New(repos.HomeConfig, repos.Project, repos.Case, repos.Testimonial, repos.PublicVersion)
 	for _, read := range []func() (*homepage.HomeConfigData, error){svc.GetAdmin, svc.Get} {
 		data, err := read()

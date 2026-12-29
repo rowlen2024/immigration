@@ -27,7 +27,6 @@ import (
 func TestWorkbenchGlobalMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
 	home := homepage.New(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion)
 	workbench := New(repo, project.New(project.NewDependencies(repo, home)))

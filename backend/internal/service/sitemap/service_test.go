@@ -29,7 +29,6 @@ func TestSitemapResourcesMySQL(t *testing.T) {
 	defer tx.Rollback()
 	repos := repository.New(tx)
 	svc := New(repos.Project, repos.Page, repos.Case)
-	defer repository.SetDefaultDB(nil)
 
 	prefix := fmt.Sprintf("sm-%d", time.Now().UnixNano())
 	project := model.Project{

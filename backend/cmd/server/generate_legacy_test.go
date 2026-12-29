@@ -42,7 +42,6 @@ func TestVariantRecordMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	repos := repository.New(tx)
-	defer repository.SetDefaultDB(nil)
 	batch, err := loadVariantBatch(repos)
 	if err != nil || len(batch.records) != 3 {
 		t.Fatalf("scan before conversion: %v, %v", batch, err)
