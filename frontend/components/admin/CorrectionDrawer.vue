@@ -14,7 +14,10 @@
         <p>历史记录仅包含自己的纠错任务。旧版底稿只能查看。</p>
         <div v-for="item in records?.items" :key="item.id" class="row record">
           <div>
-            <strong>#{{ item.id }} · {{ correctionLabel(item, target.revision) }}</strong>
+            <div class="row">
+              <strong>#{{ item.id }}</strong>
+              <CorrectionSummary :task="item" :revision="target.revision" />
+            </div>
             <div>{{ reviewTime.format(new Date(item.created_at)) }} · 任务预算已用 {{ item.calls }} 次</div>
           </div>
           <el-button :disabled="writing" @click="openTask(item.id)">查看记录</el-button>
@@ -40,16 +43,16 @@
         <template v-if="task">
           <section class="summary" aria-live="polite">
             <div class="row">
-              <strong>{{ correctionLabel(task, target.revision) }}</strong>
+              <CorrectionSummary :task="task" :revision="target.revision" />
               <span>{{ reviewTime.format(new Date(task.updated_at)) }}</span>
               <el-button size="small" :loading="loading" :disabled="writing" @click="refresh()">刷新</el-button>
             </div>
-            <span v-if="task.stage">{{ task.stage }} · </span>任务预算已用 {{ task.calls }} 次
+            <span v-if="running && task.stage">{{ task.stage }} · </span>任务预算已用 {{ task.calls }} 次
             <span v-if="task.tokens"> · 已记录 {{ task.tokens.toLocaleString() }} tokens</span>
             <p v-if="running"><progress aria-label="政策纠错进行中"></progress>任务在后台执行，可关闭面板稍后查看。</p>
             <p v-if="task.error" class="error">{{ task.error }}</p>
             <p v-if="stale" class="error">任务已过期或原稿版本已变化。旧结果仅供对照，请用最新保存稿重新核查。</p>
-            <p v-else-if="task.status === 'partial'" class="error">部分内容未能核实，未核实的段落保留原文。</p>
+            <p v-else-if="task.status === 'partial'" class="error">部分内容未能核实或安全修改，已保留原文。</p>
             <details v-if="report?.limits.length" :key="report.id" :open="!report.findings.length">
               <summary>核查范围与限制（{{ report.limits.length }}）</summary>
               <ul><li v-for="(note, i) in report.limits" :key="i">{{ note }}</li></ul>
@@ -86,10 +89,11 @@
 </template>
 
 <script setup lang="ts">
-import { correctionError, correctionLabel, compareCorrections, inProgress, isOutdated, selectCorrections,
+import { correctionError, compareCorrections, hasCorrectionReport, inProgress, isOutdated, selectCorrections,
   type CorrectionFinding, type CorrectionTarget, type CorrectionReport, type CorrectionSelection, type CorrectionTask } from '~/utils/ai-corrections';
 import { reviewTime } from '~/utils/seo-review';
 import CorrectionReportView from './CorrectionReportView.vue';
+import CorrectionSummary from './CorrectionSummary.vue';
 
 const props = defineProps<{
   target: CorrectionTarget;
@@ -109,7 +113,7 @@ const error = ref('');
 const busy = computed(() => loading.value || writing.value);
 const running = computed(() => inProgress(task.value));
 const stale = computed(() => task.value && isOutdated(task.value, props.target.revision));
-const finished = computed(() => task.value?.status === 'completed' || task.value?.status === 'partial');
+const finished = computed(() => hasCorrectionReport(task.value));
 const canAdopt = computed(() => !!report.value && finished.value && !stale.value && !error.value && !!compareCorrections(report.value));
 const kept = computed(() => report.value?.findings.filter(item => item.decision !== 'ignored').length || 0);
 const accepted = computed(() => report.value?.findings.filter(item => item.decision === 'accepted').length || 0);
@@ -255,7 +259,6 @@ async function adopt(item?: CorrectionFinding) {
 h3 { color: #15394e; margin: 6px 0 14px; line-height: 1.4; font-size: 20px; }
 .summary, .intro, .warning { padding: 12px 16px; background: #f1f7f7; border-radius: 10px; }
 .summary { font-size: 13px; }
-.summary strong { font-size: 15px; color: #076756; }
 .summary .el-button { margin-left: auto; }
 .warning, .error { color: #874318; }
 .warning { background: #fff6e8; margin-bottom: 8px; }

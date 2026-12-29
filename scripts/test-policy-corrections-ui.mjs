@@ -17,7 +17,7 @@ export function correctionFixture(test) {
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(), stale: false,
       lines: [page.title, '申请人可按家庭情况准备材料。', '联系 123 456 789'],
       after: [page.title + '说明', '申请人须按清单准备材料。', '联系 123 456 789'],
-      limits: test.correctionLimits || ['未核实适用日期。'],
+      limits: test.initialState === 'partial' ? (test.correctionLimits || ['未核实适用日期。']) : [],
       findings: [
         { id: id * 10 + 1, line: 0, quote: page.title, fix: page.title + '说明', priority: '补限定', decision: 'pending',
           basis: '标题须说明材料用途。', problem: '标题缺少适用范围', sources: [guide] },
@@ -109,8 +109,17 @@ const drawer = p => p.getByRole('dialog', { name: 'AI 政策纠错', exact: true
 const click = (el, name) => el.getByRole('button', { name, exact: true }).click()
 const confirm = (p, approved = true) => click(p.locator('.el-message-box'), approved ? '确定' : '取消')
 
+/** 核查状态和建议数应分别显示，未出报告或已过期时不展示建议数。 */
+async function checkSummary(container, state, suggestions) {
+  const summary = container.locator('.correction-summary')
+  await summary.getByText(state, { exact: true }).waitFor()
+  if (suggestions) await summary.getByText(suggestions, { exact: true }).waitFor()
+  else assert.equal(await summary.locator('.suggestions').count(), 0)
+}
+
 async function checkPartialReport(panel) {
-  await panel.getByText('部分内容未能核实，未核实的段落保留原文。').waitFor()
+  await checkSummary(panel, '核查受限', '2 处修改建议')
+  await panel.getByText('部分内容未能核实或安全修改，已保留原文。').waitFor()
   const summary = panel.getByText('核查范围与限制（14）')
   await summary.waitFor()
   assert.equal(await panel.locator('.summary details').evaluate(el => el.open), false)
@@ -135,6 +144,9 @@ async function editorWorkflow(open) {
   await click(panel, '开始联网纠错')
   const changes = panel.locator('.finding')
   await changes.nth(1).waitFor()
+  await checkSummary(panel, '核查完成', '2 处修改建议')
+  await checkSummary(p.locator('.audit-row').first(), '核查完成', '2 处修改建议')
+  assert.equal(await panel.locator('.summary details').count(), 0)
   assert.equal(t.corrections.length, 1)
   assert.equal(await changes.locator('a').count(), 1)
   assert.equal(await changes.locator('a').getAttribute('href'), 'https://example.gov/guide.pdf#page=3')
@@ -210,6 +222,7 @@ async function batchWorkflow(open) {
   await click(region, '查询')
   await region.getByText('共 1 条任务').waitFor()
   await region.getByText('任务预算已用 0 次').waitFor()
+  await checkSummary(region, '排队中')
   await click(region, '查看进度')
   const panel = drawer(p)
   await click(panel, '取消任务')
@@ -219,17 +232,21 @@ async function batchWorkflow(open) {
   await click(panel, '重试任务')
   await confirm(p)
   await checkPartialReport(panel)
+  await checkSummary(region.locator('.task').first(), '核查受限', '2 处修改建议')
   await panel.getByText(/任务预算已用 2 次/).waitFor()
   assert.equal(await panel.locator('.finding').count(), 2)
   assert.equal(t.corrections.length, 3)
   await click(panel, '历史记录')
   await panel.locator('.record').nth(1).waitFor()
+  await checkSummary(panel.locator('.record').first(), '核查受限', '2 处修改建议')
+  await checkSummary(panel.locator('.record').nth(1), '已取消')
   await panel.locator('.record').first().getByText(/任务预算已用 2 次/).waitFor()
   await panel.locator('.record').nth(1).getByText(/任务预算已用 0 次/).waitFor()
   assert.doesNotMatch(await panel.innerText(), /已调用/)
   t.corrections[0].stale = true
   await panel.getByRole('button', { name: '查看记录' }).first().click()
   await panel.getByText(/旧结果仅供对照/).waitFor()
+  await checkSummary(panel, '底稿已更新')
   await panel.getByText('核查范围与限制（14）').waitFor()
   assert.equal(await panel.locator('.summary details').evaluate(el => el.open), false)
   assert.equal(await panel.getByRole('button', { name: '采用到编辑稿', exact: true }).count(), 0)
@@ -237,8 +254,18 @@ async function batchWorkflow(open) {
   await click(panel, '重新核查')
   await confirm(p)
   await panel.getByRole('button', { name: '全部采用到编辑稿' }).waitFor()
+  await checkSummary(panel, '核查完成', '2 处修改建议')
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
   assert.ok(await panel.locator('.el-drawer__body').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+  const completed = t.corrections[0]
+  Object.assign(completed, {
+    count: 0,
+    findings: [],
+    after: [...completed.lines],
+  })
+  await click(panel, '刷新')
+  await checkSummary(panel, '核查完成', '暂无修改建议')
+  assert.doesNotMatch(await panel.innerText(), /未核实|未能核实|核查范围与限制/)
   assert.equal(t.writes.length + t.correctionDrafts.length, 0)
   await p.close()
 }
@@ -262,6 +289,7 @@ async function pollingAndGuards(open) {
   await click(panel, '重试任务')
   await confirm(p)
   await checkPartialReport(panel)
+  await checkSummary(p.locator('.audit-row').first(), '核查受限', '2 处修改建议')
   await panel.locator('.summary summary').click()
   // 服务器改后整篇与局部替换不符时，仍可查看建议但不允许采用。
   const next = t.corrections[0]
@@ -274,6 +302,7 @@ async function pollingAndGuards(open) {
   Object.assign(next, { count: 0, findings: [], after: [...next.lines] })
   await click(panel, '刷新')
   await panel.getByText(/本次没有可采用/).waitFor()
+  await checkSummary(panel, '核查受限', '暂无修改建议')
   await panel.getByText('未核实第 14 段的适用日期。').waitFor()
   assert.equal(await button('全部采用到编辑稿').count(), 0)
   // 在可查看建议和无建议的历史任务之间切换，不沿用上一份报告的手动展开或收起状态。

@@ -88,24 +88,58 @@ func TestLegacyTablesAndUnsafeText(t *testing.T) {
 	}
 }
 
+// TestLegacyRichTextVisibility 核对富文本正文顺序和未送审文字的范围提示。
 func TestLegacyRichTextVisibility(t *testing.T) {
 	raw := `<div class="legacy"><h4 id="anchor">标题</h4><p>查阅<a href="https://example.org">办法</a> &amp; <em>示例</em><br>下一行</p>
         <blockquote><span style="color:red; display:inline; opacity:1">摘要</span></blockquote><ol><li><p>清单</p></li><li>办理环节</li></ol>
         <iframe src="https://example.org">不外发</iframe><video controls>不外发</video><p>问：何时？</p><p>答：稍后。</p></div>`
-	_, lines, _ := checkLegacyDocument(t, raw)
+	_, lines, limits := checkLegacyDocument(t, raw)
 	if !slices.Equal(lines, []string{"标题", "查阅办法 & 示例", "下一行", "摘要", "清单", "办理环节", "问：何时？", "答：稍后。"}) {
 		t.Fatal("富文本结构、实体或媒体处理错误")
+	}
+	if len(limits) != 0 {
+		t.Fatal("过滤嵌入网页和视频不应影响核查状态", limits)
 	}
 	for _, off := range []string{
 		`<p hidden>不公开</p>`, `<span style="display: none !important">不公开</span>`,
 		`<p style="opacity:0">不公开</p>`, `<span aria-hidden="true">不公开</span>`,
-		`<section inert>不公开</section>`, `<script>不公开</script>`,
+		`<section inert>不公开</section>`, `<details><summary>适用范围</summary>不公开</details>`,
+		`<aside>不公开</aside>`, `<pre>不公开</pre>`, `<dialog>不公开</dialog>`,
 		`<table><tr><td hidden>不公开</td></tr></table>`,
 		`<div hidden><div>不公开</div>不公开</div>`,
+		`<div hidden>不公开</div><video>备用文字</video>`,
+		`<div hidden><svg><title>图标</title></svg>不公开</div>`,
 	} {
 		_, lines, limits := checkLegacyDocument(t, "<p>前文</p>"+off+"<p>后文</p>")
-		if len(limits) == 0 || !slices.Equal(lines, []string{"前文", "后文"}) {
-			t.Fatal("需要隐藏指定内容并保留相邻段落")
+		if len(limits) != 1 || strings.Contains(limits[0], "不公开") || !slices.Equal(lines, []string{"前文", "后文"}) {
+			t.Fatal("未送审的正文只提示范围，不得泄露原文或丢失相邻段落", off, lines, limits)
+		}
+	}
+}
+
+// TestNonBodyComponentsKeepCoverage 验证正常过滤不产生限制，改稿仍完整保留组件。
+func TestNonBodyComponentsKeepCoverage(t *testing.T) {
+	for _, component := range []string{
+		`<script>不发送</script><style>不发送</style>`,
+		`<nav><a href="/home">首页</a></nav><footer>版权</footer>`,
+		`<form><div hidden>内部说明</div><button>提交</button></form>`,
+		`<audio>备用文字</audio><svg><title>图标</title></svg>`,
+		`<span hidden> &nbsp; </span><div aria-hidden="true"><img src="/icon.png"></div>`,
+		`<div hidden><script>不发送</script><svg><title>图标</title></svg></div>`,
+		`<pre><code>示例代码</code></pre>`,
+	} {
+		raw := "<p>前文</p>" + component + "<p>期限为三年</p>"
+		d, lines, limits := checkLegacyDocument(t, raw)
+		if len(limits) != 0 || !slices.Equal(lines, []string{"前文", "期限为三年"}) {
+			t.Fatal("非正文不应送审或产生核查限制", component, lines, limits)
+		}
+		_, html, err := d.apply([]ce.Finding{{
+			Line:  2,
+			Quote: "三年",
+			Fix:   "两年",
+		}})
+		if err != nil || html != strings.Replace(raw, "三年", "两年", 1) {
+			t.Fatal("修改正文时应保留组件和段落位置", component, html, err)
 		}
 	}
 }

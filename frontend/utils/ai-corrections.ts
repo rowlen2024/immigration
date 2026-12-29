@@ -1,7 +1,19 @@
-/** 采纳纠错建议只生成编辑草稿，保存后才会更新文章。 */
+/** 纠错任务的核查状态，同时用于列表筛选和报告展示。 */
 export const correctionStates = {
-  queued: '排队中', running: '核查中', completed: '已完成', partial: '部分完成',
-  failed: '未完成', cancelled: '已取消', expired: '已过期',
+  /** 已入队，等待执行。 */
+  queued: '排队中',
+  /** 正在核查底稿。 */
+  running: '核查中',
+  /** 已生成报告且没有核查限制。 */
+  completed: '核查完成',
+  /** 已生成报告，部分内容未能核实或安全修改。 */
+  partial: '核查受限',
+  /** 核查失败，未生成报告。 */
+  failed: '未完成',
+  /** 任务已由用户取消。 */
+  cancelled: '已取消',
+  /** 底稿或模型设置已变更。 */
+  expired: '已过期',
 } as const;
 export type CorrectionStatus = keyof typeof correctionStates;
 
@@ -74,11 +86,23 @@ export const inProgress = (t?: CorrectionTask) => t?.status === 'queued' || t?.s
 export const isOutdated = (t: CorrectionTask, revision?: string) =>
   t.stale || t.status === 'expired' || (!!revision && t.base_revision !== revision);
 
-export function correctionLabel(task?: CorrectionTask, revision?: string) {
-  if (!task) return 'AI 政策纠错';
-  if (isOutdated(task, revision)) return '底稿已更新';
-  if (task.status === 'completed') return task.count ? task.count + ' 处建议' : '暂无修改建议';
-  return correctionStates[task.status] + (task.status === 'partial' && task.count ? ' · ' + task.count + ' 处建议' : '');
+/** 仅完成和受限的任务生成了纠错报告，旧版报告仍可查看。 */
+export function hasCorrectionReport(task?: CorrectionTask) {
+  return task?.status === 'completed' || task?.status === 'partial';
+}
+
+/** 分别展示核查状态和本次全部修改建议，旧稿及未出报告的任务不显示建议数。 */
+export function correctionSummary(task: CorrectionTask, revision?: string) {
+  const outdated = isOutdated(task, revision);
+  const showCount = !outdated && hasCorrectionReport(task);
+  return {
+    /** 状态样式以底稿变更提示优先。 */
+    state: outdated ? 'outdated' : task.status,
+    /** 核查状态与建议数无关。 */
+    label: outdated ? '底稿已更新' : correctionStates[task.status],
+    /** 零条建议也要与没有报告区分。 */
+    suggestions: showCount ? (task.count ? task.count + ' 处修改建议' : '暂无修改建议') : '',
+  };
 }
 
 export function officialLink(source: CorrectionSource) {

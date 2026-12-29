@@ -55,9 +55,7 @@
                   </details>
                 </div>
                 <div class="issues">
-                  <el-tag v-if="canCorrect(row) && latest.has(row.id)" type="info">
-                    {{ correctionLabel(latest.get(row.id)) }}
-                  </el-tag>
+                  <CorrectionSummary v-if="canCorrect(row)" :task="latest.get(row.id)" />
                   <div class="seo-issues">
                     <el-tag v-for="item in row.issues" :key="item" size="small" :type="badge(item)">{{ item }}</el-tag>
                     <span v-if="!row.issues.length" class="muted">SEO 无异常</span>
@@ -167,8 +165,9 @@ import { emptyFilters, type WorkbenchFilters } from '~/utils/seo-review';
 import SeoWorkbenchFilters from '~/components/admin/SeoWorkbenchFilters.vue';
 import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
 import CorrectionDrawer from '~/components/admin/CorrectionDrawer.vue';
+import CorrectionSummary from '~/components/admin/CorrectionSummary.vue';
 import CorrectionTasks from '~/components/admin/CorrectionTasks.vue';
-import { correctionLabel, correctionError, type CorrectionSelection, type CorrectionTarget } from '~/utils/ai-corrections';
+import { correctionError, type CorrectionSelection, type CorrectionTarget } from '~/utils/ai-corrections';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 import type { AuditKey, AuditRow } from '~/utils/seo-audit';
 
@@ -426,6 +425,7 @@ async function discard() {
 .audit-row h3 { color: #174875; margin: 4px 0; }
 .meta span { color: #366b68; font-weight: 600; margin-right: 10px; }
 .issues { display: grid; justify-items: start; gap: 6px; }
+.issues .correction-summary { flex-direction: column; align-items: flex-start; }
 .seo-issues { display: flex; flex-wrap: wrap; gap: 6px; }
 .workbench details { margin: 8px 0; }
 .workbench summary { color: #1d5b92; cursor: pointer; font-size: 14px; }

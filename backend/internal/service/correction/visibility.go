@@ -16,10 +16,23 @@ func voidTag(tag string) bool {
 	return false
 }
 
+// nonBodyTag 标识核查范围外的组件。正常过滤这些组件不会造成正文漏查。
+func nonBodyTag(tag string) bool {
+	switch tag {
+	case "script", "style", "iframe", "audio", "video", "head", "template", "noscript", "title", "object", "svg",
+		"form", "nav", "footer", "code", "select", "textarea", "datalist":
+		return true
+	}
+	return false
+}
+
+// readable 判断节点能否送审。折叠区、旁注和预排版文本可能含有政策正文。
 func readable(n html.Token) bool {
+	if nonBodyTag(n.Data) {
+		return false
+	}
 	switch n.Data {
-	case "script", "style", "iframe", "audio", "video", "head", "template", "noscript", "title", "object", "svg", "form", "nav", "footer", "aside",
-		"pre", "code", "details", "dialog", "select", "textarea", "datalist":
+	case "aside", "pre", "details", "dialog":
 		return false
 	}
 	for _, a := range n.Attr {

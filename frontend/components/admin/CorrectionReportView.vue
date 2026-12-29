@@ -8,7 +8,7 @@
       <el-button v-if="comparisons" size="small" @click="copyDraft">复制优化稿</el-button>
     </div>
     <p v-if="!comparisons" class="warning" role="alert">段落与修改位置无法完整对应。以下仅展示原文和建议，无法采用。请重新核查。</p>
-    <p v-else-if="!report.findings.length" class="notice">本次没有可采用的修改建议。已保留原文，仍可能有未核实的内容。</p>
+    <p v-else-if="!report.findings.length" class="notice">本次没有可采用的修改建议，已保留原文。</p>
     <template v-if="view === 'changes'">
       <div class="filters">
         <el-select v-model="priority" aria-label="修改类型" placeholder="全部类型" clearable>

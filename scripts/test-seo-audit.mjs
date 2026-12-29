@@ -15,7 +15,34 @@ function loadModule(name) {
   return 'data:text/javascript;base64,' + Buffer.from(code).toString('base64')
 }
 const { scanSeoAudit, loadAuditSource, loadAuditSources, loadAuditPaths, loadEditorRecord } = await import(loadModule('seo-audit'))
-const { compareCorrections, selectCorrections, officialLink, correctionLabel } = await import(loadModule('ai-corrections'))
+const { compareCorrections, selectCorrections, officialLink, correctionSummary } = await import(loadModule('ai-corrections'))
+
+/** 建议总数与核查状态独立，未生成报告和过期底稿不能显示为零条建议。 */
+test('政策纠错分别展示修改建议与核查状态', () => {
+  for (const [status, label] of [['completed', '核查完成'], ['partial', '核查受限']]) {
+    for (const count of [0, 4]) {
+      const result = correctionSummary({
+        status,
+        count,
+      })
+      assert.equal(result.label, label)
+      assert.equal(result.suggestions, count ? '4 处修改建议' : '暂无修改建议')
+    }
+  }
+  for (const status of ['queued', 'running', 'failed', 'cancelled', 'expired']) {
+    assert.equal(correctionSummary({
+      status,
+      count: 0,
+    }).suggestions, '')
+  }
+  const outdated = correctionSummary({
+    status: 'partial',
+    count: 4,
+    stale: true,
+  })
+  assert.equal(outdated.label, '底稿已更新')
+  assert.equal(outdated.suggestions, '')
+})
 
 test('政策纠错按底稿定位，保留空白、引号和非 BMP 字符，采用时排除忽略项', () => {
   const sources = [{ url: 'https://example.gov/item.pdf', page: 4 }]
@@ -42,7 +69,13 @@ test('政策纠错拒绝歧义位置、重叠、证据缺失和变更的优化�
   assert.equal(compareCorrections({ ...report, after: ['八万元'] }), undefined)
   assert.equal(compareCorrections({ ...report, findings: [{ ...finding, sources: [] }] }), undefined)
   assert.equal(compareCorrections({ ...report, count: 2, findings: [finding, { ...finding, id: 2, quote: '万元' }] }), undefined)
-  assert.equal(correctionLabel({ status: 'completed', base_revision: 'A' }, 'B'), '底稿已更新')
+  const outdated = correctionSummary({
+    status: 'completed',
+    base_revision: 'A',
+    count: 1,
+  }, 'B')
+  assert.equal(outdated.label, '底稿已更新')
+  assert.equal(outdated.suggestions, '')
   for (const url of ['javascript:alert(1)', 'https://name@example.gov/', 'https://example.gov:123/']) {
     assert.equal(officialLink({ url }), undefined)
   }

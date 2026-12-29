@@ -2,6 +2,7 @@
 package correction
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 	"regexp"
@@ -25,11 +26,11 @@ type span struct {
 	section    int // 每个链接起止标签都划开边界，空锚点也不可跨越
 }
 type document struct {
-	lines     []string
-	nodes     [][]span
-	raw       string
-	omitted   bool
-	textLinks []int // 原本有可见文字的链接，不含图标、图片等空文本链接
+	lines       []string
+	nodes       [][]span
+	raw         string
+	omittedText bool  // 跳过的区域中存在可能属于正文的文字
+	textLinks   []int // 原本有可见文字的链接，不含图标、图片等空文本链接
 }
 
 const hidden = "【该段已隐藏】"
@@ -57,7 +58,7 @@ func parse(title, body string) (*document, error) {
 	z := html.NewTokenizer(strings.NewReader(body))
 	at := 0
 	skip := ""
-	depth := 0
+	depth, componentDepth := 0, 0
 	link, section := 0, 0
 	for {
 		typ := z.Next()
@@ -69,7 +70,14 @@ func parse(title, body string) (*document, error) {
 			}
 			break
 		}
-		if typ == html.TextToken && skip == "" {
+		if typ == html.TextToken {
+			if skip != "" {
+				// 非正文组件和空的隐藏容器不影响核查范围，不保存被跳过的原文。
+				if componentDepth == 0 && len(bytes.TrimSpace(z.Text())) > 0 {
+					d.omittedText = true
+				}
+				continue
+			}
 			txt := string(z.Text())
 			if txt != "" {
 				parts = append(parts, span{start, at, line.Len(), txt, section})
@@ -86,23 +94,31 @@ func parse(title, body string) (*document, error) {
 		}
 		node := z.Token()
 		tag := node.Data
+		if skip == "" && typ != html.EndTagToken && !readable(node) {
+			flush()
+			if typ != html.StartTagToken || voidTag(tag) {
+				continue
+			}
+			skip = tag
+		}
 		if skip != "" {
+			// 隐藏区域里也可能嵌有脚本、图标等组件，只有组件外的文字才算漏查。
+			if nonBodyTag(tag) {
+				switch typ {
+				case html.StartTagToken:
+					componentDepth++
+				case html.EndTagToken:
+					componentDepth = max(0, componentDepth-1)
+				}
+			}
 			if typ == html.StartTagToken && tag == skip {
 				depth++
 			}
 			if typ == html.EndTagToken && tag == skip {
 				depth--
 				if depth == 0 {
-					skip = ""
+					skip, componentDepth = "", 0
 				}
-			}
-			continue
-		}
-		if typ != html.EndTagToken && !readable(node) {
-			flush()
-			if typ == html.StartTagToken && !voidTag(tag) {
-				skip, depth = tag, 1
-				d.omitted = true
 			}
 			continue
 		}
@@ -194,8 +210,8 @@ func splitNumbers(raw []string) map[int]bool {
 func (d *document) masked() ([]string, []string, error) {
 	lines := make([]string, len(d.lines))
 	var limits []string
-	if d.omitted {
-		limits = append(limits, "原稿含隐藏内容或非正文组件，未送模型，原始标记保持不变。")
+	if d.omittedText {
+		limits = append(limits, "隐藏、折叠等区域含有可能属于正文的文字，未送模型核查，已保留原文。")
 	}
 	visible := 0
 	joined := splitNumbers(d.lines)

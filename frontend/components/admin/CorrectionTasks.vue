@@ -22,10 +22,10 @@
         <div class="meta">文章 #{{ task.page_id }}　任务 #{{ task.id }}　{{ reviewTime.format(new Date(task.created_at)) }}</div>
         <strong>{{ task.title }}</strong>
         <p v-if="task.error" class="error">{{ task.error }}</p>
-        <p v-else-if="task.stage">{{ task.stage }}</p>
+        <p v-else-if="inProgress(task) && task.stage">{{ task.stage }}</p>
       </div>
       <div class="summary">
-        <span :class="{ active: inProgress(task) }">{{ correctionLabel(task) }}</span>
+        <CorrectionSummary :task="task" />
         <small>任务预算已用 {{ task.calls }} 次</small>
       </div>
       <el-button type="primary" plain :disabled="disabled"
@@ -42,8 +42,9 @@
 </template>
 
 <script setup lang="ts">
-import { correctionLabel, correctionStates, inProgress, type CorrectionTarget, type CorrectionStatus } from '~/utils/ai-corrections';
+import { correctionStates, inProgress, type CorrectionTarget, type CorrectionStatus } from '~/utils/ai-corrections';
 import { reviewTime } from '~/utils/seo-review';
+import CorrectionSummary from './CorrectionSummary.vue';
 
 defineProps<{ disabled: boolean }>();
 const emit = defineEmits<{ open: [target: CorrectionTarget]; browse: [] }>();
@@ -79,7 +80,7 @@ defineExpose({ reload });
 .corrections { background: #fff; color: #28485b; border-radius: 12px; padding: 18px; font-size: 14px; line-height: 1.6; }
 .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; }
 h3 { font-size: 18px; margin: 0; }
-b, .active { color: #086957; }
+b { color: #086957; }
 .refresh { margin-left: auto; }
 p, small, .meta { margin: 4px 0; font-size: 13px; color: #516b7b; overflow-wrap: anywhere; }
 .filters { margin: 16px 0; }
