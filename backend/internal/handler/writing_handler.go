@@ -23,9 +23,8 @@ func (h *Handler) StartWriting(c *gin.Context) {
 	if !aiRead(c, &in, "client_request_id", "mode", "subject", "scene", "budget") {
 		return
 	}
-	if (len(in.ProjectIDs) > 0 || in.CategoryID != 0) && !slices.Contains(c.GetStringSlice("permissions"), "projects:read") ||
-		in.PageID != 0 && !slices.Contains(c.GetStringSlice("permissions"), "pages:read") ||
-		in.Mode != "seo" && !slices.Contains(c.GetStringSlice("permissions"), "ai:body") {
+	if in.CategoryID != 0 && !slices.Contains(c.GetStringSlice("permissions"), "projects:read") ||
+		in.PageID != 0 && !slices.Contains(c.GetStringSlice("permissions"), "pages:read") {
 		c.AbortWithStatusJSON(403, dto.Error(403, "当前账号未获此项授权"))
 		return
 	}

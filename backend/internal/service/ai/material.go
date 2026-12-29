@@ -9,7 +9,6 @@
 package ai
 
 import (
-	"encoding/hex"
 	"encoding/json"
 	"strings"
 	"unicode/utf8"
@@ -60,20 +59,12 @@ func SafeText(value string) bool {
 	return true
 }
 
-// SafePrompt 在预占额度前复查组装后的用户消息。逐项检查解码后的文字，不把 JSON
-// 转义或相邻字段当成正文。用户跨字段、跨批拼接的风险在装配材料时另外检查。
-func SafePrompt(user string) bool {
+// safePrompt 在预占额度前复查组装后的用户消息。逐项检查解码后的文字，不把 JSON
+// 转义或相邻字段当成正文。跨字段拼接的风险在装配材料时另行检查。
+func safePrompt(user string) bool {
 	var fields map[string]any
 	if err := json.Unmarshal([]byte(user), &fields); err != nil || fields == nil {
 		return false
-	}
-	// 服务器生成的审核批次摘要可能恰好含连续数字，仅跳过此处的 8 字节摘要。
-	if fields["stage"] == "review" || fields["stage"] == "recheck" {
-		if tag, ok := fields["batch"].(string); ok && len(tag) == 16 {
-			if _, err := hex.DecodeString(tag); err == nil {
-				delete(fields, "batch")
-			}
-		}
 	}
 	return safeValue(fields)
 }

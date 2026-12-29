@@ -155,7 +155,7 @@ func TestPolicySyntheticMaintenanceMySQL(t *testing.T) {
 			if err := r.Save(&head); err != nil {
 				return err
 			}
-			v := writingVersion(1, *row.Draft).PolicyVersion
+			v := indexedPolicyVersion(1, *row.Draft).PolicyVersion
 			v.PolicyID, v.EditorID, v.ReviewerID, v.PublishedAt = head.ID, user.ID, user.ID, published
 			if err := r.Publish(&v); err != nil {
 				return err

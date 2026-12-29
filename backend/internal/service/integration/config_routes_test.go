@@ -123,7 +123,7 @@ func TestConfigRoutesMySQL(t *testing.T) {
 	const home, site, policy = "admin/home-config", "admin/site-config", "admin/ai-writing/knowledge/settings"
 	const legal = `{"hero_slides":[{"title":"old"}]}`
 	const website = `{"revision":0,"site_name":"first"}`
-	const monitor = `{"revision":0,"source_urls":[],"source_prefixes":[],"auto_review":false,"monitor_enabled":false,"model_daily_limit":0,"embed_model":""}`
+	const monitor = `{"revision":0,"source_urls":[],"source_prefixes":[],"auto_review":false,"monitor_enabled":false,"model_daily_limit":0}`
 	editor := user("homepage", "homepage:write")
 	web := user("site", "settings:write")
 	manage := []string{"ai:manage", "ai:policy", "ai:policy-publish"}

@@ -66,8 +66,7 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 	}
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
-	repos := repository.New(tx)
-	repo := repos.Policies
+	repo := repository.New(tx).Policies
 	svc := New(repo)
 	ctx := t.Context()
 	user := model.User{
@@ -140,18 +139,9 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 		t.Fatalf("检查记录 %d，快照 %d，已确认 %d", checks, len(plan.baselines), confirmed)
 	}
 
-	catalogue, err := repo.WritingCatalogue()
-	if err != nil || len(catalogue) != len(rows) {
-		t.Fatalf("写作目录 %d/%d %v", len(catalogue), len(rows), err)
-	}
-	for _, v := range catalogue {
-		if v.Version != 1 || v.EditorID != user.ID || v.ReviewerID != user.ID || v.Withdrawn {
-			t.Fatalf("版本 %d 归属或状态不符", v.PolicyID)
-		}
-		selected := probeWritingPolicy(t, repos, v.Snapshot.Title, v.PolicyID).catalogue
-		if !slices.ContainsFunc(selected, func(it repository.WritingScope) bool { return it.PolicyID == v.PolicyID && it.Version == v.Version }) {
-			t.Errorf("正式库标题检索未命中政策 %d", v.PolicyID)
-		}
+	var published int64
+	if err := tx.Model(&model.PolicyVersion{}).Where("version = 1 AND editor_id = ? AND reviewer_id = ?", user.ID, user.ID).Count(&published).Error; err != nil || published != int64(len(rows)) {
+		t.Fatalf("核验人名下的初始版本 %d/%d %v", published, len(rows), err)
 	}
 	for _, item := range rows {
 		list, err := svc.List(ctx, dto.PolicyQuery{
@@ -174,11 +164,11 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 		if board.Total != int64(len(rows)) || board.Published != len(rows) || board.Sources != len(resources) || len(board.Items) == 0 || board.Healthy != confirmed || board.AutoEnabled {
-			t.Fatalf("首次采集工作台汇总异常，已发布 %d，来源 %d，连续健康 %d，可复核 %d", board.Published, board.Sources, board.Healthy, board.Ready)
+			t.Fatalf("首次采集知识库汇总异常，已发布 %d，来源 %d，连续健康 %d，可复核 %d", board.Published, board.Sources, board.Healthy, board.Ready)
 		}
 		for _, item := range board.Items {
 			if seen[item.PolicyID] || len(item.Evidence) == 0 {
-				t.Fatalf("工作台政策 %d 重复或错误续期", item.PolicyID)
+				t.Fatalf("知识库政策 %d 重复或错误续期", item.PolicyID)
 			}
 			seen[item.PolicyID] = true
 			complete := true
@@ -204,5 +194,5 @@ func TestPolicyLibraryAcceptanceMySQL(t *testing.T) {
 	if linked != refs {
 		t.Fatalf("关联引文 %d/%d", linked, refs)
 	}
-	t.Logf("写作与后台标题 %d 条，来源 %d 个，检查 %d 个，确认 %d 个，原文完整定位 %d 条，关联引文 %d 处", len(rows), len(resources), checked, confirmed, observed, linked)
+	t.Logf("后台标题 %d 条，来源 %d 个，检查 %d 个，确认 %d 个，原文完整定位 %d 条，关联引文 %d 处", len(rows), len(resources), checked, confirmed, observed, linked)
 }

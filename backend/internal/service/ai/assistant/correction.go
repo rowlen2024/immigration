@@ -12,12 +12,7 @@ import (
 	"mygo-immigration/backend/internal/service/ai"
 )
 
-// ResearchGateway 分离可联网的 Responses 能力和普通对话，禁止在缺少工具时静默降级。
-type ResearchGateway interface {
-	ResearchResponse(context.Context, aigateway.Request) ([]byte, error)
-}
-
-// CorrectionCall 每轮重新核对渠道版本，共享写作的密钥、并发窗口与日额度。
+// CorrectionCall 每轮重新核对渠道版本，与 SEO 共享密钥、并发窗口与日额度。
 // reserve 绑定任务租约和请求预算，若任务已撤销则不再外发。
 func (s *Service) CorrectionCall(ctx context.Context, userID, version uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
 	repo := s.repo.ForRequest(ctx)
@@ -30,10 +25,6 @@ func (s *Service) CorrectionCall(ctx context.Context, userID, version uint64, sy
 	}
 	if version != cfg.Version {
 		return nil, 0, ai.ErrConflict
-	}
-	client, ok := s.gateway.(ResearchGateway)
-	if web && !ok {
-		return nil, 0, ai.ErrDisabled
 	}
 	dest, err := s.gateway.NormalizeTarget(cfg.Provider, cfg.BaseURL, cfg.UseProxy)
 	if err != nil || dest != cfg.BaseURL {
@@ -79,7 +70,7 @@ func (s *Service) CorrectionCall(ctx context.Context, userID, version uint64, sy
 	var raw []byte
 	var tokens int
 	if web {
-		raw, err = client.ResearchResponse(ctx, req)
+		raw, err = s.gateway.ResearchResponse(ctx, req)
 		if err == nil {
 			var u struct {
 				Usage struct {

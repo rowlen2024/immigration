@@ -11,7 +11,7 @@
     <p v-if="loading" role="status">正在读取监测配置…</p>
     <el-form v-else-if="revision !== undefined" :model="form" label-position="top" :disabled="saving" class="settings" @submit.prevent>
       <p class="origin">
-        {{ revision ? '当前使用后台保存的配置，修改后无需重启。' : '当前沿用环境变量。首次保存后，六项设置都由后台管理。' }}
+        {{ revision ? '当前使用后台保存的配置，修改后无需重启。' : '当前沿用环境变量。首次保存后，五项设置都由后台管理。' }}
       </p>
       <div class="grid switches">
         <div>
@@ -48,22 +48,12 @@
         <p>目录需以 / 结尾，不能填网站根目录。跟踪栏目时，系统可发现授权目录下的同站新文件。</p>
         <p v-if="!body.source_urls.length && !body.source_prefixes.length" class="warning">两项都留空时，所有来源都无法采集。</p>
       </section>
-      <div class="grid models">
-        <div>
-          <el-form-item label="每日自动模型请求上限">
-            <el-input v-model="form.limit" inputmode="numeric" aria-label="每日自动模型请求上限">
-              <template #suffix>次 / 天</template>
-            </el-input>
-          </el-form-item>
-          <p>填 0 停用自动模型调用，原文未变时仍可核验。新内容完整核对至少需 2 次，另受站点限额约束。</p>
-        </div>
-        <div>
-          <el-form-item label="本地嵌入模型（可选）">
-            <el-input v-model="form.model" aria-label="本地嵌入模型" placeholder="例如 bge-m3" spellcheck="false" clearable />
-          </el-form-item>
-          <p>用于优化写作检索排序。仅填后端在 127.0.0.1:11434 可用的模型名，留空或超时使用全文检索。</p>
-        </div>
-      </div>
+      <el-form-item label="每日自动模型请求上限">
+        <el-input v-model="form.limit" inputmode="numeric" aria-label="每日自动模型请求上限">
+          <template #suffix>次 / 天</template>
+        </el-input>
+      </el-form-item>
+      <p>填 0 停用自动模型调用，原文未变时仍可核验。新内容完整核对至少需 2 次，另受站点限额约束。</p>
     </el-form>
     <div class="feedback" v-if="!loading && (conflict || error || issue)" role="alert">
       <span>{{ conflict ? '配置已被其他人修改，请先复制需保留的内容，再重新加载。' : error || issue }}</span>
@@ -82,7 +72,6 @@ interface Settings {
   monitor_enabled:boolean;
   auto_review:boolean;
   model_daily_limit:number;
-  embed_model:string;
   revision:number;
 }
 
@@ -90,16 +79,25 @@ interface Settings {
 const saving = ref(false);
 const endpoint = '/admin/ai-writing/knowledge/settings';
 const revision = ref<number>();
-const form = reactive({urls:'', prefixes:'', monitor:false, review:true, limit:'', model:''});
+const form = reactive({
+  urls:'',
+  prefixes:'',
+  monitor:false,
+  review:true,
+  limit:'',
+});
 const baseline = ref('');
 const loading = ref(false);
 const conflict = ref(false);
 const error = ref('');
 const split = (raw:string) => raw.split(/\s+/).filter(Boolean);
 const body = computed<Settings>(() => ({
-  source_urls:split(form.urls), source_prefixes:split(form.prefixes),
-  monitor_enabled:form.monitor, auto_review:form.review, model_daily_limit:Number(form.limit),
-  embed_model:form.model.trim(), revision:revision.value ?? 0,
+  source_urls:split(form.urls),
+  source_prefixes:split(form.prefixes),
+  monitor_enabled:form.monitor,
+  auto_review:form.review,
+  model_daily_limit:Number(form.limit),
+  revision:revision.value ?? 0,
 }));
 // 仅改变网址之间的空白时，不应把原先沿用的环境配置固化到数据库。
 const snapshot = computed(() => JSON.stringify({ ...body.value, model_daily_limit:form.limit.trim() }));
@@ -107,7 +105,7 @@ const dirty = computed(() => revision.value !== undefined && snapshot.value !== 
 const { canManagePolicySettings, loadPermissions } = usePermissions();
 // 重新加载也需要保护尚未保存的修改。
 const confirmLeave = useAdminLeaveGuard(dirty);
-// 使用后台接口解包后的七项监测字段。
+// 从后台接口读取监测设置和修订号。
 const api = useApi();
 // 保存成功后提示当前操作的结果。
 const notify = useNotify();
@@ -120,9 +118,6 @@ const issue = computed(() => {
   const prefix = data.source_prefixes.findIndex(url => !/^https:\/\/[^/]+\/[^/?#%\\]+(?:\/[^/?#%\\]+)*\/$/.test(url));
   if (prefix >= 0) return '第 ' + (prefix + 1) + ' 个目录需填写以 / 结尾的 HTTPS 子目录。';
   if (!/^\d+$/.test(form.limit.trim()) || !Number.isSafeInteger(data.model_daily_limit)) return '每日请求上限请填写非负整数。';
-  if (data.embed_model && (!/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}(:[a-zA-Z0-9_.-]{1,32})?$/.test(data.embed_model) || /cloud/i.test(data.embed_model))) {
-    return '请填写有效的本地嵌入模型名，例如 bge-m3，或留空。';
-  }
   return '';
 });
 // 版本冲突时保留编辑区内容，待核对并重载后才能提交。
@@ -135,7 +130,6 @@ function restore(data:Settings) {
   form.monitor = data.monitor_enabled;
   form.review = data.auto_review;
   form.limit = String(data.model_daily_limit);
-  form.model = data.embed_model;
   revision.value = data.revision;
   baseline.value = snapshot.value;
   conflict.value = false;
@@ -186,6 +180,5 @@ section {padding:16px 0;border-bottom:1px solid var(--color-border-light);}
 .feedback {color:var(--color-danger);text-align:left;margin-top:12px;}
 @media (max-width:767px) {
   .grid {grid-template-columns:1fr;gap:8px;}
-  .models {gap:0;}
 }
 </style>

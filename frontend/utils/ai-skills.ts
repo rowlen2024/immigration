@@ -2,7 +2,7 @@ import type { SeoInput, SeoResult } from '~/utils/seo-input';
 
 export const ruleFields = [
   { key: 'steps', title: '内容判断步骤', required: true },
-  { key: 'requirements', title: '写作要求', required: true },
+  { key: 'requirements', title: '文案要求', required: true },
   { key: 'positive_example', title: '正例', required: false },
   { key: 'negative_example', title: '反例及原因', required: false },
 ] as const;
@@ -10,12 +10,11 @@ export const ruleFields = [
 export type SkillRules = Record<typeof ruleFields[number]['key'], string>;
 
 export const writingSkillsPath = '/admin/ai-writing/skills';
-const stages: Record<string, string> = {
-  plan: '策划', create: '创作', review: '事实审核', recheck: '复审', revise: '修订', seo: 'SEO',
-};
+// 内置试跑场景对应的页面类型。
 const scenes: Record<string, string> = { 'seo-page': '普通页面', 'seo-news': '新闻资讯', 'seo-category': '项目类目' };
-export function trialScope(item: { stage: string; scene: string }) {
-  return [stages[item.stage] || item.stage, scenes[item.scene] || item.scene].join(' · ');
+// 返回技能试跑列表中展示的场景名称。
+export function trialScope(item: { scene: string }) {
+  return 'SEO · ' + scenes[item.scene];
 }
 
 export interface SkillRow {
@@ -34,7 +33,7 @@ interface Versions {
   suite_version: number;
 }
 export interface SkillSample {
-  stage: string;
+  stage: 'seo';
   id: string;
   name: string;
   scene: string;
@@ -68,8 +67,7 @@ export interface SkillVersion extends Versions {
 }
 export type PublishedSkill = SkillVersion & { rules: SkillRules };
 export interface SkillTrial extends Versions {
-  stage: string;
-  preview?: string;
+  stage: 'seo';
   sample_kind: 'required' | 'custom';
   active_version: number;
   draft_revision: number;
@@ -89,8 +87,8 @@ export function skillVersions(detail: SkillDetail) {
 }
 
 const names: Record<string, string> = {
-  'writing-common': '通用写作规范', 'writing-create': '文章创作',
-  'writing-review': '事实审核', 'writing-revise': '自动修订', 'writing-seo': 'SEO 优化',
+  'writing-common': '通用文案规范',
+  'writing-seo': 'SEO 优化',
 };
 export function describeVersions(value: Versions) {
   const entries = Object.entries(value.dependencies || {}).sort(([a], [b]) => a.localeCompare(b));

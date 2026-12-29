@@ -154,22 +154,6 @@ func TestArticleMaterialContext(t *testing.T) {
 	}
 }
 
-func TestRedactDocumentNoteDistinctReferences(t *testing.T) {
-	const first = "ABC公告ZZ-2024-17。"
-	const source = first + first + "DEF公告YY-2024-11。"
-	for _, tc := range []struct{ note, want string }{
-		{"核对ZZ-2024-17。", "核对原文所引文件（第1份）。"},
-		{"核对YY-2024-11。", "核对原文所引文件（第2份）。"},
-		{"YY-2024-11与ZZ-2024-17。", "原文所引文件（第2份）与原文所引文件（第1份）。"},
-		{"核对ZZ-2024-17、YY-2024-13。", "核对ZZ-2024-17、YY-2024-13。"},
-		{"核对ZZ-2024-17-A、YY-2024-11。", "核对ZZ-2024-17-A、YY-2024-11。"},
-	} {
-		if got := RedactDocumentNote(tc.note, source); got != tc.want {
-			t.Errorf("文件引用未按原文首次出现顺序区分，得到 %q，期望 %q", got, tc.want)
-		}
-	}
-}
-
 func TestPromptSeparation(t *testing.T) {
 	in := Input{
 		PageType:    "news",

@@ -1,6 +1,7 @@
 package repository
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -277,4 +278,15 @@ func (r *PageRepo) Search(keyword string) ([]model.Page, error) {
 		return nil, err
 	}
 	return pages, nil
+}
+
+// WritingPage 按编辑版本读取页面，采用 SEO 建议时可在保存事务中加锁。
+func (r *PageRepo) WritingPage(ctx context.Context, id uint64, lock bool) (model.Page, error) {
+	var p model.Page
+	q := r.db.WithContext(ctx)
+	if lock {
+		q = q.Clauses(clause.Locking{Strength: "UPDATE"})
+	}
+	err := q.First(&p, id).Error
+	return p, err
 }

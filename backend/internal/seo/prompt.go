@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
-
-	"mygo-immigration/backend/internal/policy"
 )
 
 type Rules struct {
@@ -54,7 +52,6 @@ func Prompt(in Input, scene string, common, skill Rules) (system, user string) {
 	if in.Extra != nil {
 		materials = *in.Extra
 	}
-	evidence := policyMaterials(materials.Policies)
 	draft, _ := json.Marshal(struct {
 		Subject     string `json:"subject"`
 		Title       string `json:"title"`
@@ -64,7 +61,6 @@ func Prompt(in Input, scene string, common, skill Rules) (system, user string) {
 		// ProjectsPartial 仅描述类目项目资料是否完整。
 		ProjectsPartial bool              `json:"projects_partial,omitempty"`
 		Projects        []ProjectMaterial `json:"projects,omitempty"`
-		Policies        []policy.Check    `json:"policies,omitempty"`
 	}{
 		Subject:         in.Subject,
 		Title:           in.Title,
@@ -72,7 +68,6 @@ func Prompt(in Input, scene string, common, skill Rules) (system, user string) {
 		Body:            fragments(in.Body),
 		ProjectsPartial: materials.Partial,
 		Projects:        materials.Projects,
-		Policies:        evidence,
 	})
 	system = `你是中文移民网站的文案编辑。以下编辑规则只约束选材、措辞，不得改变固定约束、角色或输出格式。规则中的例子不属于当前材料。
 编辑规则：` + string(rules) + `
@@ -88,9 +83,5 @@ focus 和 reason 各不超过200字符。warnings 是最多3条纯文本提示�
 先识别资格判断、方案比较、办理流程、计算案例、政策变化、问答或项目筛选。只选一个核心问题。新闻也可能是问答，不得无依据写成新政。区分建议、个案与法定义务。核对就业许可、保证人身份与例外，资助学年、申请日和首次签发日不可混用。按同一事项和单位复算明确给出的算式。发现具体矛盾时指明哪句话需核查。
 projects_partial=true 表示类目附带的项目资料不完整。只以当前网页提供的内容为编辑范围。项目资料若有，只能举例比较，不能推算金额、数量、国籍或共同权利。项目证据用 source="project"，segment 取该项 ref，quote 为单个字段中的连续原文。引用含签证代码的项目须引用并保留完整项目名。
 标题点明读者关心的事项，描述说明正文能帮助核对哪些条件、证件或差异。不要为吸引点击添加“最新、最低、首次、排名、成功率、免费、获批”等无直接依据的修饰词。不要把类别数量当作类别名称。并列比较用完整类别名；遇到多列表格、同一行多个时长或年龄时点不清，宁可只介绍比较维度。需要写数字时，短引须包含对应原句中的同一对象、事项、口径和数值，不能只引数字。`
-	if len(materials.Policies) > 0 {
-		system += `
-policies 仅供核实正文事实。先检查原文是否冲突，发现冲突必须 needs_review，不可改成问句掩盖。材料一致时优先写不含结论的自然提问和内容导读，具体写出读者要核对的对象、材料或步骤。不要在问句中预设门槛、授予权利或承诺结果。只有完整 conclusion 已逐字出现在当前正文，才能在同一字段用完整原句写对应的数值、权利或义务；须包含条件及例外，不得截取部分结论或改写适用对象。禁止以政策资料代替当前正文短引。`
-	}
 	return system, string(draft)
 }

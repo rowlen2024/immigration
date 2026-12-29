@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  写作权限、材料读取和政策依据复核
+//  SEO 权限、底稿版本与类目项目材料复核
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -11,21 +11,15 @@ package writing
 import (
 	"context"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
-	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/policy"
-	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/ai/skills"
-	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
@@ -56,50 +50,22 @@ func writingInput(in dto.WritingInput) seo.Input {
 	}
 }
 
+// validateWritingInput 在创建任务时核对页面或类目绑定及待发送的纯文字。
 func validateWritingInput(in dto.WritingInput) error {
-	if _, err := uuid.Parse(in.ClientRequestID); err != nil || len(in.ClientRequestID) != 36 || len(in.ProjectIDs) > 12 ||
+	if _, err := uuid.Parse(in.ClientRequestID); err != nil || len(in.ClientRequestID) != 36 ||
 		(in.PageID == 0) != (in.BaseRevision == "") || (in.CategoryID == 0) != (in.ContextRevision == "") ||
-		in.Scene == "seo-category" && (in.Mode != "seo" || in.PageID != 0 || len(in.ProjectIDs) > 0) || in.Scene != "seo-category" && in.CategoryID != 0 ||
-		in.Mode == "create" && (in.PageID != 0 || strings.TrimSpace(in.Subject) == "" || in.SEO.Body != "") ||
-		in.Mode == "seo" && (in.Reader != "" || in.Brief != "" || in.References != "" || len(in.ProjectIDs) > 0) {
+		in.Scene == "seo-category" && in.PageID != 0 || in.Scene != "seo-category" && in.CategoryID != 0 {
 		return ai.ErrBadRequest
 	}
 	if err := ai.ValidateInput(writingInput(in), in.Scene); err != nil {
 		return err
 	}
-	if !evidence.Text(in.Reader, 255) || !evidence.Text(in.Brief, 2000) || !evidence.Text(in.References, 4000) || !safeWritingText(strings.Join([]string{in.Subject, in.Reader, in.Brief, in.References}, "\n")) {
+	// 纠错占位符和编辑器预览应已去除的联系方式不能作为 SEO 材料。
+	text := strings.Join([]string{in.Subject, in.SEO.Title, in.SEO.Description, in.SEO.Body}, "\n")
+	if containsOriginalMask(text) || redactWritingField(text) != strings.Join(strings.Fields(text), " ") {
 		return ai.ErrBlocked
 	}
 	return nil
-}
-
-// safeWritingText 拒绝脱敏占位符及不宜外发的文字，保留原始输入。
-func safeWritingText(text string) bool {
-	return !containsOriginalMask(text) && ai.SafeText(text) && redactWritingField(text) == strings.Join(strings.Fields(text), " ")
-}
-
-// safeMaterials 按模型实际读取的字段顺序合并检查，避免跨字段拼接泄露联系方式。
-func (w *writingWork) safeMaterials() bool {
-	in := w.in
-	candidate := w.title + "\n" + writingText(w.candidate)
-	// 检索只读取选题、简报和参考资料。指定读者时，该组合与起稿材料不同。
-	if in.Reader != "" && !safeWritingText(w.article()) {
-		return false
-	}
-	return safeWritingText(strings.Join([]string{in.Subject, in.SEO.Title, in.SEO.Description, in.SEO.Body}, "\n")) &&
-		safeWritingText(candidate)
-}
-
-// writingText 以换行分隔新稿的全部正文块，用于校验和 SEO。
-func writingText(blocks []dto.WritingBlock) string {
-	var out strings.Builder
-	for i, b := range blocks {
-		if i > 0 {
-			out.WriteByte('\n')
-		}
-		out.WriteString(b.Text)
-	}
-	return out.String()
 }
 
 // writingAccess 按当前场景复查账号和内容操作权限。
@@ -117,13 +83,10 @@ func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingI
 	} else {
 		needs = append(needs, "pages:write")
 	}
-	if in.Mode != "seo" {
-		needs = append(needs, "ai:body")
-	}
 	if in.PageID != 0 {
 		needs = append(needs, "pages:read")
 	}
-	if in.CategoryID != 0 || len(in.ProjectIDs) > 0 {
+	if in.CategoryID != 0 {
 		needs = append(needs, "projects:read")
 	}
 	for _, code := range needs {
@@ -137,7 +100,6 @@ func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingI
 // WritingPageRevision 读取已授权页面的底稿版本和更新时间。
 func (s *Service) WritingPageRevision(ctx context.Context, uid, id uint64) (map[string]any, error) {
 	if err := s.writingAccess(ctx, uid, dto.WritingInput{
-		Mode:   "seo",
 		PageID: id,
 	}); err != nil {
 		return nil, err
@@ -149,199 +111,31 @@ func (s *Service) WritingPageRevision(ctx context.Context, uid, id uint64) (map[
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"base_revision": snapshot.Page(page), "updated_at": page.UpdatedAt}, nil
-}
-
-// writingProjects 按类目或指定项目获取本轮写作可用的材料。
-func (s *Service) writingProjects(ctx context.Context, uid uint64, in dto.WritingInput) (ai.CategoryPreview, error) {
-	var out ai.CategoryPreview
-	if in.CategoryID != 0 {
-		p, err := s.deps.Category(ctx, uid, in.CategoryID)
-		if err != nil {
-			return out, err
-		}
-		if p.Revision != in.ContextRevision {
-			return out, ai.ErrConflict
-		}
-		return p, nil
-	}
-	if len(in.ProjectIDs) == 0 {
-		return out, nil
-	}
-	rows, err := s.deps.Projects(ctx, in.ProjectIDs)
-	if err != nil {
-		return out, err
-	}
-	if len(rows) != len(in.ProjectIDs) {
-		return out, ai.ErrConflict
-	}
-	n := 0
-	for i, id := range in.ProjectIDs {
-		j := slices.IndexFunc(rows, func(p repository.AIProjectMaterial) bool { return p.ID == id })
-		if j < 0 {
-			return out, ai.ErrConflict
-		}
-		p := rows[j]
-		item := seo.ProjectMaterial{Ref: fmt.Sprintf("P%d", i+1), Name: p.Name, Country: p.Country, Tagline: p.Tagline, TargetCrowd: p.TargetCrowd}
-		n += utf8.RuneCountInString(item.Text())
-		if !item.Safe() || n > 2400 {
-			return out, ai.ErrBlocked
-		}
-		out.Items = append(out.Items, item)
-	}
-	return out, nil
-}
-
-type writingReference struct {
-	Key        uint64 `json:"key"`
-	EventDate  string `json:"event_date"`
-	Historical bool   `json:"historical"`
-}
-type writingProof struct {
-	ref   writingReference
-	scope policy.Scope
-	check policy.Check
-}
-
-func (w *writingWork) article() string {
-	return strings.Join([]string{w.in.Subject, w.in.Brief, w.in.References}, "\n")
-}
-
-// 起稿或修订产生的新事项需再查一次库。仅补充材料中明确出现、对象与
-// 事项均能消歧的当前范围。不能用模型自行发明的计划或历史日期扩大引用。
-func (w *writingWork) supplementProofs(repo Policies) error {
-	if err := w.loadWritingHints(repo); err != nil {
-		return err
-	}
-	defer func() { w.searchHints = nil }()
-	original := w.searchWritingScopes(w.scopes, false)
-	for _, proof := range w.proofs {
-		if !slices.ContainsFunc(original.allowed[proof.ref], func(row repository.WritingScope) bool {
-			return row.PolicyID == proof.ref.Key && row.Version == proof.check.Version && row.Scope == evidence.ScopeIndex(proof.scope)
-		}) {
-			return ai.ErrConflict
-		}
-	}
-	w.questions = original.questions
-	w.overLimit = original.overLimit
-	draft := w.searchWritingScopes(w.scopes, true)
-	refs, eligible := original.addAutomatic(append(original.automatic, draft.automatic...), nil, nil, w.proofs)
-	additional, gaps, err := resolveWritingProofs(repo, refs, eligible, w.article())
-	if err != nil {
-		return err
-	}
-	w.proofs = append(slices.Clone(w.proofs), additional...)
-	w.gaps = slices.Clone(w.gaps)
-	for _, gap := range gaps {
-		w.gaps = appendDistinct(w.gaps, gap)
-	}
-	return nil
-}
-
-func (s writingSearch) addAutomatic(rows []repository.WritingScope, refs []writingReference, eligible []repository.WritingScope, proofs []writingProof) ([]writingReference, []repository.WritingScope) {
-	for _, row := range rows {
-		if len(proofs)+len(refs) >= 8 {
-			break
-		}
-		ref := writingReference{Key: row.PolicyID}
-		if !slices.Contains(s.allowed[ref], row) || slices.ContainsFunc(proofs, func(p writingProof) bool { return p.ref == ref }) || slices.Contains(refs, ref) {
-			continue
-		}
-		refs = append(refs, ref)
-		if !slices.Contains(eligible, row) {
-			eligible = append(eligible, row)
-		}
-	}
-	return refs, eligible
-}
-
-func resolveWritingProofs(repo Versions, refs []writingReference, scopes []repository.WritingScope, text string) ([]writingProof, []string, error) {
-	if len(refs) == 0 {
-		return nil, nil, nil
-	}
-	var ids []uint64
-	for _, r := range refs {
-		if !slices.ContainsFunc(scopes, func(s repository.WritingScope) bool { return s.PolicyID == r.Key }) || r.EventDate != "" && (!evidence.Date(r.EventDate) || !strings.Contains(text, r.EventDate)) || r.Historical && r.EventDate == "" {
-			return nil, nil, ai.ErrConflict
-		}
-		ids = append(ids, r.Key)
-	}
-	versions, err := repo.ImpactVersions(ids)
-	if err != nil {
-		return nil, nil, err
-	}
-	today := evidence.Day(time.Now())
-	var proofs []writingProof
-	var gaps []string
-	for _, r := range refs {
-		var selected *writingProof
-		reason := "无法确认适用政策。"
-		for _, scope := range scopes {
-			if scope.PolicyID != r.Key {
-				continue
-			}
-			match := evidence.Query{
-				Scope:      scope.Scope,
-				Text:       text,
-				Historical: r.Historical,
-				EventDate:  r.EventDate,
-			}
-			v, result := evidence.Match(evidence.Set{
-				Versions: versions,
-				Complete: true,
-			}, match, today)
-			if v == nil || v.PolicyID != r.Key || scope.Version != 0 && v.Version != scope.Version {
-				reason = result.Reason
-				if v != nil {
-					reason = "所选政策键或版本与候选不一致，请重新检索。"
-				}
-				continue
-			}
-			if selected != nil {
-				return nil, nil, ai.ErrConflict
-			}
-			selected = &writingProof{
-				ref:   r,
-				scope: v.Snapshot.Scope,
-				check: result.Check,
-			}
-		}
-		if selected == nil {
-			gaps = appendDistinct(gaps, reason)
-		} else {
-			proofs = append(proofs, *selected)
-		}
-	}
-	return proofs, gaps, nil
-}
-func (w *writingWork) revalidate(repo Versions) error {
-	for _, p := range w.proofs {
-		cur, _, err := resolveWritingProofs(repo, []writingReference{p.ref}, []repository.WritingScope{{PolicyID: p.ref.Key, Scope: p.scope}}, w.article())
-		if err != nil {
-			return err
-		}
-		if len(cur) != 1 || snapshot.Digest(evidence.Comparable(cur[0].check)) != snapshot.Digest(evidence.Comparable(p.check)) {
-			return ai.ErrConflict
-		}
-	}
-	return nil
+	return map[string]any{
+		"base_revision": snapshot.Page(page),
+		"updated_at":    page.UpdatedAt,
+	}, nil
 }
 
 // writingRun 绑定模型、场景技能与材料，在每次执行和采用前复核依赖。
-func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, stage string) (ai.Run, error) {
+func (s *Service) writingRun(ctx context.Context, t *seoTask) (ai.Run, error) {
 	var run ai.Run
-	if err := s.writingAccess(ctx, uid, w.in); err != nil {
-		return run, err
-	}
-	if w.in.PageID != 0 {
-		p, err := s.deps.Page(ctx, w.in.PageID)
-		if err != nil || snapshot.Page(p) != w.in.BaseRevision {
+	if t.in.PageID != 0 {
+		p, err := s.deps.Page(ctx, t.in.PageID)
+		if err != nil || snapshot.Page(p) != t.in.BaseRevision {
 			return run, ai.ErrConflict
 		}
 	}
-	projects, err := s.writingProjects(ctx, uid, w.in)
-	if err != nil {
-		return run, err
+	var projects ai.CategoryPreview
+	if t.in.CategoryID != 0 {
+		preview, err := s.deps.Category(ctx, t.owner, t.in.CategoryID)
+		if err != nil {
+			return run, err
+		}
+		if preview.Revision != t.in.ContextRevision {
+			return run, ai.ErrConflict
+		}
+		projects = preview
 	}
 	settings, err := s.deps.Models.Settings(ctx)
 	if err != nil {
@@ -350,35 +144,27 @@ func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, st
 	if !settings.Enabled {
 		return run, ai.ErrDisabled
 	}
-	versions, err := s.deps.Models.Skills(ctx, skills.Writing(w.in.Mode))
+	versions, err := s.deps.Models.Skills(ctx, skills.SEO())
 	if err != nil {
 		return run, err
 	}
 	stamp := snapshot.Digest([]any{settings.Version, versions, projects})
-	if w.stamp != [32]byte{} && stamp != w.stamp {
+	if t.stamp != [32]byte{} && stamp != t.stamp {
 		return run, ai.ErrConflict
 	}
-	w.stamp, w.projects = stamp, projects
-	if err := w.revalidate(s.deps.Policies(ctx)); err != nil {
-		return run, err
-	}
-	role := stage
-	if role == "plan" {
-		role = "create"
-	}
-	if role == "recheck" {
-		role = "review"
-	}
-	kind := "body"
-	if stage == "seo" {
-		kind = "suggest"
-	}
+	t.stamp = stamp
+	input := writingInput(t.in)
+	input.Extra.Projects = projects.Items
+	input.Extra.Partial = projects.Partial
 	return ai.Run{
-		User:     uid,
-		Kind:     kind,
-		Scene:    w.in.Scene,
-		Settings: settings,
-		Common:   versions[skills.Common],
-		Skill:    versions["writing-"+role],
+		Call: ai.Call{
+			User:     t.owner,
+			Kind:     "suggest",
+			Scene:    t.in.Scene,
+			Settings: settings,
+		},
+		Input:  input,
+		Common: versions[skills.Common],
+		Skill:  versions[skills.Optimization],
 	}, nil
 }

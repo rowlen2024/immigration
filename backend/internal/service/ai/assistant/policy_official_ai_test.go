@@ -24,6 +24,7 @@ import (
 	"mygo-immigration/backend/internal/service/internal/policytest"
 	"mygo-immigration/backend/internal/service/policy"
 	"mygo-immigration/backend/internal/service/policy/evidence"
+	"mygo-immigration/backend/internal/service/policy/extraction"
 	"mygo-immigration/backend/internal/service/policy/maintenance"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -73,46 +74,57 @@ func (g *fakeOfficialGateway) Complete(_ context.Context, r aigateway.Request) (
 	return aigateway.Response{Content: policytest.OfficialVerify}, g.err
 }
 
+// officialTestGateway 复用模型设置和试连流程，按政策请求类型返回测试响应。
 func officialTestGateway(t *testing.T, r *repository.PolicyRepo) (*Service, *fakeOfficialGateway) {
 	t.Helper()
-	s := New(r.AutomationAI(), config.Load())
-	s.vault.Directory = t.TempDir()
-	s.gateway = &fakeAI{}
-	ctx := t.Context()
-	init, err := s.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	conn := dto.AIConnection{
-		Version:        &init.Version,
-		Provider:       "sub2api",
-		Protocol:       "chat_completions",
-		BaseURL:        "https://gateway.example/v1",
-		Model:          "fixture",
-		TokenAction:    "replace",
-		Token:          "fixture-only-token",
-		TimeoutSeconds: 30,
-	}
-	ticket, err := s.TestSettings(ctx, 71944, conn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	on := true
-	_, err = s.ChangeSettings(ctx, 71944, dto.AISettingsChange{
-		AIConnection:  conn,
-		Enabled:       &on,
-		Action:        "apply",
-		MaxConcurrent: 1,
-		PerMinute:     4,
-		PerDay:        4,
-		TestTicket:    ticket.TestTicket,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
+	s, _ := seoTestGateway(t, r.AutomationAI())
 	g := &fakeOfficialGateway{}
 	s.gateway = g
 	return s, g
+}
+
+// TestPolicyCallsWithoutSkillsMySQL 验证取证和核验无需任何技能记录，仍受模型配置版本约束。
+func TestPolicyCallsWithoutSkillsMySQL(t *testing.T) {
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	defer repository.SetDefaultDB(nil)
+	t.Setenv("AI_POLICY_MONITOR_ENABLED", "true")
+	t.Setenv("AI_POLICY_AUTO_REVIEW", "true")
+	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "10")
+	sources := officialTestSources(t)
+	policies := repository.New(tx).Policies
+	s, g := officialTestGateway(t, policies)
+	ctx := t.Context()
+	// editor 为发起手动提取的账号，和自动监测的系统身份分开计量。
+	const editor = 71944
+	// 在隔离测试库的回滚事务中移除全部技能，覆盖连技能快照都不存在的场景。
+	if err := tx.Exec("DELETE FROM ai_skill_versions").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Exec("DELETE FROM ai_skills").Error; err != nil {
+		t.Fatal(err)
+	}
+	// accept 模拟已成功解析政策提取响应。
+	accept := func(string) (string, error) { return "proposal", nil }
+	if _, err := s.ExtractPolicy(ctx, editor, extraction.Instruction, "材料", accept); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := s.AssessOfficial(ctx, activeAutomation(t, policies), nil, sources, policytest.OfficialDay); err != nil || out.Action != "create" || len(g.requests) != 3 {
+		t.Fatal(out, err, len(g.requests))
+	}
+	if g.requests[0].System != extraction.Instruction || g.requests[1].System != maintenance.ExtractInstruction || g.requests[2].System != maintenance.VerifyInstruction {
+		t.Fatal("手动提取、自动提取和独立核验必须使用各自的政策提示词")
+	}
+	// 响应返回时配置已经变更，不能将旧配置的结果交给编辑。
+	id, err := s.ExtractPolicy(ctx, editor, extraction.Instruction, "材料", func(string) (string, error) {
+		if err := tx.Exec("UPDATE ai_model_settings SET version=version+1 WHERE id=1").Error; err != nil {
+			t.Fatal(err)
+		}
+		return "proposal", nil
+	})
+	if !errors.Is(err, ai.ErrConflict) || id != "" || len(g.requests) != 4 {
+		t.Fatal("配置变更后仍采纳旧结果或重复请求", err, id, len(g.requests))
+	}
 }
 
 func TestOfficialSettingsChangedBetweenCallsMySQL(t *testing.T) {
@@ -275,6 +287,10 @@ func TestPolicyMonitorGatewayMySQL(t *testing.T) {
 				t.Fatal("自动核验未完成", run.Status, err, len(g.calls))
 			}
 			for i, req := range g.calls {
+				// 前两次是试连和 SEO，随后依次为手动提取、系统提取和系统复核。
+				if req.PolicyOutput != (i >= 2) {
+					t.Errorf("第 %d 次调用使用的输出上限不符", i+1)
+				}
 				if req.Provider != tc.provider || req.BaseURL != tc.base || req.UseProxy != tc.proxy {
 					t.Errorf("第 %d 次调用未使用预期模型路径", i+1)
 				}

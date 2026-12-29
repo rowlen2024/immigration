@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  验证写作任务在追加预算后的在途取消和调用计量
+//  验证 SEO 任务追加预算后取消在途请求及调用计量
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -16,7 +16,6 @@ import (
 	"github.com/google/uuid"
 
 	"mygo-immigration/backend/internal/aigateway"
-	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
@@ -29,7 +28,7 @@ import (
 // retryGateway 在第二次模型请求已发出、应答尚未返回时模拟编辑取消。
 type retryGateway struct {
 	// fakeAI 首次返回无效内容，重试时仍返回迟到的成功结果。
-	fakeAI
+	*fakeAI
 	// cancelRetry 用请求的上下文验证取消已传递给网关。
 	cancelRetry func(context.Context)
 }
@@ -48,12 +47,10 @@ func TestWritingCancelExtendedRetryMySQL(t *testing.T) {
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
-	models := New(repos.AI, &config.Config{})
+	models, client := seoTestGateway(t, repos.AI)
 	rbac := identity.NewRBACService(repos.RBAC, repos.User)
 	writer := writing.New(WritingDependencies(repos, models, rbac.EffectivePermissions, time.Now))
-	client, _ := officialTestGateway(t, repos.Policies)
-	models.vault = client.vault
-	// uid 为事务内的独立写作账号。
+	// uid 为事务内的独立 SEO 账号。
 	const uid = 71945
 	if err := tx.Create(&model.User{
 		ID:       uid,
@@ -64,10 +61,9 @@ func TestWritingCancelExtendedRetryMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
+	client.trialReply = "无效响应"
 	gateway := &retryGateway{
-		fakeAI: fakeAI{
-			trialReply: "无效响应",
-		},
+		fakeAI: client,
 	}
 	models.gateway = gateway
 	start, err := writer.StartWriting(ctx, uid, dto.WritingInput{

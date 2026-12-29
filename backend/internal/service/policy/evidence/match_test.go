@@ -10,6 +10,7 @@ package evidence
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +20,8 @@ import (
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
-func TestWritingPolicyMatch(t *testing.T) {
+// TestPolicyMatch 核对文章引用的事项范围、事件和依据可用性。
+func TestPolicyMatch(t *testing.T) {
 	const today = "2026-12-20"
 	r := policytest.Example()
 	r.EffectiveOn = r.ValidFrom
@@ -31,38 +33,38 @@ func TestWritingPolicyMatch(t *testing.T) {
 	query.Topic = "受雇"
 	query.Jurisdiction = "中国香港"
 	for _, tc := range []struct {
-		name, status string
+		name, reason string
 		change       func(*Query, *repository.VersionState)
 	}{
-		{"alias", "matched", func(*Query, *repository.VersionState) {}},
-		{"wrong region", "unavailable", func(q *Query, _ *repository.VersionState) { q.Jurisdiction = "新加坡" }},
-		{"wrong person", "unavailable", func(q *Query, _ *repository.VersionState) { q.SubjectType = "保证人" }},
-		{"wrong topic", "unavailable", func(q *Query, _ *repository.VersionState) { q.Topic = "就学" }},
-		{"wrong event", "unavailable", func(q *Query, _ *repository.VersionState) { q.EventType, q.EventDate = "申请", today }},
-		{"missing scope", "needs_input", func(q *Query, _ *repository.VersionState) { q.Program = "" }},
-		{"unrelated claim", "needs_input", func(q *Query, _ *repository.VersionState) { q.Text = "另一项计划的受养人就业" }},
-		{"no event date", "needs_input", func(q *Query, _ *repository.VersionState) { q.EventType = "申请" }},
-		{"not historical", "needs_input", func(q *Query, _ *repository.VersionState) { q.EventDate = "2026-12-19" }},
-		{"history without date", "needs_input", func(q *Query, _ *repository.VersionState) { q.Historical = true }},
-		{"invalid day", "needs_input", func(q *Query, _ *repository.VersionState) {
+		{"alias", "", func(*Query, *repository.VersionState) {}},
+		{"wrong region", "没有适用", func(q *Query, _ *repository.VersionState) { q.Jurisdiction = "新加坡" }},
+		{"wrong person", "没有适用", func(q *Query, _ *repository.VersionState) { q.SubjectType = "保证人" }},
+		{"wrong topic", "没有适用", func(q *Query, _ *repository.VersionState) { q.Topic = "就学" }},
+		{"wrong event", "没有适用", func(q *Query, _ *repository.VersionState) { q.EventType, q.EventDate = "申请", today }},
+		{"missing scope", "明确计划", func(q *Query, _ *repository.VersionState) { q.Program = "" }},
+		{"unrelated claim", "原文未明确", func(q *Query, _ *repository.VersionState) { q.Text = "另一项计划的受养人就业" }},
+		{"no event date", "办理日期", func(q *Query, _ *repository.VersionState) { q.EventType = "申请" }},
+		{"not historical", "办理日期", func(q *Query, _ *repository.VersionState) { q.EventDate = "2026-12-19" }},
+		{"history without date", "办理日期", func(q *Query, _ *repository.VersionState) { q.Historical = true }},
+		{"invalid day", "办理日期", func(q *Query, _ *repository.VersionState) {
 			q.EventDate, q.Historical = "2026-02-29", true
 		}},
-		{"future as history", "needs_input", func(q *Query, _ *repository.VersionState) {
+		{"future as history", "办理日期", func(q *Query, _ *repository.VersionState) {
 			q.EventDate, q.Historical = "2027-01-01", true
 		}},
-		{"withdrawn", "unavailable", func(_ *Query, v *repository.VersionState) { v.Withdrawn = true }},
-		{"replaced", "unavailable", func(_ *Query, v *repository.VersionState) { v.Replaced = true }},
-		{"unsigned", "unavailable", func(_ *Query, v *repository.VersionState) { v.ReviewerID = 0 }},
-		{"not published", "unavailable", func(_ *Query, v *repository.VersionState) { v.PublishedAt = time.Time{} }},
-		{"stale index", "unavailable", func(_ *Query, v *repository.VersionState) { v.SubjectType = "子女" }},
-		{"untrusted", "unavailable", func(_ *Query, v *repository.VersionState) {
+		{"withdrawn", "没有适用", func(_ *Query, v *repository.VersionState) { v.Withdrawn = true }},
+		{"replaced", "缺少后继版本", func(_ *Query, v *repository.VersionState) { v.Replaced = true }},
+		{"unsigned", "官方依据尚未核实", func(_ *Query, v *repository.VersionState) { v.ReviewerID = 0 }},
+		{"not published", "官方依据尚未核实", func(_ *Query, v *repository.VersionState) { v.PublishedAt = time.Time{} }},
+		{"stale index", "官方依据尚未核实", func(_ *Query, v *repository.VersionState) { v.SubjectType = "子女" }},
+		{"untrusted", "核验资料不完整", func(_ *Query, v *repository.VersionState) {
 			v.Snapshot.Sources[0].URL = "https://example.org/"
 		}},
-		{"effective after start", "unavailable", func(_ *Query, v *repository.VersionState) { v.Snapshot.EffectiveOn = today }},
-		{"exclusive end", "unavailable", func(_ *Query, v *repository.VersionState) {
+		{"effective after start", "核验资料不完整", func(_ *Query, v *repository.VersionState) { v.Snapshot.EffectiveOn = today }},
+		{"exclusive end", "没有适用", func(_ *Query, v *repository.VersionState) {
 			v.ValidUntil, v.Snapshot.ValidUntil = today, today
 		}},
-		{"review due even for history", "unavailable", func(q *Query, v *repository.VersionState) {
+		{"review due even for history", "核验资料不完整", func(q *Query, v *repository.VersionState) {
 			q.EventDate, q.Historical = "2025-04-01", true
 			v.ReviewDueAt, v.Snapshot.ReviewDueAt = today, today
 		}},
@@ -71,25 +73,22 @@ func TestWritingPolicyMatch(t *testing.T) {
 			q, v := query, base
 			v.Snapshot.Sources = slices.Clone(r.Sources)
 			tc.change(&q, &v)
-			got, m := Match(Set{
-				Versions: []repository.VersionState{v},
-				Complete: true,
-			}, q, today)
-			if m.Status != tc.status || m.Reason == "" {
-				t.Fatal(m)
-			}
-			if tc.status == "matched" {
-				if got == nil || m.Check.ID != "K7V1" || m.Check.EffectiveOn != r.EffectiveOn {
-					t.Fatal(m)
+			got, reason := Match([]repository.VersionState{v}, q, today)
+			if tc.reason != "" {
+				if got != nil || !strings.Contains(reason, tc.reason) {
+					t.Fatalf("期望待核原因包含 %q，得到版本 %+v，原因 %q", tc.reason, got, reason)
 				}
-			} else if got != nil || m.Check.ID != "" {
-				t.Fatal("ineligible evidence exposed")
+				return
+			}
+			if reason != "" || got == nil || got.PolicyID != 7 || got.Version != 1 || got.Snapshot.EffectiveOn != r.EffectiveOn {
+				t.Fatal(got, reason)
 			}
 		})
 	}
 }
 
-func TestWritingPolicySupersession(t *testing.T) {
+// TestPolicySupersession 核对政策替代和撤回后的版本选择。
+func TestPolicySupersession(t *testing.T) {
 	const today = "2026-12-20"
 	r := policytest.Example()
 	query := Query{
@@ -101,46 +100,44 @@ func TestWritingPolicySupersession(t *testing.T) {
 	current := versionFixture(2, r)
 	test := func(want string, version uint64, rows ...repository.VersionState) {
 		t.Helper()
-		got, m := Match(Set{Versions: rows, Complete: true}, query, today)
-		if m.Status != want || version == 0 && (got != nil || m.Check.ID != "") ||
-			version > 0 && (got == nil || got.Version != version || m.Check.ID == "") {
-			t.Fatalf("expected %s v%d, got %+v", want, version, m)
+		got, reason := Match(rows, query, today)
+		if !strings.Contains(reason, want) || version == 0 && got != nil ||
+			version > 0 && (reason != "" || got == nil || got.Version != version) {
+			t.Fatalf("期望版本 %d、原因包含 %q，得到版本 %+v、原因 %q", version, want, got, reason)
 		}
 	}
-	if got, m := Match(Set{Versions: []repository.VersionState{current}}, query, today); got != nil || m.Status != "needs_input" {
-		t.Fatal("truncated search treated as authoritative")
-	}
-	test("unavailable", 0)
-	test("matched", 2, current, original, current)
+	test("没有适用", 0)
+	test("", 2, current, original, current)
 	other := current
 	other.PolicyID = 8
-	test("conflict", 0, current, other)
+	test("多份适用依据", 0, current, other)
 	other = current
 	other.Withdrawn = true
-	test("conflict", 0, current, other)
-	test("unavailable", 0, original, other)
+	test("核对结果不一致", 0, current, other)
+	test("没有适用", 0, original, other)
 	stale := original
 	stale.Withdrawn = true
-	test("conflict", 0, current, original, stale)
-	test("conflict", 0, stale, current, original)
+	test("核对结果不一致", 0, current, original, stale)
+	test("核对结果不一致", 0, stale, current, original)
 	r.Topic = "就读"
-	test("unavailable", 0, original, versionFixture(2, r))
+	test("没有适用", 0, original, versionFixture(2, r))
 	r = policytest.Example()
 	r.ValidFrom, r.ValidUntil = "2026-06-01", today
-	test("unavailable", 0, versionFixture(2, r), original)
+	test("没有适用", 0, versionFixture(2, r), original)
 	r.ValidFrom, r.ValidUntil = "2027-01-01", ""
-	test("matched", 1, original, versionFixture(2, r))
+	test("", 1, original, versionFixture(2, r))
 	query.EventDate = r.ValidFrom
-	test("matched", 2, original, versionFixture(2, r))
+	test("", 2, original, versionFixture(2, r))
 	original.Replaced = true
 	query.EventDate, query.Historical = "2026-12-19", true
-	test("unavailable", 0, original)
-	test("matched", 1, current, original)
+	test("缺少后继版本", 0, original)
+	test("", 1, current, original)
 	query.EventDate = today
-	test("matched", 2, current, original)
+	test("", 2, current, original)
 }
 
-func TestWritingPolicyImpact(t *testing.T) {
+// TestPolicyImpact 核对政策变化对既有引用的影响。
+func TestPolicyImpact(t *testing.T) {
 	const today = "2026-12-20"
 	r := policytest.Example()
 	original := versionFixture(1, r)
@@ -148,8 +145,7 @@ func TestWritingPolicyImpact(t *testing.T) {
 	ref := reference{policyID: 7, version: 1, scope: r.Scope, savedDigest: digest}
 	test := func(want string, rows ...repository.VersionState) {
 		t.Helper()
-		set := Set{Versions: rows, Complete: true}
-		status, why, suggestion := impact(ref, digest, "香港进修受养人就业条件", today, set)
+		status, why, suggestion := impact(ref, digest, "香港进修受养人就业条件", today, rows)
 		if status != want || why == "" || (status == Revise) != (suggestion != "") {
 			t.Fatalf("want %s, got %s (%s)", want, status, why)
 		}

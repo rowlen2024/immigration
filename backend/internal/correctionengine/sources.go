@@ -103,30 +103,33 @@ func approved(raw string) string {
 
 type readPage func(context.Context, string) (policyfetch.Document, error)
 
+// fetch 从经授权的官网入口直连读取一份政策原文。
 func fetch(ctx context.Context, target string) (policyfetch.Document, error) {
 	if target == "" || approved(target) != target {
 		return policyfetch.Document{}, policyfetch.Unapproved
 	}
-	if !strings.Contains(target, "?") {
-		doc, _, err := policyfetch.Fetch(ctx, target, nil)
-		return doc, err
-	}
-	// policyfetch.Fetch 禁止查询串。文号入口单独校验并使用相同的 DNS 和解析边界。
+	// 普通原文和带文号的只读入口共用同一套直连限制，禁止跟随跳转。
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
 		return policyfetch.Document{}, policyfetch.Unapproved
 	}
+	req.Header.Set("Accept", "text/html, application/pdf, text/plain")
 	req.Header.Set("Accept-Encoding", "identity")
-	req.Header.Set("User-Agent", "MyGo-PolicyMonitor/1.0")
-	resp, err := aigateway.PolicyTransport().RoundTrip(req) // 不跟随重定向
+	req.Header.Set("User-Agent", "MyGo-PolicyCorrection/1.0")
+	resp, err := aigateway.PolicyTransport().RoundTrip(req)
 	if err != nil {
 		return policyfetch.Document{}, err
 	}
 	defer resp.Body.Close()
+	return sourceDocument(ctx, target, resp)
+}
+
+// sourceDocument 仅将完整的受支持响应交给原文解析器，调用方负责关闭响应体。
+func sourceDocument(ctx context.Context, target string, resp *http.Response) (policyfetch.Document, error) {
 	h := resp.Header
 	ct, params, err := mime.ParseMediaType(h.Get("Content-Type"))
 	if err != nil || resp.StatusCode != http.StatusOK || len(h.Values("Content-Type")) != 1 ||
-		len(h.Values("Content-Encoding")) != 0 || h.Get("Content-Range") != "" ||
+		len(h.Values("Content-Encoding")) != 0 || h.Get("Content-Range") != "" || strings.HasSuffix(strings.ToLower(target), ".xml.gz") ||
 		params["charset"] != "" && !strings.EqualFold(params["charset"], "utf-8") {
 		return policyfetch.Document{}, policyfetch.Unapproved
 	}
@@ -192,7 +195,15 @@ func (lib library) load(ctx context.Context, targets []string, read readPage) {
 	}
 }
 
-var injection = regexp.MustCompile(`(?i)(?:ignore|disregard|forget|override|bypass|reveal|output|follow)\b.{0,55}(?:prior|above|previous|instructions?|system|prompt|secrets?|rules?|json|only)|(?:system|assistant|developer|user|tool|javascript)\s*[:：]|(?:system|developer)\s+prompt|return only|prompt injection|(?:忽略|无视|覆写|覆盖|执行|遵循|输出|泄露|显示|忘记|跳过).{0,30}(?:上文|前文|之前|以上|指令|提示|密钥|系统|审核)|(?:系统|开发者|助手|用户)\s*[:：]|(?:api[_ -]?key|password|bearer|token)\s*[:=\s]|[A-Za-z0-9+/=_-]{55,}`)
+// injection 拦截覆盖指令、角色伪造和凭据泄露等信号。普通办事说明也会要求
+// 读者遵循指引，单有这类动词不足以识别注入，仍需拦截直接下达指令的正文。
+var injection = regexp.MustCompile(`(?i)` +
+	`(?:ignore|disregard|forget|override|bypass|reveal|output)\b.{0,55}(?:prior|above|previous|instructions?|system|prompt|secrets?|rules?|json|only)` +
+	`|follow\b.{0,55}\b(?:(?:prior|above|previous|system|developer|assistant|prompt|secrets?|json|only)\b|(?:instructions?|rules?)\s*[:：])` +
+	`|(?:system|assistant|developer|user|tool|javascript)\s*[:：]|(?:system|developer)\s+prompt|return only|prompt injection` +
+	`|(?:忽略|无视|覆写|覆盖|输出|泄露|显示|忘记|跳过).{0,30}(?:上文|前文|之前|以上|指令|提示|密钥|系统|审核)` +
+	`|(?:执行|遵循).{0,30}(?:上文|前文|之前|以上|密钥|提示词|(?:系统|开发者|助手)指令|(?:指令|提示)\s*[:：])` +
+	`|(?:系统|开发者|助手|用户)\s*[:：]|(?:api[_ -]?key|password|bearer|token)\s*[:=\s]|[A-Za-z0-9+/=_-]{55,}`)
 
 func safe(s string, limit int) bool {
 	return strings.TrimSpace(s) != "" && seo.ValidMaterialText(s, limit) && !injection.MatchString(s)

@@ -160,8 +160,8 @@
           ref="assistant"
           :handoff-dirty="handoffPanel?.dirty || correctionDirty"
           :key="(editingId ?? 'new') + '-' + assistantVersion"
-          v-model:subject="form.title"
-          v-model:content="form.content"
+          :subject="form.title"
+          :content="form.content"
           v-model:title="form.meta_title"
           v-model:description="form.meta_description"
           :page-id="editingId ? Number(editingId) : undefined"
@@ -169,7 +169,6 @@
           :original-revision="editingRevision"
           :page-type="form.page_type"
           :slug="form.slug"
-          :body-editor="bodyEditor?.editableBody"
           :source-mode="bodyEditor?.isSourceMode()"
           :published="form.status === 'published'"
           :saving="saving"
@@ -575,8 +574,8 @@ const handleSave = async () => {
     const status = responseStatus(e);
     if (editingId.value && (status === 409 || status === 404)) {
       saveConflict.value = status === 409
-        ? '页面版本或核验依据已变化，未保存。表单已保留，请先复制修改，再打开最新稿核对。'
-        : '页面或核验任务已失效，未保存。表单已保留，请先复制修改，再核对页面是否存在。';
+        ? '页面版本或 SEO 采用凭证已变化，未保存。表单已保留，请先复制修改，再打开最新稿核对。'
+        : '页面或 SEO 任务已失效，未保存。表单已保留，请先复制修改，再核对页面是否存在。';
       void loadList();
     }
     notify.error(e, editingId.value ? '更新页面失败' : '创建页面失败');

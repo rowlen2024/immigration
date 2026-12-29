@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  为编辑提供写作类目材料和预览版本
+//  为编辑提供 SEO 类目材料和预览版本
 //
 //  Date: 2026-12-23
 //  Author: mixlinker

@@ -1,0 +1,83 @@
+//  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
+//  深圳市智物联网络有限公司 版权所有
+//
+//  政策纠错的联网模型请求和来源追溯
+//
+//  Date: 2026-12-29
+//  Author: mixlinker
+
+package aigateway
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+)
+
+// ResearchResponse 仅向现有设置核准的模型端点发送强制联网请求。
+// 调用方须检查完成状态和真实工具轨迹，不能只读取模型回答。
+func (c Client) ResearchResponse(ctx context.Context, in Request) ([]byte, error) {
+	return c.researchResponse(ctx, in, nil)
+}
+
+// researchResponse 发起强制联网请求，限制返回体大小并阻止凭据回显。
+func (c Client) researchResponse(ctx context.Context, in Request, transport http.RoundTripper) ([]byte, error) {
+	base, err := c.NormalizeTarget(in.Provider, in.BaseURL, in.UseProxy)
+	if err != nil || base != in.BaseURL || in.Token == "" || in.Timeout <= 0 {
+		return nil, ErrTarget
+	}
+	if transport == nil {
+		transport = c.transport(base, in.UseProxy)
+	}
+	ctx, cancel := context.WithTimeout(ctx, in.Timeout)
+	defer cancel()
+	data := map[string]any{
+		"model":             in.Model,
+		"input":             in.User,
+		"instructions":      in.System,
+		"store":             false,
+		"stream":            false,
+		"max_output_tokens": 10000,
+		"reasoning":         map[string]string{"effort": "low"},
+		"tools":             []any{map[string]string{"type": "web_search"}},
+		"tool_choice":       "required",
+		"include":           []string{"web_search_call.action.sources"},
+	}
+	buf, err := json.Marshal(data)
+	if err != nil {
+		return nil, ErrResponse
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/responses", bytes.NewReader(buf))
+	if err != nil {
+		return nil, ErrTarget
+	}
+	req.Header.Set("Authorization", "Bearer "+in.Token)
+	req.Header.Set("Content-Type", "application/json")
+	cli := http.Client{
+		Transport: transport,
+		// 联网请求携带模型凭据，禁止跟随重定向。
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+	res, err := cli.Do(req)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, ErrTimeout
+		}
+		return nil, ErrTransport
+	}
+	defer res.Body.Close()
+	if err := responseStatusError(res.StatusCode); err != nil {
+		return nil, err
+	}
+	const limit = 6 << 20
+	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if ctx.Err() != nil {
+		return nil, ErrTimeout
+	}
+	if err != nil || len(b) > limit || !json.Valid(b) || bytes.Contains(b, []byte(in.Token)) {
+		return nil, ErrResponse
+	}
+	return b, nil
+}

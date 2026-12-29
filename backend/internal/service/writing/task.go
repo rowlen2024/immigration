@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  写作任务创建、阶段推进与取消计量
+//  SEO 任务创建、调用计量与取消
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -11,22 +11,20 @@ package writing
 import (
 	"context"
 	"errors"
-	"slices"
 	"strconv"
 	"time"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/service/ai"
-	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // lockWriting 只为仍有权限的账号延长任务有效期。
-func (s *Service) lockWriting(ctx context.Context, uid uint64, id string) (*Task[writingWork], error) {
+func (s *Service) lockWriting(ctx context.Context, uid uint64, id string) (*seoTask, error) {
 	t, err := s.tasks.Lock(uid, id)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.writingAccess(ctx, uid, t.Work.in); err != nil {
+	if err := s.writingAccess(ctx, uid, t.in); err != nil {
 		t.Unlock()
 		return nil, err
 	}
@@ -34,58 +32,48 @@ func (s *Service) lockWriting(ctx context.Context, uid uint64, id string) (*Task
 	return t, nil
 }
 
-// writingView 生成当前版本的任务响应，已取消的任务不回传稿件。
-func writingView(t *Task[writingWork]) dto.WritingTask {
-	f, w := t.Flow, t.Work
+// writingView 生成当前版本的任务响应，仅完成的任务回传搜索优化结果。
+func writingView(t *seoTask) dto.WritingTask {
+	f := t.Flow
 	out := dto.WritingTask{
 		TaskID:    t.ID,
 		Revision:  strconv.FormatUint(f.Revision, 10),
-		Stage:     f.Stage,
+		Stage:     "seo",
 		State:     f.State,
 		Budget:    f.Budget,
 		Calls:     f.Calls,
 		Reason:    t.Reason,
 		ExpiresAt: t.Expires,
+		SEO:       t.seo,
 	}
 	if !f.ResumeAt.IsZero() {
 		out.ResumeAt = &f.ResumeAt
 	}
-	if f.State == "cancelled" {
-		return out
-	}
-	out.BodyApproved = f.Approved
-	out.ArticleTitle = w.title
-	out.Blocks = slices.Clone(w.candidate)
-	out.Checks, out.Changes, out.Coverage, out.SEO = w.checks, w.changes, w.coverage, w.seo
-	out.Issues = append(slices.Clone(w.gaps), w.issues...)
-	out.Suggestions = w.suggestions
-	if w.coverage == nil {
-		out.Issues = append(out.Issues, w.questionDiagnostics(false)...)
-	}
-	out.Evidence = w.evidence()
 	return out
 }
 
 // StartWriting 校验材料并按账号和请求编号创建或复用任务。
 func (s *Service) StartWriting(ctx context.Context, uid uint64, in dto.WritingInput) (dto.WritingTask, error) {
 	var empty dto.WritingTask
-	if err := validateWritingInput(in); err != nil {
-		return empty, err
-	}
 	flow, err := NewFlow(in.Mode, in.Budget)
 	if err != nil {
 		return empty, err
 	}
-	w := writingWork{
-		in: in,
-	}
-	if !w.safeMaterials() {
-		return empty, ai.ErrBlocked
-	}
-	if _, err := s.writingRun(ctx, uid, &w, flow.Stage); err != nil {
+	if err := validateWritingInput(in); err != nil {
 		return empty, err
 	}
-	t, created, err := s.tasks.Insert(uid, in.ClientRequestID, snapshot.Digest(in), w, flow)
+	if err := s.writingAccess(ctx, uid, in); err != nil {
+		return empty, err
+	}
+	candidate := &seoTask{
+		owner: uid,
+		in:    in,
+		Flow:  flow,
+	}
+	if _, err := s.writingRun(ctx, candidate); err != nil {
+		return empty, err
+	}
+	t, created, err := s.tasks.insert(candidate)
 	if err != nil {
 		return empty, err
 	}
@@ -105,14 +93,14 @@ func (s *Service) GetWriting(ctx context.Context, uid uint64, id string) (dto.Wr
 	}
 	defer t.Unlock()
 	if t.Flow.State != "cancelled" {
-		if _, err := s.writingRun(ctx, uid, &t.Work, t.Flow.Stage); err != nil {
+		if _, err := s.writingRun(ctx, t); err != nil {
 			return dto.WritingTask{}, err
 		}
 	}
 	return writingView(t), nil
 }
 
-// CancelWriting 使在途请求失效，同时取消本次采用凭证。
+// CancelWriting 终止尚未完成的任务并使在途请求失效。
 func (s *Service) CancelWriting(ctx context.Context, uid uint64, id string, rev uint64) (dto.WritingTask, error) {
 	t, err := s.lockWriting(ctx, uid, id)
 	if err != nil {
@@ -125,12 +113,11 @@ func (s *Service) CancelWriting(ctx context.Context, uid uint64, id string, rev 
 	if t.Stop != nil {
 		t.Stop()
 	}
-	t.Adoption = nil
 	t.Reason = "后续处理已停止，已发出的调用可能计费。"
 	return writingView(t), nil
 }
 
-// StepWriting 领取一步并在模型返回后重新核对任务版本与依据。
+// StepWriting 生成一次 SEO 建议并在模型返回后重新核对权限和版本。
 func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev uint64, action string, extra int) (dto.WritingTask, error) {
 	var empty dto.WritingTask
 	if action != "continue" && action != "retry" {
@@ -142,27 +129,22 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 	}
 	f := t.Flow
 	step, err := f.Begin(rev, action == "retry", extra, time.Now())
-	if err != nil || t.Saved {
+	if err != nil {
 		t.Unlock()
-		if err == nil {
-			err = ai.ErrConflict
-		}
 		return empty, err
 	}
-	w := t.Work
-	run, err := s.writingRun(ctx, uid, &w, step.Stage)
+	run, err := s.writingRun(ctx, t)
 	if err != nil {
 		t.Unlock()
 		return empty, err
 	}
 	req, cancel := context.WithCancel(ctx)
 	defer cancel()
-	t.Flow, t.Stop, t.Reason, t.Adoption = f, cancel, "", nil
+	t.Flow, t.Stop, t.Reason = f, cancel, ""
 	t.Unlock()
-	// 工作副本只在这一轮调用完成、重新校验证据和权限后才提交。
+	// 等待模型期间允许取消任务，取回结果后须重新核对领取版本。
 	daily := false
 	var failure string
-	run.Stage = step.Stage
 	run.Failed = func(reason string) { failure = reason }
 	run.DailyLimit = func() { daily = true }
 	run.Reserved = func() {
@@ -172,7 +154,7 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 			t.Flow.Calls++
 		}
 	}
-	outcome, callErr := s.writeOnce(req, &w, step, run)
+	result, callErr := s.deps.Models.Generate(req, run)
 	t.Lock()
 	defer t.Unlock()
 	if !t.Flow.Current(step) {
@@ -193,7 +175,7 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 			f.ResumeAt = time.Time{}
 			t.Reason = "本次未发起模型请求，请检查配置或材料。"
 			if errors.Is(callErr, ai.ErrBlocked) {
-				t.Reason = "发送前检查发现风险，本次未调用模型。请检查正文、参考资料及政策依据中的敏感信息或网址。"
+				t.Reason = "发送前检查发现风险，本次未调用模型。请检查 SEO 材料中的敏感信息或网址。"
 			}
 			if daily {
 				t.Reason = "今日额度已用完，任务已暂停。"
@@ -201,27 +183,20 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 		}
 	} else {
 		if callErr != nil {
-			outcome = Failed
 			t.Reason = failure
 			if t.Reason == "" {
-				t.Reason = "本步结果未能通过复核，请检查材料与政策依据后再试。"
+				t.Reason = "本次 SEO 建议未能通过复核，请检查材料后再试。"
 			}
 		}
-		if err := f.Finish(step, outcome); err != nil {
+		if err := f.Finish(step, callErr == nil); err != nil {
 			return empty, err
 		}
 	}
-	if f.State == "ready" && f.Calls >= f.Budget {
-		f.State = "failed"
-		t.Reason = "已达本次预算，追加预算后才能继续。"
+	// 网络等待期间账号、底稿、类目预览或技能版本都可能发生变化。
+	if err = s.writingAccess(ctx, uid, t.in); err == nil {
+		_, err = s.writingRun(ctx, t)
 	}
-	if f.State == "needs_review" {
-		t.Reason = "尚有未覆盖或缺少依据的内容，已停止自动采用。"
-	}
-	if callErr != nil {
-		w = t.Work
-	}
-	if _, err := s.writingRun(ctx, uid, &w, f.Stage); err != nil || time.Now().After(t.Expires) {
+	if err != nil || time.Now().After(t.Expires) {
 		t.Flow.State = "failed"
 		t.Flow.Revision++
 		if err == nil {
@@ -229,11 +204,10 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 		}
 		return empty, err
 	}
-	// 仅在最终复核仍缺证、且账号和任务状态重新通过校验后记一次。
-	if callErr == nil && f.State == "needs_review" && (step.Stage == "review" || step.Stage == "recheck") {
-		s.deps.QueueResearch(ctx, w.researchQuestions())
+	if f.State == "done" {
+		t.seo = &result
 	}
-	t.Flow, t.Work = f, w
+	t.Flow = f
 	t.Touch()
 	return writingView(t), nil
 }

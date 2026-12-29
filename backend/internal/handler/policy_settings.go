@@ -12,7 +12,7 @@ func (h *Handler) PolicySettings(c *gin.Context) {
 
 func (h *Handler) SavePolicySettings(c *gin.Context) {
 	var in dto.PolicySettings
-	if !aiRead(c, &in, "revision", "source_urls", "source_prefixes", "monitor_enabled", "auto_review", "model_daily_limit", "embed_model") {
+	if !aiRead(c, &in, "revision", "source_urls", "source_prefixes", "monitor_enabled", "auto_review", "model_daily_limit") {
 		return
 	}
 	data, err := h.svc.Policies.SaveSettings(c.Request.Context(), c.GetUint64("user_id"), in)

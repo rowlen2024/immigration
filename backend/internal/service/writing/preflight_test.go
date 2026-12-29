@@ -2,134 +2,62 @@ package writing
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/policy"
-	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
 )
 
+// TestWritingMaterialsAcrossBoundaries 验证任务入口拦截跨字段、跨段落和跨单元格拼接的信息。
 func TestWritingMaterialsAcrossBoundaries(t *testing.T) {
-	for _, test := range []struct {
-		name string
-		in   dto.WritingInput
-		a, b string
-	}{
-		{"table", dto.WritingInput{}, "555 / 012 / 3456", ""},
-		{"columns", dto.WritingInput{}, "555 ｜ 012", "3456"},
-		{"paragraphs", dto.WritingInput{}, "555-01", "2-3456"},
-		{"title", dto.WritingInput{Subject: "555-012"}, "3456", ""},
-		{"seo", dto.WritingInput{SEO: dto.WritingSEO{Title: "555", Description: "012"}}, "3456", ""},
-		{"secret", dto.WritingInput{}, "sk-abc / de", "fghijk"},
+	svc := New(writingTestDependencies(&adoptionStore{}))
+	for name, material := range map[string]dto.WritingSEO{
+		"表格": {
+			Body: "555 / 012 / 3456",
+		},
+		"跨列": {
+			Body: "555 ｜ 012\n3456",
+		},
+		"跨段": {
+			Body: "555-01\n2-3456",
+		},
+		"标题和正文": {
+			Title: "555-012",
+			Body:  "3456",
+		},
+		"多个字段": {
+			Title:       "555",
+			Description: "012",
+			Body:        "3456",
+		},
+		"凭据": {
+			Body: "sk-abc / de\nfghijk",
+		},
 	} {
-		t.Run(test.name, func(t *testing.T) {
-			test.in.SEO.Body = test.a + "\n" + test.b
-			w := writingWork{in: test.in}
-			if w.safeMaterials() {
-				t.Fatal("跨字段或跨段落风险未阻断")
+		t.Run(name, func(t *testing.T) {
+			_, err := svc.StartWriting(t.Context(), 3, dto.WritingInput{
+				ClientRequestID: uuid.NewString(),
+				Mode:            "seo",
+				Scene:           "seo-page",
+				Budget:          1,
+				SEO:             material,
+			})
+			var denied *ai.Error
+			if !errors.As(err, &denied) || denied.Code != ai.ErrBlocked.Code {
+				t.Fatal("跨字段或跨段落风险未阻断", err)
 			}
 		})
-	}
-}
-
-func TestWritingSafePromptWithReferences(t *testing.T) {
-	blocks := []dto.WritingBlock{
-		{
-			ID:   "B1",
-			Kind: "heading",
-			Text: "类别 / 人数",
-		},
-		{
-			ID:   "B2",
-			Kind: "paragraph",
-			Text: "学位 / 12500–13500 个",
-		},
-	}
-	w := writingWork{
-		in: dto.WritingInput{
-			Subject: "学位",
-			Mode:    "create",
-			Scene:   "seo-news",
-		},
-		title:     "学位",
-		candidate: blocks,
-		projects: ai.CategoryPreview{
-			Items: []seo.ProjectMaterial{{
-				Ref:     "P1",
-				Name:    "学位申请",
-				Country: "香港",
-			}},
-		},
-		scopes: []repository.WritingScope{{
-			PolicyID: 12,
-			Version:  2,
-			Scope: policy.Scope{
-				Program: "学位申请",
-			},
-		}},
-		proofs: []writingProof{{check: policy.Check{
-			ID: "K12V2", Version: 2, Conclusion: "学位数量请查公告。",
-			Sources: []policy.Source{{URL: "https://example.org/notice", Authority: "招生部门", Quote: "请查公告。"}},
-		}}},
-	}
-	seoIn := w.seoInput()
-	if seoIn.Body != blocks[0].Text+"\n"+blocks[1].Text {
-		t.Fatal("生成稿须按原顺序送入 SEO")
-	}
-	_, suggestion := seo.Prompt(seoIn, w.in.Scene, seo.Rules{}, seo.Rules{})
-	for _, stage := range []string{"plan", "review", "recheck", "seo"} {
-		user := suggestion
-		if stage != "seo" {
-			_, user = w.prompt(Step{Stage: stage}, seo.Rules{}, seo.Rules{})
-		}
-		if !ai.SafePrompt(user) || strings.Contains(user, "example.org") || !strings.Contains(user, "学位申请") ||
-			stage != "plan" && !strings.Contains(user, "K12V2") {
-			t.Errorf("%s 材料装配或安全边界错误", stage)
-		}
-	}
-	if !ai.SafePrompt(`{"stage":"review","batch":"0000012345678987"}`) ||
-		ai.SafePrompt(`{"stage":"review","batch":"555-012-3456"}`) ||
-		ai.SafePrompt(`{"units":[{"text":"\u0035\u0035\u0035 / 012 / 3456"}]}`) ||
-		ai.SafePrompt(`{"evidence":[{"quote":"https://example.org/notice"}]}`) {
-		t.Error("须检查消息内所有文字和解码后的联系方式，跳过服务端批次摘要")
-	}
-}
-
-func TestWritingFinalGuardBeforeModel(t *testing.T) {
-	svc := New(writingTestDependencies(&adoptionStore{}))
-	w := writingWork{
-		in: dto.WritingInput{
-			Subject: "材料整理",
-			Mode:    "create",
-		},
-		title: "材料整理",
-		candidate: []dto.WritingBlock{{
-			ID:   "B1",
-			Kind: "paragraph",
-			Text: "检查资料。",
-		}},
-		issues: []string{"查询 555-012-3456"},
-	}
-	if !w.safeMaterials() {
-		t.Fatal("安全原文不应误拦")
-	}
-	if result, err := svc.writeOnce(t.Context(), &w, Step{Stage: "review"}, ai.Run{}); err != ai.ErrBlocked || result != Failed {
-		t.Fatal("补入前序问题后必须复查外发文字", result, err)
-	}
-	w.in.SEO.Description = "查询 555-012-3456"
-	if result, err := svc.writeOnce(t.Context(), &w, Step{Stage: "seo"}, ai.Run{}); err != ai.ErrBlocked || result != Failed {
-		t.Fatal("SEO 建议也必须经过末检", result, err)
 	}
 }
 
 // TestWritingSEOFullBody 验证独立建议只调用一次 SEO，正文原样送达，类目的项目限制只反映项目范围。
 func TestWritingSEOFullBody(t *testing.T) {
 	body := "适用范围。\n" + strings.Repeat("申请人须携带身份证明。", 420) + "\n咨询服务介绍。\n仅限本年度获批的申请人。"
-	for _, scene := range []string{"seo-news", "seo-category"} {
+	for _, scene := range []string{"seo-page", "seo-news", "seo-category"} {
 		t.Run(scene, func(t *testing.T) {
 			ctx := t.Context()
 			in := dto.WritingInput{
@@ -169,31 +97,125 @@ func TestWritingSEOFullBody(t *testing.T) {
 				t.Fatal(err)
 			}
 			task, err = svc.StepWriting(ctx, 3, task.TaskID, 1, "continue", 0)
-			if err != nil || task.State != "done" || task.SEO == nil || task.BodyApproved || task.Calls != 1 {
+			if err != nil || task.State != "done" || task.SEO == nil || task.Stage != "seo" || task.Calls != 1 {
 				t.Fatalf("SEO 任务结果不符 %+v %v", task, err)
 			}
 		})
 	}
 }
 
-// TestWritingCreateFromBlankPage 验证主题创作不接受已有页面或已编辑的正文。
-func TestWritingCreateFromBlankPage(t *testing.T) {
+// TestWritingSEOMode 验证任务创建仅开放一次 SEO 生成，不再受理其他模式。
+func TestWritingSEOMode(t *testing.T) {
 	svc := New(writingTestDependencies(&adoptionStore{}))
 	in := dto.WritingInput{
 		ClientRequestID: uuid.NewString(),
-		Mode:            "create",
 		Scene:           "seo-page",
 		Subject:         "申请材料说明",
-		Budget:          6,
-		PageID:          1,
-		BaseRevision:    "原页面版本",
+		Budget:          1,
 	}
-	if _, err := svc.StartWriting(t.Context(), 3, in); err != ai.ErrBadRequest {
-		t.Fatalf("创作接受了已有页面，错误值为 %v", err)
+	for _, mode := range []string{"create", "review", "optimize", "SEO", " seo"} {
+		in.Mode = mode
+		if _, err := svc.StartWriting(t.Context(), 3, in); err != ai.ErrBadRequest {
+			t.Fatalf("模式 %q 应被拒绝，实际错误为 %v", mode, err)
+		}
 	}
-	in.PageID, in.BaseRevision = 0, ""
-	in.SEO.Body = "已有内容"
-	if _, err := svc.StartWriting(t.Context(), 3, in); err != ai.ErrBadRequest {
-		t.Fatalf("创作接受了原稿，错误值为 %v", err)
+	in.Mode = "seo"
+	for _, budget := range []int{0, 2} {
+		in.Budget = budget
+		if _, err := svc.StartWriting(t.Context(), 3, in); err != ai.ErrBadRequest {
+			t.Fatalf("首次授权 %d 次应被拒绝，实际错误为 %v", budget, err)
+		}
+	}
+}
+
+// TestSEOCategoryInFlight 验证等待模型时失去项目权限或项目预览变化会阻止交付结果。
+func TestSEOCategoryInFlight(t *testing.T) {
+	for _, want := range []*ai.Error{ErrDenied, ai.ErrConflict} {
+		ctx := t.Context()
+		permissions := []string{"ai:seo", "projects:write", "projects:read"}
+		preview := ai.CategoryPreview{
+			Revision: "项目版本",
+			Items: []seo.ProjectMaterial{{
+				Ref:  "P1",
+				Name: "示例项目",
+			}},
+		}
+		deps := writingTestDependencies(&adoptionStore{})
+		deps.Permissions = func(uint64) ([]string, error) { return permissions, nil }
+		deps.Category = func(context.Context, uint64, uint64) (ai.CategoryPreview, error) {
+			return preview, nil
+		}
+		deps.Models.Generate = func(_ context.Context, run ai.Run) (seo.Result, error) {
+			run.Reserved()
+			if len(run.Input.Extra.Projects) != 1 || run.Input.Extra.Projects[0].Name != "示例项目" {
+				t.Fatal("未按预览发送类目项目")
+			}
+			if want == ErrDenied {
+				permissions = permissions[:2]
+			} else {
+				preview.Revision = "新版本"
+			}
+			return seo.Result{Status: "keep"}, nil
+		}
+		svc := New(deps)
+		task, err := svc.StartWriting(ctx, 3, dto.WritingInput{
+			ClientRequestID: uuid.NewString(),
+			Mode:            "seo",
+			Scene:           "seo-category",
+			Subject:         "示例类目",
+			Budget:          1,
+			CategoryID:      3,
+			ContextRevision: preview.Revision,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if result, err := svc.StepWriting(ctx, 3, task.TaskID, 1, "continue", 0); err != want || result.SEO != nil {
+			t.Fatalf("类目权限或材料变化后返回了旧结果，期待 %v，得到 %+v %v", want, result, err)
+		}
+	}
+}
+
+// TestSEOInFlightResubmission 核对模型请求期间和完成后重复提交的任务身份与计费。
+func TestSEOInFlightResubmission(t *testing.T) {
+	ctx := t.Context()
+	in := dto.WritingInput{
+		ClientRequestID: uuid.NewString(),
+		Mode:            "seo",
+		Scene:           "seo-news",
+		Subject:         "申请材料",
+		Budget:          1,
+		SEO: dto.WritingSEO{
+			Body: "请先核对申请所需的材料。",
+		},
+	}
+	var svc *Service
+	var initial dto.WritingTask
+	deps := writingTestDependencies(&adoptionStore{})
+	deps.Models.Generate = func(_ context.Context, run ai.Run) (seo.Result, error) {
+		run.Reserved()
+		running, err := svc.StartWriting(ctx, 3, in)
+		if err != nil || running.TaskID != initial.TaskID || running.State != "running" || running.Calls != 1 {
+			t.Fatalf("进行中的任务未复用 %+v %v", running, err)
+		}
+		changed := in
+		changed.SEO.Body += "并带上原件。"
+		if _, err := svc.StartWriting(ctx, 3, changed); err != ai.ErrConflict {
+			t.Fatal("同一请求编号接受了不同正文", err)
+		}
+		return seo.Result{Status: "keep"}, nil
+	}
+	svc = New(deps)
+	var err error
+	initial, err = svc.StartWriting(ctx, 3, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.StepWriting(ctx, 3, initial.TaskID, 1, "continue", 0); err != nil {
+		t.Fatal(err)
+	}
+	done, err := svc.StartWriting(ctx, 3, in)
+	if err != nil || done.TaskID != initial.TaskID || done.State != "done" || done.Calls != 1 || done.SEO == nil || done.SEO.Status != "keep" {
+		t.Fatalf("已完成的任务未复用 %+v %v", done, err)
 	}
 }

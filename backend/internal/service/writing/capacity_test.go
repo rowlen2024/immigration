@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  测量写作单进程任务容量的内存分配
+//  测量单进程 SEO 任务容量的内存分配
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -15,37 +15,26 @@ import (
 	"testing/synctest"
 
 	"github.com/google/uuid"
-	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // TestWritingStoreFootprint 记录完整正文 SEO 任务在不同任务数下的累计分配量，测量值不作跨平台断言。
 func TestWritingStoreFootprint(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var store Store[writingWork]
+		var store taskStore
 		flow, err := NewFlow("seo", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
 		var start, observed runtime.MemStats
-		// 使用独立的四千字正文，计入任务创建时的输入摘要和序列化分配。
+		// 每项任务使用独立的四千字正文，计入材料和任务索引的内存分配。
 		counts := []int{1, 32, 256}
 		allocations := make([]uint64, len(counts))
 		runtime.ReadMemStats(&start)
 		n := 0
 		for i, count := range counts {
 			for ; n < count; n++ {
-				in := dto.WritingInput{
-					ClientRequestID: uuid.NewString(),
-					Mode:            "seo",
-					Scene:           "seo-page",
-					Budget:          1,
-					SEO: dto.WritingSEO{
-						Body: strings.Repeat("稿", 4000),
-					},
-				}
-				w := writingWork{in: in}
-				if _, added, err := store.Insert(uint64(n/32+1), in.ClientRequestID, snapshot.Digest(in), w, flow); err != nil || !added {
+				task := storedSEOTask(uint64(n/32+1), uuid.NewString(), strings.Repeat("文", 4000), flow)
+				if _, added, err := store.insert(task); err != nil || !added {
 					t.Fatal(n, err)
 				}
 			}

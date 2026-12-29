@@ -15,6 +15,7 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		method, path string
 		required     []string
 	}{
+		{"GET", "/seo-workbench/articles", []string{"pages:read"}},
 		{"GET", "/ai-settings", []string{"ai:manage"}},
 		{"PUT", "/ai-settings", []string{"ai:manage"}},
 		{"POST", "/ai-settings/test", []string{"ai:manage"}},
@@ -38,13 +39,13 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		{"POST", "/ai-writing/tasks/demo/verify", []string{"ai:seo"}},
 
 		{"GET", "/ai-writing/skills", []string{"ai:skills"}},
-		{"GET", "/ai-writing/skills/writing-review", []string{"ai:skills"}},
-		{"GET", "/ai-writing/skills/writing-review/versions", []string{"ai:skills"}},
-		{"GET", "/ai-writing/skills/writing-review/versions/1", []string{"ai:skills"}},
-		{"PUT", "/ai-writing/skills/writing-review/draft", []string{"ai:skills"}},
-		{"POST", "/ai-writing/skills/writing-review/test", []string{"ai:skills"}},
-		{"POST", "/ai-writing/skills/writing-review/publish", []string{"ai:skills", "ai:publish"}},
-		{"POST", "/ai-writing/skills/writing-review/rollback", []string{"ai:skills", "ai:publish"}},
+		{"GET", "/ai-writing/skills/writing-seo", []string{"ai:skills"}},
+		{"GET", "/ai-writing/skills/writing-seo/versions", []string{"ai:skills"}},
+		{"GET", "/ai-writing/skills/writing-seo/versions/1", []string{"ai:skills"}},
+		{"PUT", "/ai-writing/skills/writing-seo/draft", []string{"ai:skills"}},
+		{"POST", "/ai-writing/skills/writing-seo/test", []string{"ai:skills"}},
+		{"POST", "/ai-writing/skills/writing-seo/publish", []string{"ai:skills", "ai:publish"}},
+		{"POST", "/ai-writing/skills/writing-seo/rollback", []string{"ai:skills", "ai:publish"}},
 
 		{"POST", "/project-categories/seo-context", []string{"projects:read", "projects:write", "ai:seo"}},
 	} {
@@ -67,43 +68,6 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 			if w.Code != 403 {
 				t.Errorf("%s without %s: %d", tc.path, missing, w.Code)
 			}
-		}
-	}
-}
-
-func TestRetiredAIRoutes(t *testing.T) {
-	r := gin.New()
-	admin := r.Group("/admin")
-	h := &handler.Handler{}
-	registerAdminAIRoutes(admin, h)
-	registerAdminPageRoutes(admin, h)
-	registerAdminProjectRoutes(admin, h)
-	registerAdminPolicyRoutes(admin, h)
-	registerWritingRoutes(admin, h)
-	for _, tc := range []struct{ method, path string }{
-		{"POST", "/ai-writing/pages/3/original-review"}, {"POST", "/ai-writing/tasks/demo/record-review"},
-		{"GET", "/seo-workbench/metrics"},
-		{"GET", "/seo-workbench/reviews"},
-		{"GET", "/seo-workbench/articles/7/history"},
-		{"GET", "/seo-workbench/articles/7/history/2"},
-		{"GET", "/pages/audit-sources?ids=1"},
-		{"GET", "/ai-writing/reviews"},
-		{"POST", "/ai-writing/reviews/3/confirm-seo"},
-		{"GET", "/ai-writing/tasks/demo/review-progress"},
-		{"POST", "/ai-writing/tasks/demo/parts"},
-		{"GET", "/ai-skills"}, {"GET", "/ai-skills/seo-common"},
-		{"GET", "/ai-skills/seo-page/versions"}, {"GET", "/ai-skills/seo-page/versions/1"},
-		{"PUT", "/ai-skills/seo-news/draft"}, {"POST", "/ai-skills/seo-news/test"},
-		{"POST", "/ai-skills/seo-news/publish"}, {"POST", "/ai-skills/seo-news/rollback"},
-		{"POST", "/pages/seo-suggestions"}, {"POST", "/pages/body-suggestions"},
-		{"POST", "/project-categories/seo-suggestions"},
-		{"POST", "/pages/fact-matches"},
-		{"POST", "/ai-policy-matches"},
-	} {
-		w := httptest.NewRecorder()
-		r.ServeHTTP(w, httptest.NewRequest(tc.method, "/admin"+tc.path, nil))
-		if w.Code != 404 {
-			t.Errorf("%s %s returned %d", tc.method, tc.path, w.Code)
 		}
 	}
 }

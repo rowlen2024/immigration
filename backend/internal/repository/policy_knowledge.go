@@ -164,25 +164,6 @@ func (r *PolicyRepo) knowledgeVersion(id, version uint64, lock bool) (KnowledgeP
 	return p, err
 }
 
-func (r *PolicyRepo) NoteResearch(item *model.PolicyResearch) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		// 采集、停用和重建均可能发生在检索后。用当前读锁住同一版来源，
-		// 不允许过期的任务把已清理的摘录写入新库。
-		if item.SourceID != 0 {
-			var row model.PolicySource
-			if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
-				Where("id=? AND revision=? AND enabled AND status NOT IN ('failed','unchecked') AND attempted_at<=checked_at", item.SourceID, item.SourceRevision).
-				Take(&row).Error; err != nil {
-				return err
-			}
-		}
-		return tx.Clauses(clause.OnConflict{DoUpdates: clause.Assignments(map[string]any{
-			"source_id": item.SourceID, "source_revision": item.SourceRevision, "excerpt": item.Excerpt,
-			"occurrences": gorm.Expr("occurrences + 1"), "resolved": false, "updated_at": item.UpdatedAt,
-		})}).Create(item).Error
-	})
-}
-
 type ResearchResult struct {
 	model.PolicyResearch
 	Source model.PolicySource `gorm:"embedded;embeddedPrefix:ref_"`

@@ -184,7 +184,7 @@ definePageMeta({ layout: 'admin', middleware: 'auth' });
 const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, progress, busy, message,
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
   panel, inspect, suggest, saveReview, saved, sources, range, total, filters, summary, comparisons, planned } = useSeoWorkbench();
-/** 政策影响清单只会交接一个正整数文章编号。 */
+/** 通过链接定位文章时，只接受正整数编号。 */
 const route = useRoute();
 const router = useRouter();
 const focusId = Number(route.query.review_page_id);
@@ -356,7 +356,7 @@ onBeforeRouteLeave(to => {
   }
 });
 
-/** 政策清单优先于普通编辑返回。只在获得对应权限后恢复上次条件。 */
+/** 链接指定的文章优先于上次编辑的筛选条件。只在获得对应权限后恢复上次条件。 */
 async function enterWorkbench() {
   await loadPermissions();
   const last = restore.value;
@@ -386,7 +386,7 @@ function togglePage() {
   selection.value = pageSelected.value ? selection.value.filter(r => !selectable.value.some(row => row.key === r.key))
     : [...selection.value, ...selectable.value.filter(row => !chosen.value.includes(row.key))].slice(0, 20);
 }
-/** 清除政策直达时同步移除路由编号，避免从编辑器返回又锁定同一篇。 */
+/** 清除文章定位时同步移除路由编号，避免从编辑器返回又锁定同一篇。 */
 function leaveFocus() {
   if (route.query.review_page_id) {
     const { review_page_id, ...query } = route.query;

@@ -21,7 +21,6 @@ import (
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/policy/evidence"
-	"mygo-immigration/backend/internal/service/writing/retrieval"
 )
 
 // 每次请求或任务使用自己的配置快照，处理整批来源时不逐条查询数据库。
@@ -93,12 +92,6 @@ func parsePolicySettings(in dto.PolicySettings, strict bool) (policySettings, er
 	if cfg.ModelDailyLimit < 0 {
 		return policySettings{}, evidence.Invalid("每日模型请求上限必须是非负整数")
 	}
-	if cfg.EmbedModel != "" && !retrieval.ValidEmbeddingModel(cfg.EmbedModel) {
-		if strict {
-			return policySettings{}, evidence.Invalid("请填写本地嵌入模型名称，不支持网址或云端模型")
-		}
-		cfg.EmbedModel = ""
-	}
 	return cfg, nil
 }
 
@@ -118,7 +111,6 @@ func envPolicySettings() policySettings {
 		MonitorEnabled:  os.Getenv("AI_POLICY_MONITOR_ENABLED") == "true",
 		AutoReview:      auto == "" || auto == "true",
 		ModelDailyLimit: limit,
-		EmbedModel:      os.Getenv("AI_POLICY_EMBED_MODEL"),
 	}, false)
 	return cfg
 }
@@ -145,7 +137,6 @@ func (s *Service) SaveSettings(ctx context.Context, uid uint64, in dto.PolicySet
 	if uid == 0 || in.Revision == ^uint64(0) || in.SourceURLs == nil || in.SourcePrefixes == nil {
 		return empty, ai.ErrBadRequest
 	}
-	in.EmbedModel = strings.TrimSpace(in.EmbedModel)
 	cfg, err := parsePolicySettings(in, true)
 	if err != nil {
 		return empty, err
@@ -176,10 +167,4 @@ func (s *Service) SaveSettings(ctx context.Context, uid uint64, in dto.PolicySet
 func CheckSettings(ctx context.Context, r *repository.PolicyRepo) error {
 	_, err := loadPolicySettings(r.ForRequest(ctx), false)
 	return err
-}
-
-// EmbeddingModel 读取当前请求的写作辅助检索模型配置。
-func EmbeddingModel(r *repository.PolicyRepo) (string, error) {
-	cfg, err := loadPolicySettings(r, false)
-	return cfg.EmbedModel, err
 }

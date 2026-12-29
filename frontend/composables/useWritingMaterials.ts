@@ -1,8 +1,5 @@
-import type { Editor } from '@tiptap/core';
 import type { WritingInput } from './useWritingTask';
-import { useWritingProjects } from './useWritingProjects';
-import { prepareSeoInput, redact, sensitive, unmaskedContact } from '~/utils/seo-input';
-import { emptyWritingDocument } from '~/utils/seo-writing-document';
+import { prepareSeoInput } from '~/utils/seo-input';
 import { LEGACY_ABOUT_SLUG } from '~/utils/seo-indexing';
 
 interface ProjectPreview {
@@ -19,32 +16,25 @@ export interface WritingProps {
   updatedAt?: string;
   originalRevision?: string;
   slug: string;
-  bodyEditor?: () => Editor | undefined;
+  /** 页面标题或类目名称，只作为生成依据。 */
+  subject: string;
+  /** 当前正文或类目简介，只作为生成依据。 */
+  content: string;
   sourceMode?: boolean;
   published: boolean;
   saving: boolean;
 }
 
-export function useWritingMaterials(props: WritingProps, subject: Ref<string>, content: Ref<string>,
-  title: Ref<string>, description: Ref<string>) {
+// 收集当前表单的 SEO 材料，按编辑权限获取底稿版本和可选的项目预览。
+export function useWritingMaterials(props: WritingProps, title: Ref<string>, description: Ref<string>) {
   const api = useApi();
   const { hasPermission } = usePermissions();
   const authorized = computed(() => hasPermission('ai:seo') && hasPermission(props.category ? 'projects:write' : 'pages:write')
     && (!props.pageId || hasPermission('pages:read')) && (props.category || props.slug?.trim().replace(/^\/+|\/+$/g, '') !== LEGACY_ABOUT_SLUG));
-  /** 正文创作只向有权限的新建页面开放。 */
-  const canWrite = computed(() => !props.pageId && !props.category && authorized.value && hasPermission('ai:body'));
   const canReadProjects = computed(() => authorized.value && hasPermission('projects:read'));
-  /** 已有页面、类目和仅有 SEO 权限的用户直接进入搜索文案模式。 */
-  const mode = ref<WritingInput['mode']>(canWrite.value ? 'create' : 'seo');
-  const editor = computed(() => props.bodyEditor?.());
   const baseRevision = ref('');
   const baseError = ref('');
   const checkingBase = ref(false);
-  const topic = ref(subject.value || '');
-  const reader = ref('');
-  const brief = ref('');
-  const references = ref('');
-  const { projectIds, projectNames, loadOptions } = useWritingProjects(canReadProjects);
   const includeProjects = ref(false);
   const projects = shallowRef<ProjectPreview>();
   const projectError = ref('');
@@ -112,20 +102,19 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
   const prepared = computed(() => prepareSeoInput({
     kind: props.category ? 'category' : 'page',
     pageType: props.pageType,
-    subject: mode.value === 'create' ? topic.value : subject.value || '',
+    subject: props.subject || '',
     title: title.value || '',
     description: description.value || '',
-    content: mode.value === 'seo' ? content.value || '' : '',
+    content: props.content || '',
   }));
-  /** 新稿从空白页面创建，单独 SEO 使用文案、正文及已有页面的版本。 */
+  /** 已有页面绑定底稿版本，类目可附带关联项目的预览凭证。 */
   const input = computed<WritingInput>(() => {
     const { subject, title, description, body } = prepared.value.payload;
-    const seoOnly = mode.value === 'seo';
     return {
-      mode: mode.value,
+      mode: 'seo',
       scene: props.category ? 'seo-category' : props.pageType === 'news' ? 'seo-news' : 'seo-page',
       subject,
-      budget: seoOnly ? 1 : 6,
+      budget: 1,
       ...(props.pageId && baseRevision.value ? {
         page_id: props.pageId,
         base_revision: baseRevision.value,
@@ -133,14 +122,8 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
       seo: {
         title,
         description,
-        ...(seoOnly ? { body } : {}),
+        body,
       },
-      ...(!seoOnly ? {
-        reader: redact(reader.value),
-        brief: redact(brief.value),
-        references: redact(references.value),
-        ...(canReadProjects.value && projectIds.value.length ? { project_ids: [...projectIds.value] } : {}),
-      } : {}),
       ...(props.category && includeProjects.value && projects.value ? {
         category_id: props.categoryId!,
         context_revision: projects.value.context_revision,
@@ -150,29 +133,14 @@ export function useWritingMaterials(props: WritingProps, subject: Ref<string>, c
 
   /** 在生成前提示编辑解决尚未应用的源码和外发材料问题。 */
   const blocked = computed(() => {
-    const seo = mode.value === 'seo';
-    if (!authorized.value || (!seo && !canWrite.value)) return '当前账号没有此项权限。';
+    if (!authorized.value) return '当前账号没有此项权限。';
     if (props.pageId && !baseRevision.value) return baseError.value || '正在核实原稿版本…';
     if (props.sourceMode) return '源码尚未应用，请先应用或取消修改。';
-    if (!seo) {
-      if (!editor.value) return '请等待编辑器就绪。';
-      if (!emptyWritingDocument(editor.value, content.value)) return '编辑器已有内容，生成新稿需要空白页面。';
-      if (!input.value.subject) {
-        if (topic.value.trim()) return prepared.value.error || '主题含有无法发送的内容。';
-        return '请填写文章主题。';
-      }
-      for (const [label, value] of [['目标读者', reader.value], ['补充要求', brief.value], ['参考资料', references.value]]) {
-        if (sensitive(value) || unmaskedContact(value) || /[<>\p{Cf}]/u.test(value)) return label + '可能包含敏感信息或非纯文本内容。';
-      }
-      if ([...input.value.references!].length > 4000) return '参考资料超过 4000 字，请精简后再发送。';
-      if (projectIds.value.length > 12) return '最多选择 12 个已发布项目。';
-    }
     if (includeProjects.value && !projects.value?.context_revision) return projectError.value || '正在核实关联项目…';
     if (prepared.value.error) return prepared.value.error;
     return '';
   });
 
-  return { authorized, canWrite, canReadProjects, editor, baseRevision, checkingBase, baseError, readBase, mode,
-    topic, reader, brief, references, projectIds, projectNames, loadOptions, includeProjects, projects, loadingProjects,
+  return { authorized, canReadProjects, baseRevision, checkingBase, baseError, readBase, includeProjects, projects, loadingProjects,
     previewProjects, input, blocked };
 }

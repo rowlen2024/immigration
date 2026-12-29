@@ -12,10 +12,8 @@ import (
 	"strings"
 	"testing"
 
-	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/internal/policytest"
-	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // TestPolicyEffectiveEventWindow 核对事件日及生效日对应的不同内容版本。
@@ -38,12 +36,8 @@ func TestPolicyEffectiveEventWindow(t *testing.T) {
 			EventDate:  day,
 			Historical: day != "" && day < when,
 		}
-		set := Set{
-			Versions: []repository.VersionState{old, next, other},
-			Complete: true,
-		}
-		v, out := Match(set, in, when)
-		if want == 0 && (v != nil || out.Check.ID != "") || want != 0 && (v == nil || v.Version != want) {
+		v, out := Match([]repository.VersionState{old, next, other}, in, when)
+		if want == 0 && v != nil || want != 0 && (v == nil || v.Version != want) {
 			t.Fatalf("事件 %q，核对日 %s，期望版本 %d，得到 %+v", day, when, want, out)
 		}
 	}
@@ -61,27 +55,6 @@ func TestPolicyEffectiveEventWindow(t *testing.T) {
 	match(today, "2026-07-01", 1)
 	old.Blocked = true
 	match(today, "2026-07-01", 0)
-}
-
-// TestPolicyEffectiveProofDigest 核对复验时间和政策结论对写作凭证的不同影响。
-func TestPolicyEffectiveProofDigest(t *testing.T) {
-	check := policy.Check{
-		ID:         "K3V2",
-		CheckedAt:  "2026-03-01",
-		Conclusion: "合成结论",
-	}
-	before := snapshot.Digest(Comparable(check))
-	if check.CheckedAt != "2026-03-01" {
-		t.Fatal("计算摘要时改动了写作依据")
-	}
-	check.CheckedAt = "2026-04-01"
-	if before != snapshot.Digest(Comparable(check)) {
-		t.Fatal("同一版本的核验日变化导致依据失效")
-	}
-	check.Conclusion = "不同结论"
-	if before == snapshot.Digest(Comparable(check)) {
-		t.Fatal("结论变化未影响写作依据摘要")
-	}
 }
 
 // TestPolicyEffectiveSuggestion 检查修订建议定位到正文中的原结论。

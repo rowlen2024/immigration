@@ -15,7 +15,6 @@ import (
 
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/policyfetch"
-	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
@@ -135,10 +134,42 @@ func officialFields(data map[string]json.RawMessage, fields map[string]any) bool
 	return true
 }
 
+// uniqueOfficialKeys 对各层对象分别查重，防止 Go 解码到结构体时覆盖同名判定。
+func uniqueOfficialKeys(d *json.Decoder, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	token, err := d.Token()
+	if err != nil {
+		return false
+	}
+	delim, ok := token.(json.Delim)
+	if !ok {
+		return true
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		if delim == '{' {
+			name, err := d.Token()
+			key, ok := name.(string)
+			key = strings.ToLower(key)
+			if err != nil || !ok || seen[key] {
+				return false
+			}
+			seen[key] = true
+		}
+		if !uniqueOfficialKeys(d, depth+1) {
+			return false
+		}
+	}
+	_, err = d.Token()
+	return err == nil
+}
+
 // officialReply 限制响应大小和编码，并排除嵌套重复键。
 func officialReply(raw string) map[string]json.RawMessage {
 	var data map[string]json.RawMessage
-	if len(raw) > 48<<10 || !utf8.ValidString(raw) || !ai.UniqueReviewKeys(raw) || json.Unmarshal([]byte(raw), &data) != nil {
+	if len(raw) > 48<<10 || !utf8.ValidString(raw) || !uniqueOfficialKeys(json.NewDecoder(strings.NewReader(raw)), 0) || json.Unmarshal([]byte(raw), &data) != nil {
 		return nil
 	}
 	return data

@@ -23,7 +23,7 @@ func diagnosisPolicy(t *testing.T, r *repository.PolicyRepo, key string, d domai
 	if err := r.Save(&head); err != nil {
 		t.Fatal(err)
 	}
-	v := writingVersion(1, d).PolicyVersion
+	v := indexedPolicyVersion(1, d).PolicyVersion
 	v.PolicyID = head.ID
 	if err := r.Publish(&v); err != nil {
 		t.Fatal(err)

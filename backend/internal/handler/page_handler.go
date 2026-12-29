@@ -148,7 +148,7 @@ func (h *Handler) UpdatePage(c *gin.Context) {
 	pageWriteReply(c, updated, err)
 }
 
-// UpdatePageSEO 校验站内审核提交的标题、描述及版本，不接受整稿作为更新依据。
+// UpdatePageSEO 校验 SEO 工作台提交的标题、描述及版本，不接受整稿作为更新依据。
 func (h *Handler) UpdatePageSEO(c *gin.Context) {
 	id, err := parseIDParam(c, "id")
 	if err != nil || id == 0 {

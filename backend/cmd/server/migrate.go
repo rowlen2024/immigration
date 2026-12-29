@@ -87,6 +87,7 @@ func migrationFiles() ([]string, error) {
 		"000055_article_corrections.up.sql",
 		"000056_correction_page_scope.up.sql",
 		"000057_retire_article_rewriting.up.sql",
+		"000058_retire_article_creation.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)

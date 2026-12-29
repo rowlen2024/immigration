@@ -173,14 +173,14 @@ func TestAIRouteSettings(t *testing.T) {
 	aitest.RequireCode(t, err, 422)
 }
 
-func TestPolicyMonitorRouteSettings(t *testing.T) {
+// TestAIModelRouteSettings 验证模型连接使用启动时生效的网络预设。
+func TestAIModelRouteSettings(t *testing.T) {
+	// internal 是试验用的服务器授权基址。
 	const internal = "http://10.0.0.1:18080/v1"
 	t.Setenv("AI_OPENAI_PROXY_URL", "http://proxy.example:7890")
 	t.Setenv("AI_SUB2API_INTERNAL_BASE_URL", internal+"/")
 	repos := servicetest.DryRun(t)
 	web := New(repos.AI, config.Load())
-	// 生产监测与后台复用应用实例，测试独立构造的模型服务也应读取同一套环境预设。
-	monitor := New(repos.Policies.AutomationAI(), config.Load())
 	for _, tc := range []struct {
 		provider, base string
 		proxy          bool
@@ -190,14 +190,9 @@ func TestPolicyMonitorRouteSettings(t *testing.T) {
 		{"sub2api", "https://gateway.example/v1", false},
 		{"sub2api", internal, false},
 	} {
-		for name, ai := range map[string]*Service{
-			"web":     web,
-			"monitor": monitor,
-		} {
-			base, err := ai.gateway.NormalizeTarget(tc.provider, tc.base, tc.proxy)
-			if err != nil || base != tc.base {
-				t.Errorf("%s: %s proxy=%v target rejected: %v", name, tc.provider, tc.proxy, err)
-			}
+		base, err := web.gateway.NormalizeTarget(tc.provider, tc.base, tc.proxy)
+		if err != nil || base != tc.base {
+			t.Errorf("%s proxy=%v target rejected: %v", tc.provider, tc.proxy, err)
 		}
 	}
 	// 显式传入的服务配置优先，撤销后不得从进程环境重新取得授权。
@@ -210,19 +205,26 @@ func TestPolicyMonitorRouteSettings(t *testing.T) {
 func TestAITrialGuards(t *testing.T) {
 	st := skillState{
 		row: model.AISkill{
-			SkillKey:      "writing-revise",
+			SkillKey:      "writing-seo",
 			ActiveVersion: 2,
 			BaseVersion:   2,
 			DraftRevision: 3,
 			Draft:         &seo.Rules{Steps: "草稿"},
 			Tests: map[string]model.AITest{
-				"writing-revise-revise-seo-news": {
+				"writing-seo-seo-seo-news": {
 					TestID:        "in-progress",
 					ActiveVersion: 2,
 					DraftRevision: 3,
 					SuiteVersion:  writingSuiteVersion,
 				},
-				"writing-revise-revise-seo-page": {
+				"writing-seo-seo-seo-category": {
+					TestID:        "category",
+					ActiveVersion: 2,
+					DraftRevision: 3,
+					SuiteVersion:  writingSuiteVersion,
+					Passed:        true,
+				},
+				"writing-seo-seo-seo-page": {
 					TestID:        "page",
 					ActiveVersion: 2,
 					DraftRevision: 3,
@@ -233,19 +235,23 @@ func TestAITrialGuards(t *testing.T) {
 		},
 		settings: model.AISettings{Enabled: true},
 	}
-	_, err := st.releaseTests([]string{"previous-test", "page"})
+	_, err := st.releaseTests([]string{"page", "previous-test", "category"})
 	aitest.RequireCode(t, err, 409)
-	_, err = st.releaseTests([]string{"in-progress", "page"})
+	_, err = st.releaseTests([]string{"page", "in-progress", "category"})
 	aitest.RequireCode(t, err, 422)
 	bad := seo.Result{
 		Status: "suggested",
-		Apply:  &seo.Apply{Both: seo.Decision{Allowed: true}},
+		Apply: &seo.Apply{
+			Both: seo.Decision{
+				Allowed: true,
+			},
+		},
 		Suggestion: &seo.Suggestion{
 			Title:       "海岛项目流程和材料",
 			Description: "所有申请条件相同。",
 		},
 	}
-	if passed, _ := checkWritingTrial("seo", "seo-category", bad, "", ""); passed {
+	if passed, _ := checkSEOTrial("seo-category", bad); passed {
 		t.Fatal("contradiction passed the release check")
 	}
 }

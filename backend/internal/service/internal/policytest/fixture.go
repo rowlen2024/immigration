@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  政策核对和写作测试共用的合成材料
+//  政策核验和引用影响测试使用的合成材料
 //
 //  Date: 2026-12-22
 //  Author: mixlinker

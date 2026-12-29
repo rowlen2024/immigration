@@ -28,11 +28,11 @@ import (
 )
 
 func skillInfo(row model.AISkill) dto.AISkillInfo {
-	name, scope := writingTemplates[row.SkillKey].name, writingSkillScopes[row.SkillKey]
+	seed := writingTemplates[row.SkillKey]
 	return dto.AISkillInfo{
 		Key:           row.SkillKey,
-		Name:          name,
-		Scope:         scope,
+		Name:          seed.name,
+		Scope:         seed.scope,
 		ActiveVersion: row.ActiveVersion,
 		DraftRevision: row.DraftRevision,
 		HasDraft:      row.Draft != nil,
@@ -109,7 +109,9 @@ func testSummaries(tests map[string]model.AITest) map[string]dto.AITestSummary {
 }
 
 func (st *skillState) detail() dto.AISkillDetail {
-	view := dto.AISkillDetail{
+	seed := writingTemplates[st.row.SkillKey]
+	return dto.AISkillDetail{
+		Initial:              seed.rules,
 		AISkillInfo:          skillInfo(st.row),
 		BaseVersion:          st.row.BaseVersion,
 		Dependencies:         st.deps,
@@ -121,17 +123,13 @@ func (st *skillState) detail() dto.AISkillDetail {
 		Samples:              aiSamples(st.row.SkillKey),
 		Tests:                testSummaries(st.validTests()),
 	}
-	if seed, ok := writingTemplates[st.row.SkillKey]; ok {
-		view.Initial = &seed.rules
-	}
-	return view
 }
 
-// 技能写入先锁定模型配置，再按键顺序锁定写作技能，网络请求在事务外执行。
+// 技能写入先锁定模型配置，再按键顺序锁定两项 SEO 技能，网络请求在事务外执行。
 // 记录试跑结果时再次核对同一快照。
 func (s *Service) withSkill(ctx context.Context, key string, write bool, fn func(*repository.AIRepo, *skillState) error) (dto.AISkillDetail, error) {
 	var view dto.AISkillDetail
-	common, order := writingCommonSkill, writingSkillOrder
+	order := writingSkillOrder
 	if !isWritingSkill(key) {
 		return view, ai.ErrNotFound
 	}
@@ -151,15 +149,11 @@ func (s *Service) withSkill(ctx context.Context, key string, write bool, fn func
 		for _, row := range rows {
 			if row.SkillKey == key {
 				st.row = row
-			} else if (key == common || row.SkillKey == common) && slices.Contains(order, row.SkillKey) {
+			} else {
 				st.deps[row.SkillKey] = row.ActiveVersion
 			}
 		}
-		expectedDeps := 1
-		if key == common {
-			expectedDeps = len(order) - 1
-		}
-		if st.row.ActiveVersion == 0 || len(st.deps) != expectedDeps {
+		if st.row.ActiveVersion == 0 || len(st.deps) != len(order)-1 {
 			return ai.ErrDisabled
 		}
 		st.active, err = r.Version(key, st.row.ActiveVersion)
@@ -243,7 +237,7 @@ func (st *skillState) releaseTests(ids []string) (map[string]model.AITest, error
 		Code:    422,
 		Message: "请先通过所有受影响场景的内置样例",
 	}
-	if len(required) == 0 || len(ids) != len(required) {
+	if len(ids) != len(required) {
 		return nil, missing
 	}
 	for _, sample := range required {

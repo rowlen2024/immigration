@@ -11,7 +11,7 @@ import (
 )
 
 // ReplacePolicies 仅供一次性命令使用。串行化事务还会锁定审核人的有效权限，
-// 避免清库与撤权、发布、来源复核、文章采用交叉执行。
+// 避免重建与撤权、发布、来源复核或历史引用更新交叉执行。
 func (r *PolicyRepo) ReplacePolicies(reviewer uint64, install func(*PolicyRepo) error) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
 		var ids []uint64

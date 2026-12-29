@@ -55,10 +55,10 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 	run("INSERT INTO ai_policies (policy_key,title,jurisdiction,program,topic,subject_type,owner_id,draft_revision) VALUES ('sample','演练','测试区','示例','续签','申请人',1,11)")
 	// 先升级有生效配置的旧库，再模拟 DDL 成功但迁移记录缺失。
 	const proxyMigration = "000040_add_ai_use_proxy"
-	const writingMigration = "000041_add_ai_writing_skills"
-	names = append(names, proxyMigration, writingMigration)
+	const skillMigration = "000041_add_ai_writing_skills"
+	names = append(names, proxyMigration, skillMigration)
 	addMigration(proxyMigration)
-	addMigration(writingMigration)
+	addMigration(skillMigration)
 	if err := RunMigrations(db, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 	run("UPDATE ai_model_settings SET provider='openai',base_url='https://api.openai.com/v1',use_proxy=TRUE")
 	run("UPDATE ai_skills SET draft_revision=5,draft=JSON_OBJECT('steps','团队修改') WHERE skill_key='writing-common'")
 	run("UPDATE ai_skill_versions SET note='已有版本' WHERE skill_key='writing-seo' AND version=1")
-	run("DELETE FROM migrations WHERE name LIKE '00003%' OR name IN ('" + proxyMigration + ".up.sql','" + writingMigration + ".up.sql')")
+	run("DELETE FROM migrations WHERE name LIKE '00003%' OR name IN ('" + proxyMigration + ".up.sql','" + skillMigration + ".up.sql')")
 	if err := RunMigrations(db, dir); err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +84,6 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 	count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key IN ('seo-common','seo-page','seo-news','seo-category')", 4)
 	count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='writing-common' AND draft_revision=5 AND draft->>'$.steps'='团队修改'", 1)
 	count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='writing-seo' AND version=1 AND note='已有版本'", 1)
-	count("SELECT COUNT(*) FROM ai_skill_versions v JOIN ai_skills s USING(skill_key) WHERE v.skill_key LIKE 'writing-%' AND v.version=1 AND s.active_version=1 AND v.suite_version=1 AND JSON_LENGTH(v.rules)=4 AND JSON_LENGTH(v.dependencies)=IF(v.skill_key='writing-common',5,1)", 6)
 	// 退役前模拟旧键的自定义历史和一个同前缀但无关的扩展技能。
 	run("INSERT INTO ai_skill_versions(skill_key,version,note,rules,dependencies) SELECT skill_key,2,'团队版',rules,dependencies FROM ai_skill_versions WHERE skill_key='seo-news' AND version=1")
 	run("UPDATE ai_skills SET active_version=2,draft=JSON_OBJECT('steps','旧稿') WHERE skill_key='seo-news'")
@@ -102,8 +101,8 @@ func TestAIMigrationRetryAndRollback(t *testing.T) {
 		count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key IN ('seo-common','seo-page','seo-news','seo-category')", 0)
 		count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='seo-news-extra' AND draft_revision=9", 1)
 		count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='seo-news-extra' AND note='保留'", 1)
-		count("SELECT COUNT(*) FROM ai_skills WHERE skill_key LIKE 'writing-%'", 6)
-		count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key LIKE 'writing-%'", 6)
+		// 旧键清理不得删除现用 SEO 技能的生效版本及其团队修改。
+		count("SELECT COUNT(*) FROM ai_skills s JOIN ai_skill_versions v ON s.skill_key=v.skill_key AND s.active_version=v.version WHERE s.skill_key IN ('writing-common','writing-seo') AND v.version=1 AND JSON_LENGTH(v.rules)=4", 2)
 	}
 	// 先模拟只有旧版政策和来源的库，再模拟自动维护 DDL 已完成但登记丢失。
 	for _, name := range []string{"000043_create_policy_sources", "000045_policy_knowledge"} {

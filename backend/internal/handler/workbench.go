@@ -18,6 +18,6 @@ func (h *Handler) WorkbenchArticles(c *gin.Context) {
 		aiReply(c, nil, err)
 		return
 	}
-	data, err := h.svc.Policies.Workbench(c.Request.Context(), filter, *cfg)
+	data, err := h.svc.Workbench.Articles(c.Request.Context(), filter, *cfg)
 	aiReply(c, data, err)
 }

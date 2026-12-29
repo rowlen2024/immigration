@@ -17,8 +17,7 @@ import (
 )
 
 func TestAIWriteDeadline(t *testing.T) {
-	// A short server default reproduces the old connection cutoff without
-	// making every test run wait 15 seconds for a model response.
+	// 用短时限复现默认写入超时，避免每次测试都等待模型响应上限。
 	router := gin.New()
 	router.POST("/model", func(c *gin.Context) {
 		extendAIWriteDeadline(c)
@@ -63,8 +62,8 @@ func TestAIBinding(t *testing.T) {
 		{`{"action":"disable","version":1,"token":"x"}`, &dto.AISettingsChange{}, false},
 		{`{"version":1,"version":2}`, &dto.AIConnection{}, false},
 		{`{"reviewed":false,"REVIEWED":true}`, &dto.AISkillPublish{}, false},
-		{`{"dependencies":{"seo-page":1,"seo-page":2}}`, &dto.AISkillPublish{}, false},
-		{`{"dependencies":{"seo-page":1},"test_ids":["one"]}`, &dto.AISkillPublish{}, true},
+		{`{"dependencies":{"writing-seo":1,"writing-seo":2}}`, &dto.AISkillPublish{}, false},
+		{`{"dependencies":{"writing-seo":2},"test_ids":["one"]}`, &dto.AISkillPublish{}, true},
 		{`{"version":1,"token":null}`, &dto.AIConnection{}, false},
 		{`{"version":1,"provider":"openai","use_proxy":true}`, &dto.AIConnection{}, true},
 		{`{"version":1,"use_proxy":false,"action":"apply"}`, &dto.AISettingsChange{}, true},
@@ -76,16 +75,10 @@ func TestAIBinding(t *testing.T) {
 		{`{"subject":"主题","id":5}`, &seo.Input{}, false},
 		{`{"subject":"主题","page_type":"news"}`, &seo.Input{}, true},
 		{`{"category_id":1,"context_revision":"v1"}`, &dto.WritingInput{}, true},
-		{`{"source_review":{"task_id":"demo","revision":"1"}}`, &dto.WritingInput{}, false},
-		{`{"part_count":2}`, &dto.WritingInput{}, false},
 		{`{"seo":{"body":"原文"}}`, &dto.WritingInput{}, true},
-		{`{"seo":{"excerpt":"片段"}}`, &dto.WritingInput{}, false},
-		{`{"seo":{"partial":true}}`, &dto.WritingInput{}, false},
-		{`{"policy_context":{"checks":[{"conclusion":"示例"}]}}`, &dto.WritingInput{}, false},
-		{`{"blocks":[]}`, &dto.WritingInput{}, false},
-		{`{"sample":{"category_id":1}}`, &struct {
-			Sample seo.Input `json:"sample"`
-		}{}, false},
+		{`{"project_ids":[1]}`, &dto.WritingInput{}, false},
+		{`{"brief":"材料"}`, &dto.WritingInput{}, false},
+		{`{"sample":{"category_id":1}}`, &dto.AIWritingTrial{}, false},
 		{`{"rules":{"steps":"x","model":"override"}}`, &dto.AIDraftRequest{}, false},
 		{`{"reviewed":true,"items":[{"policy_id":1,"version":1,"revision":1,"token":"token"}]}`, &dto.PolicyVerifyInput{}, true},
 		{`{"reviewed":true,"items":[{"policy_id":1,"version":1,"revision":1,"token":"token"}],"allow_auto":true}`, &dto.PolicyVerifyInput{}, false},
@@ -101,43 +94,40 @@ func TestAIBinding(t *testing.T) {
 	}
 }
 
-// 原文审核由服务端准备材料，客户端不能替换标题、正文或冒用通过结果。
+// 政策纠错由服务端准备材料，客户端不能替换标题、正文或提交外部结果。
 func TestCorrectionRequest(t *testing.T) {
 	h := &Handler{}
+
+	// input 是发起纠错所需的请求号和底稿版本。
 	const input = `"client_request_id":"test","base_revision":"base"`
-	for _, tc := range []struct {
-		body   string
-		record bool
-		status int
-	}{
-		{`{"base_revision":"test"}`, false, 400},
-		{`{` + input + `,"blocks":[]}`, false, 400},
-		{`{` + input + `,"subject":"另一个标题"}`, false, 400},
-		{`{` + input + `,"content":"另一篇文章"}`, false, 400},
-		{`{` + input + `,"project_ids":[1]}`, false, 400},
-		{`{"revision":"1","body_approved":true}`, true, 400},
-		{`{"revision":"1","page_id":2}`, true, 400},
-		{`{"revision":"01"}`, true, 400},
-	} {
+	// reject 检查请求会在调用业务服务前被拒绝。
+	reject := func(handle gin.HandlerFunc, body string) {
+		t.Helper()
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
-		c.Params = gin.Params{{Key: "id", Value: "1"}}
+		c.Params = gin.Params{{
+			Key:   "id",
+			Value: "1",
+		}}
 		c.Set("permissions", []string{"pages:read", "pages:write", "ai:seo", "ai:body"})
-		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
-		if tc.record {
-			h.CorrectionDraft(c)
-		} else {
-			h.StartCorrection(c)
-		}
-		if w.Code != tc.status {
-			t.Errorf("原文审核参数 %s 应返回 %d，实际 %d", tc.body, tc.status, w.Code)
+		c.Request = httptest.NewRequest("POST", "/", strings.NewReader(body))
+		handle(c)
+		if w.Code != http.StatusBadRequest {
+			t.Errorf("政策纠错参数 %s 应返回 400，实际 %d", body, w.Code)
 		}
 	}
+	reject(h.StartCorrection, `{"base_revision":"test"}`)
+	reject(h.StartCorrection, `{`+input+`,"title":"另一个标题"}`)
+	reject(h.StartCorrection, `{`+input+`,"content":"另一篇文章"}`)
+	reject(h.StartCorrection, `{`+input+`,"project_ids":[1]}`)
+	reject(h.CorrectionDraft, `{"base_revision":"base"}`)
+	reject(h.CorrectionDraft, `{"finding_ids":[1]}`)
+	reject(h.CorrectionDraft, `{"base_revision":"base","finding_ids":[1],"content":"外部内容"}`)
 }
 
 func TestWritingEditorOptionalPermissions(t *testing.T) {
 	h := &Handler{}
-	for _, extra := range []string{`"project_ids":[1]`, `"category_id":1,"context_revision":"demo"`, `"page_id":42,"base_revision":"demo"`} {
+	for _, extra := range []string{`"category_id":1,"context_revision":"demo"`, `"page_id":42,"base_revision":"demo"`} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Set("permissions", []string{"ai:seo", "projects:write", "pages:write"})
@@ -149,7 +139,7 @@ func TestWritingEditorOptionalPermissions(t *testing.T) {
 	}
 }
 
-// TestAIReplyPageInput 验证写作保存和普通页面编辑返回相同的输入错误。
+// TestAIReplyPageInput 验证 SEO 采用保存和普通页面编辑返回相同的输入错误。
 func TestAIReplyPageInput(t *testing.T) {
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)

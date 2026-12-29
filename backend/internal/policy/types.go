@@ -1,5 +1,4 @@
-// Package policy defines the public, verified evidence shared by editors and AI services.
-// It contains no database, gateway or editor dependencies.
+// Package policy 定义政策知识库与自动复核共用的依据和适用范围。
 package policy
 
 type Source struct {
@@ -18,23 +17,4 @@ type Scope struct {
 	Topic        string `json:"topic"`
 	SubjectType  string `json:"subject_type"`
 	EventType    string `json:"event_type"`
-}
-
-type Check struct {
-	ID           string   `json:"id"`
-	Version      uint64   `json:"version"`
-	Title        string   `json:"title"`
-	Jurisdiction string   `json:"jurisdiction"`
-	Program      string   `json:"program"`
-	Topic        string   `json:"topic"`
-	SubjectType  string   `json:"subject_type"`
-	EventType    string   `json:"event_type"`
-	ValidFrom    string   `json:"valid_from"`
-	ValidUntil   string   `json:"valid_until"`
-	EffectiveOn  string   `json:"effective_on,omitempty"`
-	Conclusion   string   `json:"conclusion"`
-	Conditions   string   `json:"conditions"`
-	Exceptions   string   `json:"exceptions"`
-	CheckedAt    string   `json:"checked_at"`
-	Sources      []Source `json:"sources"`
 }

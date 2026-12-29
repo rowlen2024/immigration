@@ -1,5 +1,4 @@
-// Package aigateway implements the server-side Chat Completions adapter.
-// It has no access to content, users or the settings database.
+// Package aigateway 封装模型对话与政策纠错的联网请求，不读取业务库或模型设置。
 package aigateway
 
 import (
@@ -43,8 +42,9 @@ type Request struct {
 	UseProxy              bool
 	BaseURL, Model, Token string
 	System, User          string
-	BodyReview            bool
-	Timeout               time.Duration
+	// PolicyOutput 为纠错、政策提取和自动复核使用较长的输出上限。
+	PolicyOutput bool
+	Timeout      time.Duration
 }
 type Response struct {
 	Content string
@@ -230,6 +230,25 @@ func sendCompletion(ctx context.Context, transport http.RoundTripper, in Request
 	}
 }
 
+// responseStatusError 统一对话与联网请求的错误分类，不向上层传递网关错误正文。
+func responseStatusError(code int) error {
+	switch code {
+	case http.StatusOK:
+		return nil
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return ErrAuth
+	case http.StatusTooManyRequests:
+		return ErrBusy
+	case http.StatusRequestTimeout, http.StatusGatewayTimeout:
+		return ErrTimeout
+	default:
+		if code >= http.StatusInternalServerError {
+			return ErrUpstream
+		}
+		return ErrRejected
+	}
+}
+
 func (c Client) complete(ctx context.Context, in Request, transport http.RoundTripper) (Response, error) {
 	var empty Response
 	base, err := c.NormalizeTarget(in.Provider, in.BaseURL, in.UseProxy)
@@ -240,7 +259,7 @@ func (c Client) complete(ctx context.Context, in Request, transport http.RoundTr
 		transport = c.transport(base, in.UseProxy)
 	}
 	maxTokens := 1800
-	if in.BodyReview {
+	if in.PolicyOutput {
 		maxTokens = 6000
 	}
 	limitField := "max_tokens"
@@ -261,19 +280,8 @@ func (c Client) complete(ctx context.Context, in Request, transport http.RoundTr
 		return empty, err
 	}
 	defer res.Body.Close()
-	switch res.StatusCode {
-	case 200:
-	case 401, 403:
-		return empty, ErrAuth
-	case 429:
-		return empty, ErrBusy
-	case 408, 504:
-		return empty, ErrTimeout
-	default:
-		if res.StatusCode >= 500 {
-			return empty, ErrUpstream
-		}
-		return empty, ErrRejected
+	if err := responseStatusError(res.StatusCode); err != nil {
+		return empty, err
 	}
 	const limit = 128 << 10
 	data, err := io.ReadAll(io.LimitReader(res.Body, limit+1))

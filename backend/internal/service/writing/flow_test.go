@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  回放写作任务的状态转换和预算边界
+//  验证 SEO 任务的状态转换和预算边界
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -15,69 +15,12 @@ import (
 	"mygo-immigration/backend/internal/service/ai"
 )
 
-// executeWritingStep 模拟一次成功预占和模型应答。
-func executeWritingStep(t *testing.T, f *Flow, want string, result Outcome) {
+// failSEO 模拟一次已预占日额度、模型请求失败的任务。
+func failSEO(t *testing.T, f *Flow) {
 	t.Helper()
-	step, err := f.Begin(f.Revision, f.State == "failed", 0, time.Now())
-	if err != nil || step.Stage != want {
-		t.Fatalf("expected %s, got %+v, err=%v", want, step, err)
-	}
-	if f.Charge(step) != nil || f.Finish(step, result) != nil {
-		t.Fatalf("failed to complete %s", want)
-	}
-}
-
-// TestWritingFlowShortDraft 覆盖短稿通过、修订和待核分支。
-func TestWritingFlowShortDraft(t *testing.T) {
-	for _, check := range []Outcome{OK, Fixable, Blocked} {
-		f, err := NewFlow("create", 6)
-		if err != nil {
-			t.Fatal(err)
-		}
-		executeWritingStep(t, &f, "plan", OK)
-		executeWritingStep(t, &f, "create", OK)
-		executeWritingStep(t, &f, "review", check)
-		if check == Blocked {
-			if f.State != "needs_review" || f.Approved || f.Calls != 3 {
-				t.Fatal(f)
-			}
-			if _, err = f.Begin(f.Revision, false, 0, time.Now()); err != ai.ErrConflict {
-				t.Fatal(err)
-			}
-			continue
-		}
-		want := 4
-		if check == Fixable {
-			want = 6
-			executeWritingStep(t, &f, "revise", OK)
-			if f.Approved {
-				t.Fatal("unreviewed revision")
-			}
-			executeWritingStep(t, &f, "recheck", OK)
-		}
-		if !f.Approved {
-			t.Fatal("no approved body")
-		}
-		executeWritingStep(t, &f, "seo", OK)
-		if f.Calls != want || f.State != "done" {
-			t.Fatal(f)
-		}
-	}
-}
-
-// TestWritingRecheckStops 验证新稿自动修订一次后仍有问题就交还编辑。
-func TestWritingRecheckStops(t *testing.T) {
-	f, err := NewFlow("create", 6)
-	if err != nil {
-		t.Fatal(err)
-	}
-	executeWritingStep(t, &f, "plan", OK)
-	executeWritingStep(t, &f, "create", OK)
-	executeWritingStep(t, &f, "review", Fixable)
-	executeWritingStep(t, &f, "revise", OK)
-	executeWritingStep(t, &f, "recheck", Fixable)
-	if f.State != "needs_review" || f.Approved || f.Calls != 5 {
-		t.Fatal(f)
+	step, err := f.Begin(f.Revision, false, 0, time.Now())
+	if err != nil || f.Charge(step) != nil || f.Finish(step, false) != nil || f.State != "failed" {
+		t.Fatal("无法模拟 SEO 请求失败", f, err)
 	}
 }
 
@@ -109,24 +52,18 @@ func TestWritingFlowQuotaAndCancellation(t *testing.T) {
 	if f.DeferStep(late, now) != ai.ErrConflict {
 		t.Fatal("refunded a sent call")
 	}
-	if f.Cancel(f.Revision) != nil || f.Finish(late, OK) != ai.ErrConflict || f.Calls != 1 || f.State != "cancelled" {
+	if f.Cancel(f.Revision) != nil || f.Finish(late, true) != ai.ErrConflict || f.Calls != 1 || f.State != "cancelled" {
 		t.Fatal(f)
 	}
 }
 
-// TestWritingFlowRetrySEO 验证补充预算后仅重试 SEO。
+// TestWritingFlowRetrySEO 验证 SEO 任务补充预算后可以重试。
 func TestWritingFlowRetrySEO(t *testing.T) {
-	f, err := NewFlow("create", 4)
+	f, err := NewFlow("seo", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, stage := range []string{"plan", "create", "review"} {
-		executeWritingStep(t, &f, stage, OK)
-	}
-	executeWritingStep(t, &f, "seo", Failed)
-	if !f.Approved || f.State != "failed" {
-		t.Fatal(f)
-	}
+	failSEO(t, &f)
 	if _, err = f.Begin(f.Revision, true, 0, time.Now()); err != ai.ErrRateLimited {
 		t.Fatal(err)
 	}
@@ -134,10 +71,10 @@ func TestWritingFlowRetrySEO(t *testing.T) {
 		t.Fatal("unexpected implicit retry")
 	}
 	step, err := f.Begin(f.Revision, true, 1, time.Now())
-	if err != nil || step.Stage != "seo" || f.Charge(step) != nil || f.Finish(step, OK) != nil {
+	if err != nil || f.Charge(step) != nil || f.Finish(step, true) != nil {
 		t.Fatal(f, err)
 	}
-	if f.State != "done" || f.Calls != 5 || !f.Approved {
+	if f.State != "done" || f.Calls != 2 {
 		t.Fatal(f)
 	}
 }
@@ -151,7 +88,7 @@ func TestWritingFlowCancelExtendedRetry(t *testing.T) {
 	if _, err = f.Begin(f.Revision, false, 1, time.Now()); err != ai.ErrBadRequest {
 		t.Fatal("继续操作不能追加预算", err)
 	}
-	executeWritingStep(t, &f, "seo", Failed)
+	failSEO(t, &f)
 	previous := f
 	for _, extra := range []int{-1, 7} {
 		if _, err = f.Begin(f.Revision, true, extra, time.Now()); err != ai.ErrBadRequest || f != previous {
@@ -170,52 +107,8 @@ func TestWritingFlowCancelExtendedRetry(t *testing.T) {
 	if f.Cancel(previous.Revision-1) != ai.ErrConflict || !f.Current(step) || f.Charge(step) != nil {
 		t.Fatal("过期取消干扰了当前重试", f)
 	}
-	if f.Cancel(previous.Revision) != nil || f.Finish(step, OK) != ai.ErrConflict || f.Calls != 2 || f.State != "cancelled" {
+	if f.Cancel(previous.Revision) != nil || f.Finish(step, true) != ai.ErrConflict || f.Calls != 2 || f.State != "cancelled" {
 		t.Fatal("取消未生效或迟到结果覆盖了取消", f)
-	}
-}
-
-// TestWritingFlowBudgetBounds 检查不同任务的预算边界。
-func TestWritingFlowBudgetBounds(t *testing.T) {
-	for _, tc := range []struct {
-		// mode 为任务模式。
-		mode string
-		// budget 为授权额度。
-		budget int
-	}{
-		{
-			mode:   "unknown",
-			budget: 4,
-		},
-		{
-			mode:   "create",
-			budget: 3,
-		},
-		{
-			mode:   "create",
-			budget: 7,
-		},
-		{
-			mode:   "seo",
-			budget: 2,
-		},
-		{
-			mode:   "optimize",
-			budget: 4,
-		},
-		{
-			mode:   "review",
-			budget: 3,
-		},
-	} {
-		if _, err := NewFlow(tc.mode, tc.budget); err != ai.ErrBadRequest {
-			t.Fatal(tc)
-		}
-	}
-	f, _ := NewFlow("seo", 1)
-	executeWritingStep(t, &f, "seo", OK)
-	if f.Approved || f.State != "done" {
-		t.Fatal("SEO cannot approve the body")
 	}
 }
 

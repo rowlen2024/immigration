@@ -47,7 +47,7 @@ func (r *PolicyRepo) PolicySettings(lock bool) (PolicySettings, error) {
 	if err := json.Unmarshal(item.ConfigValue, &fields); err != nil {
 		return PolicySettings{}, err
 	}
-	for _, key := range []string{"monitor_enabled", "auto_review", "model_daily_limit", "embed_model"} {
+	for _, key := range []string{"monitor_enabled", "auto_review", "model_daily_limit"} {
 		if value := fields[key]; value == nil || string(value) == "null" {
 			return PolicySettings{}, errors.New("政策监测配置数据不完整")
 		}

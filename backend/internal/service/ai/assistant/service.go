@@ -35,7 +35,7 @@ type Service struct {
 	tickets map[string]aiTicket
 }
 
-// New 绑定应用启动配置和模型仓储，供编辑与政策监测共用。
+// New 绑定应用启动配置和模型仓储，供 SEO 优化、政策纠错、知识库提取和自动监测共用。
 func New(repo *repository.AIRepo, cfg *config.Config) *Service {
 	return &Service{
 		repo:    repo,
@@ -47,29 +47,17 @@ func New(repo *repository.AIRepo, cfg *config.Config) *Service {
 
 // generate 让正式建议和试跑使用相同的网关、配额与解析规则。
 func (s *Service) generate(ctx context.Context, run ai.Run) (seo.Result, error) {
-	system, user := seo.Prompt(run.Input, run.Scene, run.Common.Rules, run.Skill.Rules)
-	if !ai.SafePrompt(user) {
-		return seo.Result{}, ai.ErrBlocked
-	}
-	var result seo.Result
-	id, err := s.complete(ctx, run, system, user, func(raw string) (string, error) {
-		var err error
-		result, err = seo.Parse(run.Input, raw)
-		return result.Status, err
-	})
-	result.RequestID = id
-	return result, err
+	return s.executor(ctx).Generate(ctx, run)
 }
 
-// complete 让所有场景共享启动时配置的网关、并发窗口和每日计量。
-func (s *Service) complete(ctx context.Context, run ai.Run, system, user string, parse func(string) (string, error)) (string, error) {
-	executor := ai.Executor{
+// executor 为当前请求绑定数据库会话，所有场景共享模型网关和进程内额度。
+func (s *Service) executor(ctx context.Context) ai.Executor {
+	return ai.Executor{
 		Gateway: s.gateway,
 		Vault:   s.vault,
 		Limits:  &s.limits,
 		Quota:   s.repo.ForRequest(ctx),
 	}
-	return executor.Complete(ctx, run, system, user, parse)
 }
 
 // ActiveUser 检查发起请求的账号是否仍然有效。

@@ -62,7 +62,7 @@ func RetryDelay(row model.PolicySource) time.Duration {
 	return min(24*time.Hour<<min(max(1, row.FailureCount)-1, 5), interval)
 }
 
-// Recent 判断来源能否用于手动确认、抽取或写作补证，最多使用七天。
+// Recent 判断来源能否用于手动确认、抽取或展示待补原文，最多使用七天。
 func Recent(row model.PolicySource, now time.Time) bool {
 	return RecentForMaintenance(row, now) && now.Sub(*row.CheckedAt) <= min(7*24*time.Hour, Interval(row.IntervalHours)+15*time.Minute)
 }

@@ -37,6 +37,12 @@ type fakeAI struct {
 	trialReply string
 }
 
+// ResearchResponse 拦截联网请求，使用固定用量验证纠错计量，避免测试访问真实站点。
+func (g *fakeAI) ResearchResponse(_ context.Context, in aigateway.Request) ([]byte, error) {
+	g.calls = append(g.calls, in)
+	return []byte(`{"usage":{"total_tokens":12}}`), g.err
+}
+
 func (g *fakeAI) Complete(_ context.Context, in aigateway.Request) (aigateway.Response, error) {
 	g.calls = append(g.calls, in)
 	if g.after != nil {
@@ -60,8 +66,53 @@ func (g *fakeAI) Complete(_ context.Context, in aigateway.Request) (aigateway.Re
 	return aigateway.Response{Content: reply}, g.err
 }
 
+// seoTestGateway 在独立测试事务内启用模型连接，只替换请求发送并隔离试连计数。
+func seoTestGateway(t *testing.T, repo *repository.AIRepo) (*Service, *fakeAI) {
+	t.Helper()
+	s := New(repo, &config.Config{})
+	s.vault.Directory = t.TempDir()
+	g := &fakeAI{Client: aigateway.NewClient("", "")}
+	s.gateway = g
+	ctx := t.Context()
+	initial, err := s.Settings(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := dto.AIConnection{
+		Version:        &initial.Version,
+		Provider:       "sub2api",
+		Protocol:       "chat_completions",
+		BaseURL:        "https://gateway.example/v1",
+		Model:          "fixture",
+		TokenAction:    "replace",
+		Token:          "fixture-only-token",
+		TimeoutSeconds: 120,
+	}
+	// uid 是用于配置测试模型的操作账号。
+	const uid = 71944
+	ticket, err := s.TestSettings(ctx, uid, conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	_, err = s.ChangeSettings(ctx, uid, dto.AISettingsChange{
+		AIConnection:  conn,
+		Enabled:       &on,
+		Action:        "apply",
+		MaxConcurrent: 1,
+		PerMinute:     4,
+		PerDay:        4,
+		TestTicket:    ticket.TestTicket,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.calls = nil
+	return s, g
+}
+
 func generateSkillSEO(ctx context.Context, s *Service, uid uint64, f dto.AISample) (seo.Result, error) {
-	rules, err := s.activeWritingSkills(ctx, skills.Writing("seo"))
+	rules, err := s.activeWritingSkills(ctx, skills.SEO())
 	if err != nil {
 		return seo.Result{}, err
 	}
@@ -70,13 +121,15 @@ func generateSkillSEO(ctx context.Context, s *Service, uid uint64, f dto.AISampl
 		return seo.Result{}, err
 	}
 	return s.generate(ctx, ai.Run{
-		User:     uid,
-		Kind:     "suggest",
-		Scene:    f.Scene,
-		Input:    f.Input,
-		Settings: settings,
-		Common:   rules[writingCommonSkill],
-		Skill:    rules["writing-seo"],
+		Call: ai.Call{
+			User:     uid,
+			Kind:     "suggest",
+			Scene:    f.Scene,
+			Settings: settings,
+		},
+		Input:  f.Input,
+		Common: rules[skills.Common],
+		Skill:  rules["writing-seo"],
 	})
 }
 
@@ -318,20 +371,21 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatal("empty or sensitive input was sent")
 	}
 	list, err := s.ListWritingSkills(ctx)
-	if err != nil || len(list) != 5 {
+	if err != nil || len(list) != 2 {
 		t.Fatalf("list: %v %v", list, err)
 	}
 	snapshot, err := s.activeWritingSkills(ctx, writingSkillOrder)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, seed := range writingSkillSeeds() {
-		v := snapshot[seed.key]
-		if list[i].Key != seed.key || list[i].Name != seed.name || v.Version != seed.version || v.Rules != seed.rules {
-			t.Fatalf("migration seed differs for %s", seed.key)
+	for i, key := range writingSkillOrder {
+		v := snapshot[key]
+		seed := writingTemplates[key]
+		if list[i].Key != key || list[i].Name != seed.name || v.Version != installedSkillVersions[key] || v.Rules != seed.rules {
+			t.Fatalf("数据库安装的 %s 技能与内置规则不一致", key)
 		}
 	}
-	for _, key := range []string{"seo-common", "seo-page", "seo-news", "seo-category", "writing-optimize"} {
+	for _, key := range []string{"seo-page", "writing-create", "writing-review", "writing-revise"} {
 		_, err = s.Skill(ctx, key)
 		aitest.RequireCode(t, err, 404)
 		_, _, err = s.History(ctx, key, 1, 20)
@@ -380,19 +434,19 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 			Target:     "draft",
 		}
 	}
-	common := draft(writingCommonSkill)
+	common := draft(skills.Common)
 	page := draft("writing-seo")
 	checkLive(false)
 	var commonIDs []string
 	for i, f := range common.Samples {
 		g.trialReply = sampleWritingReply(t, f)
-		tr, err := s.WritingTrial(ctx, uid, writingCommonSkill, trial(common, f))
-		if err != nil || !tr.Passed || tr.Stage != f.Stage || (f.Stage != "seo" && tr.Preview == "") {
+		tr, err := s.WritingTrial(ctx, uid, skills.Common, trial(common, f))
+		if err != nil || !tr.Passed || tr.Stage != f.Stage || tr.Result.Status != "suggested" {
 			t.Fatalf("test %s: %+v %v", f.ID, tr, err)
 		}
 		commonIDs = append(commonIDs, tr.TestID)
 		if i == 0 {
-			_, err = s.Publish(ctx, uid, writingCommonSkill, dto.AISkillPublish{
+			_, err = s.Publish(ctx, uid, skills.Common, dto.AISkillPublish{
 				AIVersions: aiVersionSet(common),
 				TestIDs:    commonIDs,
 				Note:       "不完整",
@@ -406,7 +460,11 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if err != nil || !pageTrial.Passed || pageTrial.SampleKind != "required" {
 		t.Fatalf("trial %+v %v", pageTrial, err)
 	}
-	if len(page.Samples) != 3 || len(common.Samples) != 5 {
+	if len(page.Dependencies) != 1 || page.Dependencies[skills.Common] != common.ActiveVersion ||
+		len(common.Dependencies) != 1 || common.Dependencies[skills.Optimization] != page.ActiveVersion {
+		t.Fatal("发布快照必须且只需绑定另一项技能", common.Dependencies, page.Dependencies)
+	}
+	if len(page.Samples) != 3 || len(common.Samples) != 3 {
 		t.Fatal("unexpected number of required samples")
 	}
 	before := len(g.calls)
@@ -438,10 +496,10 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		Reviewed:   true,
 	})
 	aitest.RequireCode(t, err, 409)
-	published, err := s.Publish(ctx, uid, writingCommonSkill, dto.AISkillPublish{
+	published, err := s.Publish(ctx, uid, skills.Common, dto.AISkillPublish{
 		AIVersions: aiVersionSet(common),
 		TestIDs:    commonIDs,
-		Note:       "各阶段均已验证",
+		Note:       "各场景均已验证",
 		Reviewed:   true,
 	})
 	if err != nil || published.ActiveVersion != 2 || published.HasDraft {
@@ -463,7 +521,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	g.trialReply = sampleWritingReply(t, sample)
 	_, err = s.WritingTrial(ctx, uid, "writing-seo", trial(page, sample))
 	aitest.RequireCode(t, err, 409)
-	common = draft(writingCommonSkill)
+	common = draft(skills.Common)
 	stop := dto.AISettingsChange{
 		Action:       "disable",
 		AIConnection: dto.AIConnection{Version: &saved.Version},
@@ -472,12 +530,12 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if err != nil || disabled.Enabled || !disabled.HasToken {
 		t.Fatalf("disable: %v", err)
 	}
-	common, err = s.Skill(ctx, writingCommonSkill)
+	common, err = s.Skill(ctx, skills.Common)
 	if err != nil {
 		t.Fatal(err)
 	}
 	calls := len(g.calls)
-	back, err := s.Rollback(ctx, uid, writingCommonSkill, dto.AISkillRollback{
+	back, err := s.Rollback(ctx, uid, skills.Common, dto.AISkillRollback{
 		AIVersions:    aiVersionSet(common),
 		Note:          "恢复初始规则",
 		Reviewed:      true,
@@ -486,12 +544,12 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if err != nil || back.ActiveVersion != 3 || back.BaseVersion != 2 || back.Draft == nil || len(g.calls) != calls || strings.Contains(back.Active.Steps, "待发布标记") {
 		t.Fatalf("rollback: %+v %v", back, err)
 	}
-	history, total, err := s.History(ctx, writingCommonSkill, 1, 2)
+	history, total, err := s.History(ctx, skills.Common, 1, 2)
 	if err != nil || total != 3 || len(history) != 2 || history[0].RollbackFrom != 1 || history[0].Rules != nil {
 		t.Fatalf("history %+v %v", history, err)
 	}
-	v, err := s.HistoryItem(ctx, writingCommonSkill, 2)
-	if err != nil || v.Rules == nil || len(v.Tests) != 5 {
+	v, err := s.HistoryItem(ctx, skills.Common, 2)
+	if err != nil || v.Rules == nil || len(v.Tests) != 3 {
 		t.Fatalf("version: %+v %v", v, err)
 	}
 	if err := os.Remove(filepath.Join(s.vault.Directory, "master.key")); err != nil {

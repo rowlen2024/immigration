@@ -9,7 +9,6 @@ import (
 	"io"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -23,7 +22,7 @@ type Input struct {
 	Description string `json:"description"`
 	// Body 为按文序提供的完整可见正文或类目简介。
 	Body string `json:"body,omitempty"`
-	// 仅由后端装配已鉴权的项目和政策资料，不允许试跑请求伪造。
+	// 仅由后端装配已鉴权的类目项目资料，不允许试跑请求伪造。
 	Extra *Materials `json:"-"`
 }
 
@@ -173,65 +172,6 @@ func markPublicDocuments(text string) string {
 	}
 	out.WriteString(text[start:])
 	return out.String()
-}
-
-var quotedDocument = regexp.MustCompile(`\b(?:[A-Z]{1,2}-(?:19|20)\d{2}-\d{2,3}|PM-\d{3}-\d{4})\b`)
-
-// 单词边界也会命中扩展编号的前半段。按敏感检查的同一规则还原分隔符后再判断。
-func extendedDocumentNumber(before, after string) bool {
-	left, right := compact(html.UnescapeString(before)), compact(html.UnescapeString(after))
-	const separators = "-()·./"
-	prev, _ := utf8.DecodeLastRuneInString(strings.TrimRight(left, separators))
-	next, _ := utf8.DecodeRuneInString(strings.TrimLeft(right, separators))
-	return unicode.IsDigit(prev) || unicode.IsDigit(next) ||
-		strings.HasSuffix(left, "-") && prev <= unicode.MaxASCII && unicode.IsLetter(prev) ||
-		strings.HasPrefix(right, "-") && next <= unicode.MaxASCII && unicode.IsLetter(next)
-}
-
-// RedactDocumentNote 只对模型的说明性文字消除歧义。裸编号必须逐字对应本批
-// 原稿中有完整公文语境的编号。不得用于正文、依据编号、引用原句或授权判断。
-func RedactDocumentNote(note, source string) string {
-	if !quotedDocument.MatchString(note) || privateDocument.MatchString(note) ||
-		utf8.RuneCountInString(note) > 500 || !Sensitive(note) {
-		return note
-	}
-	// 不能用文号替换拆开凭据、邮箱、电话或个人资料。
-	value := compact(html.UnescapeString(note))
-	if secret.MatchString(value) || personal.MatchString(value) || address.MatchString(value) ||
-		contact.MatchString(phoneSeparators.Replace(value)) || localPhone.MatchString(value) {
-		return note
-	}
-	known := make(map[string]int)
-	for _, span := range publicDocumentSpans(source) {
-		id := source[span[0]:span[1]]
-		if known[id] == 0 {
-			known[id] = len(known) + 1
-		}
-	}
-	if len(known) == 0 {
-		return note
-	}
-	var out strings.Builder
-	start := 0
-	for _, loc := range quotedDocument.FindAllStringIndex(note, -1) {
-		order := known[note[loc[0]:loc[1]]]
-		if order == 0 || extendedDocumentNumber(note[:loc[0]], note[loc[1]:]) {
-			return note
-		}
-		out.WriteString(note[start:loc[0]])
-		out.WriteString("原文所引文件")
-		// 不同文件的同类意见应当可区分，避免后续去重时合并。
-		if len(known) > 1 {
-			out.WriteString("（第" + strconv.Itoa(order) + "份）")
-		}
-		start = loc[1]
-	}
-	out.WriteString(note[start:])
-	masked := out.String()
-	if !ValidMaterialText(masked, 500) {
-		return note
-	}
-	return masked
 }
 
 // 除了压紧空白的情况，也保留词边界检查，避免前一英文单词与证件号拼在一起。

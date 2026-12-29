@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  验证写作会话隔离、容量、幂等和失效
+//  验证 SEO 任务隔离、容量、幂等和失效
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -15,42 +15,61 @@ import (
 	"testing/synctest"
 	"time"
 
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/service/ai"
 )
+
+// storedSEOTask 为索引测试构造待保存的 SEO 任务。
+func storedSEOTask(owner uint64, client, body string, flow Flow) *seoTask {
+	return &seoTask{
+		owner: owner,
+		in: dto.WritingInput{
+			ClientRequestID: client,
+			Mode:            "seo",
+			Scene:           "seo-page",
+			Budget:          flow.Budget,
+			SEO: dto.WritingSEO{
+				Body: body,
+			},
+		},
+		Flow: flow,
+	}
+}
 
 // TestStoreCapacity 验证同账号幂等、多账号隔离、两层容量和重启后的行为。
 func TestStoreCapacity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		var store Store[string]
+		var store taskStore
 		flow, err := NewFlow("seo", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
-		first, created, err := store.Insert(1, "0", [32]byte{}, "原稿", flow)
+		first, created, err := store.insert(storedSEOTask(1, "0", "原文", flow))
 		if err != nil || !created {
 			t.Fatal(err)
 		}
 		for uid := uint64(1); uid <= 8; uid++ {
 			for j := 0; j < 32; j++ {
-				item, added, e := store.Insert(uid, strconv.Itoa(j), [32]byte{}, "第二份", flow)
-				if e != nil || added == (item == first) || (item == first && item.Work != "原稿") {
+				item, added, e := store.insert(storedSEOTask(uid, strconv.Itoa(j), "原文", flow))
+				duplicate := uid == 1 && j == 0
+				if e != nil || added == duplicate || (item == first) != duplicate {
 					t.Fatalf("任务去重失败 %d/%d %v", uid, j, e)
 				}
 			}
-			if _, _, err := store.Insert(uid, "32", [32]byte{}, "", flow); err != ai.ErrRateLimited {
+			if _, _, err := store.insert(storedSEOTask(uid, "32", "原文", flow)); err != ai.ErrRateLimited {
 				t.Fatal("账号超额", err)
 			}
 		}
-		if _, _, err := store.Insert(9, "0", [32]byte{}, "", flow); err != ai.ErrRateLimited {
+		if _, _, err := store.insert(storedSEOTask(9, "0", "原文", flow)); err != ai.ErrRateLimited {
 			t.Fatal("进程超额", err)
 		}
-		if _, _, err := store.Insert(1, "0", [32]byte{1}, "", flow); err != ai.ErrConflict {
+		if _, _, err := store.insert(storedSEOTask(1, "0", "变更后的正文", flow)); err != ai.ErrConflict {
 			t.Fatal("覆盖同号材料", err)
 		}
 		if _, err := store.Lock(2, first.ID); err != ai.ErrNotFound {
 			t.Fatal("跨账号读取", err)
 		}
-		var restarted Store[string]
+		var restarted taskStore
 		if _, err := restarted.Lock(1, first.ID); err != ai.ErrNotFound {
 			t.Fatal("跨实例读取", err)
 		}
@@ -64,7 +83,7 @@ func TestStoreCapacity(t *testing.T) {
 			task.Touch()
 			task.Unlock()
 			if i == 2 {
-				if _, _, e := store.Insert(9, "0", [32]byte{}, "", flow); e != nil {
+				if _, _, e := store.insert(storedSEOTask(9, "0", "原文", flow)); e != nil {
 					t.Fatal("空闲过期未释放", e)
 				}
 			}
@@ -83,7 +102,7 @@ func TestStoreCapacity(t *testing.T) {
 
 // TestStoreConcurrentRetry 确认同时提交的相同材料只建立一份任务。
 func TestStoreConcurrentRetry(t *testing.T) {
-	var store Store[string]
+	var store taskStore
 	var group sync.WaitGroup
 	flow, err := NewFlow("seo", 1)
 	if err != nil {
@@ -91,7 +110,7 @@ func TestStoreConcurrentRetry(t *testing.T) {
 	}
 	for range 32 {
 		group.Go(func() {
-			if _, _, err := store.Insert(1, "同一提交", [32]byte{}, "原稿", flow); err != nil {
+			if _, _, err := store.insert(storedSEOTask(1, "同一提交", "原文", flow)); err != nil {
 				t.Error(err)
 			}
 		})

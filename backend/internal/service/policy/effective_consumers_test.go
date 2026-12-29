@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  政策有效期在目录、检索及写作中的一致性测试
+//  验证知识库与历史文章引用采用相同的政策有效期
 //
 //  Date: 2026-12-23
 //  Author: mixlinker
@@ -9,7 +9,6 @@
 package policy
 
 import (
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -21,7 +20,6 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -31,8 +29,7 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
 	ctx := t.Context()
-	repos := repository.New(tx)
-	repo := repos.Policies
+	repo := repository.New(tx).Policies
 	s := New(repo)
 	now := time.Now()
 	today, due := evidence.Day(now), evidence.Day(now.AddDate(0, 2, 0))
@@ -51,15 +48,10 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 		}
 	}
 	must(repo.Save(&head))
-	v1 := writingVersion(1, rule).PolicyVersion
+	v1 := indexedPolicyVersion(1, rule).PolicyVersion
 	v1.PolicyID = head.ID
 	must(repo.Publish(&v1))
 	const subject = "香港进修受养人就业条件"
-	work := probeWritingPolicy(t, repos, subject, head.ID)
-	if len(work.task.Evidence) != 1 {
-		t.Fatal(work.task)
-	}
-	must(work.revalidate(t))
 	page := model.Page{
 		Title:    subject,
 		PageType: "news",
@@ -86,7 +78,7 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	must(tx.Create(&run).Error)
 	head.ReviewDueAt = due
 	must(repo.Save(&head))
-	// 联表刷新时效，不修改已发布快照，已有写作依据及文章继续可用。
+	// 联表刷新时效，不修改已发布快照，已有文章引用继续可用。
 	var raw model.PolicyVersion
 	must(tx.Where("policy_id=? AND version=1", head.ID).Take(&raw).Error)
 	if raw.Snapshot.CheckedAt != rule.CheckedAt || raw.ReviewDueAt != rule.ReviewDueAt {
@@ -107,11 +99,6 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	if detail.Current == nil || detail.Current.Snapshot.CheckedAt != today || detail.Current.Snapshot.ReviewDueAt != due {
 		t.Fatal(detail)
 	}
-	refreshed := probeWritingPolicy(t, repos, subject, head.ID).task.Evidence
-	if len(refreshed) != 1 || refreshed[0].CheckedAt != today {
-		t.Fatal("复验未使用有效核验日")
-	}
-	must(work.revalidate(t))
 	pages, err := s.ReviewPages(ctx, head.ID, 1, 1, 10)
 	must(err)
 	if len(pages.Items) != 1 || pages.Items[0].Status != evidence.Unchanged || pages.Items[0].Suggestion != "" {
@@ -128,13 +115,6 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	if len(list.Items) != 1 || !list.Items[0].Blocked || list.Items[0].State != "published" {
 		t.Fatal("阻断状态与发布工作流应分别展示", list)
 	}
-	if !errors.Is(work.revalidate(t), ai.ErrConflict) {
-		t.Fatal("已暂停的版本仍能采用")
-	}
-	refreshed = probeWritingPolicy(t, repos, subject, head.ID).task.Evidence
-	if len(refreshed) != 0 {
-		t.Fatal("已暂停的版本仍能作为新写作依据", refreshed)
-	}
 	pages, err = s.ReviewPages(ctx, head.ID, 1, 1, 100)
 	must(err)
 	if !slices.ContainsFunc(pages.Items, func(i dto.PolicyPageReview) bool {
@@ -146,23 +126,18 @@ func TestPolicyEffectiveConsumersMySQL(t *testing.T) {
 	run.Blocked = false
 	must(tx.Save(&run).Error)
 	rule.ValidFrom, rule.Conclusion = today, "合成的新就业限制。"
-	v2 := writingVersion(2, rule).PolicyVersion
+	v2 := indexedPolicyVersion(2, rule).PolicyVersion
 	v2.PolicyID, v2.EditorID, v2.ReviewerID = head.ID, 0, 0
 	must(repo.Publish(&v2))
 	head.CurrentVersion = 2
 	must(repo.Save(&head))
-	if !errors.Is(work.revalidate(t), ai.ErrConflict) {
-		t.Fatal("未核验的自动版本导致旧版重新生效")
+	pages, err = s.ReviewPages(ctx, head.ID, 1, 1, 100)
+	must(err)
+	if len(pages.Items) != 1 || pages.Items[0].Status != evidence.Review {
+		t.Fatal("未核验的自动版本导致旧版重新生效", pages)
 	}
 	run.Version, run.SystemVerified = 2, true
 	must(tx.Create(&run).Error)
-	catalogue := probeWritingPolicy(t, repos, subject, head.ID).catalogue
-	if !slices.ContainsFunc(catalogue, func(x repository.WritingScope) bool { return x.PolicyID == head.ID && x.Version == 2 }) {
-		t.Fatal("写作目录未载入新核验的自动版本", catalogue)
-	}
-	if !errors.Is(work.revalidate(t), ai.ErrConflict) {
-		t.Fatal("内容版本变化后旧依据仍可采用")
-	}
 	pages, err = s.ReviewPages(ctx, head.ID, 1, 1, 100)
 	must(err)
 	if !slices.ContainsFunc(pages.Items, func(i dto.PolicyPageReview) bool {

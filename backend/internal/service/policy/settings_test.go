@@ -33,11 +33,11 @@ import (
 )
 
 func TestPolicySettingsValidation(t *testing.T) {
-	for _, key := range []string{"SOURCE_URLS", "SOURCE_PREFIXES", "MONITOR_ENABLED", "AUTO_REVIEW", "MODEL_DAILY_LIMIT", "EMBED_MODEL"} {
+	for _, key := range []string{"SOURCE_URLS", "SOURCE_PREFIXES", "MONITOR_ENABLED", "AUTO_REVIEW", "MODEL_DAILY_LIMIT"} {
 		t.Setenv("AI_POLICY_"+key, "")
 	}
 	in := envPolicySettings().PolicySettings
-	if in.Revision != 0 || in.MonitorEnabled || !in.AutoReview || in.ModelDailyLimit != 10 || in.EmbedModel != "" || in.SourceURLs == nil || in.SourcePrefixes == nil {
+	if in.Revision != 0 || in.MonitorEnabled || !in.AutoReview || in.ModelDailyLimit != 10 || in.SourceURLs == nil || in.SourcePrefixes == nil {
 		t.Fatal(in)
 	}
 	test := func(raw dto.PolicySettings) {
@@ -51,9 +51,6 @@ func TestPolicySettingsValidation(t *testing.T) {
 	}
 	for _, raw := range []string{"https://www.gov.hk/", testPolicyURL + "news", testPolicyURL + "%20/", testPolicyURL + "news//"} {
 		test(dto.PolicySettings{SourcePrefixes: []string{raw}})
-	}
-	for _, name := range []string{"https://invalid.example", "local:cloud", "../model", "test model"} {
-		test(dto.PolicySettings{EmbedModel: name})
 	}
 	test(dto.PolicySettings{ModelDailyLimit: -1})
 	t.Setenv("AI_POLICY_SOURCE_URLS", testPolicyURL+" https://user:pass@invalid.example/a")
@@ -80,9 +77,8 @@ func TestPolicySettingsMySQL(t *testing.T) {
 	t.Setenv("AI_POLICY_MONITOR_ENABLED", "false")
 	t.Setenv("AI_POLICY_AUTO_REVIEW", "true")
 	t.Setenv("AI_POLICY_MODEL_DAILY_LIMIT", "45")
-	t.Setenv("AI_POLICY_EMBED_MODEL", "old-local")
 	cfg, err := s.Settings(ctx)
-	if err != nil || cfg.Revision != 0 || cfg.MonitorEnabled || cfg.ModelDailyLimit != 45 || cfg.EmbedModel != "old-local" {
+	if err != nil || cfg.Revision != 0 || cfg.MonitorEnabled || cfg.ModelDailyLimit != 45 {
 		t.Fatal(cfg, err)
 	}
 	versions := func() map[string]string {
@@ -98,7 +94,7 @@ func TestPolicySettingsMySQL(t *testing.T) {
 	const prefix = testPolicyURL + "news/"
 	cfg.SourceURLs = []string{resource + "#page=2", resource}
 	cfg.SourcePrefixes = []string{prefix, prefix}
-	cfg.MonitorEnabled, cfg.EmbedModel, cfg.ModelDailyLimit = true, "local-test:v1", 20
+	cfg.MonitorEnabled, cfg.ModelDailyLimit = true, 20
 	saved, err := s.SaveSettings(ctx, 42, cfg)
 	if err != nil || saved.Revision != 1 || !slices.Equal(saved.SourceURLs, []string{resource}) || !slices.Equal(saved.SourcePrefixes, []string{prefix}) {
 		t.Fatal(saved, err)
@@ -124,7 +120,7 @@ func TestPolicySettingsMySQL(t *testing.T) {
 	assertPrivate := func(data any, err error) {
 		t.Helper()
 		b, marshalErr := json.Marshal(data)
-		if err != nil || marshalErr != nil || strings.Contains(string(b), resource) || strings.Contains(string(b), "local-test") {
+		if err != nil || marshalErr != nil || strings.Contains(string(b), resource) {
 			t.Fatal("监测配置不能通过站点或首页设置返回", err, marshalErr)
 		}
 	}
@@ -190,7 +186,7 @@ func TestPolicySettingsMySQL(t *testing.T) {
 		t.Fatal("拒绝写入后监测配置必须保持原样", err)
 	}
 	for _, raw := range []string{"{}", `{"revision":2,"source_urls":[],"source_prefixes":[],"monitor_enabled":true}`,
-		`{"revision":3,"source_urls":[],"source_prefixes":[],"monitor_enabled":true,"auto_review":true,"model_daily_limit":1,"embed_model":""}`} {
+		`{"revision":3,"source_urls":[],"source_prefixes":[],"monitor_enabled":true,"auto_review":true,"model_daily_limit":1}`} {
 		// 仅隔离库直接制造损坏记录，正常写入入口均应拒绝这些值。
 		if err := tx.Table("ai_policy_settings").Where("id = 1").Update("config_value", raw).Error; err != nil {
 			t.Fatal(err)

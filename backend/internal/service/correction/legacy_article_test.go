@@ -1,8 +1,6 @@
 package correction
 
 import (
-	"encoding/json"
-	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -184,72 +182,5 @@ func TestLegacyPriceTableNextToDate(t *testing.T) {
 	_, lines, limits := checkLegacyDocument(t, body)
 	if len(limits) != 0 || !slices.Equal(lines, []string{"申请费用", "$123,456", "2026-01-01 至 2026-12-31", "$2,345"}) {
 		t.Fatal("金额与下一行的日期不应拼成联系电话")
-	}
-}
-
-// MYGO_REVIEW_FIXTURE 仅离线回放既有原稿的解析与脱敏，不访问数据库或模型，不输出正文。
-func TestLegacyArticleFixture(t *testing.T) {
-	src := os.Getenv("MYGO_REVIEW_FIXTURE")
-	if src == "" {
-		t.Skip("未提供本地样本")
-	}
-	file, err := os.Open(src)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	var sample struct {
-		Pages []struct {
-			ID                 uint64
-			Title, Body, Scene string
-		}
-	}
-	if err := json.NewDecoder(file).Decode(&sample); err != nil || len(sample.Pages) == 0 {
-		t.Fatal("样本不可用", err)
-	}
-	seen := map[uint64]bool{}
-	var parseErrors, blocked, damaged []uint64
-	var skipped, tables, urls, contacts, accepted int
-	for _, p := range sample.Pages {
-		if p.ID == 0 || seen[p.ID] || p.Scene != "seo-page" && p.Scene != "seo-news" {
-			t.Fatal("编号或类型异常", p.ID)
-		}
-		seen[p.ID] = true
-		d, err := parse(p.Title, p.Body)
-		if err != nil {
-			parseErrors = append(parseErrors, p.ID)
-			continue
-		}
-		safe, limits, err := d.masked()
-		if err != nil {
-			blocked = append(blocked, p.ID)
-			continue
-		}
-		lines, html, err := d.apply(nil)
-		if err != nil || !slices.Equal(lines, d.lines) || html != p.Body || len(safe) != len(lines) {
-			t.Fatalf("空改动丢失底稿 #%d", p.ID)
-		}
-		accepted++
-		if strings.Contains(strings.ToLower(p.Body), "<table") {
-			tables++
-		}
-		if len(limits) != 0 {
-			skipped++
-		}
-		joined := strings.Join(safe, "\n")
-		if strings.Contains(joined, "【联系方式已隐藏】") {
-			contacts++
-		}
-		if strings.Contains(joined, "【网址已隐藏】") {
-			urls++
-		}
-		if strings.Contains(joined, "【字符损坏】") {
-			damaged = append(damaged, p.ID)
-		}
-	}
-	t.Logf("底稿 %d 可预检 %d 含表格 %d 有未发送内容 %d 网址脱敏 %d 联系方式脱敏 %d 损坏字符 %d", len(seen), accepted, tables, skipped, urls, contacts, len(damaged))
-	t.Logf("结构或长度异常 %v 无法安全分离的稿件 %v", parseErrors, blocked)
-	if accepted == 0 {
-		t.Fatal("没有可预检的样本")
 	}
 }

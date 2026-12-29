@@ -47,13 +47,13 @@ export async function testAIRequestTimeouts(scenario) {
 
   const skill = await scenario('ai-skills', ['ai:skills'])
   await skill.manage('SEO 优化')
-  await skill.page.getByLabel('写作要求').fill('核对公开资料。')
+  await skill.page.getByLabel('文案要求').fill('核对公开资料。')
   await skill.button('保存草稿').click()
   await skill.visible('草稿修订 4')
   await skill.tab('测试对比')
   await checkTimeout(skill, 'ai-writing/skills/writing-seo/test', '仅测草稿 · 3 次', '继续剩余 3 次')
 
-  const writing = await scenario('pages', ['pages:read', 'pages:write', 'ai:seo', 'ai:body'])
+  const writing = await scenario('pages', ['pages:read', 'pages:write', 'ai:seo'])
   await writing.page.route('**/api/v1/admin/ai-writing/tasks', route => route.fulfill({
     json: {
       code: 200,
@@ -61,17 +61,16 @@ export async function testAIRequestTimeouts(scenario) {
         task_id: 'slow',
         revision: '1',
         state: 'ready',
-        stage: 'plan',
+        stage: 'seo',
         calls: 0,
-        budget: 6,
+        budget: 1,
         expires_at: new Date(Date.now() + 1800000).toISOString(),
-        body_approved: false,
       },
     },
   }))
   await writing.button('新建页面').first().click()
-  await writing.page.getByLabel('文章主题').fill('公开材料核对')
-  await checkTimeout(writing, 'ai-writing/tasks/slow/step', '开始生成', '继续任务', '调用超时，已停止后续步骤。')
+  await writing.page.locator('.el-drawer .el-form-item').first().locator('input').first().fill('公开材料核对')
+  await checkTimeout(writing, 'ai-writing/tasks/slow/step', '生成 SEO 文案', '重试 SEO', '调用超时，未自动重试。')
 
   const extract = await scenario('ai-policies', ['ai:policy'], { policy: policyFixture() })
   await extract.button('查看').first().click()

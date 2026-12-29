@@ -42,7 +42,7 @@ func TestWorkbenchHTTPMySQL(t *testing.T) {
 	engine := gin.New()
 	perms := []string{"pages:read", "ai:seo", "ai:body"}
 	group := engine.Group("/admin", func(c *gin.Context) { c.Set("user_id", user.ID); c.Set("permissions", perms) })
-	registerAdminPolicyRoutes(group, handler.New(tx, &config.Config{}))
+	registerWritingRoutes(group, handler.New(tx, &config.Config{}))
 	get := func(suffix string, expect int) dto.WorkbenchResult {
 		t.Helper()
 		w := httptest.NewRecorder()

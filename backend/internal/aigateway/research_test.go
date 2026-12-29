@@ -39,8 +39,17 @@ func TestResearchResponseContract(t *testing.T) {
 			}
 			return &http.Response{StatusCode: tc.code, Header: http.Header{"Location": []string{"https://untrusted.example/path"}}, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		}))
-		if calls != 1 || !errors.Is(err, tc.want) || tc.code != 200 && err.Error() != fmt.Sprintf("HTTP %d", tc.code) || err != nil && got != nil || err == nil && string(got) != tc.body {
+		if calls != 1 || !errors.Is(err, tc.want) {
 			t.Fatalf("HTTP %d 被误分类或发生跳转 %v", tc.code, err)
+		}
+		if err != nil {
+			if got != nil || strings.Contains(err.Error(), in.Token) {
+				t.Fatalf("HTTP %d 返回了错误正文或泄露了凭据", tc.code)
+			}
+			continue
+		}
+		if string(got) != tc.body {
+			t.Fatal("联网响应正文发生变化")
 		}
 	}
 	for _, base := range []string{"https://localhost", "http://127.0.0.1", "https://gateway.example/v1/", "https://example.invalid?leak=1"} {

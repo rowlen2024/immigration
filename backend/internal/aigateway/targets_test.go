@@ -163,8 +163,19 @@ func TestOpenAIProxyConnect(t *testing.T) {
 func TestOpenAICompletion(t *testing.T) {
 	c := NewClient("http://proxy:7890", "")
 	for _, useProxy := range []bool{false, true} {
-		for review, want := range map[bool]int{false: 1800, true: 6000} {
-			in := Request{Provider: "openai", BaseURL: OpenAIBase, Model: "gpt-fixture", Token: "fixture", UseProxy: useProxy, BodyReview: review, Timeout: time.Second}
+		for policyOutput, want := range map[bool]int{
+			false: 1800,
+			true:  6000,
+		} {
+			in := Request{
+				Provider:     "openai",
+				BaseURL:      OpenAIBase,
+				Model:        "gpt-fixture",
+				Token:        "fixture",
+				UseProxy:     useProxy,
+				PolicyOutput: policyOutput,
+				Timeout:      time.Second,
+			}
 			out, err := c.complete(t.Context(), in, stubTransport(func(r *http.Request) (*http.Response, error) {
 				if r.Method != "POST" || r.URL.String() != OpenAIBase+"/chat/completions" ||
 					r.Header.Get("Authorization") != "Bearer fixture" || r.Header.Get("Proxy-Authorization") != "" {

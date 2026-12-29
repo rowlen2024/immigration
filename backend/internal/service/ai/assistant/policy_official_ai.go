@@ -15,12 +15,11 @@ import (
 
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/service/ai"
-	"mygo-immigration/backend/internal/service/ai/skills"
 	policysvc "mygo-immigration/backend/internal/service/policy"
 	"mygo-immigration/backend/internal/service/policy/maintenance"
 )
 
-// 两次请求独立构造消息，核对请求不接收第一次判定或理由。
+// AssessOfficial 为政策提取和复核独立构造消息，核对请求不接收第一次判定或理由。
 // 复用站点凭据、限流和原子日计数。系统身份 0 不占用编辑的个人额度。
 func (s *Service) AssessOfficial(ctx context.Context, settings maintenance.Authorization, previous *policy.Rule, sources []maintenance.Material, today string) (maintenance.Decision, error) {
 	var empty maintenance.Decision
@@ -39,16 +38,9 @@ func (s *Service) AssessOfficial(ctx context.Context, settings maintenance.Autho
 	if cfg.PerDay < 2 {
 		return empty, ai.ErrRateLimited
 	}
-	versions, err := s.activeWritingSkills(ctx, skills.Policy())
-	if err != nil {
-		return empty, err
-	}
-	run := ai.Run{
+	run := ai.Call{
 		User:     0,
-		Kind:     "body",
 		Settings: cfg,
-		Common:   versions[writingCommonSkill],
-		Skill:    versions["writing-review"],
 	}
 	return settings.Evaluate(previous, sources, today, func(system, user string, parse func(string) (string, error)) error {
 		run.Scene = "policy-official-extract"
@@ -74,16 +66,10 @@ func (s *Service) AssessOfficial(ctx context.Context, settings maintenance.Autho
 				return ai.ErrDisabled
 			}
 		}
-		// 两轮可能跨过限流等待，独立核验前重新核对首轮使用的技能版本。
-		if system == maintenance.VerifyInstruction {
-			if err := s.recheckPolicySkills(ctx, run); err != nil {
-				return err
-			}
-		}
 		// 网关会把解析失败映射成通用 502。保留本地受控的校验错误供维护队列区分，
 		// 不把模型原始回答或上游错误写入状态。
 		var validation error
-		_, err = s.complete(ctx, run, system, user, func(raw string) (string, error) {
+		_, err = s.executor(ctx).CompletePolicy(ctx, run, system, user, func(raw string) (string, error) {
 			var result string
 			result, validation = parse(raw)
 			return result, validation
@@ -102,8 +88,8 @@ func (s *Service) AssessOfficial(ctx context.Context, settings maintenance.Autho
 	})
 }
 
-// 一份新公告可能还需针对被替代文件再评估一次。低速配置要为同一任务的
-// 后续请求等到下一个可用时隙，避免每轮都只完成前半程。complete 仍会原子占额。
+// waitOfficialTurn 等待系统账号下一个可用时隙，防止低速配置使任务始终只能完成首轮。
+// 一份新公告可能还需针对被替代文件再评估一次，每次调用仍由执行器原子占额。
 func (s *Service) waitOfficialTurn(ctx context.Context, perMinute int) error {
 	next := s.limits.SystemSlot(perMinute)
 	if delay := time.Until(next); delay > 0 {

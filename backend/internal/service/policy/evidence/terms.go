@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  政策范围索引与写作检索词匹配
+//  政策范围索引、别名和官方材料检索词匹配
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -83,8 +83,8 @@ func Archived(v model.PolicyVersion, today string) bool {
 	return v.Replaced || v.ValidUntil != "" && v.ValidUntil <= today
 }
 
-// 统一全半角和代码连接符。只规范英数字代码内部的连字符，年份与日期保持原样。
-var writingCode = regexp.MustCompile(`[A-Z]+[ \t]*[-‐‑‒–—−][ \t]*[0-9]+[A-Z]*`)
+// policyCode 限定英数字型号内部的连字符，年份与日期保持原样。
+var policyCode = regexp.MustCompile(`[A-Z]+[ \t]*[-‐‑‒–—−][ \t]*[0-9]+[A-Z]*`)
 
 // Normalize 统一检索词使用的字符宽度、大小写和型号连接符。
 func Normalize(text string) string {
@@ -94,7 +94,7 @@ func Normalize(text string) string {
 		}
 		return r
 	}, text)
-	return writingCode.ReplaceAllStringFunc(strings.ToUpper(policy.SearchText(text)), func(s string) string {
+	return policyCode.ReplaceAllStringFunc(strings.ToUpper(policy.SearchText(text)), func(s string) string {
 		return strings.Map(func(c rune) rune {
 			if c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' {
 				return c
@@ -104,9 +104,9 @@ func Normalize(text string) string {
 	})
 }
 
-// 只追加规范词，不把全称中嵌入的地名或身份误当作原文限定。
+// scopeAliases 只追加规范词，不把全称中嵌入的地名或身份误当作原文限定。
 // 例如某计划全称可含申请人的来源地，它并非办理地。
-var writingAliases = func() *strings.Replacer {
+var scopeAliases = func() *strings.Replacer {
 	var pairs []string
 	for _, group := range policyAliases {
 		for _, name := range group[1:] {
@@ -120,7 +120,7 @@ var writingAliases = func() *strings.Replacer {
 
 // SearchText 展开段落中的检索词并保留各行的边界。
 func SearchText(text string) string {
-	raw := writingAliases.Replace(Normalize(text))
+	raw := scopeAliases.Replace(Normalize(text))
 	var terms []string
 	for _, line := range strings.Split(raw, "\n") {
 		if line == "" {
@@ -146,16 +146,18 @@ func ContainsTerm(terms, name string) bool {
 }
 
 var (
-	writingSearchNoise = regexp.MustCompile(`申请人|申请|如何|哪些|需要|能否|是否|什么|怎么|多少|办理|可以|情况|要求|建议|政策|影响|准备|条件|规定|计划|项目|相关|材料|资料|问题|说明|应该|为什么|不能|只有|为何|以及|或者`)
-	writingSearchSpan  = regexp.MustCompile(`[\p{Han}]{2,}|[A-Z0-9]+(?:-[A-Z0-9]+)*`)
+	// searchNoise 排除不能帮助定位原文的通用表述。
+	searchNoise = regexp.MustCompile(`申请人|申请|如何|哪些|需要|能否|是否|什么|怎么|多少|办理|可以|情况|要求|建议|政策|影响|准备|条件|规定|计划|项目|相关|材料|资料|问题|说明|应该|为什么|不能|只有|为何|以及|或者`)
+	// searchSpan 按连续中文片段或完整英数字代码切分检索词。
+	searchSpan = regexp.MustCompile(`[\p{Han}]{2,}|[A-Z0-9]+(?:-[A-Z0-9]+)*`)
 )
 
 // 中文检索只在同一个连续片段内取相邻字，型号或代码始终整词匹配。
-// 不拼接标题与简报的边界，不用数字或疑问词作为独立的相关性依据。
+// 不跨适用范围字段拼接词语，不用数字或疑问词作为独立的相关性依据。
 func SearchTerms(focus string) []string {
 	var terms []string
 	seen := make(map[string]bool)
-	for _, span := range writingSearchSpan.FindAllString(writingSearchNoise.ReplaceAllString(focus, " "), -1) {
+	for _, span := range searchSpan.FindAllString(searchNoise.ReplaceAllString(focus, " "), -1) {
 		if span[0] < 128 {
 			if len(span) >= 2 && strings.ContainsAny(span, "ABCDEFGHIJKLMNOPQRSTUVWXYZ") && !seen[span] {
 				terms = append(terms, span)
@@ -174,16 +176,4 @@ func SearchTerms(focus string) []string {
 		}
 	}
 	return terms
-}
-
-// WithoutAliases 去除已识别的范围别名，避免在事项匹配时重复计分。
-func WithoutAliases(text, name string) string {
-	for _, group := range policyAliases {
-		if group[0] == name {
-			for _, alias := range group[1:] {
-				text = strings.ReplaceAll(text, Normalize(alias), " ")
-			}
-		}
-	}
-	return text
 }

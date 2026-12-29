@@ -56,7 +56,7 @@
         </article>
       </template>
       <template v-else-if="view==='research'">
-        <p>写作时缺少可用依据的问题，按检索词合并。候选原文经核验并发布后可供写作使用。</p>
+        <p>仅列出历史记录中缺少依据的问题，按检索词合并。可核对候选原文、补充政策后标为已处理。</p>
         <article v-for="r in research" :key="r.id">
           <strong>{{ r.question }}</strong>
           <p>{{ r.occurrences }} 次 · 最近 {{ formatDateTime(r.updated_at) }}</p>
@@ -170,7 +170,7 @@ const tabs=computed(()=>[
   {key:'historical',label:states.historical,count:summary.value?.historical},
   {key:'paused',label:states.paused,count:summary.value?.paused},
   {key:'links',label:'栏目动态',count:summary.value?.discovered},
-  {key:'research',label:'写作缺口',count:summary.value?.missing},
+  {key:'research',label:'历史待补资料',count:summary.value?.missing},
 ]);
 function close(){if(!busy.value)emit('close');}
 function failure(e:unknown){
@@ -225,11 +225,11 @@ function decide(item:Discovery,action:'monitor'|'ignore'){
   return post('/links/'+item.id,{action,title:names.value[item.id]?.trim()||''},prompt);
 }
 function resolve(item:Research){
-  return post('/research/'+item.id+'/resolve',{occurrences:item.occurrences},'确认该问题已处理？若写作时再次缺证，系统会重新列出。',publish);
+  return post('/research/'+item.id+'/resolve',{occurrences:item.occurrences},'确认已处理这条记录？确认后将从历史待补资料中移除。',publish);
 }
 function maintenance(item:PolicyCard){
   const {version,revision,paused}=item;
-  const prompt=paused?'恢复后按「系统设置 → AI 政策监测」中的设置排队核验。确认恢复自动维护？':'暂停后系统不会自动核验和更新该政策。已核依据到期后将无法自动引用。确认暂停？';
+  const prompt=paused?'恢复后按「系统设置 → AI 政策监测」中的设置排队核验。确认恢复自动维护？':'暂停后系统不会自动核验和更新该政策。已核依据到期后将暂停引用。确认暂停？';
   return post('/'+item.policy_id+'/maintenance',{version,revision,paused:!paused},'《'+item.title+'》v'+version+' · '+prompt);
 }
 onMounted(()=>refresh());

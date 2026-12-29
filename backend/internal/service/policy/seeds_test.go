@@ -100,9 +100,9 @@ func TestPolicySeedWorkflowMySQL(t *testing.T) {
 			req.EventDate = r.ValidFrom
 			req.Historical = req.EventDate < today
 		}
-		result := matchPublishedPolicy(t, svc.repo, ids[item.Key], req)
-		if result.Status != "matched" || result.Check.Title != r.Title {
-			t.Errorf("%s 匹配失败 %s", item.Key, result.Reason)
+		v, reason := matchPublishedPolicy(t, svc.repo, ids[item.Key], req)
+		if reason != "" || v == nil || v.Snapshot.Title != r.Title {
+			t.Errorf("%s 匹配失败 %s", item.Key, reason)
 		}
 	}
 	t.Logf("%d draft payloads, %d within review period", len(rows), count)

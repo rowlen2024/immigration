@@ -1,25 +1,20 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  定义写作和政策场景实际依赖的技能集合
+//  定义生成 SEO 建议和试跑使用的技能及顺序
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
 
 package skills
 
-// Common 为写作和政策场景共同依赖的通用技能键。
+// Common 是 SEO 文案共用的规范技能。
 const Common = "writing-common"
 
-// Writing 按已通过入口校验的任务模式绑定全流程需要的版本，包括尚未进入的修订和 SEO 阶段。
-func Writing(mode string) []string {
-	if mode == "seo" {
-		return []string{Common, "writing-seo"}
-	}
-	return []string{Common, "writing-create", "writing-review", "writing-revise", "writing-seo"}
-}
+// Optimization 是生成搜索标题和描述的专项技能。
+const Optimization = "writing-seo"
 
-// Policy 的两项版本用于检查规则可用性和记录用量，政策提示词由提取及独立核验流程固定提供。
-func Policy() []string {
-	return []string{Common, "writing-review"}
+// SEO 返回生成与试跑共同依赖的技能，顺序与管理列表一致。
+func SEO() []string {
+	return []string{Common, Optimization}
 }

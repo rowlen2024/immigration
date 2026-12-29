@@ -23,7 +23,7 @@ type window struct {
 
 // limitKey 将试连与实际生成的额度分开统计。
 type limitKey struct {
-	// user 为账号编号，系统维护使用零。
+	// user 为发起操作的账号编号，自动监测使用系统账号 0。
 	user uint64
 	// connectionTest 标记独立的试连额度。
 	connectionTest bool
@@ -37,7 +37,7 @@ type Limits struct {
 	windows map[limitKey]*window
 }
 
-// Acquire 为生成、试跑和系统核验预留并发与分钟名额。
+// Acquire 为 SEO、技能试跑、政策纠错、政策提取和自动监测预留并发与分钟名额。
 func (l *Limits) Acquire(uid uint64, concurrent, perMinute int) (func(), error) {
 	return l.acquire(limitKey{user: uid}, concurrent, perMinute)
 }

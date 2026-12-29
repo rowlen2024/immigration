@@ -65,9 +65,8 @@
           </el-button>
         </div>
         <p>汇总包含未匹配路径。零曝光显示“—”，限定最高点击率时会排除。仅将成功匹配且允许收录的普通页面、新闻和类目带到站内检查，仍需逐项选择。</p>
-        <SeoWritingOpportunities
-          ref="opportunities" :rows="rows" :data="data" :filters="filters" :site-url="siteUrl" :authorized="authorized"
-          @select="key => emit('select', [key])"
+        <SeoComparison
+          ref="comparison" :rows="rows" :data="data" :filters="filters" :site-url="siteUrl" :authorized="authorized"
         />
         <div v-if="report.pages.length" class="results">
           <div class="grid headings" aria-hidden="true"><span>页面 · 按曝光降序</span><span>曝光</span><span>点击</span><span>点击率</span></div>
@@ -78,7 +77,7 @@
                 <span>{{ page.path }}</span>
                 <span v-if="page.reason" class="warn">{{ page.reason }}</span>
                 <el-button v-if="page.key && !data.byQuery" type="primary" link :disabled="!onePlatform"
-                  @click="opportunities?.compare(page)">对比采用前后</el-button>
+                  @click="comparison?.compare(page)">对比采用前后</el-button>
                 <el-button v-if="page.terms.size" type="primary" link :aria-expanded="expanded === page.path" @click="toggle(page.path)">
                   {{ expanded === page.path ? '收起查询词' : '查看查询词' }}（{{ page.terms.size }}）
                 </el-button>
@@ -91,7 +90,7 @@
               <div v-for="term in visibleTerms" :key="term.name" class="grid">
                 <span class="identity">{{ term.name }}
                   <el-button v-if="page.key" type="primary" link :disabled="!onePlatform"
-                    @click="opportunities?.compare(page, term.name)">对比此词</el-button>
+                    @click="comparison?.compare(page, term.name)">对比此词</el-button>
                 </span>
                 <span><small>曝光</small>{{ format(term.impressions) }}</span>
                 <span><small>点击</small>{{ format(term.clicks) }}</span>
@@ -112,7 +111,7 @@
 
 <script setup lang="ts">
 import type { AuditRow } from '~/utils/seo-audit';
-import SeoWritingOpportunities from './SeoWritingOpportunities.vue';
+import SeoComparison from './SeoComparison.vue';
 import {
   emptySearchFilters, parseSearchCsv, searchCsvMaxBytes, searchCsvTemplate, searchCtr, searchFilterIssue,
   searchOrigin, searchPlatforms, summarizeSearch, type SearchData,
@@ -127,7 +126,8 @@ const busy = ref(false);
 const notice = ref('');
 const data = shallowRef<SearchData>();
 const filters = reactive(emptySearchFilters());
-const opportunities = ref<InstanceType<typeof SeoWritingOpportunities>>();
+// 工作台通过对比面板打开所选页面的采用前后数据。
+const comparison = ref<InstanceType<typeof SeoComparison>>();
 const onePlatform = computed(() => !!filters.platform || data.value?.platforms.length === 1);
 const size = 20;
 const pageNumber = ref(1);

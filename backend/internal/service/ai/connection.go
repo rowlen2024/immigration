@@ -31,17 +31,17 @@ func ValidTimeout(seconds int) bool {
 func Target(m model.AISettings) string { return m.Provider + "|" + m.Protocol + "|" + m.BaseURL }
 
 // Request 将试连和正式调用使用的连接信息组装成网关请求。
-func Request(m model.AISettings, token, system, user string, bodyReview bool) aigateway.Request {
+func Request(m model.AISettings, token, system, user string, policyOutput bool) aigateway.Request {
 	return aigateway.Request{
-		Provider:   m.Provider,
-		BaseURL:    m.BaseURL,
-		UseProxy:   m.UseProxy,
-		Model:      m.Model,
-		Token:      token,
-		System:     system,
-		User:       user,
-		BodyReview: bodyReview,
-		Timeout:    time.Duration(m.TimeoutSeconds) * time.Second,
+		Provider:     m.Provider,
+		BaseURL:      m.BaseURL,
+		UseProxy:     m.UseProxy,
+		Model:        m.Model,
+		Token:        token,
+		System:       system,
+		User:         user,
+		PolicyOutput: policyOutput,
+		Timeout:      time.Duration(m.TimeoutSeconds) * time.Second,
 	}
 }
 
@@ -66,7 +66,7 @@ func ValidateRules(r seo.Rules) error {
 	if strings.TrimSpace(r.Steps) == "" || strings.TrimSpace(r.Requirements) == "" || utf8.RuneCountInString(text) > 4003 {
 		return &Error{
 			Code:    400,
-			Message: "请填写判断步骤和写作要求，四项合计不超过 4000 字符",
+			Message: "请填写判断步骤和文案要求，四项合计不超过 4000 字符",
 		}
 	}
 	if seo.Sensitive(text) || strings.ContainsAny(text, "<>\x00") {

@@ -142,12 +142,11 @@ func TestPolicySettingsMigration(t *testing.T) {
 	t.Setenv("AI_POLICY_SOURCE_URLS", "https://www.immd.gov.hk/hks/")
 	t.Setenv("AI_POLICY_SOURCE_PREFIXES", "https://www.immd.gov.hk/hks/news/")
 	t.Setenv("AI_POLICY_AUTO_REVIEW", "true")
-	t.Setenv("AI_POLICY_EMBED_MODEL", "local-model")
 	// 模拟建表成功后执行中断，恢复时不能用一份空设置遮蔽环境初值。
 	migrate()
 	cfg, err := svc.Settings(t.Context())
 	if err != nil || cfg.Revision != 0 || !cfg.MonitorEnabled || !cfg.AutoReview || cfg.ModelDailyLimit != 25 ||
-		len(cfg.SourceURLs) != 1 || len(cfg.SourcePrefixes) != 1 || cfg.EmbedModel != "local-model" {
+		len(cfg.SourceURLs) != 1 || len(cfg.SourcePrefixes) != 1 {
 		t.Fatal("初始配置未沿用环境值", err)
 	}
 	rollback(false)
@@ -163,7 +162,7 @@ func TestPolicySettingsMigration(t *testing.T) {
 	if err := db.AutoMigrate(&model.HomeConfig{}); err != nil {
 		t.Fatal(err)
 	}
-	run(`UPDATE home_configs SET config_value = JSON_SET(config_value, '$.revision', 6, '$.updated_by', 21),
+	run(`UPDATE home_configs SET config_value = JSON_SET(config_value, '$.revision', 6, '$.updated_by', 21, '$.embed_model', 'local-model'),
 		created_at = '2026-01-01 00:00:00.123', updated_at = '2026-02-02 00:00:00.456' WHERE config_key = 'ai_policy_settings'`)
 	migrate()
 	check(equal)
@@ -190,7 +189,7 @@ func TestPolicySettingsMigration(t *testing.T) {
 	migrate()
 	row, err := repos.Policies.PolicySettings(false)
 	if err != nil || row.Revision != 7 || row.UpdatedBy != 35 || row.MonitorEnabled || row.AutoReview ||
-		row.ModelDailyLimit != 0 || row.EmbedModel != "" || len(row.SourceURLs) != 0 || len(row.SourcePrefixes) != 0 {
+		row.ModelDailyLimit != 0 || len(row.SourceURLs) != 0 || len(row.SourcePrefixes) != 0 {
 		t.Fatal("回退或重启丢失撤权、清空或操作人信息", err)
 	}
 	// 旧端同版本异值、版本领先以及新端意外丢行时，不能静默覆盖或放行回退。

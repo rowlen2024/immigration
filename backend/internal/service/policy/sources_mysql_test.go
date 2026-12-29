@@ -132,15 +132,14 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 			v.ValidFrom = "2024-01-01"
 			v.Conclusion = "修订后的结论"
 		}
-		row := writingVersion(uint64(i), v).PolicyVersion
+		row := indexedPolicyVersion(uint64(i), v).PolicyVersion
 		row.PolicyID = head.ID
 		if err := repo.Publish(&row); err != nil {
 			t.Fatal(err)
 		}
 	}
 	want := map[uint64]string{}
-	ids := map[string]uint64{}
-	for _, status := range []string{"revise", "review", "historical", "unchanged", "untracked", "ordinary", "deleted"} {
+	for _, status := range []string{"revise", "review", "historical", "unchanged", "无引用", "无政策标记", "deleted"} {
 		p := model.Page{
 			Title:    status,
 			Content:  "公开正文。",
@@ -149,14 +148,13 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 			Tags:     []string{},
 			Status:   "published",
 		}
-		// 草稿仍须出现在原清单中，限定已发布后才从统计和分页中排除。
+		// 政策影响列表包含草稿，删除的页面和没有该政策引用的页面不计入总数。
 		if status == "revise" {
 			p.Status = "draft"
 		}
 		if err := tx.Create(&p).Error; err != nil {
 			t.Fatal(err)
 		}
-		ids[status] = p.ID
 		ref := model.PagePolicyRef{
 			PageID:      p.ID,
 			PolicyID:    head.ID,
@@ -173,17 +171,17 @@ func TestPolicyPageReviewsMySQL(t *testing.T) {
 			ref.EventDate = "2023-01-01"
 		case "unchanged":
 			ref.Version = 2
-		case "ordinary":
+		case "无政策标记":
 			ref.PolicyID = 0
 			ref.Version = 0
 		case "deleted":
 			if err := tx.Delete(&p).Error; err != nil {
 				t.Fatal(err)
 			}
-		case "untracked":
+		case "无引用":
 			continue
 		}
-		if status != "deleted" && status != "ordinary" {
+		if status != "deleted" && status != "无政策标记" {
 			want[p.ID] = status
 		}
 		if err := tx.Create(&ref).Error; err != nil {

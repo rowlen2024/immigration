@@ -101,7 +101,6 @@ func TestPageReviewQueryScope(t *testing.T) {
 	query := PolicyReviewsQuery{
 		Page:     1,
 		Size:     20,
-		Today:    "2026-12-24",
 		PolicyID: 5,
 		Version:  2,
 	}

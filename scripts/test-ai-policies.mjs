@@ -146,8 +146,12 @@ async function testPolicySettings(scenario) {
   const prefix = root + 'hks/news/'
   const url = prefix + 'item.html'
   const initial = {
-    revision: 0, source_urls: [url], source_prefixes: [], monitor_enabled: false,
-    auto_review: true, model_daily_limit: 10, embed_model: '',
+    revision: 0,
+    source_urls: [url],
+    source_prefixes: [],
+    monitor_enabled: false,
+    auto_review: true,
+    model_daily_limit: 10,
   }
   // 每次只去掉一项监测权限，网站读写不能代替它。
   for (const missing of rights) {
@@ -220,7 +224,6 @@ async function testPolicySettings(scenario) {
   const urls = card.getByLabel('完整网址', { exact: true })
   const prefixes = card.getByLabel('栏目目录', { exact: true })
   const limit = card.getByLabel('每日自动模型请求上限', { exact: true })
-  const model = card.getByLabel('本地嵌入模型', { exact: true })
   const monitor = card.getByRole('switch', { name: '定时监测' })
   const review = card.getByRole('switch', { name: '自动维护' })
   const save = button('保存监测设置')
@@ -248,17 +251,20 @@ async function testPolicySettings(scenario) {
   await limit.fill('-1')
   assert.ok(await save.isDisabled())
   await limit.fill('0')
-  await model.fill('bge-m3')
   await save.click()
   await visible('来源不在许可范围内')
-  assert.equal(await model.inputValue(), 'bge-m3')
+  assert.equal(await limit.inputValue(), '0')
   await urls.fill(url + ' ' + prefix + 'new.pdf')
   await save.click()
   await visible('当前使用后台保存的配置')
   assert.deepEqual(written(), [apiPath, apiPath])
   assert.deepEqual(writes[1], {
-    revision: 0, source_urls: [url, prefix + 'new.pdf'], source_prefixes: [prefix],
-    monitor_enabled: true, auto_review: true, model_daily_limit: 0, embed_model: 'bge-m3',
+    revision: 0,
+    source_urls: [url, prefix + 'new.pdf'],
+    source_prefixes: [prefix],
+    monitor_enabled: true,
+    auto_review: true,
+    model_daily_limit: 0,
   })
 
   await page.setViewportSize({ width: 390, height: 844 })
@@ -282,13 +288,16 @@ async function testPolicySettings(scenario) {
   await monitor.press('Enter')
   await urls.fill('')
   await prefixes.fill('')
-  await model.fill('')
   await visible('所有来源都无法采集')
   await save.click()
   await visible('监测设置已保存')
   assert.deepEqual(writes[3], {
-    revision: 2, source_urls: [], source_prefixes: [], monitor_enabled: false,
-    auto_review: false, model_daily_limit: 50, embed_model: '',
+    revision: 2,
+    source_urls: [],
+    source_prefixes: [],
+    monitor_enabled: false,
+    auto_review: false,
+    model_daily_limit: 50,
   })
   assert.ok(calls.every(c => c.api === apiPath))
   await page.close()
@@ -544,7 +553,16 @@ async function testKnowledge(scenario) {
       queries.push(Object.fromEntries(searchParams))
       if (path.endsWith('/links')) return respond({ total: 1, items: [{ id: 4, url, trusted: true, title: '合成公告目录', found_at: '2026-12-15T00:00:00Z',
         state: 'attention', reason: '新文件暂时无法识别', attempts: 3, next_attempt_at: '2026-12-22T02:00:00Z' }] })
-      if (path.endsWith('/research')) return respond({ total: 1, items: [{ id: 7, question: '公开提取关键词', occurrences: 3, updated_at: '2026-12-15T00:00:00Z' }] })
+      if (path.endsWith('/research')) {
+        // 关闭待补项后，下一次查询应返回空列表，供界面刷新数量。
+        if (mutations.some(([action]) => action === 'research/7/resolve')) return respond({ total: 0, items: [] })
+        return respond({ total: 1, items: [{
+          id: 7,
+          question: '公开提取关键词',
+          occurrences: 3,
+          updated_at: '2026-12-15T00:00:00Z',
+        }] })
+      }
       const status = searchParams.get('status')
       const items = rows.filter(row => !status || row.status === status || (status === 'updated' && row.last_update_at))
       return respond({ published: 6, normal: entry.paused ? 0 : 1, updated: 1, attention: 1, retrying: 1, paused: Number(entry.paused), future: 1, historical: 1,
@@ -559,7 +577,8 @@ async function testKnowledge(scenario) {
     assert.equal(await drawer.getByRole('checkbox').count(), 0)
     assert.equal(await button('暂停自动维护').count(), manage ? 6 : 0)
     for (const [label, status] of [['待处理异常', 'attention'], ['近期更新', 'updated'], ['等待处理', 'waiting'], ['待生效', 'future'], ['历史', 'historical'], ['重试中', 'retrying'], ['正常维护', 'normal']]) {
-      await drawer.getByRole('button', { name: label }).click()
+      // 状态名后只允许出现统计数字，避免“历史”同时匹配“历史待补资料”。
+      await drawer.getByRole('button', { name: new RegExp('^' + label + '(?:\\s*\\d+)?$') }).click()
       await drawer.locator('article').waitFor()
       assert.equal(queries.at(-1).status, status)
       assert.equal(queries.at(-1).per_page, '20')
@@ -604,12 +623,15 @@ async function testKnowledge(scenario) {
       await button('加入监测').click()
       await button('确定').click()
     }
-    await button('写作缺口 1').click()
+    await button('历史待补资料 1').click()
     await visible('公开提取关键词')
     assert.equal(await button('标为已处理').count(), publish ? 1 : 0)
     if (publish) {
       await button('标为已处理').click()
       await button('确定').click()
+      // 等待确认框退场和列表刷新完成后再关闭抽屉。
+      await page.getByRole('dialog', { name: '提示', exact: true }).waitFor({ state: 'hidden' })
+      await drawer.getByText('此项暂无记录').waitFor()
     }
     await button('关闭监控').click()
     assert.deepEqual(mutations.slice(manage ? 3 : 0), [
@@ -618,7 +640,7 @@ async function testKnowledge(scenario) {
     ])
     await page.close()
   }
-  console.log('桌面和移动端知识库状态、证据、重试、暂停恢复、版本冲突、栏目发现及写作缺口分权通过')
+  console.log('桌面和移动端知识库状态、证据、重试、暂停恢复、版本冲突、栏目发现及历史待补资料分权通过')
 }
 
 async function testChangedPolicy(scenario) {

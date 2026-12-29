@@ -20,7 +20,7 @@ import (
 	pagesvc "mygo-immigration/backend/internal/service/page"
 )
 
-// An individual allow override must not reactivate a suspended user or role.
+// 个人授权不能重新启用已停用的账号或角色。
 func (h *Handler) RequireActiveAIUser(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	uid := c.GetUint64("user_id")
@@ -45,7 +45,7 @@ func aiReply(c *gin.Context, data any, err error) {
 		c.JSON(safe.Code, dto.Error(safe.Code, safe.Message))
 		return
 	}
-	// Never include driver, request, model or upstream text in the response or log.
+	// 响应和日志不得包含数据库驱动、请求、模型或上游原文。
 	slog.Error("AI 操作失败", "route", c.FullPath(), "user", c.GetUint64("user_id"))
 	c.JSON(500, dto.Error(500, "处理请求失败，请稍后重试"))
 }
@@ -57,8 +57,7 @@ func invalidAIRequest(c *gin.Context) bool {
 
 var aiField = regexp.MustCompile(`^[a-z][a-z0-9_-]*$`)
 
-// encoding/json accepts case-insensitive matches and last-key-wins. Inspect
-// both the request and the nested rules, dependencies and sample objects.
+// 标准 JSON 解码允许大小写不敏感的匹配及同名覆盖，需检查请求及嵌套的规则、依赖和样例。
 func aiKeys(body []byte, depth int) map[string]bool {
 	if depth > 6 {
 		return nil
@@ -87,8 +86,7 @@ func aiKeys(body []byte, depth int) map[string]bool {
 	return keys
 }
 
-// Arrays of proof sources and editor blocks need the same duplicate-key
-// and null checks as top-level request objects.
+// 数组中的每一项也遵循请求对象的重复键和空值限制。
 func aiValueOK(raw json.RawMessage, depth int) bool {
 	if depth > 6 || len(raw) == 0 || bytes.Equal(raw, []byte("null")) {
 		return false
@@ -110,8 +108,7 @@ func aiValueOK(raw json.RawMessage, depth int) bool {
 	return true
 }
 
-// Reject ambiguous JSON (duplicate keys, null fields and trailing values) as
-// well as unrecognised fields. For versioned operations zero is a valid value.
+// 只接受单个 JSON 对象，拒绝重复键、空值和未知字段。版本号允许为零。
 func aiRead(c *gin.Context, out any, required ...string) bool {
 	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
 	if err != nil || !utf8.Valid(body) {
@@ -137,8 +134,7 @@ func aiRead(c *gin.Context, out any, required ...string) bool {
 	return true
 }
 
-// Only model calls need longer than the server's normal 15s write deadline.
-// Leave time for validation, result processing and writing a 504 on timeout.
+// 模型请求需延长默认写入时限，为校验、结果处理和超时响应预留时间。
 func extendAIWriteDeadline(c *gin.Context) {
 	const budget = (ai.MaxTimeoutSeconds + 5) * time.Second
 	if err := http.NewResponseController(c.Writer).SetWriteDeadline(time.Now().Add(budget)); err != nil {

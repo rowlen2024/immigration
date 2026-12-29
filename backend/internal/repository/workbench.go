@@ -1,12 +1,15 @@
 package repository
 
 import (
+	"context"
 	"errors"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
 
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 )
@@ -25,12 +28,27 @@ type workbenchIndex struct {
 }
 
 // Workbench 在同一事务中先建立轻量索引，最后只为选中页加载后台编辑底稿。
-func (r *PolicyRepo) Workbench(filter dto.WorkbenchFilter, audit func([]model.Page) map[uint64]WorkbenchSEO) (dto.WorkbenchResult, error) {
+func (r *PageRepo) Workbench(ctx context.Context, filter dto.WorkbenchFilter, audit func([]model.Page) map[uint64]WorkbenchSEO) (dto.WorkbenchResult, error) {
+	var out dto.WorkbenchResult
+	db := r.db.Session(&gorm.Session{
+		Context: ctx,
+		Logger:  logger.Discard,
+	})
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		out, err = (&PageRepo{db: tx}).workbenchPage(filter, audit)
+		return err
+	})
+	return out, err
+}
+
+// workbenchPage 在同一个读取快照中完成全站查重、分页和文章定位。
+func (r *PageRepo) workbenchPage(filter dto.WorkbenchFilter, audit func([]model.Page) map[uint64]WorkbenchSEO) (dto.WorkbenchResult, error) {
 	var out dto.WorkbenchResult
 	index := workbenchIndex{positions: map[uint64]int{}}
 	// 仅使用正文回退的文章需要读取长文本。
 	fields := "id,slug,title,page_type,meta_title,meta_description,CASE WHEN meta_description REGEXP '^[[:space:]]*$' THEN content ELSE '' END AS content"
-	if err := r.reviewPages().Select(fields).Where("status=?", "published").Order(pinnedListOrder).Find(&index.pages).Error; err != nil {
+	if err := r.db.Model(&model.Page{}).Select(fields).Where("page_type IN ('default','news') AND status=?", "published").Order(pinnedListOrder).Find(&index.pages).Error; err != nil {
 		return out, err
 	}
 	for i, p := range index.pages {
@@ -42,7 +60,7 @@ func (r *PolicyRepo) Workbench(filter dto.WorkbenchFilter, audit func([]model.Pa
 		return out, nil
 	}
 	// 编辑器按所有已发布记录定位。即使存在工作台不支持的页面类型，页码也必须一致。
-	sources, err := (&PageRepo{db: r.db}).FindAuditSources(ids)
+	sources, err := r.FindAuditSources(ids)
 	if err != nil {
 		return out, err
 	}

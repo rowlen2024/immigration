@@ -24,7 +24,7 @@ func TestPolicySEOReview(t *testing.T) {
 	// today 固定政策匹配时点。
 	const today = "2026-12-20"
 	r := examplePolicy()
-	old := writingVersion(1, r)
+	old := indexedPolicyVersion(1, r)
 	page := model.Page{
 		ID:       71,
 		Title:    "香港进修受养人就业条件",
@@ -42,7 +42,7 @@ func TestPolicySEOReview(t *testing.T) {
 	}
 	// classify 使用与政策影响列表一致的时点和原引用。
 	classify := func(versions ...repository.VersionState) dto.PolicyPageReview {
-		return evidence.ClassifyPages(repository.PolicyReviewsQuery{Today: today}, []model.Page{page}, []model.PagePolicyRef{ref}, versions)[0]
+		return evidence.ClassifyPages(today, []model.Page{page}, []model.PagePolicyRef{ref}, versions)[0]
 	}
 	page.SortOrder = 7
 	page.CoverImage = "cover.webp"
@@ -67,7 +67,7 @@ func TestPolicySEOReview(t *testing.T) {
 	ref.BodyDigest = savedBody
 	r.ValidFrom = "2026-01-01"
 	r.Conclusion = "适用条件发生变化。"
-	next := writingVersion(2, r)
+	next := indexedPolicyVersion(2, r)
 	if got := classify(old, next); got.Status != evidence.Revise || got.Suggestion == "" || !strings.Contains(got.Reason, "搜索标题") {
 		t.Fatal(got)
 	}

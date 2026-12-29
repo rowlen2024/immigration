@@ -119,7 +119,7 @@ func seedKnowledgeScale(t testing.TB, tx *gorm.DB, now time.Time, copies int) in
 	var paused []uint64
 	for i, head := range heads {
 		for version := uint64(1); version <= 2; version++ {
-			v := writingVersion(version, rules[i]).PolicyVersion
+			v := indexedPolicyVersion(version, rules[i]).PolicyVersion
 			v.PolicyID, v.PublishedAt = head.ID, published
 			versions = append(versions, v)
 		}

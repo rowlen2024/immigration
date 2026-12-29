@@ -26,7 +26,7 @@ func policyPageDigest(value string) [32]byte {
 }
 
 // ClassifyPages 按查询范围复查实际引用，单项政策的结论不覆盖同页其他引用。
-func ClassifyPages(q repository.PolicyReviewsQuery, pages []model.Page, refs []model.PagePolicyRef, versions []repository.VersionState) []dto.PolicyPageReview {
+func ClassifyPages(today string, pages []model.Page, refs []model.PagePolicyRef, versions []repository.VersionState) []dto.PolicyPageReview {
 	grouped := map[uint64][]model.PagePolicyRef{}
 	for _, r := range refs {
 		grouped[r.PageID] = append(grouped[r.PageID], r)
@@ -44,8 +44,6 @@ func ClassifyPages(q repository.PolicyReviewsQuery, pages []model.Page, refs []m
 			Title:     p.Title,
 			PageType:  p.PageType,
 			UpdatedAt: p.UpdatedAt,
-			Status:    "untracked",
-			Reason:    "尚无完整审核记录，需先补查，不能判定为无需修改。",
 		}
 		digest := p.ReviewDigest()
 		var body [32]byte
@@ -73,18 +71,10 @@ func ClassifyPages(q repository.PolicyReviewsQuery, pages []model.Page, refs []m
 				seoPending = seoPending || bodyMatches && changed
 			}
 			var status, reason, suggestion string
-			switch {
-			case r.Stale && r.PolicyID == 0 && r.SavedDigest == "":
-				status, reason = Review, "知识库已重建，需要按新的政策依据重新审核。"
-			case !bodyMatches && (r.Stale || ref.savedDigest != digest):
+			if !bodyMatches && (r.Stale || ref.savedDigest != digest) {
 				status, reason = Review, "页面已经改动，原记录与当前保存稿不一致。"
-			case r.PolicyID == 0 && r.Version == 0:
-				status, reason = Unchanged, "上次完整审核未发现政策主张。"
-			default:
-				status, reason, suggestion = impact(ref, current, r.Quote, q.Today, Set{
-					Versions: versions,
-					Complete: true,
-				})
+			} else {
+				status, reason, suggestion = impact(ref, current, r.Quote, today, versions)
 			}
 			if rank[status] > rank[view.Status] {
 				view.Status, view.Reason, view.Suggestion = status, reason, suggestion

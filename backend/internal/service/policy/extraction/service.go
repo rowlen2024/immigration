@@ -29,7 +29,7 @@ type Model interface {
 	ActiveUser(context.Context, uint64) bool
 }
 
-// Service 处理待核草稿，不持有政策发布和写作的服务。
+// Service 处理待核草稿，不持有政策发布服务。
 type Service struct {
 	// model 按当前编辑的权限与模型额度生成建议。
 	model Model

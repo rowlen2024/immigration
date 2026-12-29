@@ -133,10 +133,10 @@ func TestPolicySourceChanges(t *testing.T) {
 
 func TestPolicyImpactSavedPages(t *testing.T) {
 	r := examplePolicy()
-	old := writingVersion(1, r)
+	old := indexedPolicyVersion(1, r)
 	r.Conclusion = "受养人可直接工作。"
 	r.ValidFrom = "2025-01-01"
-	versions := []repository.VersionState{old, writingVersion(2, r)}
+	versions := []repository.VersionState{old, indexedPolicyVersion(2, r)}
 	page := model.Page{
 		ID:       4,
 		Title:    "进修受养人",
@@ -155,23 +155,16 @@ func TestPolicyImpactSavedPages(t *testing.T) {
 	history.EventDate, history.Historical = "2024-01-01", true
 	stale := base
 	stale.Stale = true
-	ordinary := model.PagePolicyRef{
-		PageID:      4,
-		SavedDigest: saved,
-	}
 	check := func(want string, refs ...model.PagePolicyRef) {
 		t.Helper()
-		items := evidence.ClassifyPages(repository.PolicyReviewsQuery{Today: "2026-12-20"}, []model.Page{page}, refs, versions)
+		items := evidence.ClassifyPages("2026-12-20", []model.Page{page}, refs, versions)
 		if len(items) != 1 || items[0].Status != want || items[0].Reason == "" {
 			t.Fatalf("want %s got %+v", want, items)
 		}
 	}
-	check("untracked")
-	check("unchanged", ordinary)
 	check("historical", history)
 	check("revise", history, base)
 	check("review", base, stale)
 	page.Content = "手动改稿"
 	check("review", base)
-	check("review", ordinary)
 }

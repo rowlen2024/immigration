@@ -1,4 +1,4 @@
-/** 纠错建议的采纳只针对编辑草稿，不代表写作审核或上线状态。 */
+/** 采纳纠错建议只生成编辑草稿，保存后才会更新文章。 */
 export const correctionStates = {
   queued: '排队中', running: '核查中', completed: '已完成', partial: '部分完成',
   failed: '未完成', cancelled: '已取消', expired: '已过期',

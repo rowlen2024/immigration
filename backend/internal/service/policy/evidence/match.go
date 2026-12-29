@@ -19,15 +19,6 @@ import (
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
-// 召回分数只能用于发现候选。完整集合还须包含同一范围的冲突项和各编号的
-// 后继版本（包括已撤回、改过范围的版本）。分页或截断的搜索结果不能直接作证。
-type Set struct {
-	// Versions 包含选中范围的版本、冲突项和后继版本。
-	Versions []repository.VersionState
-	// Complete 表示已取全核对所需的集合。
-	Complete bool
-}
-
 // 发布时单独建索引，检索后对照不可变快照，防止错用已失效的索引。
 func Indexed(v model.PolicyVersion, today string) bool {
 	d := v.Snapshot
@@ -44,9 +35,9 @@ func Indexed(v model.PolicyVersion, today string) bool {
 		v.ValidFrom == d.ValidFrom && v.ValidUntil == d.ValidUntil && v.ReviewDueAt == d.ReviewDueAt
 }
 
-// Query 绑定写作任务定位到的范围、原文和事件时点。
+// Query 绑定文章引用的范围、原文和事件时点。
 type Query struct {
-	// Scope 是任务选中的地区、计划、对象、事项和事件。
+	// Scope 是引用记录的地区、计划、对象、事项和事件。
 	policy.Scope
 	// Text 是用于定位计划或政策标题的原文。
 	Text string
@@ -56,40 +47,18 @@ type Query struct {
 	Historical bool
 }
 
-// Result 每次至多返回一条通过核验的证据。
-type Result struct {
-	// Status 表示已匹配、缺少信息、不可用或存在冲突。
-	Status string
-	// Reason 提供此次判断的原因。
-	Reason string
-	// Check 仅在匹配成功时包含有效证据。
-	Check policy.Check
-}
-
-// unavailable 返回未通过核验的原因，不附带任何政策依据。
-func unavailable(status, reason string) Result {
-	return Result{
-		Status: status,
-		Reason: reason,
-	}
-}
-
-// 一次只核对原文中已定位的一项范围。matched 仅表明有可用资料，
-// 原文结论、条件与例外仍需在独立审校中逐项比对。
-func Match(set Set, in Query, today string) (*model.PolicyVersion, Result) {
-	if !set.Complete || !Date(today) {
-		return nil, unavailable("needs_input", "政策检索未完整覆盖，请重新核对。")
-	}
+// Match 从 ImpactVersions 返回的完整版本中按引用范围和事件日选出适用版本，无法选版时返回待核原因。
+func Match(versions []repository.VersionState, in Query, today string) (*model.PolicyVersion, string) {
 	scope := ScopeIndex(in.Scope)
 	if !ScopeOK(in.Scope, true) {
-		return nil, unavailable("needs_input", "请在原文中明确计划，并核对地区、事项、对象与事件。")
+		return nil, "请在原文中明确计划，并核对地区、事项、对象与事件。"
 	}
 	day := in.EventDate
 	if day == "" && !in.Historical && scope.EventType == "当前" {
 		day = today
 	}
 	if !Date(day) || in.Historical && day > today || !in.Historical && day < today {
-		return nil, unavailable("needs_input", "请核对办理日期和历史时点。")
+		return nil, "请核对办理日期和历史时点。"
 	}
 
 	// 先按事件日取各编号已开始的最高版本，
@@ -97,13 +66,12 @@ func Match(set Set, in Query, today string) (*model.PolicyVersion, Result) {
 	seen := make(map[[2]uint64]int)
 	latest := make(map[uint64]repository.VersionState)
 	started := make(map[uint64]uint64)
-	for i, v := range set.Versions {
-		// 结构化、关键词和语义检索可能重复召回同一快照。比较全部版本，
-		// 避免旧引用的撤回标记因候选排序不同而被忽略。
+	for i, v := range versions {
+		// 同一快照重复出现时须逐一比较，避免旧引用的撤回标记因排序不同而被忽略。
 		key := [2]uint64{v.PolicyID, v.Version}
 		if j, ok := seen[key]; ok {
-			if snapshot.Digest(v) != snapshot.Digest(set.Versions[j]) {
-				return nil, unavailable("conflict", "同一政策版本的核对结果不一致。")
+			if snapshot.Digest(v) != snapshot.Digest(versions[j]) {
+				return nil, "同一政策版本的核对结果不一致。"
 			}
 			continue
 		}
@@ -126,23 +94,23 @@ func Match(set Set, in Query, today string) (*model.PolicyVersion, Result) {
 		}
 		// Replaced 按今日计算。若缺少后继版本，无法判断其起日与历史事件的先后。
 		if v.Replaced && started[v.PolicyID] <= v.Version {
-			return nil, unavailable("unavailable", "缺少后继版本，无法确认原政策在该时点是否适用。")
+			return nil, "缺少后继版本，无法确认原政策在该时点是否适用。"
 		}
 		if selected != nil {
-			return nil, unavailable("conflict", "同一事项有多份适用依据，请核对冲突。")
+			return nil, "同一事项有多份适用依据，请核对冲突。"
 		}
 		selected = &v.PolicyVersion
 	}
 	if selected == nil {
-		return nil, unavailable("unavailable", "所选范围和时点没有适用的已审核政策。")
+		return nil, "所选范围和时点没有适用的已审核政策。"
 	}
 	if !ContainsTerm(SearchText(in.Text), scope.Program) && !slices.ContainsFunc(strings.Split(in.Text, "\n"), func(line string) bool {
 		return Normalize(strings.TrimSpace(line)) == Normalize(selected.Snapshot.Title)
 	}) {
-		return nil, unavailable("needs_input", "原文未明确提及计划或完整政策标题。")
+		return nil, "原文未明确提及计划或完整政策标题。"
 	}
 	if !Indexed(*selected, today) {
-		return nil, unavailable("unavailable", "官方依据尚未核实或正在重新核对，暂不能用于事实改写。")
+		return nil, "官方依据尚未核实或正在重新核对，暂不能用于核对文章。"
 	}
 	// 事件日和版本有效期已在选版时核对。仅归档版本按事件日检查复核期限。
 	reviewDay := today
@@ -151,34 +119,9 @@ func Match(set Set, in Query, today string) (*model.PolicyVersion, Result) {
 	}
 	rule := selected.Snapshot
 	if ValidateAt(&rule, true, today, reviewDay) != nil {
-		return nil, unavailable("unavailable", "依据已到复核期限或核验资料不完整，暂不能用于事实改写。")
+		return nil, "依据已到复核期限或核验资料不完整，暂不能用于核对文章。"
 	}
-	result := Result{
-		Status: "matched",
-		Reason: "请逐条确认适用对象、时间和例外。",
-		Check: policy.Check{
-			ID:           fmt.Sprintf("K%dV%d", selected.PolicyID, selected.Version),
-			Version:      selected.Version,
-			Title:        rule.Title,
-			Jurisdiction: rule.Jurisdiction,
-			Program:      rule.Program,
-			Topic:        rule.Topic,
-			SubjectType:  rule.SubjectType,
-			EventType:    rule.EventType,
-			ValidFrom:    rule.ValidFrom,
-			ValidUntil:   rule.ValidUntil,
-			EffectiveOn:  rule.EffectiveOn,
-			Conditions:   rule.Conditions,
-			Exceptions:   rule.Exceptions,
-			Conclusion:   rule.Conclusion,
-			CheckedAt:    rule.CheckedAt,
-			Sources:      rule.Sources,
-		},
-	}
-	if day > today {
-		result.Reason = "仅适用于指定的未来事件，不能作为当前规定。"
-	}
-	return selected, result
+	return selected, ""
 }
 
 // 仅记录实际保存的内容。当前指南的 eventDate 留空，随核对日重新匹配；
@@ -203,7 +146,7 @@ const (
 )
 
 // 只分类一个引用，不自动改稿或改绑版本。text 是此处原句和必要上下文。
-func impact(ref reference, currentDigest [32]byte, text, today string, set Set) (string, string, string) {
+func impact(ref reference, currentDigest [32]byte, text, today string, versions []repository.VersionState) (string, string, string) {
 	if ref.savedDigest == [32]byte{} || ref.savedDigest != currentDigest {
 		return Review, "保存稿与引用记录不一致，请重新定位原句。", ""
 	}
@@ -213,14 +156,14 @@ func impact(ref reference, currentDigest [32]byte, text, today string, set Set) 
 		EventDate:  ref.eventDate,
 		Historical: ref.historical,
 	}
-	next, result := Match(set, in, today)
+	next, reason := Match(versions, in, today)
 	if next == nil {
-		return Review, result.Reason, ""
+		return Review, reason, ""
 	}
 	if next.PolicyID != ref.policyID || next.Version < ref.version {
 		return Review, "适用的政策编号或版本与原引用不一致。", ""
 	}
-	for _, v := range set.Versions {
+	for _, v := range versions {
 		if v.PolicyID != ref.policyID || v.Version != ref.version {
 			continue
 		}
@@ -239,8 +182,8 @@ func impact(ref reference, currentDigest [32]byte, text, today string, set Set) 
 	return Review, "缺少原引用版本，无法比较。", ""
 }
 
-// proofQuote 将标题和上下文保存在原句之前。建议只取该句及已核实的变更，
-// 不把整段文章返回给工作台，也不把相同的结论再建议替换一遍。
+// 历史引用将标题和上下文保存在原句之前。建议只取该句及已核实的变更，
+// 不把整段文章返回给影响列表，也不把相同的结论再建议替换一遍。
 func policyRevisionSuggestion(text string, old, now policy.Rule, version uint64) (string, string) {
 	var changes, advice []string
 	if old.Conclusion != now.Conclusion {
@@ -270,10 +213,4 @@ func policyRevisionSuggestion(text string, old, now policy.Rule, version uint64)
 	quote = quote[strings.LastIndexByte(quote, '\n')+1:]
 	reason := "适用政策的" + strings.Join(changes, "、") + "已变，请修订相关表述。"
 	return reason, fmt.Sprintf("原句“%s”\n依据《%s》第 %d 版，%s", quote, now.Title, version, strings.Join(advice, "\n"))
-}
-
-// Comparable 排除仅用于展示的续核日期，保留版本、时效、适用条件与原始来源。
-func Comparable(c policy.Check) policy.Check {
-	c.CheckedAt = ""
-	return c
 }

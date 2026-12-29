@@ -29,6 +29,7 @@ import (
 	"mygo-immigration/backend/internal/service/site"
 	"mygo-immigration/backend/internal/service/sitemap"
 	"mygo-immigration/backend/internal/service/testimonial"
+	"mygo-immigration/backend/internal/service/workbenchseo"
 	"mygo-immigration/backend/internal/service/writing"
 )
 
@@ -88,7 +89,9 @@ type Service struct {
 	Policies *policy.Service
 	// PolicyDrafts 负责人工发起的政策草稿提取。
 	PolicyDrafts *extraction.Service
-	// Writing 负责写作任务、审核与采用保存。
+	// Workbench 负责已发布文章的 SEO 检查、筛选和定位。
+	Workbench *workbenchseo.Service
+	// Writing 负责 SEO 建议任务与采用保存。
 	Writing *writing.Service
 	// Corrections 只生成联网纠错建议和编辑稿，不变更页面状态。
 	Corrections *correction.Service
@@ -124,6 +127,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		Sitemap:         sitemap.New(repo.Project, repo.Page, repo.Case),
 		AI:              assistant.New(repo.AI, cfg),
 		Policies:        policy.New(repo.Policies),
+		Workbench:       workbenchseo.New(repo.Page),
 	}
 	svc.PublicVersion = publicversion.New(
 		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,

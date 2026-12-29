@@ -185,7 +185,7 @@ func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
 			}
 			next := "核对改后段落"
 			if web {
-				next = "核对官网引文和适用范围"
+				next = "复取官网正文并核对引文"
 			}
 			if e = s.repo.Corrections(ctx).Checkpoint(t, sealed, tokens, next); e != nil {
 				return nil, e

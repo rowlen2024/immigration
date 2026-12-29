@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  保存有界写作会话和可取消的在途步骤
+//  保存有容量限制的 SEO 任务和可取消的模型调用
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -15,43 +15,44 @@ import (
 
 	"github.com/google/uuid"
 	"mygo-immigration/backend/internal/dto"
+	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
 )
 
-// Store 在单进程内保存写作会话，正文材料由调用方的工作副本类型承载。
-type Store[W any] struct {
+// taskStore 在单进程内按账号和请求编号保存 SEO 任务。
+type taskStore struct {
 	// mu 只保护任务索引，执行模型调用时不持有。
 	mu sync.Mutex
 	// tasks 以服务端生成的任务编号为键。
-	tasks map[string]*Task[W]
+	tasks map[string]*seoTask
 }
 
-// Task 分离任务身份、状态机、可变稿件和单次采用凭证。
-type Task[W any] struct {
+// seoTask 绑定首次提交的 SEO 材料、执行状态、搜索文案和单次采用凭证。
+type seoTask struct {
 	// Mutex 串行保护该任务的状态，身份字段在插入后不再变化。
 	sync.Mutex
 	// ID 为服务端任务编号。
 	ID string
-	// client 为账号内的幂等请求编号。
-	client string
 	// owner 是任务创建账号。
 	owner uint64
-	// digest 绑定首次提交的创作材料。
-	digest [32]byte
+	// in 在插入后保持不变，索引锁内可直接比对完整请求。
+	in dto.WritingInput
+	// stamp 绑定模型、技能和可选类目材料。
+	stamp [32]byte
+	// seo 仅在模型调用成功且版本复核通过后填充。
+	seo *seo.Result
 	// created 限定任务总寿命。
 	created time.Time
 	// Expires 为下一次失效时间。
 	Expires time.Time
 	// Flow 管理预算与步骤版本。
 	Flow Flow
-	// Work 保存当前通过复核的工作副本。
-	Work W
 	// Stop 取消已领取步骤的在途请求。
 	Stop context.CancelFunc
 	// Reason 说明当前任务的等待或失败原因。
 	Reason string
-	// Adoption 保存最近签发的采用凭证。
-	Adoption *dto.WritingAdoption
+	// AdoptionDigest 绑定最近签发的凭证，避免与调用方共享可变字段列表。
+	AdoptionDigest [32]byte
 	// VerifiedUntil 是本次采用凭证的有效期限。
 	VerifiedUntil time.Time
 	// Saved 标记已完成保存事务的任务。
@@ -59,7 +60,7 @@ type Task[W any] struct {
 }
 
 // Touch 将空闲截止时间延长到半小时后，最长保留两小时。
-func (t *Task[W]) Touch() {
+func (t *seoTask) Touch() {
 	t.Expires = time.Now().Add(30 * time.Minute)
 	if end := t.created.Add(2 * time.Hour); end.Before(t.Expires) {
 		t.Expires = end
@@ -67,7 +68,7 @@ func (t *Task[W]) Touch() {
 }
 
 // sweep 每分钟清理过期任务，不阻塞正在提交的请求。
-func (store *Store[W]) sweep() {
+func (store *taskStore) sweep() {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	for id, t := range store.tasks {
@@ -85,17 +86,17 @@ func (store *Store[W]) sweep() {
 	}
 }
 
-// Insert 在同一把索引锁内去重并检查容量，重试不再占用新名额。
-func (store *Store[W]) Insert(owner uint64, client string, digest [32]byte, work W, flow Flow) (*Task[W], bool, error) {
+// insert 按未修改的完整创建请求去重，重试不再占用新名额。
+func (store *taskStore) insert(task *seoTask) (*seoTask, bool, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 	count := 0
 	for _, item := range store.tasks {
-		if item.owner != owner {
+		if item.owner != task.owner {
 			continue
 		}
-		if item.client == client {
-			if digest != item.digest {
+		if item.in.ClientRequestID == task.in.ClientRequestID {
+			if item.in != task.in {
 				return nil, false, ai.ErrConflict
 			}
 			return item, false, nil
@@ -107,25 +108,18 @@ func (store *Store[W]) Insert(owner uint64, client string, digest [32]byte, work
 		return nil, false, ai.ErrRateLimited
 	}
 	if store.tasks == nil {
-		store.tasks = make(map[string]*Task[W])
+		store.tasks = make(map[string]*seoTask)
 		time.AfterFunc(time.Minute, store.sweep)
 	}
-	task := &Task[W]{
-		ID:      uuid.NewString(),
-		owner:   owner,
-		client:  client,
-		digest:  digest,
-		created: time.Now(),
-		Work:    work,
-		Flow:    flow,
-	}
+	task.ID = uuid.NewString()
+	task.created = time.Now()
 	task.Touch()
 	store.tasks[task.ID] = task
 	return task, true, nil
 }
 
 // Lock 获取本人尚未过期的任务。调用方在复查权限后续期，使用完毕后解锁。
-func (store *Store[W]) Lock(uid uint64, id string) (*Task[W], error) {
+func (store *taskStore) Lock(uid uint64, id string) (*seoTask, error) {
 	store.mu.Lock()
 	task := store.tasks[id]
 	store.mu.Unlock()

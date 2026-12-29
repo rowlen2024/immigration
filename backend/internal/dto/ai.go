@@ -70,6 +70,7 @@ type AIVersions struct {
 }
 type AIWritingTrial struct {
 	AIVersions
+	// Stage 固定为 seo，须与所选样例一致。
 	Stage    string     `json:"stage"`
 	Target   string     `json:"target"`
 	Scene    string     `json:"scene"`
@@ -99,7 +100,8 @@ type AISkillInfo struct {
 	UpdatedAt     time.Time `json:"updated_at"`
 }
 type AISample struct {
-	Stage string    `json:"stage,omitempty"`
+	// Stage 是样例对应的试跑阶段，固定为 seo。
+	Stage string    `json:"stage"`
 	ID    string    `json:"id"`
 	Name  string    `json:"name"`
 	Scene string    `json:"scene"`
@@ -114,7 +116,8 @@ type AITestSummary struct {
 }
 type AISkillDetail struct {
 	AISkillInfo
-	Initial              *seo.Rules               `json:"initial,omitempty"`
+	// Initial 提供当前技能的内置规则副本，供恢复初始设置使用。
+	Initial              seo.Rules                `json:"initial"`
 	BaseVersion          uint64                   `json:"base_version"`
 	Dependencies         map[string]uint64        `json:"dependencies"`
 	ModelSettingsVersion uint64                   `json:"model_settings_version"`
@@ -127,8 +130,8 @@ type AISkillDetail struct {
 }
 type AITrialResult struct {
 	AIVersions
-	Stage      string                   `json:"stage,omitempty"`
-	Preview    string                   `json:"preview,omitempty"`
+	// Stage 回传本次试跑的 SEO 阶段。
+	Stage      string                   `json:"stage"`
 	SampleKind string                   `json:"sample_kind"`
 	Target     string                   `json:"target"`
 	Scene      string                   `json:"scene"`

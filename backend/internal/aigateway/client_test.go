@@ -179,13 +179,23 @@ func TestCompletionSlowResponse(t *testing.T) {
 func TestCompletionContract(t *testing.T) {
 	for _, base := range []string{"https://gateway.example/v1", "https://gateway.example:8443/v1", "http://gateway.example:8080/v1"} {
 		t.Run(base+"/seo", func(t *testing.T) { testCompletionContract(t, base, false, 1800) })
-		t.Run(base+"/body", func(t *testing.T) { testCompletionContract(t, base, true, 6000) })
+		t.Run(base+"/policy", func(t *testing.T) { testCompletionContract(t, base, true, 6000) })
 	}
 }
 
-func testCompletionContract(t *testing.T, base string, review bool, expectedMax int) {
+// testCompletionContract 验证政策与 SEO 请求的输出上限和网关响应处理。
+func testCompletionContract(t *testing.T, base string, policyOutput bool, expectedMax int) {
 	const good = `{"choices":[{"finish_reason":"stop","message":{"content":"sample"}}],"usage":{"total_tokens":17}}`
-	in := Request{Provider: "sub2api", BaseURL: base, Model: "test", Token: "dummy-secret", System: "role", User: "fixture", Timeout: time.Second, BodyReview: review}
+	in := Request{
+		Provider:     "sub2api",
+		BaseURL:      base,
+		Model:        "test",
+		Token:        "dummy-secret",
+		System:       "role",
+		User:         "fixture",
+		Timeout:      time.Second,
+		PolicyOutput: policyOutput,
+	}
 	for _, tc := range []struct {
 		code int
 		body string

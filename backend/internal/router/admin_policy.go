@@ -9,7 +9,6 @@ import (
 func registerAdminPolicyRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	policies := admin.Group("/ai-policies", middleware.RBAC("ai:policy"))
 	active := h.RequireActiveAIUser
-	admin.GET("/seo-workbench/articles", middleware.RBAC("pages:read"), h.WorkbenchArticles)
 	publish := middleware.RBAC("ai:policy-publish")
 	policies.GET("", active, h.Policies)
 	policies.POST("", active, h.CreatePolicy)

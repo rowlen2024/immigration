@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { correctionFixture, testCorrectionWorkflow } from './test-policy-corrections-ui.mjs'
 import { articleFixture } from './seo-workbench-fixture.mjs'
-import { testWritingOpportunities } from './test-seo-writing-opportunities-ui.mjs'
+import { testSeoComparison } from './test-seo-comparison-ui.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
@@ -131,7 +131,6 @@ async function open(permissions = perms, width = 1370, articles = pages) {
         calls: 0,
         budget: input.budget,
         expires_at: new Date(Date.now() + 60000).toISOString(),
-        body_approved: false,
       }
       return ok(test.task)
     }
@@ -279,7 +278,7 @@ async function articleFilter() {
   console.log('SEO 与类型组合筛选、全局 ID 搜索、清空条件和编辑返回通过')
 }
 
-/** 工作台只读取 SEO 检查和纠错状态，不加载已移除的审核历史。 */
+/** 工作台首次只读取 SEO 检查和纠错状态。 */
 async function automaticAudit() {
   // 额外加入一篇新闻，核对全站结果中两种操作的数量。
   const extra = {
@@ -292,11 +291,7 @@ async function automaticAudit() {
     [pages[0], extra, pages[1]])
   const { p, button } = t
   await button('AI 政策纠错').first().waitFor()
-  assert.equal(await p.getByRole('tab', { name: '写作统计' }).count(), 0)
-  assert.equal(await p.getByText('写作与 SEO 历史').count(), 0)
-  assert.equal(await button('审查历史').count(), 0)
   assert.ok(await p.locator('.audit-row input[type=checkbox]').first().isEnabled())
-  assert.equal(await button('检查可优化的文章').count(), 0)
   assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/ai-corrections/statuses', 'admin/seo-workbench/articles', 'site-config'])
 
   // 主动查重后才跨来源读取，暂缓文章请求以验证停止和恢复。
@@ -307,7 +302,6 @@ async function automaticAudit() {
   ])
   await p.getByText(/已读取 1 条/).waitFor()
   assert.ok(await button('页面与新闻').isDisabled())
-  assert.equal(await button('检查可优化的文章').count(), 0)
   await button('停止').click()
   t.pausePages.resolve()
   await p.getByText(/站内检查已停止/).waitFor()
@@ -318,7 +312,7 @@ async function automaticAudit() {
   assert.equal(await button('优化 SEO').count(), 3)
   assert.equal(t.requests.filter(path => path === 'admin/pages').length, 2)
 
-  // 政策影响清单直达时仅定位所需文章，切回站内检查才读第一页。
+  // 从政策影响清单直达时仅定位所需文章，切回站内检查才读第一页。
   t.requests.length = 0
   t.articleRequests.length = 0
   await p.goto(base + '/admin/seo-workbench?review_page_id=1')
@@ -331,7 +325,7 @@ async function automaticAudit() {
   assert.deepEqual(t.articleRequests.map(q => q.focus_id), ['1', undefined])
   assert.equal(t.calls.length + t.writes.length, 0)
   await p.close()
-  console.log('工作台自动检查、纠错入口、政策直达、检查进度、停止与手动重试通过')
+  console.log('工作台自动检查、纠错入口、文章直达、检查进度、停止与手动重试通过')
 }
 
 // 首页只沿用基础读取权限。交接给网站编辑器时再检查 SEO 读写。
@@ -688,8 +682,6 @@ async function batchReviewEntry() {
   const t = await open([...perms, 'ai:body'])
   const { p, button } = t
   await p.locator('.audit-row .el-checkbox').first().click()
-  assert.equal(await button('预览全文优化').count(), 0)
-  assert.equal(await button('审核 SEO').count(), 0)
   // 入口在普通与悬停状态均需可读。
   const preview = button('批量优化 SEO')
   await checkButtonContrast(preview)
@@ -703,7 +695,6 @@ async function batchReviewEntry() {
   await checkButtonContrast(button('核对 SEO'))
   await button('核对 SEO').click()
   await p.locator('.review-panel').getByText('缺少可用于标题的正文依据').waitFor()
-  assert.equal(await button('退回补证').count(), 0)
   await p.keyboard.press('Escape')
   await p.locator('.review-panel').waitFor({ state: 'detached' })
   assert.equal(t.calls.length, 1)
@@ -717,8 +708,6 @@ async function guards() {
   assert.equal(await read.p.locator('.audit-row').count(), 2)
   assert.ok(!read.requests.some(r => r.includes('projects') || r.includes('categories')))
   assert.equal(await read.button('回到编辑').count(), 0)
-  assert.equal(await read.button('审查历史').count(), 0)
-  assert.equal(await read.p.getByRole('tab', { name: '写作统计' }).count(), 0)
   assert.equal(await read.button('批量优化 SEO').count(), 0)
   assert.ok(await read.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
   await read.p.close()
@@ -769,7 +758,7 @@ try {
   await categoryHandoff('原文变化')
   await categoryHandoff('撤权')
   await categoryHandoff('正常保存')
-  await testWritingOpportunities(open)
+  await testSeoComparison(open)
   await guards()
   assert.deepEqual(errors, [])
 } catch (err) {

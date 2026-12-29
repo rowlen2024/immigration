@@ -35,7 +35,13 @@ const {hasPermission,loadPermissions}=usePermissions();
 const api=useApi();
 const notify=useNotify();
 const canOpen=computed(()=>['pages:read','ai:seo','ai:body'].every(hasPermission));
-const labels={review:'待核对',revise:'需修订',historical:'保留历史表述',unchanged:'无需修改',untracked:'待补查'};
+// 政策影响清单只返回有匹配引用的文章。
+const labels: Record<PolicyPageReview['status'], string> = {
+  review: '待核对',
+  revise: '需修订',
+  historical: '保留历史表述',
+  unchanged: '无需修改',
+};
 const rows=ref<PolicyPageReview[]>([]);
 const total=ref(0);
 const page=ref(1);

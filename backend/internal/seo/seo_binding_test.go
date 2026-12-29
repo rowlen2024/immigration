@@ -4,8 +4,6 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
-
-	"mygo-immigration/backend/internal/policy"
 )
 
 func TestClassEnumerationAndColumnLabels(t *testing.T) {
@@ -67,34 +65,6 @@ func TestAgeEvidencePoint(t *testing.T) {
 	}
 }
 
-func TestPolicyClaimsRequireCompleteSharedEvidence(t *testing.T) {
-	rule := policy.Check{Topic: "就业", Conditions: "保证人为学生时", Exceptions: "其他身份另核", Conclusion: "保证人为学生时，受养人就业须事先获许可。其他身份另核。"}
-	checks := []policy.Check{rule}
-	for _, claim := range []string{
-		"受养人就业须事先获许可。", "保证人为学生时，受养人就业须事先获许可。", "受养人可以就业，如何办理？", "受养人可就业。", "受养人可以就业？", "受养人就业须事先获许可。如何办理？",
-	} {
-		if checkPolicyClaims(rule.Conclusion, claim, checks) == "" {
-			t.Errorf("accepted %s", claim)
-		}
-	}
-	for _, claim := range []string{rule.Conclusion, "受养人是否可以就业？", "核对保证人身份与就业限制。"} {
-		if why := checkPolicyClaims(rule.Conclusion, claim, checks); why != "" {
-			t.Errorf("blocked %s: %s", claim, why)
-		}
-	}
-	if checkPolicyClaims("并非"+rule.Conclusion, rule.Conclusion, checks) == "" {
-		t.Fatal("removed negation")
-	}
-	source := "申请人于2027年5月1日或以后提交申请时，须核对指定账户。"
-	checks = []policy.Check{{Topic: "指定账户", Conclusion: source}}
-	if checkPolicyClaims(source, strings.Replace(source, "或以后", "或之后", 1), checks) != "" {
-		t.Fatal("equivalent inclusive boundary")
-	}
-	if checkPolicyClaims(source, strings.Replace(source, "或以后", "之后", 1), checks) == "" {
-		t.Fatal("excluded boundary day")
-	}
-}
-
 // TestCategoryProjectBasis 验证类目引用只能指向当前项目，不能从名称推导金额或修改项目编号。
 func TestCategoryProjectBasis(t *testing.T) {
 	p := ProjectMaterial{
@@ -130,33 +100,21 @@ func TestCategoryProjectBasis(t *testing.T) {
 	}
 }
 
-// TestPolicyChecksKeepConditionsAndDate 验证适用日期、条件和例外必须完整出现在结论及原文中。
-func TestPolicyChecksKeepConditionsAndDate(t *testing.T) {
-	p := policy.Check{
-		Topic:       "指定账户",
-		SubjectType: "申请人",
-		EventType:   "净资产审查申请提交",
-		Conditions:  "净资产审查申请提交于2028年4月9日或之后",
-		Conclusion:  "申请人须使用指定账户。",
-		Exceptions:  "个别情形另核",
+// TestSEOArithmeticIssue 核对算式冲突保留原文位置，禁止采用未经核实的 SEO 建议。
+func TestSEOArithmeticIssue(t *testing.T) {
+	// formula 是第二段包含错误整月计算的原句。
+	const formula = "10岁2个月减去3个月等于10岁1个月"
+	in := Input{
+		PageType: "default",
+		Subject:  "年龄计算",
+		Body:     "核对示例。\n" + formula + "。",
 	}
-	if checkPolicyClaims(p.Conclusion, p.Conclusion, []policy.Check{p}) == "" {
-		t.Fatal("缺少条件和例外却通过了核验")
+	got := expectStatus(t, in, modelAnswer("核对年龄计算", "请核对示例。", "核对示例"), "needs_review")
+	if len(got.Issues) != 1 || got.Apply != nil {
+		t.Fatal("算式冲突未阻止采用", got)
 	}
-	p.Conclusion = p.Conditions + "，" + p.Conclusion + p.Exceptions + "。"
-	if why := checkPolicyClaims(p.Conclusion, p.Conclusion, []policy.Check{p}); why != "" {
-		t.Fatal("完整条件和例外不应被拒绝", why)
-	}
-	for _, date := range []string{"2028-04-08", "4月9日前", "2028年4月9日之后"} {
-		claim := strings.Replace(p.Conclusion, "2028年4月9日或之后", date, 1)
-		if checkPolicyClaims(p.Conclusion, claim, []policy.Check{p}) == "" {
-			t.Errorf("放行错误的事件日期 %s", date)
-		}
-	}
-	if checkPolicyClaims("", "核对签证有效期、入境安排和相关文件。", []policy.Check{p}) != "" {
-		t.Fatal("中性核对清单不应被拒绝")
-	}
-	if checkPolicyClaims("", "核对签证有效期为三年。", []policy.Check{p}) == "" {
-		t.Fatal("无依据的具体期限不应通过")
+	issue := got.Issues[0]
+	if issue.Code != "arithmetic" || issue.Field != "body" || issue.Segment != "E2" || issue.Quote != formula || !issue.Blocking || !strings.Contains(issue.Reason, "9岁11个月") {
+		t.Fatal("算式、原文位置或理由不符", issue)
 	}
 }

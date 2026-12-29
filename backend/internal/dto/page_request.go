@@ -19,7 +19,7 @@ type UpdatePageStatusRequest struct {
 
 // UpdatePageSEORequest 只接收本次人工核对的两个字段，显式空串表示沿用官网回退。
 type UpdatePageSEORequest struct {
-	// BaseRevision 是打开审核面板时后台列表返回的页面版本。
+	// BaseRevision 是打开 SEO 面板时后台列表返回的页面版本。
 	BaseRevision string `json:"base_revision" binding:"required"`
 	// MetaTitle 用指针区分未提交与主动清空。
 	MetaTitle *string `json:"meta_title" binding:"required,max=128"`

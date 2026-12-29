@@ -1,6 +1,6 @@
 <template>
   <div>
-    <AdminPageHeader title="AI 政策知识库" description="按官方原文维护写作依据。政策更新后可查看受影响的文章，线上内容不会自动修改。">
+    <AdminPageHeader title="AI 政策知识库" description="按官方原文维护政策条目。政策更新后可查看受影响的文章，线上内容不会自动修改。">
       <template #actions>
         <el-button v-if="allowed" type="primary" :disabled="busy" @click="knowledgeOpen = true">知识库监控</el-button>
         <el-button v-if="allowed" :disabled="busy" @click="sourcesOpen = true">监测来源</el-button>
@@ -116,7 +116,7 @@
             <AiPolicyFields v-model="rule" v-model:code="code" :locked="!!detail" :disabled="busy || conflict" />
           </el-tab-pane>
           <el-tab-pane v-if="detail" label="核对与发布" name="review">
-            <p class="hint">请核对官方原文、适用时间、条件与例外。正文直接更正需含完整结论、适用条件和例外，建议不超过 300 字。标色处为改动项。</p>
+            <p class="hint">请核对官方原文、适用时间、条件与例外。用于关联文章更正的结论应包含适用条件和例外，建议不超过 300 字。标色处为改动项。</p>
             <div class="snapshots">
               <div v-if="detail.current?.snapshot">
                 <h3>最近发布版本 v{{ detail.current.version }}</h3>
@@ -397,8 +397,8 @@ async function act(action:string,target?:number) {
   if (release && !canReview.value) return;
   const messages:Record<string,string> = {
     discard:'丢弃团队共享草稿？此操作不会撤回已发布政策。',
-    publish:'发布后新建议将使用这份已审核资料，现有文章不会被修改。确认发布？',
-    withdraw:'撤回后引用此版本的建议将失效。确认撤回 v'+target+'？',
+    publish:'发布后将按此版本评估关联文章，现有文章不会被修改。确认发布？',
+    withdraw:'撤回后，引用此版本的文章可能需要复核。确认撤回 v'+target+'？',
     rollback:'恢复 v'+target+' 为待核草稿？需重新核验来源和提交审核。',
   };
   if (messages[action] && !await confirm(messages[action])) return;

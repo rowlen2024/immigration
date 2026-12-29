@@ -45,7 +45,8 @@ export interface PolicyPageReview {
   page_id: number;
   title: string;
   page_type: string;
-  status: 'review' | 'revise' | 'historical' | 'unchanged' | 'untracked';
+  /** 仅评价引用了当前政策或指定版本的文章。 */
+  status: 'review' | 'revise' | 'historical' | 'unchanged';
   reason: string;
   suggestion?: string;
   event_date?: string;

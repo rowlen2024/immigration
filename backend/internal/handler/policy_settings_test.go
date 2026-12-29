@@ -13,8 +13,12 @@ import (
 // PUT 整体替换配置，不能将漏传的开关、额度或白名单当作主动清空。
 func TestPolicySettingsRequiresAllFields(t *testing.T) {
 	fields := map[string]any{
-		"revision": 0, "source_urls": []string{}, "source_prefixes": []string{},
-		"monitor_enabled": false, "auto_review": false, "model_daily_limit": 0, "embed_model": "",
+		"revision":          0,
+		"source_urls":       []string{},
+		"source_prefixes":   []string{},
+		"monitor_enabled":   false,
+		"auto_review":       false,
+		"model_daily_limit": 0,
 	}
 	check := func(field string, body map[string]any) {
 		t.Helper()

@@ -15,8 +15,8 @@ import (
 	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
-// writingVersion 为跨服务集成测试生成已索引的版本。
-func writingVersion(n uint64, r domain.Rule) repository.VersionState {
+// indexedPolicyVersion 为跨服务集成测试生成已索引的版本。
+func indexedPolicyVersion(n uint64, r domain.Rule) repository.VersionState {
 	return policytest.Version(n, r, evidence.ScopeIndex(r.Scope))
 }
 

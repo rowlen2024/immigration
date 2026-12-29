@@ -262,7 +262,7 @@ func TestPolicyKnowledgeMySQL(t *testing.T) {
 	if read().Version != 1 {
 		t.Fatal("无依据变化新增版本")
 	}
-	// 同一条已审核材料更新后，写作应在采集事务提交时立即停用旧事实。
+	// 同一条已审核材料更新后，采集事务提交时应立即暂停旧版引用。
 	item, err := s.checkSource(ctx, user.ID, src.ID, 2, func(context.Context, string) (string, error) {
 		return "第二章 新核验短引 费用降为 80 元。", nil
 	})
@@ -351,7 +351,7 @@ func TestPolicyKnowledgeMidnight(t *testing.T) {
 	lib := knowledge.Single(envPolicySettings().knowledgeAccess(), &row, now)
 	p := repository.KnowledgePolicy{
 		State:         "published",
-		PolicyVersion: writingVersion(1, d).PolicyVersion,
+		PolicyVersion: indexedPolicyVersion(1, d).PolicyVersion,
 	}
 	p.PublishedAt = now
 	if item := lib.Check(p).Item; item.Status != "future" {

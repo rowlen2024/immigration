@@ -25,6 +25,7 @@ const server = devPort ? null : spawn(process.execPath, ['.output/server/index.m
 let browser
 const errors = []
 const updated = { updated_by: 7, updated_at: '2026-01-01T00:00:00Z' }
+// 后台模型配置、SEO 技能、政策纠错和政策知识库共用的权限目录。
 const ai = ['ai:manage', 'ai:seo', 'ai:skills', 'ai:publish', 'ai:body', 'ai:policy', 'ai:policy-publish']
 const catalog = ai.map(code => ({ module: 'ai', name: '权限 ' + code, code }))
 // 网站分权后，角色和个人权限编辑器必须展示八项新权限并保留旧授权。
@@ -39,34 +40,34 @@ const role = { id: 1, name: '运营', code: 'ops', status: 1 }
 const user = { id: 1, username: 'sample', display_name: '测试', role: 'ops', status: 1 }
 const active = { steps: '核对材料。', requirements: '避免重复。', positive_example: '', negative_example: '' }
 const skillNames = {
-  'writing-common': '通用写作规范', 'writing-create': '文章创作',
-  'writing-review': '事实审核', 'writing-revise': '自动修订', 'writing-seo': 'SEO 优化',
+  'writing-common': '通用文案规范',
+  'writing-seo': 'SEO 优化',
 }
 const skillPath = 'ai-writing/skills'
-function sample(stage, scene) {
+// 按技能与页面场景构造一条 SEO 必测样例。
+function sample(key, scene) {
   return {
-    id: stage + '-' + scene + '-demo', stage, scene, name: '虚构样例 ' + scene, input: {
+    id: key + '-seo-' + scene,
+    stage: 'seo',
+    scene,
+    name: '虚构样例 ' + scene,
+    input: {
       subject: '公开页面', title: '指南', description: '说明', body: '核对材料。',
       ...(scene === 'seo-category' ? {} : { page_type: scene === 'seo-news' ? 'news' : 'default' }),
     },
   }
 }
-const seoSamples = ['seo-page', 'seo-news', 'seo-category'].map(scene => sample('seo', scene))
-const articles = stage => [sample(stage, 'seo-page'), sample(stage, 'seo-news')]
+// 试跑套件覆盖的三种页面场景。
+const scenes = ['seo-page', 'seo-news', 'seo-category']
+// SEO 优化技能的必测样例。
+const seoSamples = scenes.map(scene => sample('writing-seo', scene))
 function skill(key, name) {
-  const samples = {
-    'writing-common': [sample('create', 'seo-page'), sample('create', 'seo-news'), ...seoSamples],
-    'writing-create': [...articles('plan'), ...articles('create')],
-    'writing-review': [...articles('review'), ...articles('recheck')],
-    'writing-revise': articles('revise'),
-    'writing-seo': seoSamples,
-  }
   return {
     key, name, scope: '影响范围 ' + name, active_version: 2, draft_revision: 3, base_version: 2,
-    model_settings_version: 4, suite_version: 3, dependencies: key === 'writing-common'
-      ? Object.fromEntries(Object.keys(skillNames).slice(1).map(k => [k, 2])) : { 'writing-common': 2 },
-    initial: { ...active, steps: '初版' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
-    samples: samples[key],
+    model_settings_version: 4, suite_version: 4, dependencies: key === 'writing-common'
+      ? { 'writing-seo': 2 } : { 'writing-common': 2 },
+    initial: { ...active, steps: '内置' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
+    samples: scenes.map(scene => sample(key, scene)),
   }
 }
 
@@ -169,11 +170,16 @@ async function scenario(path, permissions, options = {}) {
       if (required === Boolean(body.sample) || !['active', 'draft'].includes(target)) return fail(400)
       if (!item.samples.some(s => s.stage === stage && s.scene === scene && (!required || s.id === body.sample_id))) return fail(400)
       if (++trials === options.throttleAt) return fail(429)
-      const summary = { ...updated, test_id: 'trial-' + trials, passed: required && target === 'draft',
-        message: required ? '已核对事实' : '试跑完成，仅供核对，不计入发布检查' }
+      // 必测样例中模拟生效版缺少依据、草稿通过 SEO 检查，临时材料不参与评分。
+      const summary = {
+        ...updated,
+        test_id: 'trial-' + trials,
+        passed: required && target === 'draft',
+        message: !required ? '试跑完成，仅供核对，不计入发布检查'
+          : target === 'draft' ? '通过本场景样例检查' : '应生成有依据、可同时采用的标题和描述',
+      }
       if (required && target === 'draft') item.tests[body.sample_id] = summary
       return respond({ ...summary, active_version, draft_revision, model_settings_version, suite_version, dependencies, target, scene, stage,
-        preview: stage === 'seo' ? undefined : '本次阶段预览 ' + stage,
         sample_kind: required ? 'required' : 'custom',
         tests: item.tests, latency_ms: 16, result: {
         status: summary.passed ? 'suggested' : 'needs_review', reason: '理由', warnings: ['须人工核对'],
@@ -504,9 +510,9 @@ async function publishing() {
   const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills', 'ai:publish'], flags)
   await manage('SEO 优化')
   const steps = page.getByLabel('内容判断步骤')
-  await page.getByText('查看 v1 初版规则', { exact: true }).click()
-  await button('载入初版规则').click()
-  assert.match(await steps.inputValue(), /初版SEO 优化/)
+  await page.getByText('查看 内置规则', { exact: true }).click()
+  await button('载入内置规则').click()
+  assert.match(await steps.inputValue(), /内置SEO 优化/)
   assert.equal(calls.filter(row => row.method !== 'GET').length, 0)
   await button('放弃本地修改').click()
   assert.equal(await steps.inputValue(), active.steps)
@@ -524,7 +530,7 @@ async function publishing() {
   await visible('必测进度 · 3 / 3')
   await visible('标题 · 优化结果')
   assert.equal(await page.getByText('不可展示', { exact: false }).count(), 0)
-  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, model_settings_version: 4, suite_version: 3 }
+  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, model_settings_version: 4, suite_version: 4 }
   assert.deepEqual(calls.filter(row => row.api.endsWith('/test')).map(row => row.body),
     seoSamples.flatMap(({ scene, id }) => ['active', 'draft'].map(target => ({ ...versions, target, stage: 'seo', scene, sample_id: id }))))
   await page.getByRole('combobox', { name: '选择材料' }).press('Enter')
@@ -532,7 +538,7 @@ async function publishing() {
   await custom.waitFor()
   assert.equal(await page.getByRole('option').count(), seoSamples.length + 2)
   await custom.click()
-  await page.getByRole('combobox', { name: '试跑阶段和场景' }).press('Enter')
+  await page.getByRole('combobox', { name: '试跑场景' }).press('Enter')
   await page.getByRole('option', { name: 'SEO · 新闻资讯', exact: true }).click()
   // 临时试跑必须与文章优化使用相同正文，不得选段或按旧上限截取。
   const sample = {
@@ -554,7 +560,7 @@ async function publishing() {
   await visible('生效版 v3')
   assert.deepEqual(calls.at(-1).body, { ...versions, note: '已核对差异与受影响范围', reviewed: true, test_ids: ['trial-2', 'trial-4', 'trial-6'] })
   await page.close()
-  console.log('初版规则本地导入、并发冲突保留、双版本对比、临时试跑保留必测凭证与审核发布通过')
+  console.log('内置规则本地导入、并发冲突保留、双版本对比、临时试跑保留必测凭证与审核发布通过')
 }
 
 async function rollback() {
@@ -589,26 +595,25 @@ async function rollback() {
 }
 
 async function common() {
-  const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills'], { throttleAt: 10 })
+  const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills'], { throttleAt: 6 })
   for (const name of Object.values(skillNames)) await visible(name)
-  await manage('通用写作规范')
-  await page.getByLabel('写作要求').fill('核对事实。')
+  await manage('通用文案规范')
+  await page.getByLabel('文案要求').fill('核对事实。')
   await button('保存草稿').click()
   await visible('草稿修订 4')
   await tab('测试对比')
-  await button('对比生效版与草稿 · 10 次').click()
-  await visible('本次阶段预览 create')
+  await button('对比生效版与草稿 · 6 次').click()
   await visible('继续剩余 1 次')
   const trials = () => calls.filter(row => row.api.endsWith('/test'))
-  assert.equal(trials().length, 10)
-  await visible('必测进度 · 4 / 5')
+  assert.equal(trials().length, 6)
+  await visible('必测进度 · 2 / 3')
   await button('继续剩余 1 次').click()
-  await visible('必测进度 · 5 / 5')
-  assert.equal(trials().length, 11)
+  await visible('必测进度 · 3 / 3')
+  assert.equal(trials().length, 7)
   assert.equal(await button('发布草稿').count(), 0)
   await page.getByRole('combobox', { name: '选择材料' }).press('Enter')
   await page.getByRole('option', { name: '临时材料' }).click()
-  await page.getByRole('combobox', { name: '试跑阶段和场景' }).press('Enter')
+  await page.getByRole('combobox', { name: '试跑场景' }).press('Enter')
   await page.getByRole('option', { name: 'SEO · 普通页面', exact: true }).click()
   await page.getByLabel('正文或类目介绍').fill('仅用公开信息。请联系 13812345678。')
   await button('仅测草稿 · 1 次').click()

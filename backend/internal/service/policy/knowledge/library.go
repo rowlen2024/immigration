@@ -272,7 +272,7 @@ func (lib policyLibrary) check(p repository.KnowledgePolicy) maintenance.Check {
 	}
 	today := evidence.Day(lib.now)
 	v := p.PolicyVersion
-	v.Blocked = false // 重新核对时允许读取被阻断的内容，写作仍须检查 Blocked。
+	v.Blocked = false // 重新核对时允许读取被阻断的内容，文章引用仍须检查 Blocked。
 	switch {
 	case p.Paused:
 		item.Status, item.Reason = "paused", "已暂停自动维护"

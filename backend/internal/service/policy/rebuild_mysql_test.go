@@ -23,7 +23,6 @@ import (
 	"mygo-immigration/backend/internal/model"
 	domain "mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service/policy/evidence"
 	sources "mygo-immigration/backend/internal/service/policy/source"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -217,9 +216,10 @@ func TestPolicyRebuildMySQL(t *testing.T) {
 	if row, err := repo.Source(source.ID); err != nil || row.Material != "旧正文" {
 		t.Fatal("旧来源未回滚", err)
 	}
-	oldRefs, err := repo.ReviewRefs([]uint64{page.ID}, head.ID, 1)
-	if err != nil || len(oldRefs) != 2 {
-		t.Fatal("旧引用未回滚", err)
+	var oldRefs []model.PagePolicyRef
+	must(tx.Where("page_id=? AND policy_id=? AND version=1", page.ID, head.ID).Find(&oldRefs).Error)
+	if len(oldRefs) != 2 {
+		t.Fatal("旧引用未回滚", oldRefs)
 	}
 	// 后台收窄授权后，旧预览不能再次启用来源，事务应完整回滚。
 	settings := New(repo)
@@ -282,15 +282,14 @@ func TestPolicyRebuildMySQL(t *testing.T) {
 	if saved.Title != page.Title || saved.Content != page.Content {
 		t.Fatal("文章被改动")
 	}
-	refs, err := repo.ReviewRefs([]uint64{page.ID}, 0, 0)
-	if err != nil || len(refs) != 1 || refs[0].PolicyID != 0 || refs[0].Version != 0 || refs[0].Quote != "" || refs[0].SavedDigest != "" || !refs[0].Stale {
-		t.Fatal(refs, err)
+	// 重建标记只留在历史记录中，不属于任何新政策的影响列表。
+	var refs []model.PagePolicyRef
+	must(tx.Where("page_id=?", page.ID).Find(&refs).Error)
+	if len(refs) != 1 || refs[0].PolicyID != 0 || refs[0].Version != 0 || refs[0].Quote != "" || refs[0].SavedDigest != "" || !refs[0].Stale {
+		t.Fatal(refs)
 	}
-	if items := evidence.ClassifyPages(repository.PolicyReviewsQuery{Today: evidence.Day(now)}, []model.Page{saved}, refs, nil); len(items) != 1 || items[0].Status != "review" {
-		t.Fatal(items)
-	}
-	refs, err = repo.ReviewRefs([]uint64{clear.ID}, 0, 0)
-	if err != nil || len(refs) != 1 || refs[0].Stale || refs[0].SavedDigest != "独立摘要" {
-		t.Fatal("无政策文章受影响", err)
+	must(tx.Where("page_id=?", clear.ID).Find(&refs).Error)
+	if len(refs) != 1 || refs[0].Stale || refs[0].SavedDigest != "独立摘要" {
+		t.Fatal("无政策文章受影响", refs)
 	}
 }

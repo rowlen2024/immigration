@@ -377,13 +377,13 @@ func TestPolicyMaintenanceFutureMySQL(t *testing.T) {
 		}
 	}
 	for i, offset := range []int{1, 5} {
-		result := matchPublishedPolicy(t, r, id, evidence.Query{
+		v, reason := matchPublishedPolicy(t, r, id, evidence.Query{
 			Scope:     rule.Scope,
 			Text:      rule.Title,
 			EventDate: policyWindow(now, offset),
 		})
-		if result.Status != "matched" || result.Check.Version != uint64(i+1) {
-			t.Fatal(i, result)
+		if reason != "" || v == nil || v.Version != uint64(i+1) {
+			t.Fatal(i, reason)
 		}
 	}
 }

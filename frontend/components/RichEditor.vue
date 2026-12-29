@@ -356,8 +356,7 @@ const confirmSave = async () => {
   return notify.confirm('正文中仍有 H1，确定保留并保存吗？', '检查正文标题').then(() => true, () => false);
 };
 
-const editableBody = () => props.body && !sourceMode.value && !editor.value?.isDestroyed ? editor.value : undefined;
-defineExpose({ confirmSave, isSourceMode: () => sourceMode.value, editableBody });
+defineExpose({ confirmSave, isSourceMode: () => sourceMode.value });
 
 type EditorInstance = Editor | undefined;
 

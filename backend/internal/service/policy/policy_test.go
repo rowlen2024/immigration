@@ -9,7 +9,7 @@
 package policy
 
 import (
-	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,7 +19,6 @@ import (
 	"mygo-immigration/backend/internal/model"
 	domain "mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/internal/aitest"
 	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/servicetest"
@@ -84,45 +83,38 @@ func TestPolicySourceAndValidity(t *testing.T) {
 			t.Errorf("accepted invalid rule")
 		}
 	}
-	row := writingVersion(1, r)
+	row := indexedPolicyVersion(1, r)
 	other := row
 	other.PolicyID++
 	query := evidence.Query{
 		Scope: r.Scope,
 		Text:  r.Title,
 	}
-	set := evidence.Set{
-		Versions: []repository.VersionState{row, other},
-		Complete: true,
-	}
-	if got, result := evidence.Match(set, query, now); result.Status != "conflict" || got != nil || result.Check.ID != "" {
+	versions := []repository.VersionState{row, other}
+	if got, result := evidence.Match(versions, query, now); !strings.Contains(result, "多份适用依据") || got != nil {
 		t.Fatal(result)
 	}
 	query.EventType = "首次签发"
 	row.EventType, row.Snapshot.EventType = query.EventType, query.EventType
-	set.Versions = []repository.VersionState{row}
-	if _, result := evidence.Match(set, query, now); result.Status != "needs_input" {
+	versions = []repository.VersionState{row}
+	if _, result := evidence.Match(versions, query, now); !strings.Contains(result, "办理日期") {
 		t.Fatal(result)
 	}
 	query.EventDate = now
-	set.Versions[0].ReviewDueAt = now
-	if _, result := evidence.Match(set, query, now); result.Status != "unavailable" {
+	versions[0].ReviewDueAt = now
+	if _, result := evidence.Match(versions, query, now); !strings.Contains(result, "官方依据尚未核实") {
 		t.Fatal(result)
 	}
 }
 
-// matchPublishedPolicy 通过生产写作路径读取完整版本集合，并核对适用范围与时点。
-func matchPublishedPolicy(t *testing.T, repo *repository.PolicyRepo, id uint64, req evidence.Query) evidence.Result {
+// matchPublishedPolicy 通过文章影响查询读取完整版本集合，并核对适用范围与时点。
+func matchPublishedPolicy(t *testing.T, repo *repository.PolicyRepo, id uint64, req evidence.Query) (*model.PolicyVersion, string) {
 	t.Helper()
-	versions, err := repo.ImpactVersions([]uint64{id})
+	versions, err := repo.ImpactVersions(id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, result := evidence.Match(evidence.Set{
-		Versions: versions,
-		Complete: true,
-	}, req, evidence.Day(time.Now()))
-	return result
+	return evidence.Match(versions, req, evidence.Day(time.Now()))
 }
 
 func TestPolicyWorkflowMySQL(t *testing.T) {
@@ -148,15 +140,16 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 		Scope: rule.Scope,
 		Text:  "香港进修\n受养人的就业权限",
 	}
-	match := func(status string) evidence.Result {
+	// match 核对已发布的适用版本，未命中时检查影响列表会显示的具体原因。
+	match := func(want string) *model.PolicyVersion {
 		t.Helper()
-		m := matchPublishedPolicy(t, repo.Policies, d.ID, req)
-		if m.Status != status {
-			t.Fatalf("期望 %s 得到 %#v", status, m)
+		v, reason := matchPublishedPolicy(t, repo.Policies, d.ID, req)
+		if !strings.Contains(reason, want) || (v != nil) != (want == "") || v != nil && reason != "" {
+			t.Fatalf("期望原因包含 %q，得到版本 %+v、原因 %q", want, v, reason)
 		}
-		return m
+		return v
 	}
-	match("unavailable")
+	match("没有适用")
 	edit := func(action string, target uint64, rule *domain.Rule) {
 		t.Helper()
 		next, err := svc.Edit(ctx, uid, d.ID, action, dto.PolicyEdit{
@@ -181,31 +174,24 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	if d.Draft != nil || d.Current == nil || d.Current.Snapshot.Title != rule.Title {
 		t.Fatalf("publication %#v", d)
 	}
-	first := match("matched")
-	work := probeWritingPolicy(t, repo, rule.Title, d.ID)
-	if len(work.task.Evidence) != 1 || work.task.Evidence[0].ID != first.Check.ID {
-		t.Fatal("任务未选用已发布政策", work.task)
-	}
-	if err = work.revalidate(t); err != nil {
-		t.Fatal("已发布证据不可用", err)
-	}
+	match("")
 	saved := req
 	req.SubjectType = "父母"
-	match("unavailable")
+	match("没有适用")
 	req = saved
 	req.Program = "来港就读"
 	req.Text = "香港高才通的受养人可以就业吗"
-	match("needs_input")
+	match("原文未明确")
 	req.Text = "香港在港就读，受养人可以工作吗"
-	match("matched")
+	match("")
 	req = saved
 	req.EventDate = "2024-03-04"
-	match("needs_input")
+	match("办理日期")
 	req.Historical = true
 	req.EventDate = "2019-12-31"
-	match("unavailable")
+	match("没有适用")
 	req.EventDate = "2099-01-01"
-	match("needs_input")
+	match("办理日期")
 	req = saved
 	alias := rule
 	alias.Program = "来港就读"
@@ -235,30 +221,20 @@ func TestPolicyWorkflowMySQL(t *testing.T) {
 	}
 	edit("submit", 0, nil)
 	edit("publish", 0, nil)
-	if err = work.revalidate(t); !errors.Is(err, ai.ErrConflict) {
-		t.Fatal("政策更新后仍能使用旧依据", err)
-	}
 	req.Historical = true
 	req.EventDate = "2024-03-03"
-	if got := match("matched").Check.Version; got != 1 {
+	if got := match("").Version; got != 1 {
 		t.Fatal(got)
 	}
 	req.EventDate = "2024-03-04"
-	if got := match("matched").Check.Version; got != 2 {
+	if got := match("").Version; got != 2 {
 		t.Fatal(got)
 	}
 	req.EventDate = ""
 	req.Historical = false
-	second := match("matched")
-	work = probeWritingPolicy(t, repo, newer.Title, d.ID)
-	if len(work.task.Evidence) != 1 || work.task.Evidence[0].ID != second.Check.ID {
-		t.Fatal("任务未选用新版本", work.task)
-	}
+	match("")
 	edit("withdraw", 2, nil)
-	match("unavailable")
-	if err = work.revalidate(t); !errors.Is(err, ai.ErrConflict) {
-		t.Fatal("撤回后仍能使用该版本", err)
-	}
+	match("没有适用")
 	edit("rollback", 1, nil)
 	if d.Draft == nil || d.Draft.CheckedAt != "" || d.Draft.ReviewDueAt != "" {
 		t.Fatal("must recheck rollback")
@@ -385,20 +361,20 @@ func TestPolicyEventScopeMySQL(t *testing.T) {
 	edit("submit", nil)
 	edit("publish", nil)
 
-	// 写作已经定位到具体范围，按实际签发日选版，不能用今天代替缺失日期。
+	// 文章引用已定位到具体范围，按实际签发日选版，不能用今天代替缺失日期。
 	const text = "香港进修期间受养人的就业安排"
 	for _, tc := range []struct {
-		text, subject, event, date, status, title string
+		text, subject, event, date, reason, title string
 	}{
-		{text, rule.SubjectType, rule.EventType, rule.ValidFrom, "matched", rule.Title},
-		{text, rule.SubjectType, rule.EventType, "2022-12-31", "matched", rule.Title},
-		{text, rule.SubjectType, rule.EventType, next.ValidFrom, "matched", next.Title},
-		{text, rule.SubjectType, rule.EventType, "2019-12-31", "unavailable", ""},
-		{text, rule.SubjectType, rule.EventType, "", "needs_input", ""},
-		{text, rule.SubjectType, "延期", next.ValidFrom, "unavailable", ""},
-		{"香港高才通受养人的就业安排", rule.SubjectType, rule.EventType, next.ValidFrom, "needs_input", ""},
-		{"香港进修期间申请人的就业安排", "申请人", rule.EventType, next.ValidFrom, "unavailable", ""},
-		{"香港进修和就业概览", "", rule.EventType, next.ValidFrom, "needs_input", ""},
+		{text, rule.SubjectType, rule.EventType, rule.ValidFrom, "", rule.Title},
+		{text, rule.SubjectType, rule.EventType, "2022-12-31", "", rule.Title},
+		{text, rule.SubjectType, rule.EventType, next.ValidFrom, "", next.Title},
+		{text, rule.SubjectType, rule.EventType, "2019-12-31", "没有适用", ""},
+		{text, rule.SubjectType, rule.EventType, "", "办理日期", ""},
+		{text, rule.SubjectType, "延期", next.ValidFrom, "没有适用", ""},
+		{"香港高才通受养人的就业安排", rule.SubjectType, rule.EventType, next.ValidFrom, "原文未明确", ""},
+		{"香港进修期间申请人的就业安排", "申请人", rule.EventType, next.ValidFrom, "没有适用", ""},
+		{"香港进修和就业概览", "", rule.EventType, next.ValidFrom, "明确计划", ""},
 	} {
 		in := evidence.Query{
 			Scope:      rule.Scope,
@@ -407,9 +383,9 @@ func TestPolicyEventScopeMySQL(t *testing.T) {
 			Historical: tc.date != "",
 		}
 		in.EventType, in.SubjectType = tc.event, tc.subject
-		m := matchPublishedPolicy(t, svc.repo, d.ID, in)
-		if m.Status != tc.status || m.Check.Title != tc.title || (m.Check.ID != "") != (tc.status == "matched") {
-			t.Fatalf("%+v: 实际结果 %+v", tc, m)
+		v, reason := matchPublishedPolicy(t, svc.repo, d.ID, in)
+		if !strings.Contains(reason, tc.reason) || (v != nil) != (tc.title != "") || v != nil && (reason != "" || v.Snapshot.Title != tc.title) {
+			t.Fatalf("用例 %+v 得到版本 %+v、原因 %q", tc, v, reason)
 		}
 	}
 }

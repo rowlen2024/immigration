@@ -193,7 +193,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if retry.ID == claimed.ID {
 		t.Fatal("重试覆盖历史")
 	}
-	// 无明确问题仍须有联网事件，保留原文，不写原审核记录。
+	// 无明确问题仍须有联网事件，保留原文。
 	job, e := r.Claim("do", time.Now(), lease)
 	must(e)
 	must(s.process(ctx, job))

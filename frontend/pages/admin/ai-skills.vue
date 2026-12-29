@@ -2,7 +2,7 @@
   <div>
     <AdminPageHeader
       :title="detail?.name || 'AI 技能管理'"
-      :description="detail ? detail.key + ' · ' + detail.scope : '维护写作、审核和 SEO 规则。发布规则后，新任务使用最新版本，已保存的文章保持原样。'"
+      :description="detail ? detail.key + ' · ' + detail.scope : '维护 SEO 标题与描述的生成规则。发布规则后，新任务使用最新版本，已保存的文章保持原样。'"
     >
       <template #actions>
         <el-button v-if="detail" :disabled="!!busy" @click="back">返回列表</el-button>
@@ -92,17 +92,17 @@
                 <strong>适用范围</strong>
                 <p>{{ detail.scope }}</p>
                 <strong>输入和输出</strong>
-                <p>各阶段同时使用通用规范和对应的专项规则。每次试跑只处理选中的阶段及脱敏材料。</p>
+                <p>生成 SEO 建议时同时使用通用文案规范和 SEO 优化规则。每次试跑只发送所选场景的脱敏材料。</p>
                 <strong>程序限制</strong>
-                <p>权限、脱敏、事实核对、输出格式和采用限制由程序控制。规则不能更改模型参数或场景。</p>
+                <p>权限、脱敏、文案依据检查、输出格式和采用限制由程序控制。规则不能更改模型参数或场景。</p>
               </aside>
             </div>
             <details v-if="recommended">
-              <summary>查看 v1 初版规则</summary>
+              <summary>查看 内置规则</summary>
               <p class="admin-row-meta">载入只替换当前表单中的规则。请先检查差异，保存为团队草稿后再试跑。</p>
-              <AiRuleDiff :before="rules" :after="recommended" before-label="当前文本" after-label="初版规则" />
+              <AiRuleDiff :before="rules" :after="recommended" before-label="当前文本" after-label="内置规则" />
               <el-button class="template-action" :disabled="!!busy || conflict || rulesMatch(recommended, rules)" @click="loadTemplate">
-                载入初版规则
+                载入内置规则
               </el-button>
             </details>
             <details :open="stale">
@@ -230,7 +230,7 @@ function resetRules() {
 async function loadTemplate() {
   const template = recommended.value;
   if (!template || busy.value || conflict.value) return;
-  if (dirty.value && !await confirm('已有未保存的本地修改，确认用初版规则替换？')) return;
+  if (dirty.value && !await confirm('已有未保存的本地修改，确认用内置规则替换？')) return;
   if (template === recommended.value && allowed.value) rules.value = { ...template };
 }
 function setDetail(value?: SkillDetail, keep = false) {

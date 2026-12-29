@@ -26,16 +26,18 @@
 | `Lead` | [咨询业务](lead/service.go)、[邮件通知](lead/notification.go)、[模板](lead/templates/lead_notification.html) |
 | `Dashboard` | [概览和月度趋势](dashboard/stats.go) |
 
-## AI、写作与政策
+## 政策纠错、知识库和 SEO 优化
 
 | 服务字段 | 从哪里开始读 |
 |---|---|
 | `AI` | [模型服务](ai/assistant/service.go)、[连接设置](ai/assistant/settings.go)、[技能发布](ai/assistant/skills.go)、[试跑](ai/assistant/trials.go)。执行和限额见 [ai](ai) |
-| `Writing` | [任务入口](writing/task.go)、[阶段推进](writing/flow.go)、[材料](writing/material.go)、[检索](writing/retrieval.go)、[审核](writing/review.go)、[采用保存](writing/save.go)、[事务装配](writing/repositories.go) |
+| `Writing` | [SEO 任务](writing/task.go)、[推进与计量](writing/flow.go)、[材料](writing/material.go)、[采用保存](writing/save.go)与[事务装配](writing/repositories.go) |
+| `Corrections` | [纠错任务](correction/service.go)、[后台执行器](correction/worker.go)、[官方取证](../correctionengine/sources.go)、[报告与采用](correction/report.go) |
 | `Policies` | [人工管理](policy/service.go)、[来源监测](policy/sources.go)、[自动维护](policy/maintenance/verify.go)、[知识库](policy/knowledge.go)、[变更索引](policy/knowledge/index.go)、[影响分析](policy/impact.go)、[重建](policy/rebuild.go) |
 | `PolicyDrafts` | [草稿提取](policy/extraction/service.go)、[调用模型](ai/assistant/policy_extract.go) |
+| `Workbench` | [站内检查与编辑底稿](workbenchseo/workbench.go)、[查重](workbenchseo/audit.go)和[文章查询](../repository/workbench.go) |
 
-政策版本和证据的共用规则见 [policy/evidence](policy/evidence)。编辑底稿摘要见 [snapshot](snapshot)。写作接入 AI 和政策的依赖见 [ai/assistant/writing.go](ai/assistant/writing.go)。
+纠错与 SEO 使用相同的[底稿版本](snapshot/revision.go)和模型额度。纠错核对已保存文章，SEO 只生成搜索标题和描述。政策知识库和自动监测使用[独立的来源与证据规则](policy/evidence)，政策提取与核验不依赖 SEO 技能。
 
 ## 验证
 
@@ -44,5 +46,5 @@
 ```powershell
 go test -count=1 ./internal/service/...
 go test -count=1 ./internal/service/project ./internal/service/integration
-go test -count=1 ./internal/service/ai/... ./internal/service/policy/... ./internal/service/writing/...
+go test -count=1 ./internal/service/ai/... ./internal/service/policy/... ./internal/service/correction ./internal/correctionengine ./internal/service/workbenchseo ./internal/service/writing/...
 ```
