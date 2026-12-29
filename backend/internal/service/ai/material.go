@@ -41,7 +41,7 @@ func ValidateInput(in seo.Input, scene string) error {
 			Message: msg,
 		}
 	}
-	if !SafeText(strings.Join([]string{in.Subject, in.Title, in.Description, in.Excerpt}, "\n")) {
+	if !SafeText(strings.Join([]string{in.Subject, in.Title, in.Description, in.Body}, "\n")) {
 		return ErrBlocked
 	}
 	return nil

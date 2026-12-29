@@ -19,7 +19,7 @@ import (
 	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
-// 创作及优化检查选题是否已答。编辑稿复审只检查稿内主张。
+// 创作时检查选题是否已答。
 // 每问只用该位置和范围的证据。其他问题出现同一数值或同类答案不能抵消缺口。
 func (w *writingWork) questionGap(q writingQuestionMatch, review bool) string {
 	if !q.retrieved {
@@ -88,21 +88,19 @@ func (w *writingWork) researchQuestions() []string {
 		out = appendDistinct(out, ai.Clip(text, 240))
 	}
 	for _, q := range w.questions {
-		if w.in.Mode != "review" && !w.overLimit && w.questionGap(q, false) != "" {
+		if !w.overLimit && w.questionGap(q, false) != "" {
 			add(q.question)
 		}
 	}
 	if w.coverage == nil || w.coverage.Status != "missing_evidence" {
 		return out
 	}
-	for i := range w.candidate {
-		for _, u := range coverageUnits(w.body(i + 1)) {
-			if !slices.ContainsFunc(w.checks, func(c dto.WritingCheck) bool { return c.Ref == u.ref && c.Status == "unverified" }) ||
-				!writingRegulated.MatchString(u.text) || writingIllustration(u.text) || outsidePolicy(coverageText(u.text)) {
-				continue
-			}
-			add(u.text)
+	for _, u := range coverageUnits(w.body()) {
+		if !slices.ContainsFunc(w.checks, func(c dto.WritingCheck) bool { return c.Ref == u.ref && c.Status == "unverified" }) ||
+			!writingRegulated.MatchString(u.text) || writingIllustration(u.text) || outsidePolicy(coverageText(u.text)) {
+			continue
 		}
+		add(u.text)
 	}
 	return out
 }

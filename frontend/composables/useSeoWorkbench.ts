@@ -1,37 +1,44 @@
-import { useWritingTask, type WritingBlock, type WritingTask, type ReviewSnapshot } from './useWritingTask';
-import { manualCandidate } from '~/utils/seo-writing-adoption';
-import { captureWritingHTML, setWritingHandoff, setRevisionHandoff, type RevisionRequest } from '~/utils/seo-writing-handoff';
+import { useWritingTask } from './useWritingTask';
 import { loadAuditSource, scanArticles, scanSeoAudit, type AuditPage, type AuditRow, type RelatedPage } from '~/utils/seo-audit';
 import { prepareSeoInput, type SeoDraft, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
-import { policyExcerpt, emptyFilters, type ArticleReview, type ReviewNote, type WorkbenchSummary } from '~/utils/seo-review';
-import type { PolicyDetail } from '~/utils/ai-policies';
+import { emptyFilters, type ReviewNote, type WorkbenchSummary } from '~/utils/seo-review';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 
 type Phase = 'ready' | 'sending' | 'done' | 'error' | 'stale' | 'ignored' | 'opened' | 'saved';
-/** 单篇审核只持有打开时读取的底稿，不在批次中缓存额外的原始 HTML。 */
+/** 单篇优化只持有打开时读取的底稿，不在批次中缓存额外的原始 HTML。 */
 interface ReviewPanel {
   /** 检查行及当时的版本。 */
   row: AuditRow;
   /** 文章的真实编辑字段。 */
   draft: SeoDraft;
-  /** 全文审核与标题审核不互相覆盖。 */
-  full: boolean;
-  /** 仅本次会话可继续的审核意见。 */
+  /** 当前会话的搜索文案草稿和生成结果。 */
   note: ReviewNote;
 }
+/** 一条待生成或已返回的搜索文案。 */
 interface Entry {
+  /** 在列表中选中的记录和版本。 */
   row: AuditRow;
+  /** 任务状态。 */
   phase: Phase;
+  /** 失败或无法发送的原因。 */
   message: string;
+  /** 用户确认的脱敏内容。 */
   input?: SeoInput;
-  partial?: boolean;
+  /** 脱敏前的搜索字段，仅用于对照和恢复未改动的字段。 */
   original?: SeoFields;
+  /** 当前记录的 SEO 生成结果。 */
   result?: SeoResult;
-  parts?: WritingBlock[][];
-  task?: WritingTask;
 }
-interface Batch { session: number; entries: Entry[]; sent: number; full: boolean }
+/** 仅暂存在当前登录会话的 SEO 批次。 */
+interface Batch {
+  /** 创建批次时的会话编号。 */
+  session: number;
+  /** 按选择顺序保存的条目。 */
+  entries: Entry[];
+  /** 已确认的调用次数。 */
+  sent: number;
+}
 
 function validSuggestion(result: SeoResult) {
   if (!result || typeof result.reason !== 'string' || !Array.isArray(result.basis)
@@ -57,7 +64,8 @@ export function useSeoWorkbench() {
   const { permissions, hasPermission: can, hasAnyPermission, loaded, loadPermissions } = usePermissions();
   const { session, valid } = useAdminSeoSession();
   const handoff = useSeoHandoff();
-  const writer = useWritingTask();
+  /** 任务执行中撤权时释放当前会话中的建议。 */
+  const writer = useWritingTask(accessDenied);
   const owner = session.value;
   const defaultSiteUrl = String(useRuntimeConfig().public.siteUrl || '');
   const siteUrl = ref(defaultSiteUrl);
@@ -74,16 +82,16 @@ export function useSeoWorkbench() {
   const range = shallowRef<AuditPage>();
   const filters = shallowRef(emptyFilters());
   const summary = shallowRef<WorkbenchSummary>();
-  const reviews = shallowRef<ArticleReview[]>();
   const comparisons = shallowRef(new Map<number, RelatedPage[]>());
   const total = ref(0);
   const scanned = ref(false);
   const progress = ref(0);
   const message = ref('');
-  const busy = ref<'' | 'scan' | 'preview' | 'generate' | 'open' | 'rewrite' | 'save'>('');
-  /** 审核面板关闭后不保留完整原文。 */
+  /** 操作中的阶段，用于控制按钮与停止行为。 */
+  const busy = ref<'' | 'scan' | 'preview' | 'generate' | 'open' | 'suggest' | 'save'>('');
+  /** 关闭面板后释放本次读取的原始 HTML。 */
   const panel = shallowRef<ReviewPanel>();
-  /** 同一登录会话中可以离开处理其他文章，再回到待补证或待修订项。 */
+  /** 同一登录会话内保留未保存的搜索文案。 */
   const notes = useState<Record<string, ReviewNote>>('seo-review-notes', () => ({}));
   /** 区分本次单篇保存与批量生成。 */
   const saved = ref('');
@@ -98,25 +106,13 @@ export function useSeoWorkbench() {
   };
   const canGenerate = (row: AuditRow) => canEdit(row) && can('ai:seo') && row.indexable === true
     && ['page', 'news', 'category'].includes(row.kind) && row.path !== LEGACY_ABOUT_PATH;
-  const canReview = computed(() => allowed.value && ['ai:seo', 'ai:body', 'pages:read'].every(can));
-  const canWrite = (row: AuditRow) => canReview.value && canGenerate(row) && ['news', 'page'].includes(row.kind);
   const queue = computed(() => {
     const saved = cache.value;
-    return saved && valid(saved.session) && saved.entries.every(e => saved.full ? canWrite(e.row) : canGenerate(e.row)) ? saved : null;
+    return saved && valid(saved.session) && saved.entries.every(e => canGenerate(e.row)) ? saved : null;
   });
   const ready = computed(() => queue.value?.entries.filter(e => e.phase === 'ready') || []);
-  const cost = (e: Entry) => e.parts ? 2 + 4 * e.parts.length : 1;
-  const maximum = computed(() => queue.value?.full ? Math.max(1, ready.value.reduce((n, e) => n + cost(e), 0)) : 20);
-  const planned = computed(() => {
-    let left = budget.value;
-    const items: Entry[] = [];
-    for (const item of ready.value) {
-      if (cost(item) > left) break;
-      left -= cost(item);
-      items.push(item);
-    }
-    return items;
-  });
+  /** 单篇 SEO 请求一次，按选择顺序执行本轮额度内的文章。 */
+  const planned = computed(() => ready.value.slice(0, budget.value));
   let work: AbortController | null = null;
   let leaving = false;
 
@@ -141,7 +137,6 @@ export function useSeoWorkbench() {
     saved.value = '';
     rows.value = [];
     summary.value = undefined;
-    reviews.value = undefined;
     comparisons.value.clear();
     filters.value = emptyFilters();
     scanned.value = false;
@@ -154,7 +149,7 @@ export function useSeoWorkbench() {
   watch(session, invalidate);
   onBeforeUnmount(() => { leaving = true; stop(); });
 
-  /** 模型调用或登记期间撤权时，立即关闭写作面板并重新获取可用权限。 */
+  /** 任务请求和底稿读取时若服务端已撤权，撤掉旧内容并刷新权限。 */
   async function accessDenied() {
     invalidate();
     await loadPermissions();
@@ -190,7 +185,6 @@ export function useSeoWorkbench() {
     if (requested?.resource !== range.value?.resource) summary.value = undefined;
     range.value = requested;
     rows.value = [];
-    reviews.value = undefined;
     comparisons.value = new Map();
     scanned.value = false;
     progress.value = 0;
@@ -201,10 +195,9 @@ export function useSeoWorkbench() {
     if (signal.aborted || !valid(owner)) return;
     rows.value = data.rows;
     total.value = data.total ?? 0;
-    if ('reviews' in data) {
+    if ('summary' in data) {
       range.value = { resource: 'page', page: data.page };
       summary.value = data.summary;
-      reviews.value = data.reviews;
       comparisons.value = data.related;
     } else {
       siteUrl.value = data.siteUrl || defaultSiteUrl;
@@ -213,11 +206,10 @@ export function useSeoWorkbench() {
     scanned.value = true;
     const latest = new Map(data.rows.map(r => [r.key, r]));
     for (const [key, note] of Object.entries(notes.value)) {
-      const row = latest.get(key.slice(1));
+      const row = latest.get(key);
       // 本页之外的记录仍可继续处理，进入编辑器前另行复验底稿。
       if (!row && requested) continue;
-      if (!row || row.revision !== note.revision || !(key.startsWith('F') ? canWrite(row) : canGenerate(row))
-        || (!can('ai:policy') && note.evidence.some(item => item.policy))) delete notes.value[key];
+      if (!row || row.revision !== note.revision || !canGenerate(row)) delete notes.value[key];
     }
     for (const e of queue.value?.entries || []) {
       const current = latest.get(e.row.key);
@@ -227,105 +219,55 @@ export function useSeoWorkbench() {
         e.message = '内容已更改或不可用，请重新选择。';
         e.input = undefined;
         e.result = undefined;
-        e.parts = e.task = undefined;
       } else e.row = current;
     }
   });
 
-  const versionMatches = async (row: AuditRow, signal: AbortSignal) => {
-    const data = await api<{ base_revision: string }>('/admin/ai-writing/pages/' + row.id + '/revision', { signal, cache: 'no-store', retry: 0 });
-    return !!row.baseRevision && row.baseRevision === data?.base_revision;
-  };
-
-  /** 用范围区分同一篇文章的两项审核，避免将 SEO 建议用于正文复审。 */
-  const noteKey = (row: AuditRow, full: boolean) => (full ? 'F' : 'S') + row.key;
-
-  /** 仅在底稿与记录一致时继续处理原有意见。 */
-  function reviewNote(row: AuditRow, full: boolean) {
-    const note = notes.value[noteKey(row, full)];
-    return note?.revision === row.revision ? note : undefined;
-  }
-
-  /** 根据上次处理状态提示下一步。 */
-  function reviewLabel(row: AuditRow, full: boolean, initial = full ? '修订工作稿' : '人工审核') {
-    const stage = reviewNote(row, full)?.stage;
-    if (stage === '待补证') return '补充依据';
-    if (stage === '待修订') return '继续修订';
-    if (stage === '待确认') return '核对建议';
-    if (stage === '保留原文') return '已保留 · 重审';
-    return initial;
-  }
-
-  /** 从检查、待复查或批次打开同一份底稿，保留已手写的意见与草稿。 */
-  function inspect(row: AuditRow, full = false, reason = '', opinion = '', result?: SeoResult) {
+  /** 打开搜索文案编辑器，沿用同一底稿的手写内容或批量建议。 */
+  function inspect(row: AuditRow, result?: SeoResult) {
     return perform('open', async signal => {
-      if (!(full ? canWrite(row) : canGenerate(row))) return;
+      if (!canGenerate(row)) return;
       const draft = await loadAuditSource(api, row, signal);
       if (signal.aborted || !valid(owner)) return;
-      const key = noteKey(row, full);
-      const prior = reviewNote(row, full);
-      if (!prior) {
-        notes.value[key] = {
+      if (notes.value[row.key]?.revision !== row.revision) {
+        notes.value[row.key] = {
           revision: row.revision,
           title: draft.title,
           description: draft.description,
-          reason: reason || result?.reason || (full ? '' : row.issues.join('、')),
-          opinion,
-          exclude: '',
-          evidence: [],
-          stage: result?.status === 'needs_input' ? '待补证' : result?.suggestion ? '待确认' : '审核中',
           result,
         };
-      } else {
-        if (reason) prior.reason = reason;
-        if (!prior.opinion) prior.opinion = opinion;
       }
       saved.value = '';
       panel.value = {
         row,
         draft,
-        full,
-        note: notes.value[key],
+        note: notes.value[row.key]!,
       };
     });
   }
 
-  /** 重新读取选定的政策，拒绝把旧版本材料交给新任务。 */
-  async function verifyEvidence(note: ReviewNote, signal: AbortSignal) {
-    for (const item of note.evidence) {
-      if (!item.policy) continue;
-      const detail = await api<PolicyDetail>('/admin/ai-policies/' + item.policy, {
-        signal,
-        cache: 'no-store',
-        retry: 0,
-      });
-      const latest = policyExcerpt(detail);
-      if (latest?.version !== item.version || latest?.text !== item.text) {
-        message.value = '所选政策版本或适用状态已变化，请移除后重新选择。';
-        return false;
-      }
-    }
-    return true;
+  /** 单篇与批量按同一协议发送完整脱敏正文或类目简介。 */
+  function requestSeo(row: AuditRow, input: SeoInput) {
+    return writer.start({
+      mode: 'seo',
+      budget: 1,
+      scene: row.kind === 'category' ? 'seo-category' : row.kind === 'news' ? 'seo-news' : 'seo-page',
+      subject: input.subject,
+      seo: {
+        title: input.title,
+        description: input.description,
+        body: input.body,
+      },
+    });
   }
 
-  /** 只将已经预览的脱敏摘录和搜索字段交给现有文案助手。 */
-  function rewrite(input: SeoInput, partial: boolean) {
+  /** 重新生成时保留编辑框中的手写稿。 */
+  function suggest(input: SeoInput) {
     const { row, note } = panel.value!;
-    return perform('rewrite', async signal => {
+    return perform('suggest', async signal => {
       await loadAuditSource(api, row, signal);
-      if (!await verifyEvidence(note, signal) || signal.aborted || !valid(owner)) return;
-      await writer.start({
-        mode: 'seo',
-        budget: 1,
-        scene: row.kind === 'category' ? 'seo-category' : row.kind === 'news' ? 'seo-news' : 'seo-page',
-        subject: input.subject,
-        seo: {
-          title: input.title,
-          description: input.description,
-          excerpt: input.excerpt,
-          partial,
-        },
-      });
+      if (signal.aborted || !valid(owner)) return;
+      await requestSeo(row, input);
       if (signal.aborted || !valid(owner)) return;
       const task = writer.task.value;
       if (task?.state !== 'done' || !task.seo || !validSuggestion(task.seo)) {
@@ -334,41 +276,13 @@ export function useSeoWorkbench() {
       }
       // 再生成后批次和面板共用新结果，避免从“到编辑器核对”继续转交旧建议。
       const batch = queue.value;
-      const entry = batch?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision && !e.parts && e.phase === 'done');
+      const entry = batch?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision && e.phase === 'done');
       if (entry && batch) {
         batch.sent += task.calls;
         entry.input = input;
-        entry.partial = partial;
         entry.result = task.seo;
       }
-      updateSuggestion(note, task.seo);
-    });
-  }
-
-  /** 生成只替换建议和问题，不主动覆盖编辑框中的手写稿。 */
-  function updateSuggestion(note: ReviewNote, result: SeoResult) {
-    note.result = result;
-    note.reason = result.reason;
-    note.stage = result.suggestion ? '待确认' : result.status === 'keep' ? '审核中' : '待补证';
-  }
-
-  /** 只在确定修订时重新读取编辑底稿并交接到编辑器。 */
-  function revise(request: RevisionRequest) {
-    const { row, note } = panel.value!;
-    return perform('open', async signal => {
-      if (!canWrite(row)) return;
-      const draft = await loadAuditSource(api, row, signal);
-      if (!await versionMatches(row, signal)) {
-        message.value = '底稿版本已变化，请重新检查。';
-        return;
-      }
-      if (note) {
-        if (!await verifyEvidence(note, signal) || signal.aborted || !valid(owner)) return;
-        note.stage = '待修订';
-      }
-      if (signal.aborted || !valid(owner)) return;
-      setRevisionHandoff(row.id, draft.content, row.baseRevision!, request);
-      await handoff.open(row);
+      note.result = task.seo;
     });
   }
 
@@ -398,8 +312,9 @@ export function useSeoWorkbench() {
       });
       if (signal.aborted || !valid(owner)) return;
       committed = true;
-      delete notes.value[noteKey(row, false)];
-      const entry = queue.value?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision && !e.parts);
+      delete notes.value[row.key];
+      // 同时从对应批次移除已保存的旧材料。
+      const entry = queue.value?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision);
       if (entry) {
         entry.phase = 'saved';
         entry.input = entry.result = undefined;
@@ -421,21 +336,21 @@ export function useSeoWorkbench() {
       : '已保存并复查。' + (current.issues.length ? '仍有' + current.issues.join('、') : '当前检查范围内未发现标题或描述问题。');
   }
 
-  async function prepare(selection: AuditRow[], full = false) {
-    if (full && !selection.every(canWrite)) return;
+  /** 批量生成前逐项读取底稿，供编辑展开核对。 */
+  async function prepare(selection: AuditRow[]) {
     if (!selection.length || selection.length > 20 || queue.value || new Set(selection.map(r => r.key)).size !== selection.length) return;
     await perform('preview', async signal => {
       const entries: Entry[] = [];
       for (const row of selection) {
         if (signal.aborted || !valid(owner) || !canGenerate(row)) return;
-        const e: Entry = { row, phase: 'ready', message: '' };
+        // 按勾选顺序展示每个条目，包括未能准备材料的条目。
+        const e: Entry = {
+          row,
+          phase: 'ready',
+          message: '',
+        };
         entries.push(e);
         try {
-          if (full && !await versionMatches(row, signal)) {
-            e.phase = 'stale';
-            e.message = '页面已变化，请重新检查。';
-            continue;
-          }
           const draft = await loadAuditSource(api, row, signal);
           const input = prepareSeoInput(draft);
           if (input.error) {
@@ -443,15 +358,10 @@ export function useSeoWorkbench() {
             e.message = input.error;
           } else {
             e.input = input.payload;
-            e.partial = input.partial;
-            e.original = { title: draft.title, description: draft.description };
-            if (full) {
-              const captured = captureWritingHTML(draft.content);
-              if (!captured.coverage.complete || !captured.parts.length || captured.parts.length > 24) {
-                e.phase = 'stale';
-                e.message = captured.coverage.reasons.join(' ') || '稿件无法完整分包，未发送。';
-              } else e.parts = captured.parts;
-            }
+            e.original = {
+              title: draft.title,
+              description: draft.description,
+            };
           }
         } catch (err: any) {
           if ([401, 403].includes(err?.response?.status)) throw err;
@@ -460,13 +370,17 @@ export function useSeoWorkbench() {
         }
       }
       if (signal.aborted || !valid(owner)) return;
-      cache.value = { session: owner, entries, sent: 0, full };
-      budget.value = full ? maximum.value : Math.max(1, ready.value.length);
+      cache.value = {
+        session: owner,
+        entries,
+        sent: 0,
+      };
+      budget.value = Math.max(1, ready.value.length);
     });
   }
 
   async function generate() {
-    if (!Number.isInteger(budget.value) || budget.value < 1 || budget.value > maximum.value) return;
+    if (!Number.isInteger(budget.value) || budget.value < 1 || budget.value > 20) return;
     const requested = planned.value;
     await perform('generate', async signal => {
       for (const e of requested) {
@@ -474,49 +388,19 @@ export function useSeoWorkbench() {
         try {
           const current = prepareSeoInput(await loadAuditSource(api, e.row, signal));
           if (signal.aborted || !valid(owner)) break;
-          if (current.error || JSON.stringify(current.payload) !== JSON.stringify(e.input) || current.partial !== e.partial) {
+          if (current.error || JSON.stringify(current.payload) !== JSON.stringify(e.input)) {
             e.phase = 'stale';
             e.message = '预览材料已变化，本条未发送。';
             continue;
           }
-          if (e.parts && !await versionMatches(e.row, signal)) {
-            e.phase = 'stale';
-            e.message = '页面已变化，请重新检查。';
-            continue;
-          }
-          if (signal.aborted || !valid(owner)) break;
-          const { subject, title, description, excerpt } = current.payload;
           e.phase = 'sending';
-          await writer.start({
-            mode: e.parts ? 'optimize' : 'seo', subject, budget: cost(e),
-            scene: e.row.kind === 'category' ? 'seo-category' : e.row.kind === 'news' ? 'seo-news' : 'seo-page',
-            seo: e.parts ? { title, description } : { title, description, excerpt, partial: current.partial },
-            ...(e.parts ? { page_id: e.row.id, base_revision: e.row.baseRevision, blocks: e.parts[0], part_count: e.parts.length } : {}),
-          }, e.parts?.slice(1));
+          await requestSeo(e.row, current.payload);
           if (signal.aborted || !valid(owner) || !queue.value) break;
           const task = writer.task.value;
           queue.value.sent += task?.calls ?? 0;
-          if (e.parts && task && (task.body_approved || task.state === 'needs_review')) {
-            e.task = task;
-            e.result = task.seo;
-            e.message = task.reason || '';
-            e.phase = 'done';
-            if (task.state === 'failed') break;
-            continue;
-          }
-          if (task?.state !== 'done' || !task.seo || e.parts) {
+          if (task?.state !== 'done' || !task.seo) {
             e.phase = 'error';
             e.message = writer.error.value || task?.reason || '没有收到完整结果，已停止本批。';
-            // 失败仍中止队列。仅交接可与本次原稿逐块对应的候选，不签发采用凭证。
-            if (e.parts && task?.state === 'failed') {
-              const candidate = manualCandidate(task, e.parts);
-              if (candidate) {
-                e.task = task;
-                e.message += candidate.kind === 'partial'
-                  ? ' 已优化前 ' + candidate.completed + ' 批，其余保留原文。全文未通过审核，可到编辑器人工核对。'
-                  : ' 已保留完整候选稿，全文未通过审核，可到编辑器人工核对。';
-              }
-            }
             break;
           }
           const result = task.seo;
@@ -532,8 +416,9 @@ export function useSeoWorkbench() {
             }
           }
           e.result = result;
-          const note = notes.value[noteKey(e.row, false)];
-          if (note) updateSuggestion(note, result);
+          // 只同步相同版本的建议，保留编辑器内手改的字段。
+          const note = notes.value[e.row.key];
+          if (note?.revision === e.row.revision) note.result = result;
           e.phase = 'done';
         } catch (err: any) {
           if (signal.aborted || !valid(owner)) return;
@@ -551,49 +436,74 @@ export function useSeoWorkbench() {
         }
       }
     });
-    if (queue.value?.full && ready.value.length) budget.value = Math.min(budget.value, maximum.value);
   }
 
+  /** 只有确认可用的标题和描述才可直接送往编辑器。 */
   function canOpenResult(entry: Entry) {
-    return entry.phase === 'done' ? !!(entry.task || entry.result?.suggestion)
-      : entry.phase === 'error' && entry.task?.state === 'failed' && !entry.task.body_approved;
+    return entry.phase === 'done' && !!entry.result?.suggestion;
   }
 
   /** 撤销忽略或从编辑器返回时，保留失败状态和重新排队入口。 */
   function restoreEntry(entry: Entry) {
-    if (entry.task?.state === 'failed' && !entry.task.body_approved) entry.phase = 'error';
-    else entry.phase = entry.task || entry.result ? 'done' : entry.message ? 'error' : 'ready';
+    entry.phase = entry.result ? 'done' : entry.message ? 'error' : 'ready';
   }
 
   function requeue(entry: Entry) {
-    entry.task = entry.result = undefined;
+    entry.result = undefined;
     entry.message = '';
     entry.phase = 'ready';
   }
 
-  function openEditor(row: AuditRow, entry?: Entry, recovered?: ReviewSnapshot) {
+  /** 编辑器领取建议前，先确认文章内容和发布状态没有变化。 */
+  function openEditor(row: AuditRow, entry?: Entry) {
     return perform('open', async signal => {
       if (!canEdit(row) || !valid(owner)) return;
       if (entry) {
         if (!canGenerate(row) || !canOpenResult(entry)) return;
-        const draft = await loadAuditSource(api, row, signal);
-        if (entry.task) {
-          if (!canWrite(row) || !row.baseRevision || !await versionMatches(row, signal) || !(Date.parse(entry.task.expires_at) > Date.now())) {
-            entry.phase = 'stale';
-            entry.message = '任务已过期、权限或原稿已变化，请重新检查。';
-            return;
-          }
-          if (signal.aborted || !valid(owner)) return;
-          setWritingHandoff(row.id, entry.task, draft.content, row.baseRevision, recovered);
-        }
+        await loadAuditSource(api, row, signal);
         if (signal.aborted || !valid(owner)) return;
       }
-      const opened = await handoff.open(row, entry?.task ? undefined : entry?.result?.suggestion);
+      const opened = await handoff.open(row, entry?.result?.suggestion);
       if (opened && entry && valid(owner)) entry.phase = 'opened';
     });
   }
 
-  return { loaded, allowed, loadPermissions, canEdit, canGenerate, canReview, canWrite, maximum, planned, rows, scanned, progress, busy, message, siteUrl, activeTask: writer.task,
-    panel, inspect, reviewLabel, reviewNote, rewrite, revise, accessDenied, saveReview, saved, sources, range, total, filters, summary, reviews, comparisons,
-    scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset: () => { if (!busy.value) cache.value = null; } };
+  return {
+    loaded,
+    allowed,
+    loadPermissions,
+    canEdit,
+    canGenerate,
+    planned,
+    rows,
+    scanned,
+    progress,
+    busy,
+    message,
+    siteUrl,
+    panel,
+    inspect,
+    suggest,
+    saveReview,
+    saved,
+    sources,
+    range,
+    total,
+    filters,
+    summary,
+    comparisons,
+    scan,
+    stop,
+    queue,
+    budget,
+    ready,
+    prepare,
+    generate,
+    canOpenResult,
+    restoreEntry,
+    requeue,
+    openEditor,
+    /** 清空当前批次并释放尚未采用的生成内容。 */
+    reset: () => { if (!busy.value) cache.value = null; },
+  };
 }

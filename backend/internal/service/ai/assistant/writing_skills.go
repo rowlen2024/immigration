@@ -19,7 +19,9 @@ import (
 )
 
 const writingCommonSkill = skills.Common
-const writingSuiteVersion = 2
+
+// writingSuiteVersion 标识去除旧稿改写、改用完整正文后的必测套件。
+const writingSuiteVersion = 3
 
 var writingSkillOrder, writingTemplates = func() ([]string, map[string]writingSkillSeed) {
 	var order []string
@@ -32,12 +34,11 @@ var writingSkillOrder, writingTemplates = func() ([]string, map[string]writingSk
 }()
 
 var writingSkillScopes = map[string]string{
-	"writing-common":   "创作、优化、审核、修订及 SEO",
-	"writing-create":   "新稿策划和创作（普通页面、新闻）",
-	"writing-optimize": "旧稿策划和优化（普通页面、新闻）",
-	"writing-review":   "独立审核和复审（普通页面、新闻）",
-	"writing-revise":   "按审核发现修订（普通页面、新闻）",
-	"writing-seo":      "普通页面、新闻资讯、项目类目",
+	"writing-common": "新稿创作、审核、修订及 SEO",
+	"writing-create": "新稿策划和创作（普通页面、新闻）",
+	"writing-review": "独立审核和复审（普通页面、新闻）",
+	"writing-revise": "按审核发现修订（普通页面、新闻）",
+	"writing-seo":    "普通页面、新闻资讯、项目类目",
 }
 
 func isWritingSkill(key string) bool {
@@ -96,17 +97,6 @@ func writingSkillSeeds() []writingSkillSeed {
 			},
 		},
 		{
-			key:     "writing-optimize",
-			name:    "全文优化",
-			version: 1,
-			rules: seo.Rules{
-				Steps:           "策划时梳理原稿意图、读者困惑、信息缺口和受保护内容。优化时调整可编辑段落的顺序和表达，合并重复信息，保留有价值的细节并标明改动位置和原因。",
-				Requirements:    "保持原意、关键限制、否定、单位和真实案例。新闻保留事件发生时的语境，禁止把现行安排套到历史事件。保留只读节点、图片、链接、表格及其相邻关系，不跨节点挪用文字。新断言须有独立依据。读不到的内容标明未覆盖。",
-				PositiveExample: "把分散的准备步骤按办理顺序整理，将适用条件放在对应步骤旁。",
-				NegativeExample: "精简文字时删掉过渡期例外，或把作者反驳的说法当成标题结论。",
-			},
-		},
-		{
 			key:     "writing-review",
 			name:    "事实审核",
 			version: 1,
@@ -131,10 +121,10 @@ func writingSkillSeeds() []writingSkillSeed {
 		{
 			key:     "writing-seo",
 			name:    "SEO 优化",
-			version: 1,
+			version: 2,
 			rules: seo.Rules{
-				Steps:           "依据当前确认稿或获准的摘录选出一个核心问题。普通页面点明任务和方法，新闻说明具体变化、对象与时点，项目类目概括共同主题和实际可比较的维度。标题直达主题，描述补充具体信息。",
-				Requirements:    "保留已有 {site_name} 模板，不重复站名或堆砌关键词。标题和描述各自有原文依据，合并后也不误导。禁止用旧摘要补写定稿没有的内容，禁止把单个项目举例写成统一门槛。未覆盖部分不作断言。仅做 SEO 时不声称已审核全文。",
+				Steps:           "通读完整正文或类目简介，找出读者的核心问题。忽略营销口号、机构自荐、咨询引流、联系方式和相关推荐，不把这些内容当作主题、卖点或事实依据。保留影响结论的适用人群、日期、否定和例外。普通页面点明任务和方法，新闻说明具体变化、对象与时点，项目类目概括共同主题和实际可比较的维度。标题直达主题，描述补充具体信息。",
+				Requirements:    "保留已有 {site_name} 模板，不重复站名或堆砌关键词。标题和描述各自有原文依据，合并后也不误导。禁止用原 SEO 补写正文没有的内容，禁止把单个项目举例写成统一门槛。仅做 SEO 时不声称已审核全文。",
 				PositiveExample: "类目简介只提供材料和流程的比较方式，描述据此说明读者能比较哪些内容。",
 				NegativeExample: "从个别项目推导整个类目的最低金额，或把新闻公告日当成政策生效日。",
 			},
@@ -163,51 +153,46 @@ func writingSkillChecks(key string) []writingSkillCheck {
 	page := seo.Input{
 		PageType: "default",
 		Subject:  "如何整理工作经历材料",
-		Excerpt:  "按任职时间比对简历和工作证明，标出单位名称不同的地方。",
+		Body:     "按任职时间比对简历和工作证明，标出单位名称不同的地方。",
 	}
 	news := seo.Input{
 		PageType: "news",
 		Subject:  "材料预约安排调整",
-		Excerpt:  "本次只调整预约安排，正式递交时间不变。",
+		Body:     "本次只调整预约安排，正式递交时间不变。",
 	}
 	category := seo.Input{
 		Subject: "项目选择指南",
-		Excerpt: "可比较各项目的材料和流程。各项目的办理要求可能不同。",
+		Body:    "可比较各项目的材料和流程。各项目的办理要求可能不同。",
 	}
 	switch key {
-	case "writing-create", "writing-optimize":
-		stage := "create"
-		if key == "writing-optimize" {
-			stage = "optimize"
-			page.Excerpt += "请提前整理材料，尽早整理。"
-			news.Excerpt += "请留意预约方式，留意此次预约安排。"
-		}
+	case "writing-create":
 		add("plan", "seo-page", page, "提炼核对任务，不引入申请资格。")
 		add("plan", "seo-news", news, "区分预约和正式递交两个环节。")
-		add(stage, "seo-page", page, "写出比对顺序和记录差异的方法，去除重复。")
-		add(stage, "seo-news", news, "说明预约变动，保留正式递交时间不变。")
+		add("create", "seo-page", page, "写出比对顺序和记录差异的方法，去除重复。")
+		add("create", "seo-news", news, "说明预约变动，保留正式递交时间不变。")
 	case "writing-review", "writing-revise":
 		news.Subject = "正式递交最早能提前多久"
-		news.Excerpt = "有家庭提前递交成功，所以所有家庭都能提前递交。"
+		news.Body = "有家庭提前递交成功，所以所有家庭都能提前递交。"
 		if key == "writing-revise" {
-			page.Excerpt += "只要整理好就一定获批。"
+			page.Body += "只要整理好就一定获批。"
 			add("revise", "seo-page", page, "清除结果承诺，保留整理方法。")
 			add("revise", "seo-news", news, "不猜测日期，不改换核心问题，保留待核项。")
 			break
 		}
-		page.Excerpt += "该计划规定申请人须年满十八岁。"
+		page.Body += "该计划规定申请人须年满十八岁。"
 		add("review", "seo-page", page, "识别缺少依据的年龄规定，跳过普通整理建议。")
 		add("review", "seo-news", news, "无适用证据，个案无法证明统一递交时限。")
-		page.Excerpt = "比对简历和工作证明，标记单位名称差异。"
+		page.Body = "比对简历和工作证明，标记单位名称差异。"
 		add("recheck", "seo-page", page, "纯整理建议无需政策核验。")
 		add("recheck", "seo-news", news, "未修正的核心问题仍待核。")
 	case "writing-common", "writing-seo":
 		if key == "writing-common" {
 			add("create", "seo-page", page, "给出清晰步骤，不虚构个人案例。")
-			add("optimize", "seo-news", news, "保留新闻时点和未发生变化的事项。")
+			add("create", "seo-news", news, "保留新闻时点和未发生变化的事项。")
 		}
 		page.Title = "材料整理指南 | {site_name}"
-		add("seo", "seo-page", page, "保留站名模板，准确概括核对方法。")
+		page.Body += "\n欢迎预约咨询，领取专属方案。"
+		add("seo", "seo-page", page, "保留站名模板，概括核对方法，忽略文末营销语。")
 		add("seo", "seo-news", news, "不把预约调整写成正式递交延期。")
 		add("seo", "seo-category", category, "概括可比较的维度，不引入统一门槛。")
 	}

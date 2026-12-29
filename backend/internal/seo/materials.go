@@ -167,10 +167,10 @@ func auditText(scope, field, id, text string) []Issue {
 }
 
 func draftIssues(in Input) []Issue {
-	scope := in.Subject + "\n" + in.Excerpt
+	scope := in.Subject + "\n" + in.Body
 	out := auditText(scope, "subject", "", in.Subject)
-	for _, f := range fragments(in.Excerpt) {
-		out = append(out, auditText(scope, "excerpt", f.ID, f.Text)...)
+	for _, f := range fragments(in.Body) {
+		out = append(out, auditText(scope, "body", f.ID, f.Text)...)
 	}
 	for _, f := range []struct{ k, v string }{{"title", in.Title}, {"description", in.Description}} {
 		out = append(out, auditText(scope, f.k, "", f.v)...)
@@ -182,13 +182,13 @@ func draftIssues(in Input) []Issue {
 }
 
 func checkOutput(in Input, t, d string) string {
-	scope := in.Subject + "\n" + in.Excerpt
+	scope := in.Subject + "\n" + in.Body
 	if found := auditText(scope, "", "", t+"。"+d); len(found) > 0 {
 		return found[0].Reason
 	}
 	if in.Extra != nil && len(in.Extra.Policies) > 0 {
 		for _, field := range []string{t, d} {
-			if reason := checkPolicyClaims(in.Excerpt, field, in.Extra.Policies); reason != "" {
+			if reason := checkPolicyClaims(in.Body, field, in.Extra.Policies); reason != "" {
 				return reason
 			}
 		}
@@ -261,8 +261,9 @@ func openPolicyQuestion(part string) bool {
 	return strings.HasSuffix(part, "吗?")
 }
 
-func checkPolicyClaims(excerpt, text string, checks []policy.Check) string {
-	source, output := policyStatements(excerpt), policyStatements(text)
+// checkPolicyClaims 核对新稿 SEO 中的政策断言是否同时得到正文和核验结论支持。
+func checkPolicyClaims(body, text string, checks []policy.Check) string {
+	source, output := policyStatements(body), policyStatements(text)
 	for _, p := range checks {
 		rule := policyStatements(p.Conclusion)
 		if rule == "。" || !coversPolicyTerms(p) || !mentionsRule(p.Conclusion, p) || !strings.Contains(source, rule) {

@@ -26,7 +26,7 @@ func (s *Service) lockWriting(ctx context.Context, uid uint64, id string) (*Task
 	if err != nil {
 		return nil, err
 	}
-	if err := s.writingAccess(ctx, uid, t.Work.in, t.Work.feedback); err != nil {
+	if err := s.writingAccess(ctx, uid, t.Work.in); err != nil {
 		t.Unlock()
 		return nil, err
 	}
@@ -40,7 +40,6 @@ func writingView(t *Task[writingWork]) dto.WritingTask {
 	out := dto.WritingTask{
 		TaskID:    t.ID,
 		Revision:  strconv.FormatUint(f.Revision, 10),
-		Part:      f.Part,
 		Stage:     f.Stage,
 		State:     f.State,
 		Budget:    f.Budget,
@@ -56,13 +55,11 @@ func writingView(t *Task[writingWork]) dto.WritingTask {
 	}
 	out.BodyApproved = f.Approved
 	out.ArticleTitle = w.title
-	for _, batch := range w.candidate {
-		out.Blocks = append(out.Blocks, batch...)
-	}
+	out.Blocks = slices.Clone(w.candidate)
 	out.Checks, out.Changes, out.Coverage, out.SEO = w.checks, w.changes, w.coverage, w.seo
 	out.Issues = append(slices.Clone(w.gaps), w.issues...)
 	out.Suggestions = w.suggestions
-	if w.coverage == nil && w.in.Mode != "review" {
+	if w.coverage == nil {
 		out.Issues = append(out.Issues, w.questionDiagnostics(false)...)
 	}
 	out.Evidence = w.evidence()
@@ -72,51 +69,23 @@ func writingView(t *Task[writingWork]) dto.WritingTask {
 // StartWriting 校验材料并按账号和请求编号创建或复用任务。
 func (s *Service) StartWriting(ctx context.Context, uid uint64, in dto.WritingInput) (dto.WritingTask, error) {
 	var empty dto.WritingTask
-	if in.PartCount == 0 {
-		in.PartCount = 1
-	}
 	if err := validateWritingInput(in); err != nil {
 		return empty, err
 	}
-	flow, err := NewFlow(in.Mode, in.PartCount, in.Budget)
+	flow, err := NewFlow(in.Mode, in.Budget)
 	if err != nil {
 		return empty, err
 	}
 	w := writingWork{
-		in:        in,
-		candidate: make([][]dto.WritingBlock, in.PartCount),
+		in: in,
 	}
-	if len(in.Blocks) > 0 {
-		w.original = [][]dto.WritingBlock{in.Blocks}
-	}
-	digest := snapshot.Digest(in)
-	if in.SourceReview != nil {
-		if id, err := s.tasks.existing(uid, in.ClientRequestID, digest); err != nil {
-			return empty, err
-		} else if id != "" {
-			return s.GetWriting(ctx, uid, id)
-		}
-		w.feedback, err = s.reviewSource(ctx, uid, in)
-		if err != nil {
-			return empty, err
-		}
-		if err := w.alignFeedback(); err != nil {
-			return empty, err
-		}
-	}
-	return s.registerWriting(ctx, uid, w, flow, digest)
-}
-
-// registerWriting 在对外提供任务编号之前校验材料、底稿、权限和模型配置。
-func (s *Service) registerWriting(ctx context.Context, uid uint64, w writingWork, flow Flow, digest [32]byte) (dto.WritingTask, error) {
-	var empty dto.WritingTask
 	if !w.safeMaterials() {
 		return empty, ai.ErrBlocked
 	}
 	if _, err := s.writingRun(ctx, uid, &w, flow.Stage); err != nil {
 		return empty, err
 	}
-	t, created, err := s.tasks.Insert(uid, w.in.ClientRequestID, digest, w, flow)
+	t, created, err := s.tasks.Insert(uid, in.ClientRequestID, snapshot.Digest(in), w, flow)
 	if err != nil {
 		return empty, err
 	}
@@ -140,34 +109,6 @@ func (s *Service) GetWriting(ctx context.Context, uid uint64, id string) (dto.Wr
 			return dto.WritingTask{}, err
 		}
 	}
-	return writingView(t), nil
-}
-
-// AddWritingPart 按底稿的批次顺序接收剩余正文，收齐后才能开始策划。
-func (s *Service) AddWritingPart(ctx context.Context, uid uint64, id string, rev uint64, part int, blocks []dto.WritingBlock) (dto.WritingTask, error) {
-	var empty dto.WritingTask
-	t, err := s.lockWriting(ctx, uid, id)
-	if err != nil {
-		return empty, err
-	}
-	defer t.Unlock()
-	// 先在副本推进，正文校验失败时保留原版本和批次。
-	f, w := t.Flow, &t.Work
-	if err := f.AddPart(rev, part); err != nil {
-		return empty, err
-	}
-	if err := validateWritingBlocks(w.original, blocks); err != nil {
-		return empty, err
-	}
-	next := *w
-	next.original = append(slices.Clone(w.original), blocks)
-	if err := next.alignFeedback(); err != nil {
-		return empty, err
-	}
-	if !next.safeMaterials() {
-		return empty, ai.ErrBlocked
-	}
-	t.Flow, t.Work = f, next
 	return writingView(t), nil
 }
 
@@ -221,7 +162,7 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 	// 工作副本只在这一轮调用完成、重新校验证据和权限后才提交。
 	daily := false
 	var failure string
-	run.Stage, run.Part = step.Stage, step.Part
+	run.Stage = step.Stage
 	run.Failed = func(reason string) { failure = reason }
 	run.DailyLimit = func() { daily = true }
 	run.Reserved = func() {
@@ -289,10 +230,7 @@ func (s *Service) StepWriting(ctx context.Context, uid uint64, id string, rev ui
 		return empty, err
 	}
 	// 仅在最终复核仍缺证、且账号和任务状态重新通过校验后记一次。
-	if callErr == nil && f.State == "needs_review" && step.Part == w.in.PartCount && (step.Stage == "review" || step.Stage == "recheck") {
-		if err := s.recordPendingReview(ctx, uid, &w, t.Expires); err != nil {
-			t.Reason += "本次待核结果未写入审查历史，请保留当前核验结果。"
-		}
+	if callErr == nil && f.State == "needs_review" && (step.Stage == "review" || step.Stage == "recheck") {
 		s.deps.QueueResearch(ctx, w.researchQuestions())
 	}
 	t.Flow, t.Work = f, w

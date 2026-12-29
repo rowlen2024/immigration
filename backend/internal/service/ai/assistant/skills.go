@@ -127,7 +127,7 @@ func (st *skillState) detail() dto.AISkillDetail {
 	return view
 }
 
-// 技能写入先锁定模型配置，再按键顺序锁定六个写作技能，网络请求在事务外执行。
+// 技能写入先锁定模型配置，再按键顺序锁定写作技能，网络请求在事务外执行。
 // 记录试跑结果时再次核对同一快照。
 func (s *Service) withSkill(ctx context.Context, key string, write bool, fn func(*repository.AIRepo, *skillState) error) (dto.AISkillDetail, error) {
 	var view dto.AISkillDetail

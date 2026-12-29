@@ -1,16 +1,5 @@
 <template>
   <section aria-label="全局统计和筛选" class="workbench-filters">
-    <details v-if="hasReviews" class="archive" :open="history" @toggle="history = ($event.target as HTMLDetailsElement).open">
-      <summary>写作与 SEO 历史</summary>
-      <p>此处仅筛选写作审核和以往登记结果，政策纠错单独统计。</p>
-      <div class="stats" role="group" aria-label="审查状态">
-        <button v-for="item in states" :key="item.value" type="button" :aria-pressed="filters.state === item.value"
-          :disabled="disabled" @click="setState(item.value)">
-          <span>{{ item.label }}</span>
-          <strong>{{ item.count }}</strong>
-        </button>
-      </div>
-    </details>
     <div class="count">
       {{ source ? '全部已发布' : '全站检查' }} <strong>{{ summary.all }}</strong> 条
     </div>
@@ -23,15 +12,6 @@
       <el-select v-if="!source || source === 'page'" :model-value="filters.kind" aria-label="页面类型" placeholder="全部类型"
         clearable :disabled="disabled" @change="update({ kind: $event || '' })">
         <el-option v-for="kind in kinds" :key="kind" :value="kind" :label="names[kind]" />
-      </el-select>
-      <el-select v-if="hasReviews && history" :model-value="filters.reasons" multiple
-        aria-label="复查原因" placeholder="复查原因" :disabled="disabled || filters.state === 'approved'"
-        @change="update({ reasons: $event })">
-        <template #tag><span v-if="filters.reasons.length">复查原因 · {{ filters.reasons.length }}</span></template>
-        <el-option v-for="(label, key) in reviewNames" :key="key" :value="key" :label="label">
-          <span>{{ label }}</span><span class="quantity">{{ summary.reasons?.[key] || 0 }}</span>
-        </el-option>
-        <template #footer><small>未审查包含历史上没有留下完整记录的文章。</small></template>
       </el-select>
       <el-select :model-value="filters.issues" multiple :disabled="disabled"
         aria-label="SEO 检查结果" placeholder="SEO 检查结果" @change="update({ issues: $event })">
@@ -55,8 +35,6 @@
         <el-tag v-for="tag in tags" :key="tag.label" :closable="!disabled" @close="update(tag.clear)">
           {{ tag.label }}
         </el-tag>
-        <el-button v-if="!loading && !total && filters.state && tags.length > 1" type="primary" link :disabled="disabled"
-          @click="emit('change', { ...emptyFilters(), state: filters.state }, true)">清除其他筛选</el-button>
       </div>
       <el-button :disabled="disabled" @click="emit('change', emptyFilters(), true)">重置</el-button>
     </form>
@@ -68,13 +46,12 @@
 
 <script setup lang="ts">
 import type { AuditPage, AuditRow } from '~/utils/seo-audit';
-import { emptyFilters, reviewNames, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
+import { emptyFilters, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
 
 const props = defineProps<{
   source?: AuditPage['resource'];
   names: Record<AuditRow['kind'], string>;
   kinds: AuditRow['kind'][];
-  canReview: boolean;
   summary: WorkbenchSummary;
   filters: WorkbenchFilters;
   disabled: boolean;
@@ -83,7 +60,8 @@ const props = defineProps<{
   page: number;
   scoped: boolean;
 }>();
-const emit = defineEmits<{ history: [open: boolean]; change: [filters: WorkbenchFilters, clearScope?: boolean] }>();
+/** 提交 SEO 筛选，并可同时取消搜索表现的范围限制。 */
+const emit = defineEmits<{ change: [filters: WorkbenchFilters, clearScope?: boolean] }>();
 
 const indexing = { true: '可收录', false: '不收录', unknown: '待核实' };
 const checks = {
@@ -94,24 +72,12 @@ const checks = {
 };
 const keyword = ref(props.filters.keyword);
 watch(() => props.filters, next => { keyword.value = next.keyword; });
-const hasReviews = computed(() => props.source === 'page' && props.canReview
-  && props.summary.approved !== undefined && props.summary.pending !== undefined);
-const history = ref(!!props.filters.state || !!props.filters.reasons.length);
-watch(history, value => emit('history', value));
-onScopeDispose(() => emit('history', false));
-const states = computed(() => [
-  { value: '', label: '全部已发布', count: props.summary.all },
-  { value: 'pending', label: '待复查', count: props.summary.pending },
-  { value: 'approved', label: '已审查通过', count: props.summary.approved },
-] as const);
 const tags = computed(() => {
   const f = props.filters;
   const items: { label: string; clear: Partial<WorkbenchFilters> }[] = [];
   if (f.focusId) items.push({ label: '政策影响清单 · 文章 #' + f.focusId, clear: { focusId: undefined } });
-  if (f.state) items.push({ label: states.value.find(item => item.value === f.state)!.label, clear: { state: '' } });
   if (f.keyword) items.push({ label: '搜索「' + f.keyword + '」', clear: { keyword: '' } });
   if (f.kind) items.push({ label: props.names[f.kind], clear: { kind: '' } });
-  for (const key of f.reasons) items.push({ label: reviewNames[key], clear: { reasons: f.reasons.filter(v => v !== key) } });
   for (const issue of f.issues) items.push({ label: issue, clear: { issues: f.issues.filter(v => v !== issue) } });
   if (f.indexable) items.push({ label: indexing[f.indexable], clear: { indexable: '' } });
   return items;
@@ -120,25 +86,12 @@ const tags = computed(() => {
 function update(patch: Partial<WorkbenchFilters>) {
   if (!props.disabled) emit('change', { ...props.filters, keyword: keyword.value.trim(), ...patch });
 }
-
-/** 切换状态解除指定文章定位，只有待办原因与已通过互斥。 */
-function setState(state: WorkbenchFilters['state']) {
-  update({ state, focusId: undefined, reasons: state === 'pending' ? props.filters.reasons : [] });
-}
 </script>
 
 <style scoped>
 .workbench-filters { container-type: inline-size; padding: 16px; margin-bottom: 12px; background: #fff; border: 1px solid #e0e7ef; border-radius: 12px; font-size: 14px; }
-.stats { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
-.stats button { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 12px 18px; font: inherit; color: #46596c; background: #f6f8fb; border: 1px solid transparent; border-radius: 8px; cursor: pointer; }
-.stats button:hover:not(:disabled), .stats button[aria-pressed=true] { color: #115e57; background: #edf9f6; border-color: #339481; }
-.stats button:disabled { cursor: wait; }
-.stats strong, .count strong { font-size: 24px; color: #19394a; line-height: 1.25; font-variant-numeric: tabular-nums; }
-.stats button[aria-pressed=true] strong { color: #126c60; }
+.count strong { font-size: 24px; color: #19394a; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .count { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.archive { margin-bottom: 12px; }
-.archive summary { color: #36596d; cursor: pointer; }
-.archive p, small { color: #576d7e; font-size: 13px; }
 .filters, .results, .search { display: flex; align-items: center; gap: 10px; }
 .filters, .results { flex-wrap: wrap; }
 .filters { margin-top: 16px; }
@@ -151,9 +104,6 @@ function setState(state: WorkbenchFilters['state']) {
 .results :deep(.el-tag__content) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 @media (max-width: 760px) {
   .workbench-filters { padding: 10px; }
-  .stats { gap: 6px; }
-  .stats button { flex-direction: column; padding: 8px 1px; font-size: 12px; }
-  .stats strong { font-size: 21px; }
 }
 @container (max-width: 1010px) {
   .search { flex-basis: 100%; }

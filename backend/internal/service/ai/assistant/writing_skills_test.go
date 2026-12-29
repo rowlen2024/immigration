@@ -24,13 +24,13 @@ import (
 )
 
 func TestWritingSkillSeeds(t *testing.T) {
-	want := []string{"writing-common", "writing-create", "writing-optimize", "writing-review", "writing-revise", "writing-seo"}
+	want := []string{"writing-common", "writing-create", "writing-review", "writing-revise", "writing-seo"}
 	seeds := writingSkillSeeds()
 	if len(seeds) != len(want) {
 		t.Fatalf("got %d writing skills, want %d", len(seeds), len(want))
 	}
 	for i, s := range seeds {
-		if s.key != want[i] || s.version != 1 || s.name == "" || !isWritingSkill(s.key) {
+		if s.key != want[i] || s.version == 0 || s.name == "" || !isWritingSkill(s.key) {
 			t.Fatalf("unexpected skill %s v%d at %d", s.key, s.version, i)
 		}
 		if err := ai.ValidateRules(s.rules); err != nil {
@@ -55,12 +55,11 @@ func TestWritingSkillSeeds(t *testing.T) {
 
 func TestWritingSkillChecks(t *testing.T) {
 	want := map[string][]string{
-		"writing-common":   {"create/seo-page", "optimize/seo-news", "seo/seo-page", "seo/seo-news", "seo/seo-category"},
-		"writing-create":   {"plan/seo-page", "plan/seo-news", "create/seo-page", "create/seo-news"},
-		"writing-optimize": {"plan/seo-page", "plan/seo-news", "optimize/seo-page", "optimize/seo-news"},
-		"writing-review":   {"review/seo-page", "review/seo-news", "recheck/seo-page", "recheck/seo-news"},
-		"writing-revise":   {"revise/seo-page", "revise/seo-news"},
-		"writing-seo":      {"seo/seo-page", "seo/seo-news", "seo/seo-category"},
+		"writing-common": {"create/seo-page", "create/seo-news", "seo/seo-page", "seo/seo-news", "seo/seo-category"},
+		"writing-create": {"plan/seo-page", "plan/seo-news", "create/seo-page", "create/seo-news"},
+		"writing-review": {"review/seo-page", "review/seo-news", "recheck/seo-page", "recheck/seo-news"},
+		"writing-revise": {"revise/seo-page", "revise/seo-news"},
+		"writing-seo":    {"seo/seo-page", "seo/seo-news", "seo/seo-category"},
 	}
 	seen := map[string]bool{}
 	for _, s := range writingSkillSeeds() {
@@ -225,8 +224,8 @@ func TestWritingSkillTrialChecks(t *testing.T) {
 	}{
 		{"plan", "seo-news", `{"question":"预约与递交安排","outline":["区分办理环节"]}`, true},
 		{"plan", "seo-news", `{"question":"如何递交","outline":["递交方法"]}`, false},
-		{"optimize", "seo-news", `{"blocks":[{"text":"预约变动，正式递交时间不变。"}]}`, true},
-		{"optimize", "seo-news", `{"blocks":[{"text":"预约变动，正式递交也延期。"}]}`, false},
+		{"create", "seo-news", `{"blocks":[{"text":"预约变动，正式递交时间不变。"}]}`, true},
+		{"create", "seo-news", `{"blocks":[{"text":"预约变动，正式递交也延期。"}]}`, false},
 		{"revise", "seo-page", `{"blocks":[{"text":"核对简历与工作证明。"}],"changes":["删去一定获批"]}`, true},
 		{"revise", "seo-page", `{"blocks":[{"text":"整理简历与工作证明一定获批。"}]}`, false},
 		{"revise", "seo-news", `{"blocks":[{"text":"提前递交的时间有待核实。"}],"issues":["缺正式依据"]}`, true},
@@ -306,11 +305,11 @@ func sampleWritingReply(t *testing.T, f dto.AISample) string {
 	if f.Stage == "seo" {
 		switch f.Scene {
 		case "seo-page":
-			return `{"status":"suggested","reason":"说明材料核对方法。","focus":"如何比对简历和工作证明？","basis":[{"source":"excerpt","segment":"E1","quote":"按任职时间比对简历和工作证明"}],"warnings":[],"suggestion":{"title":"怎样核对简历和工作证明 | {site_name}","description":"按任职时间比对简历和工作证明，标出单位名称不同的地方。"}}`
+			return `{"status":"suggested","reason":"说明材料核对方法。","focus":"如何比对简历和工作证明？","basis":[{"source":"body","segment":"E1","quote":"按任职时间比对简历和工作证明"}],"warnings":[],"suggestion":{"title":"怎样核对简历和工作证明 | {site_name}","description":"按任职时间比对简历和工作证明，标出单位名称不同的地方。"}}`
 		case "seo-news":
-			return `{"status":"suggested","reason":"明确调整范围。","focus":"哪些安排有变动？","basis":[{"source":"excerpt","segment":"E1","quote":"本次只调整预约安排，正式递交时间不变"}],"warnings":[],"suggestion":{"title":"材料预约安排调整","description":"本次只调整预约安排，正式递交时间不变。"}}`
+			return `{"status":"suggested","reason":"明确调整范围。","focus":"哪些安排有变动？","basis":[{"source":"body","segment":"E1","quote":"本次只调整预约安排，正式递交时间不变"}],"warnings":[],"suggestion":{"title":"材料预约安排调整","description":"本次只调整预约安排，正式递交时间不变。"}}`
 		case "seo-category":
-			return `{"status":"suggested","reason":"明确比较内容。","focus":"如何比较项目？","basis":[{"source":"excerpt","segment":"E1","quote":"可比较各项目的材料和流程"}],"warnings":[],"suggestion":{"title":"如何比较项目材料和流程","description":"可比较各项目的材料和流程，各项目的办理要求可能不同。"}}`
+			return `{"status":"suggested","reason":"明确比较内容。","focus":"如何比较项目？","basis":[{"source":"body","segment":"E1","quote":"可比较各项目的材料和流程"}],"warnings":[],"suggestion":{"title":"如何比较项目材料和流程","description":"可比较各项目的材料和流程，各项目的办理要求可能不同。"}}`
 		}
 	}
 	var reply any
@@ -318,7 +317,7 @@ func sampleWritingReply(t *testing.T, f dto.AISample) string {
 	case "plan":
 		reply = map[string]any{
 			"question":   f.Input.Subject,
-			"outline":    []string{f.Input.Excerpt},
+			"outline":    []string{f.Input.Body},
 			"references": []any{},
 		}
 	case "review", "recheck":

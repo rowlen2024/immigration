@@ -12,9 +12,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -30,8 +28,6 @@ import (
 	"mygo-immigration/backend/internal/service/policy/evidence"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
-
-var writingID = regexp.MustCompile(`^(?:W[1-9][0-9]{0,8}\.)?B?[1-9][0-9]{0,5}$`)
 
 // ErrDenied 表示当前账号或权限不再符合任务要求。
 var ErrDenied = &ai.Error{
@@ -50,25 +46,21 @@ func writingPageType(scene string) string {
 }
 
 func writingInput(in dto.WritingInput) seo.Input {
-	return seo.Input{PageType: writingPageType(in.Scene), Subject: in.Subject, Title: in.SEO.Title, Description: in.SEO.Description, Excerpt: in.SEO.Excerpt, Extra: &seo.Materials{Partial: in.SEO.Partial}}
+	return seo.Input{
+		PageType:    writingPageType(in.Scene),
+		Subject:     in.Subject,
+		Title:       in.SEO.Title,
+		Description: in.SEO.Description,
+		Body:        in.SEO.Body,
+		Extra:       &seo.Materials{},
+	}
 }
 
 func validateWritingInput(in dto.WritingInput) error {
-	// 全文优化与手动修订后的复审均须提交完整的正文块。
-	usesBody := in.Mode == "optimize" || in.Mode == "review"
-	if ref := in.SourceReview; ref != nil {
-		rev, err := strconv.ParseUint(ref.Revision, 10, 64)
-		id, idErr := uuid.Parse(ref.TaskID)
-		if !usesBody || in.PageID == 0 || err != nil || rev == 0 || strconv.FormatUint(rev, 10) != ref.Revision ||
-			idErr != nil || id.String() != ref.TaskID {
-			return ai.ErrBadRequest
-		}
-	}
-	if _, err := uuid.Parse(in.ClientRequestID); err != nil || len(in.ClientRequestID) != 36 || in.PartCount < 1 || in.PartCount > 24 || len(in.ProjectIDs) > 12 ||
+	if _, err := uuid.Parse(in.ClientRequestID); err != nil || len(in.ClientRequestID) != 36 || len(in.ProjectIDs) > 12 ||
 		(in.PageID == 0) != (in.BaseRevision == "") || (in.CategoryID == 0) != (in.ContextRevision == "") ||
 		in.Scene == "seo-category" && (in.Mode != "seo" || in.PageID != 0 || len(in.ProjectIDs) > 0) || in.Scene != "seo-category" && in.CategoryID != 0 ||
-		!usesBody && (len(in.Blocks) > 0 || in.PartCount != 1) || in.Mode == "create" && in.PageID != 0 ||
-		in.Mode != "seo" && (strings.TrimSpace(in.Subject) == "" || in.SEO.Excerpt != "" || in.SEO.Partial) ||
+		in.Mode == "create" && (in.PageID != 0 || strings.TrimSpace(in.Subject) == "" || in.SEO.Body != "") ||
 		in.Mode == "seo" && (in.Reader != "" || in.Brief != "" || in.References != "" || len(in.ProjectIDs) > 0) {
 		return ai.ErrBadRequest
 	}
@@ -78,97 +70,40 @@ func validateWritingInput(in dto.WritingInput) error {
 	if !evidence.Text(in.Reader, 255) || !evidence.Text(in.Brief, 2000) || !evidence.Text(in.References, 4000) || !safeWritingText(strings.Join([]string{in.Subject, in.Reader, in.Brief, in.References}, "\n")) {
 		return ai.ErrBlocked
 	}
-	if usesBody {
-		return validateWritingBlocks(nil, in.Blocks)
-	}
 	return nil
 }
 
-func validateWritingBlocks(previous [][]dto.WritingBlock, blocks []dto.WritingBlock) error {
-	if len(blocks) == 0 || len(blocks) > 24 {
-		return ai.ErrBadRequest
-	}
-	seen := map[string]dto.WritingBlock{}
-	for _, part := range previous {
-		for _, b := range part {
-			seen[b.ID] = b
-		}
-	}
-	n := len(blocks) - 1
-	for _, b := range blocks {
-		n += utf8.RuneCountInString(b.Text)
-		if !writingID.MatchString(b.ID) || seen[b.ID].ID != "" || strings.TrimSpace(b.Text) == "" || n > 4000 ||
-			!slices.Contains([]string{"heading", "paragraph", "list_item", "faq", "table_row"}, b.Kind) ||
-			(b.Kind == "table_row" || b.Kind == "faq") && !b.ReadOnly || b.Kind != "table_row" && b.TableHeader != "" {
-			return ai.ErrBadRequest
-		}
-		if !safeWritingText(b.Text) {
-			return ai.ErrBlocked
-		}
-		seen[b.ID] = b
-		if b.Kind == "table_row" && seen[b.TableHeader].Kind != "table_row" {
-			return ai.ErrBadRequest
-		}
-	}
-	return nil
-}
-
+// safeWritingText 拒绝脱敏占位符及不宜外发的文字，保留原始输入。
 func safeWritingText(text string) bool {
-	check := func(value string) bool {
-		return ai.SafeText(value) && redactWritingField(value) == strings.Join(strings.Fields(value), " ")
-	}
-	if strings.Contains(text, originalDamageMask) {
-		// 只在本地安全检查中重扫去掉分隔符和常见连字符的情形，覆盖跨段、跨批和跨字段拼接。
-		// 展示和发送的一直是显式的损坏标记，不把两边的数字合成一个新数值。
-		for _, separator := range []string{"", "-"} {
-			if !check(strings.ReplaceAll(text, originalDamageMask, separator)) {
-				return false
-			}
-		}
-	}
-	return check(text)
+	return !containsOriginalMask(text) && ai.SafeText(text) && redactWritingField(text) == strings.Join(strings.Fields(text), " ")
 }
 
-func safeWritingSEO(in dto.WritingInput, body string) bool {
-	return safeWritingText(strings.Join([]string{in.Subject, in.SEO.Title, in.SEO.Description, in.SEO.Excerpt, body}, "\n"))
-}
-
-// 除了逐项校验，还要看跨字段、跨批次组装后的文字。各路径共用同一检查，
-// 不在这里修改检索语料、送审块或只读内容。
+// safeMaterials 按模型实际读取的字段顺序合并检查，避免跨字段拼接泄露联系方式。
 func (w *writingWork) safeMaterials() bool {
 	in := w.in
-	body := writingText(w.original)
 	candidate := w.title + "\n" + writingText(w.candidate)
-	if containsOriginalMask(strings.Join([]string{in.Subject, in.Reader, in.Brief, in.References,
-		in.SEO.Title, in.SEO.Description, in.SEO.Excerpt, body, candidate}, "\n")) {
+	// 检索只读取选题、简报和参考资料。指定读者时，该组合与起稿材料不同。
+	if in.Reader != "" && !safeWritingText(w.article()) {
 		return false
 	}
-	if !safeWritingText(strings.Join([]string{in.Subject, in.Brief, in.References, body}, "\n")) {
-		return false
-	}
-	// 正文阶段会发送读者与写作材料，不会夹入 SEO 字段。SEO 阶段不含写作要求。
-	if in.Reader != "" && !safeWritingText(strings.Join([]string{in.Subject, in.Reader, in.Brief, in.References, body}, "\n")) {
-		return false
-	}
-	if (in.SEO.Title != "" || in.SEO.Description != "" || in.SEO.Excerpt != "") && !safeWritingSEO(in, body) {
-		return false
-	}
-	return safeWritingText(candidate)
+	return safeWritingText(strings.Join([]string{in.Subject, in.SEO.Title, in.SEO.Description, in.SEO.Body}, "\n")) &&
+		safeWritingText(candidate)
 }
 
-func writingText(parts [][]dto.WritingBlock) string {
+// writingText 以换行分隔新稿的全部正文块，用于校验和 SEO。
+func writingText(blocks []dto.WritingBlock) string {
 	var out strings.Builder
-	for _, batch := range parts {
-		for _, b := range batch {
-			out.WriteString(b.Text)
+	for i, b := range blocks {
+		if i > 0 {
 			out.WriteByte('\n')
 		}
+		out.WriteString(b.Text)
 	}
-	return strings.TrimSpace(out.String())
+	return out.String()
 }
 
 // writingAccess 按当前场景复查账号和内容操作权限。
-func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingInput, feedback *reviewFeedback) error {
+func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingInput) error {
 	if uid == 0 || !s.deps.ActiveUser(ctx, uid) {
 		return ErrDenied
 	}
@@ -188,7 +123,7 @@ func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingI
 	if in.PageID != 0 {
 		needs = append(needs, "pages:read")
 	}
-	if in.CategoryID != 0 || len(in.ProjectIDs) > 0 || feedback != nil && feedback.requiresProjects {
+	if in.CategoryID != 0 || len(in.ProjectIDs) > 0 {
 		needs = append(needs, "projects:read")
 	}
 	for _, code := range needs {
@@ -201,7 +136,10 @@ func (s *Service) writingAccess(ctx context.Context, uid uint64, in dto.WritingI
 
 // WritingPageRevision 读取已授权页面的底稿版本和更新时间。
 func (s *Service) WritingPageRevision(ctx context.Context, uid, id uint64) (map[string]any, error) {
-	if err := s.writingAccess(ctx, uid, dto.WritingInput{Mode: "seo", PageID: id}, nil); err != nil {
+	if err := s.writingAccess(ctx, uid, dto.WritingInput{
+		Mode:   "seo",
+		PageID: id,
+	}); err != nil {
 		return nil, err
 	}
 	page, err := s.deps.Page(ctx, id)
@@ -266,7 +204,7 @@ type writingProof struct {
 }
 
 func (w *writingWork) article() string {
-	return strings.Join([]string{w.in.Subject, w.in.Brief, w.in.References, writingText(w.original)}, "\n")
+	return strings.Join([]string{w.in.Subject, w.in.Brief, w.in.References}, "\n")
 }
 
 // 起稿或修订产生的新事项需再查一次库。仅补充材料中明确出现、对象与
@@ -392,7 +330,7 @@ func (w *writingWork) revalidate(repo Versions) error {
 // writingRun 绑定模型、场景技能与材料，在每次执行和采用前复核依赖。
 func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, stage string) (ai.Run, error) {
 	var run ai.Run
-	if err := s.writingAccess(ctx, uid, w.in, w.feedback); err != nil {
+	if err := s.writingAccess(ctx, uid, w.in); err != nil {
 		return run, err
 	}
 	if w.in.PageID != 0 {
@@ -426,11 +364,7 @@ func (s *Service) writingRun(ctx context.Context, uid uint64, w *writingWork, st
 	}
 	role := stage
 	if role == "plan" {
-		role = w.in.Mode
-		// 复审沿用旧稿策划技能检索依据，后续直接使用审核技能。
-		if role == "review" {
-			role = "optimize"
-		}
+		role = "create"
 	}
 	if role == "recheck" {
 		role = "review"

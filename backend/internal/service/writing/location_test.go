@@ -23,18 +23,46 @@ func TestWritingPositionScope(t *testing.T) {
 	check := policy.Check{ID: "K7V1", Version: 1, Conclusion: "申请人须缴1000港元。未成年者除外。", Conditions: "申请人", Exceptions: "未成年者除外", Sources: []policy.Source{{Quote: "申请人须缴1000港元。未成年者除外。"}}}
 	proof := writingProof{scope: scope, check: check, ref: writingReference{Key: 7}}
 	other := policy.Scope{Jurisdiction: "另一区", Program: "丹枫计划", SubjectType: "配偶"}
-	w := writingWork{title: "示例区青岚计划与另一区丹枫计划对比", proofs: []writingProof{proof}, scopes: []repository.WritingScope{{PolicyID: 8, Scope: other}}, candidate: [][]dto.WritingBlock{
-		{{ID: "B1", Kind: "heading", Text: "示例区青岚计划"}, {ID: "B2", Kind: "paragraph", Text: check.Conclusion}},
-		{{ID: "B3", Kind: "paragraph", Text: check.Conclusion}, {ID: "B4", Kind: "heading", Text: "另一区丹枫计划"}, {ID: "B5", Kind: "paragraph", Text: check.Conclusion}},
-	}}
+	w := writingWork{
+		title:  "示例区青岚计划与另一区丹枫计划对比",
+		proofs: []writingProof{proof},
+		scopes: []repository.WritingScope{{
+			PolicyID: 8,
+			Scope:    other,
+		}},
+		candidate: []dto.WritingBlock{
+			{
+				ID:   "B1",
+				Kind: "heading",
+				Text: "示例区青岚计划",
+			}, {
+				ID:   "B2",
+				Kind: "paragraph",
+				Text: check.Conclusion,
+			},
+			{
+				ID:   "B3",
+				Kind: "paragraph",
+				Text: check.Conclusion,
+			}, {
+				ID:   "B4",
+				Kind: "heading",
+				Text: "另一区丹枫计划",
+			}, {
+				ID:   "B5",
+				Kind: "paragraph",
+				Text: check.Conclusion,
+			},
+		},
+	}
 	for _, ref := range []string{"B2.S1", "B2.S2"} {
-		if n := len(w.verifiedByPosition(1)[ref]); n != 1 {
+		if n := len(w.verifyPositions(nil)[ref]); n != 1 {
 			t.Fatalf("同章 %s: %d", ref, n)
 		}
 	}
-	verified := w.verifiedByPosition(2)
+	verified := w.verifyPositions(nil)
 	if len(verified["B3.S1"]) != 1 || len(verified["B5.S1"]) != 0 {
-		t.Fatal("跨批章节范围错误", verified)
+		t.Fatal("章节范围错误", verified)
 	}
 	w.checks = []dto.WritingCheck{{Ref: "B5.S1", Status: "supported", EvidenceIDs: []string{check.ID}}}
 	if quote := w.proofQuote(proof); quote != "" {
@@ -45,38 +73,59 @@ func TestWritingPositionScope(t *testing.T) {
 		t.Fatal("保存上下文不完整", quote)
 	}
 	for _, heading := range []string{"示例区青岚计划配偶", "另一区青岚计划", "示例区丹枫计划", "申请费用"} {
-		w.candidate[0][0].Text = heading
-		if len(w.verifiedByPosition(1)["B2.S1"]) != 0 {
+		w.candidate[0].Text = heading
+		if len(w.verifyPositions(nil)["B2.S1"]) != 0 {
 			t.Errorf("错误范围通过 %s", heading)
 		}
 	}
-	w.candidate[0][0].Text = "示例区青岚计划"
-	w.candidate[0][1].Text = "申请人须缴1000港元。"
-	if len(w.verifiedByPosition(1)["B2.S1"]) != 0 {
+	w.candidate[0].Text = "示例区青岚计划"
+	w.candidate[1].Text = "申请人须缴1000港元。"
+	if len(w.verifyPositions(nil)["B2.S1"]) != 0 {
 		t.Fatal("省略例外")
 	}
 }
 
-func TestWritingPositionEventAndTable(t *testing.T) {
+// TestWritingPositionEventAndHeading 验证政策时点只在当前章节中生效。
+func TestWritingPositionEventAndHeading(t *testing.T) {
 	scope := policy.Scope{Jurisdiction: "香港", Program: "高才通", Topic: "申请费", SubjectType: "申请人", EventType: "提交申请"}
 	proof := writingProof{scope: scope, ref: writingReference{Key: 7, EventDate: "2025-01-01", Historical: true},
 		check: policy.Check{ID: "K7V1", Version: 1, Conclusion: "申请人须缴1000港元。", Conditions: "申请人", Exceptions: "无", Sources: []policy.Source{{Quote: "申请人须缴1000港元。"}}}}
-	w := writingWork{title: "香港 TTPS 费用", proofs: []writingProof{proof}, candidate: [][]dto.WritingBlock{
-		{{ID: "B1", Kind: "table_row", TableHeader: "B1", Text: "2025-01-01 提交申请"}},
-		{{ID: "B2", Kind: "table_row", TableHeader: "B1", Text: proof.check.Conclusion}, {ID: "B3", Kind: "paragraph", Text: proof.check.Conclusion}},
-	}}
-	verified := w.verifiedByPosition(2)
-	if len(verified["B2.S1"]) != 1 || len(verified["B3.S1"]) != 0 {
-		t.Fatal("时点跨行借用", verified)
+	w := writingWork{
+		title:  "香港 TTPS 费用",
+		proofs: []writingProof{proof},
+		candidate: []dto.WritingBlock{
+			{
+				ID:   "B1",
+				Kind: "heading",
+				Text: "2025-01-01 提交申请",
+			},
+			{
+				ID:   "B2",
+				Kind: "paragraph",
+				Text: proof.check.Conclusion,
+			}, {
+				ID:   "B3",
+				Kind: "heading",
+				Text: "其他情况",
+			}, {
+				ID:   "B4",
+				Kind: "paragraph",
+				Text: proof.check.Conclusion,
+			},
+		},
+	}
+	verified := w.verifyPositions(nil)
+	if len(verified["B2.S1"]) != 1 || len(verified["B4.S1"]) != 0 {
+		t.Fatal("时点跨章节借用", verified)
 	}
 	w.checks = []dto.WritingCheck{{Ref: "B2.S1", Status: "supported", EvidenceIDs: []string{proof.check.ID}}}
 	if quote := w.proofQuote(proof); !strings.Contains(quote, proof.ref.EventDate) || !strings.Contains(quote, "TTPS") {
 		t.Fatal("保存时点缺失", quote)
 	}
 	w.title += " 2025-01-01"
-	w.candidate[0][0].Text = "2024-01-01 提交申请"
+	w.candidate[0].Text = "2024-01-01 提交申请"
 	if quote := w.proofQuote(proof); quote != "" {
-		t.Fatal("表头和标题日期冲突", quote)
+		t.Fatal("章节和标题日期冲突", quote)
 	}
 }
 
@@ -99,17 +148,17 @@ func TestWritingCategoryAndRole(t *testing.T) {
 				title: "甲区" + tc.program, proofs: []writingProof{proof},
 				scopes:      []repository.WritingScope{main, category, dependent},
 				searchHints: map[repository.WritingScope]writingHint{main: {conclusion: text}, category: {}, dependent: {}},
-				candidate: [][]dto.WritingBlock{{
+				candidate: []dto.WritingBlock{
 					{ID: "B1", Kind: "heading", Text: tc.class + "报名费"},
 					{ID: "B2", Kind: "paragraph", Text: text},
-				}},
+				},
 			}
-			w.in.Subject, w.original = w.title, w.candidate
+			w.in.Subject, w.in.References = w.title, tc.class+"报名费"+text
 			search := w.searchWritingScopes(w.scopes, false)
 			if !slices.Contains(search.allowed[proof.ref], main) || !slices.Contains(search.automatic, main) {
 				t.Fatalf("明确类别和角色的同一事项未召回 %+v", search)
 			}
-			got := w.verifiedByPosition(1)
+			got := w.verifyPositions(nil)
 			for _, ref := range []string{"B2.S1", "B2.S2", "B2.S3"} {
 				if len(got[ref]) != 1 || got[ref][0].ID != check.ID {
 					t.Fatalf("完整结论未绑定 %s", ref)
@@ -120,26 +169,27 @@ func TestWritingCategoryAndRole(t *testing.T) {
 				t.Fatal("凭据丢失类别限定或整段原文")
 			}
 			for _, heading := range []string{"Z类报名费", "Ｚ 類报名费", tc.class + "与Z类报名费", tc.class + "受养人报名费", "2024-03-01 " + tc.class} {
-				w.candidate[0][0].Text = heading
+				w.candidate[0].Text = heading
 				if quote := w.proofQuote(proof); quote != "" {
 					t.Errorf("错误分类、身份或时点通过 %q", heading)
 				}
 			}
-			w.candidate[0][0].Text = "报名费"
+			w.candidate[0].Text = "报名费"
 			w.title = "甲区" + tc.program + tc.class + "和Z类如何报名"
-			if len(w.verifiedByPosition(1)["B2.S1"]) != 1 {
+			if len(w.verifyPositions(nil)["B2.S1"]) != 1 {
 				t.Fatal("多类别总标题下不能排除明确写明适用类别的原句")
 			}
 			w.title = w.in.Subject
-			w.candidate[0][0].Text = "Z类报名费"
+			w.candidate[0].Text = "Z类报名费"
+			w.in.References = w.candidate[0].Text + text
 			if search = w.searchWritingScopes(w.scopes, false); slices.Contains(search.allowed[proof.ref], main) || slices.Contains(search.automatic, main) {
 				t.Fatal("冲突类别仍可选用")
 			}
-			w.candidate[0][0].Text = tc.class + "报名费"
-			w.candidate[0][1].Text = strings.ReplaceAll(text, tc.class, "")
-			w.proofs[0].check.Conclusion = w.candidate[0][1].Text
+			w.candidate[0].Text = tc.class + "报名费"
+			w.candidate[1].Text = strings.ReplaceAll(text, tc.class, "")
+			w.proofs[0].check.Conclusion = w.candidate[1].Text
 			w.proofs[0].check.Conditions = tc.role
-			if len(w.verifiedByPosition(1)["B2.S1"]) != 0 {
+			if len(w.verifyPositions(nil)["B2.S1"]) != 0 {
 				t.Fatal("不能从其他事项的类别推定该角色自动适用")
 			}
 		})
@@ -176,21 +226,29 @@ func TestWritingRejectedPositionExplained(t *testing.T) {
 		w := exampleReviewWork()
 		w.title = "甲区白帆计划"
 		w.proofs = []writingProof{proof(base, "K1V1"), proof(other, "K2V1")}
-		w.candidate[0] = []dto.WritingBlock{{ID: "B1", Kind: "heading", Text: tc.heading}, {ID: "B2", Kind: "paragraph", Text: tc.text}}
+		w.candidate = []dto.WritingBlock{{
+			ID:   "B1",
+			Kind: "heading",
+			Text: tc.heading,
+		}, {
+			ID:   "B2",
+			Kind: "paragraph",
+			Text: tc.text,
+		}}
 		var report writingReport
-		for _, unit := range coverageUnits(w.body(1)) {
+		for _, unit := range coverageUnits(w.body()) {
 			c := writingAssessment{Ref: unit.ref, Text: unit.text, Verdict: "context", Reason: "整理资料"}
 			if unit.ref == "B2.S1" {
 				c.Verdict, c.EvidenceIDs = "supported", tc.ids
 			}
 			report.Checks = append(report.Checks, c)
 		}
-		_, tag := w.reviewUnits(Step{Stage: "review", Part: 1})
+		_, tag := w.reviewUnits(Step{Stage: "review"})
 		raw, err := marshalTestReport(tag, report)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if result, err := w.parseReview(Step{Stage: "review", Part: 1}, string(raw)); err != nil || result == OK || len(w.checks) != 3 {
+		if result, err := w.parseReview(Step{Stage: "review"}, string(raw)); err != nil || result == OK || len(w.checks) != 3 {
 			t.Fatalf("审核结果异常 %v %v", result, err)
 		}
 		c := w.checks[2]

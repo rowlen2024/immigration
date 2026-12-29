@@ -11,7 +11,7 @@ export type SkillRules = Record<typeof ruleFields[number]['key'], string>;
 
 export const writingSkillsPath = '/admin/ai-writing/skills';
 const stages: Record<string, string> = {
-  plan: '策划', create: '创作', optimize: '优化', review: '事实审核', recheck: '复审', revise: '修订', seo: 'SEO',
+  plan: '策划', create: '创作', review: '事实审核', recheck: '复审', revise: '修订', seo: 'SEO',
 };
 const scenes: Record<string, string> = { 'seo-page': '普通页面', 'seo-news': '新闻资讯', 'seo-category': '项目类目' };
 export function trialScope(item: { stage: string; scene: string }) {
@@ -89,7 +89,7 @@ export function skillVersions(detail: SkillDetail) {
 }
 
 const names: Record<string, string> = {
-  'writing-common': '通用写作规范', 'writing-create': '文章创作', 'writing-optimize': '全文优化',
+  'writing-common': '通用写作规范', 'writing-create': '文章创作',
   'writing-review': '事实审核', 'writing-revise': '自动修订', 'writing-seo': 'SEO 优化',
 };
 export function describeVersions(value: Versions) {

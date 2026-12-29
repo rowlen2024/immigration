@@ -34,13 +34,7 @@ func TestPolicySourcePermissions(t *testing.T) {
 		{"POST", "/ai-writing/knowledge/2/maintenance", manage},
 		{"POST", "/ai-writing/knowledge/verify", []string{"ai:policy", "ai:policy-publish"}},
 		{"POST", "/ai-writing/policy-drafts/extract", []string{"ai:policy"}},
-		{"GET", "/ai-writing/reviews", []string{"pages:read", "ai:seo", "ai:body"}},
 		{"GET", "/seo-workbench/articles", []string{"pages:read"}},
-		{"GET", "/seo-workbench/articles/7/history", []string{"pages:read", "ai:seo", "ai:body"}},
-		{"GET", "/seo-workbench/articles/7/history/2", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
-		{"GET", "/seo-workbench/metrics", []string{"pages:read", "ai:seo", "ai:body"}},
-		{"GET", "/seo-workbench/reviews?ids=7", []string{"pages:read", "ai:seo", "ai:body"}},
-		{"POST", "/ai-writing/reviews/3/confirm-seo", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"GET", "/ai-policies/5/impact", []string{"ai:policy", "pages:read"}},
 	} {
 		for i, missing := range tc.permissions {

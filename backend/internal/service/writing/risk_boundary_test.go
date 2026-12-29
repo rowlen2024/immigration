@@ -28,8 +28,8 @@ func TestWritingReviewToSEO(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := exampleReviewWork()
-			w.in.Subject, w.title, w.candidate[0][0].Text = tc.title, tc.title, tc.body
-			f, err := NewFlow("create", 1, 4)
+			w.in.Subject, w.title, w.candidate[0].Text = tc.title, tc.title, tc.body
+			f, err := NewFlow("create", 4)
 			if err != nil {
 				t.Fatal(err)
 			}

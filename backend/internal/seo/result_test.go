@@ -9,7 +9,10 @@ import (
 func modelAnswer(title, description string, quotes ...string) string {
 	refs := []Basis{}
 	for _, quote := range quotes {
-		refs = append(refs, Basis{Source: "excerpt", Quote: quote})
+		refs = append(refs, Basis{
+			Source: "body",
+			Quote:  quote,
+		})
 	}
 	raw, _ := json.Marshal(map[string]any{
 		"status": "suggested", "reason": "说明文中可核对的内容。", "focus": "读者需要核对什么？",
@@ -38,14 +41,17 @@ func expectStatus(t *testing.T, in Input, raw, status string) Result {
 }
 
 func TestParseRejectsInvalidModelData(t *testing.T) {
-	in := Input{PageType: "default", Excerpt: "核对工作证明。"}
+	in := Input{
+		PageType: "default",
+		Body:     "核对工作证明。",
+	}
 	raw := modelAnswer("申请材料", "核对工作证明。", "工作证明")
 	expectStatus(t, in, raw, "suggested")
 	for _, invalid := range []string{
 		"", "null", "{}", "[]", raw + raw, raw + "...", raw[:len(raw)-1],
 		strings.Replace(raw, `"suggested"`, `"published"`, 1),
 		strings.Replace(raw, `"suggested"`, `"keep"`, 1),
-		strings.Replace(raw, `"source":"excerpt"`, `"source":"external"`, 1),
+		strings.Replace(raw, `"source":"body"`, `"source":"external"`, 1),
 		strings.Replace(raw, `"warnings":[]`, `"warnings":null`, 1),
 		strings.Replace(raw, `"basis":`, `"request_id":"spoof","basis":`, 1),
 		strings.Replace(raw, `"title":`, `"Title":`, 1),
@@ -69,22 +75,33 @@ func TestParseRejectsInvalidModelData(t *testing.T) {
 	expectStatus(t, in, modelAnswer("标题", "描述"), "needs_review")
 }
 
-func TestExcerptBasisUsesOnlyCurrentInput(t *testing.T) {
+// TestBodyBasisUsesOnlyCurrentInput 验证引文必须出现在本次提交的正文中。
+func TestBodyBasisUsesOnlyCurrentInput(t *testing.T) {
 	const quote = "预约时请核对姓名和证件号码"
-	in := Input{PageType: "default", Subject: "青溪展馆预约", Excerpt: "展馆通过线上系统受理预约。"}
+	in := Input{
+		PageType: "default",
+		Subject:  "青溪展馆预约",
+		Body:     "展馆通过线上系统受理预约。",
+	}
 	answer := modelAnswer("青溪展馆预约须知", quote+"。", quote)
 	_, original := Prompt(in, "seo-page", Rules{}, Rules{})
 	expectStatus(t, in, answer, "needs_review")
-	in.Excerpt += "\n" + quote + "。"
+	in.Body += "\n" + quote + "。"
 	_, updated := Prompt(in, "seo-page", Rules{}, Rules{})
 	if strings.Contains(original, quote) || !strings.Contains(updated, quote) {
-		t.Fatal("试跑材料未随本次摘录更新")
+		t.Fatal("试跑材料未随本次正文更新")
 	}
 	expectStatus(t, in, answer, "suggested")
 }
 
 func TestParseReferenceAndFallback(t *testing.T) {
-	in := Input{PageType: "default", Subject: "海岬计划办事指南", Title: "海岬计划", Description: "了解更多。", Excerpt: "首次申请的费用与材料请参阅另一篇文章。\n本文仅介绍受雇人员续签时，如何核对在职证明和工资记录上的姓名及起止日期。"}
+	in := Input{
+		PageType:    "default",
+		Subject:     "海岬计划办事指南",
+		Title:       "海岬计划",
+		Description: "了解更多。",
+		Body:        "首次申请的费用与材料请参阅另一篇文章。\n本文仅介绍受雇人员续签时，如何核对在职证明和工资记录上的姓名及起止日期。",
+	}
 	raw := modelAnswer("海岬计划续签指南", "核对在职证明和工资记录上的姓名及起止日期。", "核对在职证明和工资记录")
 	tagged := strings.Replace(raw, `"quote":`, `"segment":"E2","supports":"核对在职证明","quote":`, 1)
 	r := expectStatus(t, in, tagged, "suggested")
@@ -106,7 +123,13 @@ func TestParseReferenceAndFallback(t *testing.T) {
 }
 
 func TestApplyClassRestriction(t *testing.T) {
-	in := Input{PageType: "default", Subject: "云港计划", Title: "云港计划甲类续签初审需要多久？", Description: "材料齐全后预计 6–8 周完成初审，补件时间另计", Excerpt: "云港计划甲类续签在材料齐全后，预计 6–8 周完成初审，补件时间另计。乙类未公布初审时间。"}
+	in := Input{
+		PageType:    "default",
+		Subject:     "云港计划",
+		Title:       "云港计划甲类续签初审需要多久？",
+		Description: "材料齐全后预计 6–8 周完成初审，补件时间另计",
+		Body:        "云港计划甲类续签在材料齐全后，预计 6–8 周完成初审，补件时间另计。乙类未公布初审时间。",
+	}
 	title := "云港计划续签初审时间说明"
 	desc := "甲类续签在材料齐全后预计 ６－８ 周完成初审，补件时间另计。"
 	quote := "甲类续签在材料齐全后，预计 6–8 周完成初审，补件时间另计"
@@ -125,7 +148,13 @@ func TestApplyClassRestriction(t *testing.T) {
 }
 
 func TestNewsDatesAndEvents(t *testing.T) {
-	in := Input{PageType: "news", Subject: "青岚计划公告", Title: "青岚计划最新通知", Description: "近期有新安排。", Excerpt: "青岚计划本次延期仅涉及预约登记。正式申请仍于 5 月 31 日截止。"}
+	in := Input{
+		PageType:    "news",
+		Subject:     "青岚计划公告",
+		Title:       "青岚计划最新通知",
+		Description: "近期有新安排。",
+		Body:        "青岚计划本次延期仅涉及预约登记。正式申请仍于 5 月 31 日截止。",
+	}
 	answer := func(title string) string {
 		return modelAnswer(title, "此次调整仅涉及预约登记。准备正式递交申请的读者，仍需留意 5 月 31 日的截止时间。", "延期仅涉及预约登记", "正式申请仍于 5 月 31 日截止")
 	}
@@ -137,50 +166,58 @@ func TestNewsDatesAndEvents(t *testing.T) {
 	in.Title = "正式申请延期"
 	expectStatus(t, in, good, "needs_review")
 	in.Title = ""
-	in.Excerpt = "正式申请延期至 6 月 15 日，预约登记仍于 5 月 31 日截止。"
-	expectStatus(t, in, modelAnswer("青岚计划正式申请延期至6月15日", "预约登记仍于5月31日截止。", in.Excerpt), "suggested")
-	in.Excerpt = "5 月 10 日发布通知。6 月 1 日起，甲类续签改用新版申请表。此前已提交的申请无需重填。"
+	in.Body = "正式申请延期至 6 月 15 日，预约登记仍于 5 月 31 日截止。"
+	expectStatus(t, in, modelAnswer("青岚计划正式申请延期至6月15日", "预约登记仍于5月31日截止。", in.Body), "suggested")
+	in.Body = "5 月 10 日发布通知。6 月 1 日起，甲类续签改用新版申请表。此前已提交的申请无需重填。"
 	title := "云港计划甲类续签自6月1日起改用新版申请表"
 	desc := "5 月 10 日的通知明确，甲类续签从 6 月 1 日起使用新版申请表。此前已提交的申请无需重填。"
 	in.Subject = "云港计划申请表更新"
-	expectStatus(t, in, modelAnswer(title, desc, in.Excerpt), "suggested")
-	expectStatus(t, in, modelAnswer(strings.Replace(title, "6月1日", "5月10日", 1), desc, in.Excerpt), "needs_review")
+	expectStatus(t, in, modelAnswer(title, desc, in.Body), "suggested")
+	expectStatus(t, in, modelAnswer(strings.Replace(title, "6月1日", "5月10日", 1), desc, in.Body), "needs_review")
 }
 
 func TestFeesAndCategory(t *testing.T) {
-	in := Input{Subject: "创业移民项目", Excerpt: "本页从经营经验、资金安排和日常经营参与度等方面比较项目。"}
+	in := Input{
+		Subject: "创业移民项目",
+		Body:    "本页从经营经验、资金安排和日常经营参与度等方面比较项目。",
+	}
 	expectStatus(t, in, modelAnswer("创业移民项目如何比较", "从经营经验和资金安排比较不同项目。", "经营经验、资金安排"), "suggested")
 	expectStatus(t, in, modelAnswer("所有项目均要求经营经验", "这些项目都需要资金。", "经营经验、资金安排"), "needs_review")
-	in.Excerpt = "甲类申请费每人 500 美元。乙类申请费按户另计。"
+	in.Body = "甲类申请费每人 500 美元。乙类申请费按户另计。"
 	for _, s := range []string{"甲类申请费每户500美元", "甲类申请费每人500欧元", "甲类服务费每人500美元", "乙类申请费每人500美元"} {
-		expectStatus(t, in, modelAnswer("比较申请费", s, in.Excerpt), "needs_review")
+		expectStatus(t, in, modelAnswer("比较申请费", s, in.Body), "needs_review")
 	}
-	in.Excerpt = "请警惕声称包过的骗局。"
+	in.Body = "请警惕声称包过的骗局。"
 	expectStatus(t, in, modelAnswer("如何识别包过骗局", "请警惕声称包过的骗局。", "警惕声称包过的骗局"), "suggested")
 	expectStatus(t, in, modelAnswer("高效办理，包过", "报名即可办理。", "警惕声称包过的骗局"), "needs_review")
 }
 
 func TestCategoryDifferences(t *testing.T) {
-	in := Input{Subject: "海岛项目", Title: "海岛项目概况", Description: "欢迎了解海岛项目。", Excerpt: "海岛项目可按办理流程和材料要求进行比较。各项目的申请条件不同。"}
+	in := Input{
+		Subject:     "海岛项目",
+		Title:       "海岛项目概况",
+		Description: "欢迎了解海岛项目。",
+		Body:        "海岛项目可按办理流程和材料要求进行比较。各项目的申请条件不同。",
+	}
 	title := "海岛项目办理流程与材料要求"
 	for _, desc := range []string{
 		"各项目申请条件相同，办理流程和材料要求一致。",
 		"各项目申请条件一致。", "各项目申请条件都完全一样。",
 		"各项目采用相同的申请条件。", "各项目的材料要求没有差异。",
 	} {
-		expectStatus(t, in, modelAnswer(title, desc, in.Excerpt), "needs_review")
+		expectStatus(t, in, modelAnswer(title, desc, in.Body), "needs_review")
 	}
-	expectStatus(t, in, modelAnswer("海岛项目准入条件相同", "可比较各项目的材料要求。", in.Excerpt), "needs_review")
+	expectStatus(t, in, modelAnswer("海岛项目准入条件相同", "可比较各项目的材料要求。", in.Body), "needs_review")
 	for _, desc := range []string{"各项目申请条件不尽相同。", "了解各项目的申请条件是否一致。", "各项目的申请条件不一样。", "各项目不采用相同的申请条件。"} {
-		expectStatus(t, in, modelAnswer(title, desc, in.Excerpt), "suggested")
+		expectStatus(t, in, modelAnswer(title, desc, in.Body), "suggested")
 	}
-	in.Excerpt = "各项目的办理流程相同，申请条件不一致。"
-	expectStatus(t, in, modelAnswer("海岛项目申请条件", "各项目的办理流程一致，申请条件有差异。", in.Excerpt), "suggested")
-	expectStatus(t, in, modelAnswer("海岛项目申请条件", "各项目的申请条件相同。", in.Excerpt), "needs_review")
+	in.Body = "各项目的办理流程相同，申请条件不一致。"
+	expectStatus(t, in, modelAnswer("海岛项目申请条件", "各项目的办理流程一致，申请条件有差异。", in.Body), "suggested")
+	expectStatus(t, in, modelAnswer("海岛项目申请条件", "各项目的申请条件相同。", in.Body), "needs_review")
 	in.Description = "各项目的申请条件相同。"
 	expectStatus(t, in, keepReply, "needs_review")
-	in.Excerpt = "各项目的办理流程相同，可进一步比较申请条件。"
-	r := expectStatus(t, in, modelAnswer("海岛项目申请条件", "各项目的办理流程一致，可进一步比较申请条件。", in.Excerpt), "suggested")
+	in.Body = "各项目的办理流程相同，可进一步比较申请条件。"
+	r := expectStatus(t, in, modelAnswer("海岛项目申请条件", "各项目的办理流程一致，可进一步比较申请条件。", in.Body), "suggested")
 	if r.Apply.Title.Allowed || !r.Apply.Description.Allowed {
 		t.Fatalf("title-only change leaves incorrect description: %+v", r.Apply)
 	}

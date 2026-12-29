@@ -7,8 +7,18 @@ import (
 
 func TestRejectArticleCopyMarkersInWriting(t *testing.T) {
 	for _, marker := range []string{originalURLMask, originalContactMask, originalEmptyHeader, originalDamageMask} {
-		blocks := [][]dto.WritingBlock{{{ID: "W1.1", Kind: "paragraph", Text: "请查阅" + marker + "的说明。"}}}
-		w := writingWork{in: dto.WritingInput{Mode: "review", Subject: "办事说明"}, original: blocks, candidate: blocks}
+		blocks := []dto.WritingBlock{{
+			ID:   "B1",
+			Kind: "paragraph",
+			Text: "请查阅" + marker + "的说明。",
+		}}
+		w := writingWork{
+			in: dto.WritingInput{
+				Mode:    "create",
+				Subject: "办事说明",
+			},
+			candidate: blocks,
+		}
 		if w.safeMaterials() || allowsWritingFields(&Task[writingWork]{Work: w, Flow: Flow{State: "done", Approved: true}}, []string{"body"}) {
 			t.Fatal("脱敏副本不能用作编辑稿或被采用")
 		}

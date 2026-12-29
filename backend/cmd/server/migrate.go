@@ -86,6 +86,7 @@ func migrationFiles() ([]string, error) {
 		"000054_article_review_detail.up.sql",
 		"000055_article_corrections.up.sql",
 		"000056_correction_page_scope.up.sql",
+		"000057_retire_article_rewriting.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -126,8 +127,6 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		{"ai_skills", "active_version"}, {"ai_skill_versions", "rules"},
 		{"ai_policies", "id"}, {"ai_policy_versions", "version"}, {"ai_policy_events", "id"},
 		{"page_policy_refs", "saved_digest"}, {"page_policy_refs", "body_digest"}, {"ai_policy_sources", "id"}, {"ai_policy_source_checks", "id"},
-		{"article_review_events", "page_id"}, {"article_review_events", "created_at"}, {"article_review_events", "digest"},
-		{"article_review_events", "detail"},
 		{"ai_correction_tasks", "checkpoint"}, {"ai_correction_tasks", "base_revision"},
 		{"ai_correction_tasks", "requires_projects"},
 		{"ai_correction_reports", "body"}, {"ai_correction_findings", "decision"}, {"ai_correction_evidence", "excerpt"},

@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/service/ai"
 )
 
@@ -18,15 +17,13 @@ const noticeSentence = "ABC公告ZZ-2024-17，说明了场馆开放安排。"
 
 func noticeReviewWork() writingWork {
 	w := exampleReviewWork()
-	w.in.Mode = "review"
-	w.candidate[0][0].Text = noticeSentence
-	w.original = [][]dto.WritingBlock{{w.candidate[0][0]}}
+	w.candidate[0].Text = noticeSentence
 	return w
 }
 
 func TestWritingReviewNoticeFeedback(t *testing.T) {
 	w := noticeReviewWork()
-	step := Step{Stage: "review", Part: 1}
+	step := Step{Stage: "review"}
 	units, tag := w.reviewUnits(step)
 	raw := `{"batch":"` + tag + `","context":[1],"unverified":[{"n":2,"reason":"缺少ZZ-2024-17全文。"}],"issues":["请核对ZZ-2024-17的日期。"],"next":"evidence"}`
 	outcome, err := w.parseReview(step, raw)
@@ -37,17 +34,14 @@ func TestWritingReviewNoticeFeedback(t *testing.T) {
 	if c.Status != "unverified" || c.Reason != "缺少原文所引文件全文。" || len(w.issues) != 1 || w.issues[0] != "请核对原文所引文件的日期。" {
 		t.Fatalf("核验原因或整篇意见丢失 %+v %v", c, w.issues)
 	}
-	if c.Quote != units[1].Text || w.candidate[0][0].Text != noticeSentence || w.original[0][0].Text != noticeSentence {
+	if c.Quote != units[1].Text || w.candidate[0].Text != noticeSentence {
 		t.Fatal("处理意见不能改动原句或底稿")
 	}
 }
 
 func TestWritingReviewNoticeBoundaries(t *testing.T) {
 	w := noticeReviewWork()
-	w.in.PartCount = 2
-	w.candidate = append(w.candidate, []dto.WritingBlock{{ID: "B2", Kind: "paragraph", Text: "DEF公告YY-2024-11，另有通知。"}})
-	w.original = w.candidate
-	step := Step{Stage: "review", Part: 1}
+	step := Step{Stage: "review"}
 	_, tag := w.reviewUnits(step)
 	base := `{"batch":"` + tag + `","context":[1],"unverified":[{"n":2,"reason":"须查原件"}],"issues":["请核对ZZ-2024-17。"],"next":"evidence"}`
 	for _, tc := range []struct {
@@ -58,7 +52,6 @@ func TestWritingReviewNoticeBoundaries(t *testing.T) {
 		{"扩展尾号", "ZZ-2024-17", "ZZ-2024-17-8", ai.ReviewIssueRisk},
 		{"空格尾号", "ZZ-2024-17", "ZZ-2024-17 8", ai.ReviewIssueRisk},
 		{"全角尾号", "ZZ-2024-17", "ZZ-2024-17（８）", ai.ReviewIssueRisk},
-		{"其他批次", "ZZ-2024-17", "YY-2024-11", ai.ReviewIssueRisk},
 		{"附带电话", "ZZ-2024-17", "ZZ-2024-17，123-456-7890", ai.ReviewIssueRisk},
 		{"附带密钥", "须查原件", "ZZ-2024-17，密钥=example", ai.ReviewReasonRisk},
 		{"密钥前缀", "须查原件", "sk-ZZ-2024-17", ai.ReviewReasonRisk},
@@ -86,7 +79,9 @@ func TestWritingPlanNoticeFeedback(t *testing.T) {
 	for _, titleOnly := range []bool{false, true} {
 		w := noticeReviewWork()
 		if titleOnly {
-			w.in.Subject, w.original = noticeSentence, nil
+			w.in.Subject = noticeSentence
+		} else {
+			w.in.References = noticeSentence
 		}
 		w.candidate = nil
 		if err := w.parsePlan(raw); err != nil || w.plan.Question != "原文所引文件何时生效？" || len(w.plan.Outline) != 1 || w.plan.Outline[0] != "核对原文所引文件的适用范围。" {

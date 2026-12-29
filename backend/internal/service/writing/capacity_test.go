@@ -19,11 +19,11 @@ import (
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
-// TestWritingStoreFootprint 记录单批优化稿在不同任务数下的累计分配量，测量值不作跨平台断言。
+// TestWritingStoreFootprint 记录完整正文 SEO 任务在不同任务数下的累计分配量，测量值不作跨平台断言。
 func TestWritingStoreFootprint(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var store Store[writingWork]
-		flow, err := NewFlow("optimize", 1, 4)
+		flow, err := NewFlow("seo", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -37,21 +37,14 @@ func TestWritingStoreFootprint(t *testing.T) {
 			for ; n < count; n++ {
 				in := dto.WritingInput{
 					ClientRequestID: uuid.NewString(),
-					Mode:            "optimize",
+					Mode:            "seo",
 					Scene:           "seo-page",
-					PartCount:       1,
-					Budget:          4,
-					Blocks: []dto.WritingBlock{{
-						ID:   "B1",
-						Kind: "paragraph",
-						Text: strings.Repeat("稿", 4000),
-					}},
+					Budget:          1,
+					SEO: dto.WritingSEO{
+						Body: strings.Repeat("稿", 4000),
+					},
 				}
-				w := writingWork{
-					in:        in,
-					original:  [][]dto.WritingBlock{in.Blocks},
-					candidate: make([][]dto.WritingBlock, 1),
-				}
+				w := writingWork{in: in}
 				if _, added, err := store.Insert(uint64(n/32+1), in.ClientRequestID, snapshot.Digest(in), w, flow); err != nil || !added {
 					t.Fatal(n, err)
 				}

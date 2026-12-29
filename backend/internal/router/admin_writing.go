@@ -8,8 +8,6 @@ import (
 
 func registerWritingRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	admin.GET("/ai-writing/pages/:id/revision", middleware.RBAC("ai:seo"), middleware.RBAC("pages:read"), middleware.RBAC("pages:write"), h.RequireActiveAIUser, h.WritingRevision)
-	original := admin.Group("/ai-writing", middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), middleware.RBAC("pages:read"), middleware.RBAC("pages:write"), h.RequireActiveAIUser)
-	original.GET("/tasks/:id/review-progress", h.ReviewProgress)
 	corrections := admin.Group("/ai-corrections", middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), middleware.RBAC("pages:read"), middleware.RBAC("pages:write"), h.RequireActiveAIUser)
 	corrections.POST("/batches", h.BatchCorrections)
 	corrections.POST("/statuses", h.CorrectionStatuses)
@@ -26,7 +24,6 @@ func registerWritingRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	group := admin.Group("/ai-writing", middleware.RBAC("ai:seo"), h.RequireActiveAIUser)
 	group.POST("/tasks", h.StartWriting)
 	group.GET("/tasks/:id", h.GetWriting)
-	group.POST("/tasks/:id/parts", h.AddWritingPart)
 	group.POST("/tasks/:id/step", h.StepWriting)
 	group.POST("/tasks/:id/verify", h.VerifyWriting)
 	group.POST("/tasks/:id/cancel", h.CancelWriting)

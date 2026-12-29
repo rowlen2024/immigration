@@ -49,12 +49,12 @@ func TestWritingReferenceOptions(t *testing.T) {
 		}
 	}
 	w := exampleReviewWork()
-	w.in.Mode, w.in.References, w.lookup = "review", strings.Join(days, " "), &search
+	w.in.References, w.lookup = strings.Join(days, " "), &search
 	rows, options := search.referenceOptions(w.article())
 	if !slices.Equal(rows, []repository.WritingScope{first, second}) || !slices.Equal(options, want[:24]) {
 		t.Fatalf("目录应精确到版本，按目录顺序轮取原文中存在的办理日 %v %v", rows, options)
 	}
-	_, raw := w.prompt(Step{Stage: "plan", Part: 1}, seo.Rules{}, seo.Rules{})
+	_, raw := w.prompt(Step{Stage: "plan"}, seo.Rules{}, seo.Rules{})
 	var prompt struct {
 		Rows    []repository.WritingScope `json:"catalogue"`
 		Options []writingReference        `json:"reference_options"`
@@ -62,10 +62,7 @@ func TestWritingReferenceOptions(t *testing.T) {
 	if err := json.Unmarshal([]byte(raw), &prompt); err != nil || !slices.Equal(prompt.Rows, rows) || !slices.Equal(prompt.Options, options) {
 		t.Fatalf("提示词与服务端可选集合不一致 %v %+v", err, prompt)
 	}
-	w.plan.References = []writingReference{want[24]}
-	if proofs, gaps, err := w.resolveReviewPlan(unusedVersions{t}); err != nil || len(proofs)+len(w.plan.References) != 0 || len(gaps) != 0 {
-		t.Fatalf("不能使用未展示的日期组合 %v %v %v", proofs, gaps, err)
-	}
+
 }
 
 func TestWritingReviewPlanRejectsUnlistedCombinations(t *testing.T) {
@@ -76,32 +73,11 @@ func TestWritingReviewPlanRejectsUnlistedCombinations(t *testing.T) {
 		catalogue: []repository.WritingScope{row},
 		allowed:   map[writingReference][]repository.WritingScope{valid: {row}},
 	}
-	for _, ref := range []writingReference{
-		{Key: 9999},
-		{Key: row.PolicyID, Historical: true},
-		{Key: row.PolicyID, EventDate: valid.EventDate},
-		{Key: row.PolicyID, EventDate: "2022-01-03", Historical: true},
-		{Key: row.PolicyID, EventDate: "2022-01-04", Historical: true},
-	} {
-		w := exampleReviewWork()
-		w.in.Mode, w.in.References, w.lookup = "review", "2022-01-02 报到。2022-01-03 参观。", lookup
-		w.plan.References = []writingReference{ref}
-		var err error
-		w.proofs, w.gaps, err = w.resolveReviewPlan(unusedVersions{t})
-		if err != nil || len(w.proofs)+len(w.plan.References) != 0 || len(w.gaps) != 0 || strings.Contains(strings.Join(w.gaps, ""), "9999") {
-			t.Fatalf("非法组合应剔除 %v %v %v", ref, w.gaps, err)
-		}
-		if assessAsContext(t, &w, "review") != OK {
-			t.Fatal("无政策主张不应因无效检索建议待补证")
-		}
-	}
-	for _, mode := range []string{"optimize", "create"} {
-		w := exampleReviewWork()
-		w.in.Mode, w.lookup = mode, lookup
-		w.plan.References = []writingReference{{Key: 9999}}
-		if _, _, err := w.resolveReviewPlan(unusedVersions{t}); err != ai.ErrConflict {
-			t.Fatalf("不能放宽 %s 的引用校验 %v", mode, err)
-		}
+	w := exampleReviewWork()
+	w.lookup = lookup
+	w.plan.References = []writingReference{{Key: 9999}}
+	if _, _, err := w.resolvePlanProofs(unusedVersions{t}); err != ai.ErrConflict {
+		t.Fatalf("未展示的策略编号进入了创作流程 %v", err)
 	}
 }
 
@@ -116,18 +92,18 @@ func TestWritingReviewPlanKeepsVerifiedReference(t *testing.T) {
 	store := &adoptionStore{version: policytest.Version(row.Version, rule, row.Scope)}
 	valid := writingReference{Key: row.PolicyID}
 	w := exampleReviewWork()
-	w.in.Mode, w.in.Subject = "review", "甲区晴川计划学员报名"
+	w.in.Subject = "甲区晴川计划学员报名"
 	w.lookup = &writingSearch{
 		catalogue: []repository.WritingScope{row},
 		allowed:   map[writingReference][]repository.WritingScope{valid: {row}},
 	}
-	w.plan.References = []writingReference{{Key: 9999}, valid}
-	proofs, gaps, err := w.resolveReviewPlan(store)
+	w.plan.References = []writingReference{valid}
+	proofs, gaps, err := w.resolvePlanProofs(store)
 	if err != nil || len(proofs) != 1 || proofs[0].ref != valid || len(gaps) != 0 || !slices.Equal(w.plan.References, []writingReference{valid}) {
 		t.Fatalf("合法项未保留或无效项进入下轮 %v %v %v", proofs, gaps, err)
 	}
 	store.version.PolicyID++ // 仓储替身拒绝与预期不符的版本查询。
-	if _, _, err := w.resolveReviewPlan(store); err == nil {
+	if _, _, err := w.resolvePlanProofs(store); err == nil {
 		t.Fatal("不能把仓储错误当作模型误选")
 	}
 }

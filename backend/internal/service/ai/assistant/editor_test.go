@@ -169,7 +169,7 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal("换发后仍接受旧凭证", err)
 	}
 	page.AIAdoption = &renewed
-	// 新写不绑定优化技能，但在保存前仍要核对后续可能用到的修订技能。
+	// 新稿保存前仍要核对自动修订使用的技能。
 	if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key='writing-revise'").Error; err != nil {
 		t.Fatal(err)
 	}
@@ -177,9 +177,6 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal("修订技能缺失仍允许采用", err)
 	}
 	if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key='writing-revise'").Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key='writing-optimize'").Error; err != nil {
 		t.Fatal(err)
 	}
 	// 在引用写入后注入错误，验证正文与引用一同回滚，原凭证仍能重试。
@@ -214,9 +211,6 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key='writing-optimize'").Error; err != nil {
-		t.Fatal(err)
-	}
 	if _, err = writer.SaveWritingPage(ctx, uid, 0, page); err != ai.ErrConflict {
 		t.Fatal("重复采用", err)
 	}
@@ -233,18 +227,16 @@ func TestAIBodyAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	existing := dto.WritingInput{
-		Mode:            "optimize",
+		Mode:            "seo",
 		Scene:           "seo-page",
 		ClientRequestID: uuid.NewString(),
-		Budget:          6,
+		Budget:          1,
 		PageID:          saved.ID,
 		BaseRevision:    base["base_revision"].(string),
 		Subject:         saved.Title,
-		Blocks: []dto.WritingBlock{{
-			ID:   "W1.1",
-			Kind: "paragraph",
-			Text: "按用途分类归档。",
-		}},
+		SEO: dto.WritingSEO{
+			Body: "按用途分类归档。",
+		},
 	}
 	stale, err := writer.StartWriting(ctx, uid, existing)
 	if err != nil {
@@ -437,7 +429,7 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 			SEO: dto.WritingSEO{
 				Title:       page.MetaTitle,
 				Description: page.MetaDescription,
-				Excerpt:     "本页介绍如何核对在职证明和工资记录。\n申请费用另见其他专题。",
+				Body:        "本页介绍如何核对在职证明和工资记录。\n申请费用另见其他专题。",
 			},
 		}
 		task, err := writer.StartWriting(ctx, editor.ID, input)

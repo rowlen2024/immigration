@@ -7,12 +7,11 @@ import (
 	"strconv"
 	"strings"
 
-	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 )
 
-// WorkbenchSEO 使用同一份查重结果筛选、统计和展示，不缓存正文或审核状态。
+// WorkbenchSEO 使用同一份查重结果筛选、统计和展示，不缓存正文。
 type WorkbenchSEO struct {
 	Title, Description string
 	Issues             []string
@@ -23,14 +22,10 @@ type workbenchIndex struct {
 	pages     []model.Page
 	positions map[uint64]int
 	seo       map[uint64]WorkbenchSEO
-	reviews   map[uint64]*dto.WorkbenchReview
 }
 
-// ClassifyWorkbench 以相同规则核验每批文章，仓储按核验结果计数和分页。
-type ClassifyWorkbench func([]model.Page, []model.PagePolicyRef, []VersionState) []dto.WorkbenchReview
-
 // Workbench 在同一事务中先建立轻量索引，最后只为选中页加载后台编辑底稿。
-func (r *PolicyRepo) Workbench(filter dto.WorkbenchFilter, audit func([]model.Page) map[uint64]WorkbenchSEO, classify ClassifyWorkbench) (dto.WorkbenchResult, error) {
+func (r *PolicyRepo) Workbench(filter dto.WorkbenchFilter, audit func([]model.Page) map[uint64]WorkbenchSEO) (dto.WorkbenchResult, error) {
 	var out dto.WorkbenchResult
 	index := workbenchIndex{positions: map[uint64]int{}}
 	// 仅使用正文回退的文章需要读取长文本。
@@ -42,13 +37,6 @@ func (r *PolicyRepo) Workbench(filter dto.WorkbenchFilter, audit func([]model.Pa
 		index.positions[p.ID] = i + 1
 	}
 	index.seo = audit(index.pages)
-	if classify != nil {
-		reviews, err := r.workbenchReviews(index.pages, classify)
-		if err != nil {
-			return out, err
-		}
-		index.reviews = reviews
-	}
 	out, ids := index.selectPage(filter)
 	if len(ids) == 0 {
 		return out, nil
@@ -63,13 +51,14 @@ func (r *PolicyRepo) Workbench(filter dto.WorkbenchFilter, audit func([]model.Pa
 	}
 	for _, p := range sources {
 		id := p.ID
-		if view := index.reviews[id]; view != nil {
-			view.UpdatedAt = p.UpdatedAt
-		}
 		seo := index.seo[id]
 		item := dto.WorkbenchArticle{
-			Source: dto.PageAuditSource{AdminPage: dto.AdminPage{Page: p.Page}, Position: p.Position},
-			Review: index.reviews[id], Issues: append([]string{}, seo.Issues...), Related: []dto.WorkbenchRelated{},
+			Source: dto.PageAuditSource{
+				AdminPage: dto.AdminPage{Page: p.Page},
+				Position:  p.Position,
+			},
+			Issues:  append([]string{}, seo.Issues...),
+			Related: []dto.WorkbenchRelated{},
 		}
 		for _, other := range seo.Related {
 			if position := index.positions[other]; position > 0 {
@@ -80,33 +69,6 @@ func (r *PolicyRepo) Workbench(filter dto.WorkbenchFilter, audit func([]model.Pa
 		out.Items = append(out.Items, item)
 	}
 	return out, nil
-}
-
-// 有审核凭据或历史的文章才需要重算底稿摘要，分批向分类器提供完整文章。
-func (r *PolicyRepo) workbenchReviews(pages []model.Page, classify ClassifyWorkbench) (map[uint64]*dto.WorkbenchReview, error) {
-	reviews := make(map[uint64]*dto.WorkbenchReview, len(pages))
-	for _, p := range pages {
-		reviews[p.ID] = &dto.WorkbenchReview{PolicyPageReview: dto.PolicyPageReview{PageID: p.ID, Title: p.Title, PageType: p.PageType, Status: "untracked", Reason: "尚无完整审核记录。"}}
-	}
-	var batch []model.Page
-	err := r.reviewPages().Where(`status = ? AND (
-		EXISTS (SELECT 1 FROM page_policy_refs f WHERE f.page_id=pages.id)
-		OR EXISTS (SELECT 1 FROM article_review_events e WHERE e.page_id=pages.id))`, "published").
-		FindInBatches(&batch, 32, func(_ *gorm.DB, _ int) error {
-			ids := make([]uint64, len(batch))
-			for i, p := range batch {
-				ids[i] = p.ID
-			}
-			links, versions, err := r.ReviewData(ids, 0, 0)
-			if err != nil {
-				return err
-			}
-			for _, item := range classify(batch, links, versions) {
-				reviews[item.PageID] = &item
-			}
-			return nil
-		}).Error
-	return reviews, err
 }
 
 func articlePath(slug string) string {
@@ -120,10 +82,6 @@ func articlePath(slug string) string {
 // selectPage 的统计在全部来源上计算。筛选改变匹配数和分页，不能改变统计或重复关系。
 func (idx workbenchIndex) selectPage(f dto.WorkbenchFilter) (dto.WorkbenchResult, []uint64) {
 	summary := dto.WorkbenchSummary{All: len(idx.pages), Issues: map[string]int{}}
-	if idx.reviews != nil {
-		summary.Pending, summary.Approved = new(int), new(int)
-		summary.Reasons = map[string]int{"untracked": 0, "evidence": 0, "review": 0, "revise": 0, "seo": 0}
-	}
 	query := strings.ToLower(strings.TrimSpace(f.Query))
 	exactID, idErr := strconv.ParseUint(strings.TrimPrefix(query, "#"), 10, 64)
 	matches := make([]uint64, 0, len(idx.pages))
@@ -138,22 +96,7 @@ func (idx workbenchIndex) selectPage(f dto.WorkbenchFilter) (dto.WorkbenchResult
 			summary.Issues[issue]++
 			hit = hit || slices.Contains(f.Issues, issue)
 		}
-		state, reason := "", ""
-		if view := idx.reviews[p.ID]; view != nil {
-			if view.Status == "approved" {
-				state = "approved"
-				(*summary.Approved)++
-			} else {
-				state, reason = "pending", view.Status
-				if view.SEOReview != nil {
-					reason = "seo"
-				}
-				(*summary.Pending)++
-				summary.Reasons[reason]++
-			}
-		}
-		if !hit || f.FocusID != 0 && p.ID != f.FocusID || f.State != "" && f.State != state ||
-			len(f.Reasons) > 0 && !slices.Contains(f.Reasons, reason) ||
+		if !hit || f.FocusID != 0 && p.ID != f.FocusID ||
 			f.Kind != "" && (f.Kind == "news") != (p.PageType == "news") ||
 			f.Indexable != nil && *f.Indexable == slices.Contains(issues, "不收录") {
 			continue

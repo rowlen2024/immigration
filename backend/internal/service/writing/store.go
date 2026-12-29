@@ -42,7 +42,7 @@ type Task[W any] struct {
 	created time.Time
 	// Expires 为下一次失效时间。
 	Expires time.Time
-	// Flow 管理批次、预算与步骤版本。
+	// Flow 管理预算与步骤版本。
 	Flow Flow
 	// Work 保存当前通过复核的工作副本。
 	Work W
@@ -83,21 +83,6 @@ func (store *Store[W]) sweep() {
 	} else {
 		store.tasks = nil
 	}
-}
-
-// existing 在读取有时效的上轮材料前识别创建重试。并发创建仍由 Insert 最终去重。
-func (store *Store[W]) existing(owner uint64, client string, digest [32]byte) (string, error) {
-	store.mu.Lock()
-	defer store.mu.Unlock()
-	for _, item := range store.tasks {
-		if item.owner == owner && item.client == client {
-			if item.digest != digest {
-				return "", ai.ErrConflict
-			}
-			return item.ID, nil
-		}
-	}
-	return "", nil
 }
 
 // Insert 在同一把索引锁内去重并检查容量，重试不再占用新名额。

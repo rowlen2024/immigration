@@ -14,7 +14,6 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // policyPageDigest 在读取历史记录时识别缺失或损坏的摘要，无法确认的记录不得沿用审核结果。
@@ -98,16 +97,7 @@ func ClassifyPages(q repository.PolicyReviewsQuery, pages []model.Page, refs []m
 			switch view.Status {
 			case Unchanged, Historical:
 				view.Status = Review
-				view.Reason = "仅 SEO 待核。文章标题和正文未变，请核对搜索标题和描述。"
-				if q.PolicyID != 0 {
-					view.Reason = "就本次查询的政策引用而言，仅 SEO 待核。请核对搜索标题和描述，其他引用请查看整页复核结果。"
-				} else {
-					view.SEOReview = &dto.PolicySEOReview{
-						BaseRevision: snapshot.Page(p),
-						Title:        p.MetaTitle,
-						Description:  p.MetaDescription,
-					}
-				}
+				view.Reason = "就本次查询的政策引用而言，仅 SEO 待核。请核对搜索标题和描述。"
 			case Review, Revise:
 				view.Reason += " 搜索标题或描述也已变更，请一并核对。"
 			}

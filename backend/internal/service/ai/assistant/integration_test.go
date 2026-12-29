@@ -47,11 +47,11 @@ func (g *fakeAI) Complete(_ context.Context, in aigateway.Request) (aigateway.Re
 	reply := `{"status":"keep","reason":"原文主题明确，无需修改。","focus":"如何准备材料？","basis":[],"warnings":[]}`
 	switch {
 	case strings.Contains(in.User, "海岬计划"):
-		reply = `{"status":"suggested","reason":"明确文中讲解的两种材料。","focus":"如何核对在职证明和工资记录？","basis":[{"source":"excerpt","segment":"E1","quote":"如何核对在职证明和工资记录"}],"warnings":[],"suggestion":{"title":"海岬计划如何核对在职证明和工资记录？","description":"了解在职证明和工资记录的核对方法。"}}`
+		reply = `{"status":"suggested","reason":"明确文中讲解的两种材料。","focus":"如何核对在职证明和工资记录？","basis":[{"source":"body","segment":"E1","quote":"如何核对在职证明和工资记录"}],"warnings":[],"suggestion":{"title":"海岬计划如何核对在职证明和工资记录？","description":"了解在职证明和工资记录的核对方法。"}}`
 	case strings.Contains(in.User, "青岚计划"):
-		reply = `{"status":"suggested","reason":"区分变动和不变的事项。","focus":"哪个环节延期？","basis":[{"source":"excerpt","segment":"E1","quote":"本次延期仅涉及预约登记"},{"source":"excerpt","segment":"E2","quote":"正式申请仍于 5 月 31 日截止"}],"warnings":[],"suggestion":{"title":"青岚计划预约登记延期","description":"本次延期仅涉及预约登记，正式申请仍于 5 月 31 日截止。"}}`
+		reply = `{"status":"suggested","reason":"区分变动和不变的事项。","focus":"哪个环节延期？","basis":[{"source":"body","segment":"E1","quote":"本次延期仅涉及预约登记"},{"source":"body","segment":"E2","quote":"正式申请仍于 5 月 31 日截止"}],"warnings":[],"suggestion":{"title":"青岚计划预约登记延期","description":"本次延期仅涉及预约登记，正式申请仍于 5 月 31 日截止。"}}`
 	case strings.Contains(in.User, "海岛项目"):
-		reply = `{"status":"suggested","reason":"列明比较维度。","focus":"如何比较海岛项目？","basis":[{"source":"excerpt","segment":"E1","quote":"可按办理流程和材料要求进行比较"}],"warnings":[],"suggestion":{"title":"海岛项目办理流程与材料要求对比","description":"各项目的申请条件不同，可从办理流程和材料要求入手比较。"}}`
+		reply = `{"status":"suggested","reason":"列明比较维度。","focus":"如何比较海岛项目？","basis":[{"source":"body","segment":"E1","quote":"可按办理流程和材料要求进行比较"}],"warnings":[],"suggestion":{"title":"海岛项目办理流程与材料要求对比","description":"各项目的申请条件不同，可从办理流程和材料要求入手比较。"}}`
 	}
 	if g.trialReply != "" {
 		reply = g.trialReply
@@ -318,7 +318,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatal("empty or sensitive input was sent")
 	}
 	list, err := s.ListWritingSkills(ctx)
-	if err != nil || len(list) != 6 {
+	if err != nil || len(list) != 5 {
 		t.Fatalf("list: %v %v", list, err)
 	}
 	snapshot, err := s.activeWritingSkills(ctx, writingSkillOrder)
@@ -331,7 +331,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 			t.Fatalf("migration seed differs for %s", seed.key)
 		}
 	}
-	for _, key := range []string{"seo-common", "seo-page", "seo-news", "seo-category"} {
+	for _, key := range []string{"seo-common", "seo-page", "seo-news", "seo-category", "writing-optimize"} {
 		_, err = s.Skill(ctx, key)
 		aitest.RequireCode(t, err, 404)
 		_, _, err = s.History(ctx, key, 1, 20)

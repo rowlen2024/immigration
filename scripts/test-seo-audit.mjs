@@ -134,18 +134,17 @@ test('工作台按筛选结果分页，复验时使用原始位置，跨页问�
   const { api, data, calls } = fixture()
   data[pages] = Array.from({ length: 21 }, (_, i) => ({ ...page, ...displayNews, slug: 'item-' + i, id: i + 1 }))
   const source = { ...data[pages][20], position: 21 }
-  const review = { page_id: 21, status: 'approved', reason: '已审查通过' }
   const related = [{ title: '新闻速递', description: '另一篇', path: '/pages/item-0' }]
-  const item = { source, review, related, issues: ['标题重复'] }
-  const summary = { all: 21, pending: 20, approved: 1, issues: { 标题重复: 2 } }
+  const item = { source, related, issues: ['标题重复'] }
+  const summary = { all: 21, issues: { 标题重复: 2 } }
   const result = { page: 1, items: [item], summary, total: 1 }
-  const filters = { keyword: '21', kind: 'news', state: 'approved', indexable: 'true', reasons: [], issues: ['标题重复', '标题相似'] }
+  const filters = { keyword: '21', kind: 'news', indexable: 'true', issues: ['标题重复', '标题相似'] }
   const request = async (url, opts) => {
     if (url === site) return api(url, opts)
     assert.equal(url, '/admin/seo-workbench/articles')
     assert.deepEqual(opts.query, {
-      page: 2, per_page: 20, q: '21', kind: 'news', state: 'approved', issues: '标题重复,标题相似',
-      reasons: undefined, indexable: 'true', focus_id: undefined, refresh: true,
+      page: 2, per_page: 20, q: '21', kind: 'news', issues: '标题重复,标题相似',
+      indexable: 'true', focus_id: undefined, refresh: true,
     })
     assert.equal(opts.retry, 0)
     assert.equal(opts.cache, 'no-store')
@@ -156,15 +155,11 @@ test('工作台按筛选结果分页，复验时使用原始位置，跨页问�
   assert.equal(output.page, 1)
   assert.equal(output.total, 1)
   assert.deepEqual(output.summary, summary)
-  assert.deepEqual(output.reviews, [review])
   assert.deepEqual(output.related.get(21), related)
   assert.deepEqual(output.rows[0].issues, ['标题重复'])
   assert.equal(output.rows[0].page, 2)
   assert.deepEqual(calls, [site])
   assert.equal((await loadAuditSource(api, output.rows[0], signal())).content, source.content)
-  review.page_id = 20
-  await assert.rejects(scan(), /变更/)
-  review.page_id = 21
   source.position = 0
   await assert.rejects(scan(), /变更/)
   source.position = 21

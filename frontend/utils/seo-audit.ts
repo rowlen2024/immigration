@@ -1,7 +1,7 @@
 import type { useApi } from '../composables/useApi';
 import { categoryMetadata, formatSeoDescription, formatSeoTitle, homeMetadata, pageMetadata, projectMetadata, type SeoDisplayConfig } from './seo-display';
 import type { SeoDraft } from './seo-input';
-import type { ArticleReview, WorkbenchFilters, WorkbenchSummary } from './seo-review';
+import type { WorkbenchFilters, WorkbenchSummary } from './seo-review';
 import { ABOUT_PATH, LEGACY_ABOUT_PATH, canonicalOrigin, categoryIndexStatus, type CategoryDetail } from './seo-indexing';
 
 export interface AuditRow {
@@ -136,7 +136,7 @@ async function readPage(api: Api, resource: Resource, page: number, signal: Abor
   return list;
 }
 
-/** 分页与待复查定位共用后台原稿字段及版本校验。 */
+/** 分页与文章定位共用后台原稿字段及版本校验。 */
 function checkSources(resource: Resource, items: Source[]) {
   const { status } = lists[resource];
   const ids = new Set<number>();
@@ -279,7 +279,7 @@ async function findConflicts(rows: AuditRow[], site: Site, signal: AbortSignal) 
   for (const [row, keys] of links) row.similar = [...keys];
 }
 
-/** 站内检查和复查清单使用相同的官网标题、描述和规范域名。 */
+/** 站内检查和全站检查使用相同的官网标题、描述和规范域名。 */
 async function readSite(api: Api, signal: AbortSignal) {
   const site = await api<Site>('/site-config', {
     signal,
@@ -322,7 +322,6 @@ interface WorkbenchPage {
     source: Source & { position: number };
     issues: string[];
     related: RelatedPage[];
-    review?: ArticleReview;
   }[];
 }
 
@@ -336,8 +335,6 @@ export async function scanArticles(api: Api, signal: AbortSignal, page: number, 
         per_page: pageSize,
         q: filters.keyword || undefined,
         kind: filters.kind || undefined,
-        state: filters.state || undefined,
-        reasons: filters.reasons.join(',') || undefined,
         issues: filters.issues.join(',') || undefined,
         indexable: filters.indexable || undefined,
         focus_id: filters.focusId,
@@ -355,19 +352,15 @@ export async function scanArticles(api: Api, signal: AbortSignal, page: number, 
     || !Number.isSafeInteger(summary.all) || summary.all < total) throw new Error(changed);
   checkSources('page', items.map(item => item.source));
   const related = new Map<number, RelatedPage[]>();
-  const reviews: ArticleReview[] = [];
-  const rows = items.map(({ source, issues, related: others, review }) => {
+  /** 按服务端分页顺序组合当前文章、检查问题和相似页面。 */
+  const rows = items.map(({ source, issues, related: others }) => {
     if (!Number.isSafeInteger(source.position) || source.position < 1) throw new Error(changed);
     const row = sourceRow(site, 'page', source, Math.ceil(source.position / pageSize), true);
-    if (review) {
-      if (review.page_id !== row.id) throw new Error(changed);
-      reviews.push(review);
-    }
     if (others?.length) related.set(row.id, others);
     row.issues = issues || [];
     return row;
   });
-  return { rows, summary, total, page: data.page, reviews, related };
+  return { rows, summary, total, page: data.page, related };
 }
 
 /** 指定来源时可只取某页或跨页汇总，省略来源时才跨所有可读来源对照。 */

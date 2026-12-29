@@ -1,16 +1,16 @@
 <template>
   <section class="impact">
-    <p>按保存稿实际引用的政策版本和事件日重新判断。历史旧稿缺少记录时须先补查，未出现在这里的文章仍可能需要更新。</p>
+    <p>按保存稿引用的政策版本和事件日判断影响。未记录引用的文章不会列出，仍可能需要更新。</p>
     <div class="actions">
       <el-input v-model="version" maxlength="16" inputmode="numeric" placeholder="全部引用版本" aria-label="引用版本号"
         clearable style="max-width:170px" :disabled="busy" @keyup.enter="load(1)" />
       <el-button :disabled="busy" @click="load(1)">查询影响</el-button>
       <span v-if="!failed" role="status">{{ total }} 篇关联</span>
-      <NuxtLink v-if="canOpen" to="/admin/seo-workbench">前往工作台复查</NuxtLink>
+      <NuxtLink v-if="canOpen" to="/admin/seo-workbench">前往 SEO 工作台</NuxtLink>
     </div>
     <div v-loading="busy" class="results">
       <p v-if="failed" role="alert">未完成核对，请重试。</p>
-      <p v-else-if="!busy && !rows.length">未发现对应的已保存引用。请在工作台补查未建立记录的文章。</p>
+      <p v-else-if="!busy && !rows.length">未发现对应的已保存引用。</p>
       <article v-for="row of rows" :key="row.page_id">
         <div class="actions">
           <el-tag :type="row.status==='revise'?'danger':row.status==='review'?'warning':'info'">{{ labels[row.status] }}</el-tag>
@@ -20,7 +20,7 @@
         <p>{{ row.reason }}</p>
         <p v-if="row.suggestion" class="suggestion">{{ row.suggestion }}</p>
         <NuxtLink v-if="canOpen && (row.status==='revise'||row.status==='review')"
-          :to="{path:'/admin/seo-workbench',query:{review_page_id:row.page_id}}">在工作台查看</NuxtLink>
+          :to="{path:'/admin/seo-workbench',query:{review_page_id:row.page_id}}">在工作台查找已发布文章</NuxtLink>
       </article>
     </div>
     <el-pagination v-if="total>20" :disabled="busy" :current-page="page" :page-size="20" :total="total"

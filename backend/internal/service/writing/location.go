@@ -19,9 +19,9 @@ import (
 	"mygo-immigration/backend/internal/service/policy/evidence"
 )
 
-// 位置可继承当前章节与表头，不能继承相邻条目或上一节的计划和时点。
+// 位置可继承当前章节，不能继承相邻条目或上一节的计划和时点。
 type writingLocation struct {
-	heading, table, block string
+	heading, block string
 }
 
 type writingBinding struct {
@@ -79,7 +79,7 @@ func classIssue(classes []string, title, local string) string {
 	if len(classes) == 0 {
 		return ""
 	}
-	where, mentioned := "章节标题或表头", writingClasses(local)
+	where, mentioned := "章节标题", writingClasses(local)
 	if len(mentioned) == 0 {
 		where, mentioned = "文章标题", writingClasses(title)
 		// 多类别总标题可作导航，由各段的完整结论分别消歧。
@@ -114,14 +114,14 @@ func writingEventMatches(scope policy.Scope, alternatives []policy.Scope, title,
 }
 
 // 区分用作导航的多计划总标题和真正限定当前原句的最近标题。
-// 当章节或表头另指一项计划、地区、对象时，不可用全文命中消除歧义。
+// 当章节另指一项计划、地区、对象时，不可用全文命中消除歧义。
 func locationMatches(scope policy.Scope, otherScopes []policy.Scope, eventDate, title, local, claim string) bool {
 	return locationIssue(scope, otherScopes, eventDate, title, local, claim, proofClasses(scope, claim, "")) == ""
 }
 
 func locationIssue(scope policy.Scope, otherScopes []policy.Scope, eventDate, title, local, claim string, classes []string) string {
 	if eventDate == "" && (writingTitleTimeHint(title) || local != title && writingTimeHint.MatchString(local)) {
-		return "文章标题、章节标题或表头指定了时点，请核对该位置的实际办理日期。"
+		return "文章标题、章节标题指定了时点，请核对该位置的实际办理日期。"
 	}
 	claimTerms := evidence.SearchText(claim)
 	if !writingEventMatches(scope, otherScopes, title, local, claimTerms) {
@@ -146,7 +146,7 @@ func locationIssue(scope policy.Scope, otherScopes []policy.Scope, eventDate, ti
 				continue
 			}
 			if evidence.ContainsTerm(local, other) && !(i == 0 && writingRegionalLabel(local, scope.Jurisdiction, other, otherScopes)) {
-				return fmt.Sprintf("章节标题或表头中的%s「%s」与依据中的「%s」不符。", field, other, want)
+				return fmt.Sprintf("章节标题中的%s「%s」与依据中的「%s」不符。", field, other, want)
 			}
 			if !hasLocal && evidence.ContainsTerm(title, other) && !(i == 0 && writingRegionalLabel(title, scope.Jurisdiction, other, otherScopes)) {
 				return fmt.Sprintf("文章标题还包含%s「%s」，请在本处明确是否适用「%s」。", field, other, want)
@@ -157,14 +157,14 @@ func locationIssue(scope policy.Scope, otherScopes []policy.Scope, eventDate, ti
 		return fmt.Sprintf("本处及标题未注明办理日期 %s。", eventDate)
 	}
 	// 日期只可来自该位置。结论中的其他日期可能是政策自身的生效日，
-	// 不能把其他章节或表头的办理日借到此处。
+	// 不能把其他章节的办理日借到此处。
 	dates := writingEventDay.FindAllString(local, -1)
 	if len(dates) == 0 && (eventDate == "" || !strings.Contains(claim, eventDate)) {
 		dates = writingEventDay.FindAllString(title, -1)
 	}
 	for _, day := range dates {
 		if day != eventDate {
-			return fmt.Sprintf("标题或表头中的日期 %s 与依据的办理时点不符。", day)
+			return fmt.Sprintf("标题中的日期 %s 与依据的办理时点不符。", day)
 		}
 	}
 	return ""
@@ -195,9 +195,9 @@ func (r positionRejections) explain(ref string, ids []string, verified []policy.
 
 // 已按政策版本、撤回、适用期和冲突初筛的证据还要逐处核对。
 // 这里与保存时共用同一份原始上下文，避免保存后只剩脱离语境的结论。
-func (w *writingWork) bindingsByPosition(part int, rejected positionRejections) map[string][]writingBinding {
+func (w *writingWork) bindingsByPosition(rejected positionRejections) map[string][]writingBinding {
 	out := map[string][]writingBinding{}
-	if part < 1 || part > len(w.candidate) || len(w.proofs) == 0 {
+	if len(w.proofs) == 0 {
 		return out
 	}
 	var scopes []policy.Scope
@@ -208,30 +208,20 @@ func (w *writingWork) bindingsByPosition(part int, rejected positionRejections) 
 		scopes = append(scopes, evidence.ScopeIndex(p.scope))
 	}
 	locations := map[string]writingLocation{}
-	headers := map[string]string{}
 	heading := ""
-	for i, batch := range w.candidate[:part] {
-		for _, b := range batch {
-			if b.Kind == "heading" {
-				heading = b.Text
-			}
-			if b.Kind == "table_row" {
-				headers[b.ID] = b.Text
-			}
-			if i == part-1 {
-				l := writingLocation{heading: heading, block: strings.TrimSpace(b.Text)}
-				if b.TableHeader != b.ID {
-					l.table = headers[b.TableHeader]
-				}
-				if b.Kind == "heading" {
-					l.heading = ""
-				}
-				locations[b.ID] = l
-			}
+	for _, b := range w.candidate {
+		l := writingLocation{
+			block: strings.TrimSpace(b.Text),
 		}
+		if b.Kind == "heading" {
+			heading = l.block
+		} else {
+			l.heading = heading
+		}
+		locations[b.ID] = l
 	}
 	title := evidence.SearchText(w.title)
-	for _, unit := range coverageUnits(w.body(part)) {
+	for _, unit := range coverageUnits(w.body()) {
 		key, _, _ := strings.Cut(unit.ref, ".S")
 		loc := locations[key]
 		for _, proof := range w.proofs {
@@ -248,7 +238,7 @@ func (w *writingWork) bindingsByPosition(part int, rejected positionRejections) 
 				}
 				continue
 			}
-			context := strings.TrimSpace(loc.heading + "\n" + loc.table)
+			context := loc.heading
 			scope := evidence.ScopeIndex(proof.scope)
 			classes := proofClasses(scope, proof.check.Conclusion, proof.check.Conditions)
 			if len(w.links[unit.ref]) > 0 && !strings.Contains(proof.check.Conclusion, claim) {
@@ -270,7 +260,7 @@ func (w *writingWork) bindingsByPosition(part int, rejected positionRejections) 
 			}
 			quote := strings.Join(parts, "\n")
 			if utf8.RuneCountInString(quote) > 4000 {
-				rejected.note(unit.ref, proof.check.ID, "标题、表头与原句合计超过 4000 字，请拆分后再核对。")
+				rejected.note(unit.ref, proof.check.ID, "标题与原句合计超过 4000 字，请拆分后再核对。")
 				continue
 			}
 			out[unit.ref] = append(out[unit.ref], writingBinding{proof: proof, quote: quote})
@@ -279,13 +269,10 @@ func (w *writingWork) bindingsByPosition(part int, rejected positionRejections) 
 	return out
 }
 
-func (w *writingWork) verifiedByPosition(part int) map[string][]policy.Check {
-	return w.verifyPositions(part, nil)
-}
-
-func (w *writingWork) verifyPositions(part int, rejected positionRejections) map[string][]policy.Check {
+// verifyPositions 汇总通过位置和适用范围核对的依据。
+func (w *writingWork) verifyPositions(rejected positionRejections) map[string][]policy.Check {
 	out := map[string][]policy.Check{}
-	for ref, bindings := range w.bindingsByPosition(part, rejected) {
+	for ref, bindings := range w.bindingsByPosition(rejected) {
 		for _, b := range bindings {
 			out[ref] = append(out[ref], b.proof.check)
 		}
@@ -303,13 +290,11 @@ func (w *writingWork) proofQuote(proof writingProof) string {
 	if len(used) == 0 {
 		return ""
 	}
-	for part := range w.candidate {
-		bindings := w.bindingsByPosition(part+1, nil)
-		for _, ref := range used {
-			for _, b := range bindings[ref] {
-				if b.proof.ref == proof.ref && b.proof.check.ID == proof.check.ID {
-					return b.quote
-				}
+	bindings := w.bindingsByPosition(nil)
+	for _, ref := range used {
+		for _, b := range bindings[ref] {
+			if b.proof.ref == proof.ref && b.proof.check.ID == proof.check.ID {
+				return b.quote
 			}
 		}
 	}

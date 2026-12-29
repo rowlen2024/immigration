@@ -175,7 +175,7 @@ func (s *Service) TestSettings(ctx context.Context, uid uint64, c dto.AIConnecti
 		Subject:     "海岛图书馆借阅指南",
 		Title:       "海岛图书馆借书方法",
 		Description: "本页介绍图书借阅和归还步骤。",
-		Excerpt:     "海岛图书馆介绍图书借阅和归还步骤。",
+		Body:        "海岛图书馆介绍图书借阅和归还步骤。",
 	}
 	system, user := seo.Prompt(in, "seo-page", seo.Rules{Steps: "检查文案是否符合原稿。"}, seo.Rules{Requirements: "若原稿清晰，请保留。"})
 	start := time.Now()

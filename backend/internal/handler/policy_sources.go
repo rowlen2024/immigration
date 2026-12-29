@@ -79,38 +79,6 @@ func (h *Handler) PolicyImpact(c *gin.Context) {
 			return
 		}
 	}
-	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), id, version, dto.PolicyReviewFilter{}, page, size)
+	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), id, version, page, size)
 	aiReply(c, data, err)
-}
-
-func (h *Handler) PolicyReviews(c *gin.Context) {
-	page, size, ok := policyPage(c)
-	if !ok {
-		return
-	}
-	var filter dto.PolicyReviewFilter
-	if err := c.ShouldBindQuery(&filter); err != nil {
-		invalidAIRequest(c)
-		return
-	}
-	data, err := h.svc.Policies.ReviewPages(c.Request.Context(), 0, 0, filter, page, size)
-	aiReply(c, data, err)
-}
-
-// ConfirmPageSEOReview 只接收复核清单中的页面版本，不允许客户端提交新的 SEO 内容或审核结论。
-func (h *Handler) ConfirmPageSEOReview(c *gin.Context) {
-	id := policyNumber(c, "id")
-	var in struct {
-		// BaseRevision 是审核人核对的完整页面版本。
-		BaseRevision string `json:"base_revision"`
-	}
-	if id == 0 || !aiRead(c, &in, "base_revision") {
-		return
-	}
-	if in.BaseRevision == "" {
-		invalidAIRequest(c)
-		return
-	}
-	err := h.svc.Policies.ConfirmPageSEOReview(c.Request.Context(), c.GetUint64("user_id"), id, in.BaseRevision)
-	aiReply(c, nil, err)
 }

@@ -16,7 +16,7 @@ import (
 	"mygo-immigration/backend/internal/servicetest"
 )
 
-// TestWorkbenchHTTPMySQL 使用真实路由、权限中间件和独立数据库重现从第 45 页找出一篇通过稿件的操作。
+// TestWorkbenchHTTPMySQL 使用真实路由、权限中间件和独立数据库重现从第 45 页找出存在标题重复的文章的操作。
 func TestWorkbenchHTTPMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
@@ -39,9 +39,6 @@ func TestWorkbenchHTTPMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := pages[0]
-	if err := tx.Create(&model.PagePolicyRef{PageID: p.ID, SavedDigest: fmt.Sprintf("%x", p.ReviewDigest())}).Error; err != nil {
-		t.Fatal(err)
-	}
 	engine := gin.New()
 	perms := []string{"pages:read", "ai:seo", "ai:body"}
 	group := engine.Group("/admin", func(c *gin.Context) { c.Set("user_id", user.ID); c.Set("permissions", perms) })
@@ -65,17 +62,16 @@ func TestWorkbenchHTTPMySQL(t *testing.T) {
 	top := get("&page=1", 200)
 	last := get("&page=45", 200)
 	if top.Total != 896 || len(top.Items) != 20 || len(last.Items) != 16 || last.Page != 45 ||
-		top.Summary.All != last.Summary.All || top.Summary.Approved == nil || *top.Summary.Approved != *last.Summary.Approved || *top.Summary.Approved == 0 {
+		top.Summary.All != last.Summary.All || top.Summary.Issues["标题重复"] != last.Summary.Issues["标题重复"] {
 		t.Fatal(top.Total, last.Total, top.Summary, last.Summary)
 	}
-	one := get("&page=45&state=approved&issues="+url.QueryEscape("标题重复,描述缺失"), 200)
-	if one.Total != 1 || one.Page != 1 || len(one.Items) != 1 || one.Items[0].Source.ID != p.ID || len(one.Items[0].Related) != 1 || one.Items[0].Review.Status != "approved" || one.Items[0].Source.BaseRevision == "" {
+	one := get("&page=45&issues="+url.QueryEscape("标题重复,描述缺失"), 200)
+	if one.Total != 2 || one.Page != 1 || len(one.Items) != 2 || one.Items[1].Source.ID != p.ID || len(one.Items[0].Related) != 1 || one.Items[0].Source.BaseRevision == "" {
 		t.Fatal(one.Total, one.Summary)
 	}
 	perms = perms[:1]
-	get("&state=approved", 403)
-	anonymous := get("&page=1", 200)
-	if anonymous.Summary.Approved != nil || anonymous.Items[0].Review != nil || anonymous.Summary.Pending != nil || anonymous.Summary.Reasons != nil {
-		t.Fatal("无审核权限时暴露了审核状态")
+	readOnly := get("&page=1", 200)
+	if readOnly.Total != top.Total || readOnly.Summary.Issues["标题重复"] != top.Summary.Issues["标题重复"] {
+		t.Fatal("页面读取权限应可获得相同的站内检查结果")
 	}
 }

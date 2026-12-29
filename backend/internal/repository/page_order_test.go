@@ -92,18 +92,18 @@ func TestPageAuditSourceQuery(t *testing.T) {
 	}
 }
 
-// TestPageReviewQueryScope 已引用的文章与未建记录的总数都必须在查询时限定范围。
+// TestPageReviewQueryScope 政策影响的计数和查询都限定引用版本。
 func TestPageReviewQueryScope(t *testing.T) {
 	db, recorder := newDryRunDB(t)
 	repo := &PolicyRepo{
 		db: db,
 	}
 	query := PolicyReviewsQuery{
-		Page:      1,
-		Size:      20,
-		Today:     "2026-12-24",
-		PageIDs:   []uint64{5, 8, 2},
-		Published: true,
+		Page:     1,
+		Size:     20,
+		Today:    "2026-12-24",
+		PolicyID: 5,
+		Version:  2,
 	}
 	// 空结果无需逐篇读取引用和分类。
 	classify := func([]model.Page, []model.PagePolicyRef, []VersionState) []dto.PolicyPageReview {
@@ -118,24 +118,13 @@ func TestPageReviewQueryScope(t *testing.T) {
 	}
 	for _, statement := range recorder.statements {
 		sql := normalizeSQL(statement)
-		for _, condition := range []string{"pages.id in (5,8,2)", "pages.status = 'published'", "pages.deleted_at is null"} {
+		for _, condition := range []string{"policy_id=5", "version=2", "pages.deleted_at is null"} {
 			if !strings.Contains(sql, condition) {
 				t.Fatalf("复查查询缺少 %s，实际 SQL 为 %s", condition, sql)
 			}
 		}
 	}
-	query.PageIDs = nil
-	query.Published = false
-	recorder.statements = nil
-	if _, err := repo.ReviewPages(query, classify); err != nil {
-		t.Fatal(err)
-	}
-	for _, statement := range recorder.statements {
-		sql := normalizeSQL(statement)
-		if strings.Contains(sql, "pages.id in (") || strings.Contains(sql, "pages.status =") {
-			t.Fatalf("省略筛选意外缩小了复查范围，实际 SQL 为 %s", sql)
-		}
-	}
+
 }
 
 func TestPageRepoFindOptionsOrdersPinnedPagesFirst(t *testing.T) {

@@ -6,7 +6,7 @@
       <el-button v-if="applied" :disabled="saving" @click="discardSuggestion">撤除建议，保留手改</el-button>
     </template>
     <template v-else>
-      <p>仅填入 SEO 标题和描述，按手工编辑保存。此建议未经全文审核，请核对后再保存。</p>
+      <p>仅填入 SEO 标题和描述，按手工编辑保存。请核对后再保存。</p>
       <dl>
         <dt>建议标题</dt><dd>{{ offer.suggestion.title }}</dd>
         <dt>建议描述</dt><dd>{{ offer.suggestion.description }}</dd>

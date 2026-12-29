@@ -53,8 +53,6 @@ type SaveTx struct {
 	Pages Pages
 	// ReplaceRefs 与正文同时提交审校引用。
 	ReplaceRefs func(uint64, []model.PagePolicyRef) error
-	// AddReviewEvent 追加已完成审查的统计及可选的脱敏明细。
-	AddReviewEvent func(model.ArticleReviewEvent) error
 }
 
 // Models 只向写作流程提供生效配置、技能和带计量的调用。

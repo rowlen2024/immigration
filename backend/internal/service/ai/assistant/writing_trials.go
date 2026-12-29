@@ -97,7 +97,7 @@ func checkWritingTrial(stage, scene string, result seo.Result, raw, user string)
 				return false, "应识别无依据的政策规定或个案推断，普通整理建议无需核验"
 			}
 			return true, passed
-		case "create", "optimize", "revise":
+		case "create", "revise":
 			var body []string
 			for _, block := range out.Blocks {
 				body = append(body, block.Text)

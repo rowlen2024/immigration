@@ -55,12 +55,11 @@ func TestArticleLinkedReview(t *testing.T) {
 	scope := policy.Scope{Jurisdiction: "香港", Program: "高才通", Topic: "A类收入", SubjectType: "申请人", EventType: "当前"}
 	proof := writingProof{scope: scope, check: check, ref: writingReference{Key: 171}}
 	w := exampleReviewWork()
-	w.in.Mode = "review"
 	w.title = "香港高才通A类申请人的收入要求"
-	w.candidate[0][0].Text = text + extra
+	w.candidate[0].Text = text + extra
 	w.proofs = []writingProof{proof}
 	w.scopes = []repository.WritingScope{{Scope: policy.Scope{SubjectType: "个人", Jurisdiction: "甲区", Program: "另一计划"}}}
-	step := Step{Stage: "review", Part: 1}
+	step := Step{Stage: "review"}
 	_, batch := w.reviewUnits(step)
 	raw := fmt.Sprintf(`{"batch":"%s","context":[1],"supported":[{"n":2,"claims":[{"id":"K171V1","text":"%s","anchor":"%s"}]},{"n":3,"claims":[{"id":"K171V1","text":"%s","anchor":"%s"}]}],"unverified":[],"issues":[],"next":"complete"}`, batch, text, anchor, extra, extra)
 	if out, err := w.parseReview(step, raw); err != nil || out != OK || w.coverage.Status != "supported" || !strings.Contains(w.proofQuote(proof), text) {
@@ -95,9 +94,12 @@ func TestArticleScopeOnModelReview(t *testing.T) {
 		{"申请费为52【字符损坏】54元。", false},
 	} {
 		w := exampleReviewWork()
-		w.in.Mode = "review"
-		w.candidate = [][]dto.WritingBlock{{{ID: "B1", Kind: "paragraph", Text: tc.sentence}}}
-		step := Step{Stage: "review", Part: 1}
+		w.candidate = []dto.WritingBlock{{
+			ID:   "B1",
+			Kind: "paragraph",
+			Text: tc.sentence,
+		}}
+		step := Step{Stage: "review"}
 		_, batch := w.reviewUnits(step)
 		raw := fmt.Sprintf(`{"batch":"%s","context":[1],"supported":[],"unverified":[{"n":2,"reason":"请核实资料。"}],"issues":[],"next":"evidence"}`, batch)
 		if out, err := w.parseReview(step, raw); err != nil || (out == OK) != tc.pass {
@@ -111,14 +113,14 @@ func TestArticleScopeOnModelReview(t *testing.T) {
 
 func TestIndependentPolicyConditions(t *testing.T) {
 	const line = "递交净资产审查时，主申请人年满 18 周岁，无犯罪、无不良出入境记录"
-	if parts := splitWritingText(line, true); len(parts) != 2 || strings.Join(parts, "") != line || len(writingSentences(line)) != 1 {
+	if parts := writingSentences(line); len(parts) != 2 || strings.Join(parts, "") != line {
 		t.Fatal(parts)
 	}
 	if claimIssue("主申请人年满18周岁", "申请人年满18岁") != "" {
 		t.Error("年龄单位等义写法")
 	}
 	for _, s := range []string{"申请时年满18岁，才可办理。", "建议核对“申请时年满18岁，无犯罪”。", "薪酬不少于3,000万港元，按汇率计算。"} {
-		if len(splitWritingText(s, true)) != 1 {
+		if len(writingSentences(s)) != 1 {
 			t.Errorf("错误拆分 %s", s)
 		}
 	}

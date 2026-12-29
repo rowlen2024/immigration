@@ -61,26 +61,24 @@ func TestWritingThirtyOfflineDrafts(t *testing.T) {
 	}
 	for i, s := range samples {
 		t.Run(s.title, func(t *testing.T) {
-			mode := "create"
-			if i%2 != 0 {
-				mode = "optimize"
-			}
 			scene := "seo-page"
 			if i%3 == 0 {
 				scene = "seo-news"
 			}
-			w := writingWork{in: dto.WritingInput{Scene: scene, Mode: mode, Subject: s.title, PartCount: 1}, candidate: make([][]dto.WritingBlock, 1)}
+			w := writingWork{
+				in: dto.WritingInput{
+					Scene:   scene,
+					Mode:    "create",
+					Subject: s.title,
+				},
+			}
 			draft := writingDraft{ArticleTitle: s.title}
 			for j, line := range []string{s.lead, s.body, s.end} {
 				draft.Blocks = append(draft.Blocks, dto.WritingBlock{ID: fmt.Sprintf("B%d", j+1), Kind: "paragraph", Text: line})
 			}
-			if mode == "optimize" {
-				w.original = [][]dto.WritingBlock{draft.Blocks}
-			}
 			raw, _ := json.Marshal(draft)
 			if err := w.parseDraft(Step{
-				Stage: mode,
-				Part:  1,
+				Stage: "create",
 			}, string(raw)); err != nil {
 				t.Fatal(err)
 			}
@@ -96,14 +94,13 @@ func TestWritingThirtyOfflineDrafts(t *testing.T) {
 func assessAsContext(t *testing.T, w *writingWork, stage string) Outcome {
 	t.Helper()
 	var report writingReport
-	for _, u := range coverageUnits(w.body(1)) {
+	for _, u := range coverageUnits(w.body()) {
 		report.Checks = append(report.Checks, writingAssessment{Ref: u.ref, Text: u.text, Verdict: "context", Reason: "资料整理"})
 	}
-	_, tag := w.reviewUnits(Step{Stage: stage, Part: 1})
+	_, tag := w.reviewUnits(Step{Stage: stage})
 	raw, _ := marshalTestReport(tag, report)
 	result, err := w.parseReview(Step{
 		Stage: stage,
-		Part:  1,
 	}, string(raw))
 	if err != nil {
 		t.Fatal(err)
@@ -112,13 +109,24 @@ func assessAsContext(t *testing.T, w *writingWork, stage string) Outcome {
 }
 
 func TestWritingRevisionCannotEraseCoreQuestion(t *testing.T) {
-	w := writingWork{in: dto.WritingInput{Scene: "seo-page", Mode: "create", Subject: "投资门槛", PartCount: 1}, title: "投资条件", candidate: [][]dto.WritingBlock{{{ID: "B1", Kind: "paragraph", Text: "最低金额为10万元。"}}}}
+	w := writingWork{
+		in: dto.WritingInput{
+			Scene:   "seo-page",
+			Mode:    "create",
+			Subject: "投资门槛",
+		},
+		title: "投资条件",
+		candidate: []dto.WritingBlock{{
+			ID:   "B1",
+			Kind: "paragraph",
+			Text: "最低金额为10万元。",
+		}},
+	}
 	if assessAsContext(t, &w, "review") != Fixable {
 		t.Fatal("缺证未拦截")
 	}
 	if err := w.parseDraft(Step{
 		Stage: "revise",
-		Part:  1,
 	}, `{"article_title":"准备指南","blocks":[{"id":"B1","kind":"paragraph","text":"请先整理文件。"}],"issues":[],"changes":[]}`); err != nil {
 		t.Fatal(err)
 	}
@@ -126,29 +134,38 @@ func TestWritingRevisionCannotEraseCoreQuestion(t *testing.T) {
 		t.Fatal("删除核心问题后不得放行")
 	}
 }
-func TestWritingReadOnlyAndCalculation(t *testing.T) {
-	w := writingWork{in: dto.WritingInput{PartCount: 1}, original: [][]dto.WritingBlock{{{ID: "W1.1", Kind: "paragraph", Text: "保留原文", ReadOnly: true}}}, candidate: make([][]dto.WritingBlock, 1)}
-	if w.parseDraft(Step{
-		Stage: "optimize",
-		Part:  1,
-	}, `{"article_title":"示例","blocks":[{"id":"W1.1","kind":"paragraph","text":"替换内容"}]}`) == nil {
-		t.Fatal("只读原文被改写")
-	}
+
+// TestWritingCalculation 验证创作新稿的算式复核。
+func TestWritingCalculation(t *testing.T) {
+	w := writingWork{}
 	if err := w.parseDraft(Step{
 		Stage: "create",
-		Part:  1,
 	}, `{"article_title":"整月例算","blocks":[{"id":"B1","kind":"paragraph","text":"21岁2个月减去20个月，得到19岁2个月。"}]}`); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(w.candidate[0][0].Text, "19岁6个月") || assessAsContext(t, &w, "review") != OK {
+	if !strings.Contains(w.candidate[0].Text, "19岁6个月") || assessAsContext(t, &w, "review") != OK {
 		t.Fatal("纯算式未准确复算", w.candidate, w.coverage)
 	}
 }
 func TestWritingSanitizedPageBinding(t *testing.T) {
-	w := writingWork{in: dto.WritingInput{Scene: "seo-news"}, title: "文件清单", candidate: [][]dto.WritingBlock{{{Text: "先读说明。"}}, {{Text: "再归档。"}, {Text: "类别 / 文件"}, {Text: "证明 / 在职证明"}}}}
+	w := writingWork{
+		in: dto.WritingInput{
+			Scene: "seo-news",
+		},
+		title: "文件清单",
+		candidate: []dto.WritingBlock{{
+			Text: "先读说明。",
+		}, {
+			Text: "再归档。",
+		}, {
+			Text: "类别 / 文件",
+		}, {
+			Text: "证明 / 在职证明",
+		}},
+	}
 	p := model.Page{Title: w.title, PageType: "news", Content: "<p>先读说明。再归档。</p><table><tr><th><p>类别</p></th><th><p>文件</p></th></tr><tr><td><p>证明</p></td><td><p>在职证明</p></td></tr></table>"}
 	if !w.matchesPageVersion(&p, []string{"body"}, nil) {
-		t.Fatal("跨批断句和表格内容未能对应")
+		t.Fatal("断句和表格内容未能对应")
 	}
 	for _, extra := range []string{"<p>未经审核的文字</p>", "<div hidden>隐藏</div>"} {
 		altered := p

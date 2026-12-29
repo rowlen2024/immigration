@@ -167,7 +167,6 @@
           :page-id="editingId ? Number(editingId) : undefined"
           :updated-at="editingUpdatedAt"
           :original-revision="editingRevision"
-          :offer="writingOffer"
           :page-type="form.page_type"
           :slug="form.slug"
           :body-editor="bodyEditor?.editableBody"
@@ -193,7 +192,6 @@
         </el-form-item>
         <el-form-item label="内容" prop="content">
           <RichEditor ref="bodyEditor" v-model="form.content" body />
-          <el-button v-if="assistant?.editingRevision" type="primary" plain @click="assistant.focusReview()">返回助手核对并复审</el-button>
         </el-form-item>
         <el-form-item label="封面图片" prop="cover_image">
           <ImageInput v-model="form.cover_image" placeholder="封面图片URL" size-hint="推荐 360×240px (3:2 横向)" context="page-cover" />
@@ -273,7 +271,6 @@ import { correctionError, type CorrectionTarget, type CorrectionDraft, type Corr
 import { LEGACY_ABOUT_SLUG } from '~/utils/seo-indexing';
 import WritingAssistant from '~/components/admin/WritingAssistant.vue';
 import WritingSeoFields from '~/components/admin/WritingSeoFields.vue';
-import { takeWritingHandoff } from '~/utils/seo-writing-handoff';
 import SeoHandoffSuggestion from '~/components/admin/SeoHandoffSuggestion.vue';
 import { useSeoEditorHandoff } from '~/composables/useSeoHandoff';
 import RichEditor from '~/components/RichEditor.vue';
@@ -333,8 +330,6 @@ const statusFilter = ref('');
 const pageTypeFilter = ref('');
 const handoffPanel = ref<InstanceType<typeof SeoHandoffSuggestion>>();
 const { fromWorkbench, offer, page: auditPage, takeRequest } = useSeoEditorHandoff<Page>('page', drawerVisible, editingId);
-const writingOffer = shallowRef(fromWorkbench.value ? takeWritingHandoff() : undefined);
-watch(drawerVisible, open => { if (!open) writingOffer.value = undefined; });
 if (auditPage) {
   page.value = auditPage;
   pageSize.value = 20;
@@ -420,7 +415,6 @@ const openCreate = () => {
   editingUpdatedAt.value = '';
   editingRevision.value = '';
   saveConflict.value = '';
-  writingOffer.value = undefined;
   Object.assign(form, defaultForm());
   drawerVisible.value = true;
 };
@@ -430,7 +424,6 @@ const openEdit = (row: Page) => {
   editingUpdatedAt.value = row.updated_at;
   editingRevision.value = row.base_revision;
   saveConflict.value = '';
-  if (writingOffer.value?.pageId !== Number(row.id)) writingOffer.value = undefined;
   Object.assign(form, buildPagePayload(row));
   originalBody.value = snapshotBody();
   correctionTarget.value = ['news', 'default'].includes(row.page_type) && row.slug.trim().replace(/^\/+|\/+$/g, '') !== LEGACY_ABOUT_SLUG
@@ -468,7 +461,6 @@ watch(drawerVisible, open => {
 });
 watch(correctionApi.allowed, value => { if (!value) correctionVisible.value = false; });
 function setBody(next: Body) {
-  writingOffer.value = undefined;
   assistantVersion.value++;
   showAssistant.value = false;
   form.title = next.title;
@@ -494,7 +486,7 @@ async function applyCorrection(choice: CorrectionSelection) {
   const hasWriting = assistant.value?.hasSession;
   if (conflict || hasWriting) {
     const hint = (conflict ? '将以保存版本生成的优化稿替换未保存的标题和正文。' : '')
-      + (hasWriting ? '当前写作任务及尚未采用的建议将从表单中移除。' : '') + '确定继续吗？';
+      + (hasWriting ? '当前 SEO 任务及尚未采用的建议将从表单中移除。' : '') + '确定继续吗？';
     if (!await notify.confirm(hint, '填入政策纠错稿').then(() => true, () => false)) return false;
   }
   if (!sameBody(saved) || correctionLocked.value || !canCorrect.value || choice.revision !== editingRevision.value) return false;

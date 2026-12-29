@@ -60,7 +60,7 @@ func TestWritingCatalogueAlternatives(t *testing.T) {
 	}
 	w.in.Subject = "甲区绿荫交流计划交流生行李托管"
 	w.title = "乙区绿荫交流计划交流生行李托管"
-	w.candidate = [][]dto.WritingBlock{{{Text: r.Conclusion}}}
+	w.candidate = []dto.WritingBlock{{Text: r.Conclusion}}
 	original := w.searchWritingScopes(w.scopes, false)
 	draft := w.searchWritingScopes(w.scopes, true)
 	if refs, _ := original.addAutomatic(draft.automatic, nil, nil, nil); len(refs) != 0 {
@@ -75,12 +75,12 @@ func TestWritingDateAndReferenceIsolation(t *testing.T) {
 	v := policytest.Version(1, r, evidence.ScopeIndex(r.Scope))
 	w := exampleReviewWork()
 	w.in.Subject = "甲区北岸计划学员报名费"
-	w.original = [][]dto.WritingBlock{{{Text: "报名递交。"}, {Text: "2022-03-01 旅游。"}}}
+	w.in.Brief = "报名递交。2022-03-01 旅游。"
 	w.indexWritingVersions([]repository.VersionState{v}, "2026-12-20")
 	if x := w.searchWritingScopes(w.scopes, false); len(x.allowed) != 0 {
 		t.Fatalf("跨句借用日期：%+v", x.allowed)
 	}
-	w.original = [][]dto.WritingBlock{{{Text: "2022-03-01 报名递交，报名费如何支付？"}}}
+	w.in.Brief = "2022-03-01 报名递交，报名费如何支付？"
 	x := w.searchWritingScopes(w.scopes, false)
 	ref := writingReference{Key: v.PolicyID, EventDate: "2022-03-01", Historical: true}
 	if len(x.allowed[ref]) != 1 {
@@ -101,7 +101,7 @@ func TestWritingSearchPerQuestion(t *testing.T) {
 	}
 	row := retrievalScope(90, "青叶计划", "申请费用", "学员")
 	w.scopes = append(w.scopes, row)
-	w.original = [][]dto.WritingBlock{{{ID: "B1", Text: "申请费用是多少？"}}}
+	w.in.Brief += "。申请费用是多少？"
 	got := w.searchWritingScopes(w.scopes, false)
 	if !slices.Contains(got.catalogue[:2], row) || !slices.Contains(got.automatic, row) {
 		t.Fatalf("后文问题未保留名额 %+v", got.catalogue)
@@ -124,7 +124,7 @@ func TestWritingSearchPerQuestion(t *testing.T) {
 	if gaps := w.questionDiagnostics(true); len(gaps) == 0 || !strings.Contains(gaps[0], "未召回") || len(w.researchQuestions()) == 0 {
 		t.Fatal(gaps)
 	}
-	w.in.Subject, w.in.Brief, w.original = "如何整理一次家庭旅行记录", "", nil
+	w.in.Subject, w.in.Brief = "如何整理一次家庭旅行记录", ""
 	w.questions = w.searchWritingScopes(nil, false).questions
 	if len(w.researchQuestions()) != 0 {
 		t.Fatal("实务建议不应触发待补")
@@ -141,10 +141,7 @@ func TestWritingVersionAppliesAtEachQuestion(t *testing.T) {
 	now := policytest.Version(2, r, evidence.ScopeIndex(r.Scope))
 	w := exampleReviewWork()
 	w.in.Subject = "甲区北岸计划学员申请记录"
-	w.original = [][]dto.WritingBlock{{
-		{ID: "B1", Text: "2022-05-01 报名递交，报名费是多少？"},
-		{ID: "B2", Text: "2024-01-01 报名递交，报名费是多少？"},
-	}}
+	w.in.Brief = "2022-05-01 报名递交，报名费是多少？2024-01-01 报名递交，报名费是多少？"
 	w.indexWritingVersions([]repository.VersionState{now, old}, "2026-12-20")
 	x := w.searchWritingScopes(w.scopes, false)
 	for i, day := range []string{"2022-05-01", "2024-01-01"} {
@@ -172,7 +169,7 @@ func TestWritingEventAndIdentityAmbiguity(t *testing.T) {
 	second.SubjectType = first.SubjectType
 	first.EventType, second.EventType = "首次申请", "续期申请"
 	w.in.Subject = "甲区青岚计划申请人首次申请"
-	w.original = [][]dto.WritingBlock{{{ID: "B1", Text: "2023-10-10 续期申请的申请费是多少？"}}}
+	w.in.Brief = "2023-10-10 续期申请的申请费是多少？"
 	x := w.searchWritingScopes([]repository.WritingScope{first, second}, false)
 	if len(x.allowed) != 1 || len(x.allowed[writingReference{Key: 2, EventDate: "2023-10-10", Historical: true}]) != 1 {
 		t.Fatalf("本句事件冲突 %+v", x.allowed)
@@ -216,7 +213,6 @@ func TestWritingReviewAllSources(t *testing.T) {
 	for _, stage := range []string{"review", "recheck"} {
 		_, text := w.prompt(Step{
 			Stage: stage,
-			Part:  1,
 		}, seo.Rules{}, seo.Rules{})
 		if strings.Contains(text, url) || !strings.Contains(text, sources[0].Quote) || !strings.Contains(text, sources[1].Quote) || w.proofs[0].check.Sources[1].URL != url {
 			t.Fatal("多来源短引或资料脱敏异常")
@@ -245,7 +241,7 @@ func TestWritingLongComparisonOverflow(t *testing.T) {
 	for i := 1; i <= 9; i++ {
 		s := retrievalScope(uint64(i), fmt.Sprintf("学员计划%d", i), "申请费", "报名人")
 		w.scopes = append(w.scopes, s)
-		w.original = append(w.original, []dto.WritingBlock{{ID: fmt.Sprintf("B%d", i), Text: "甲区" + s.Program + "报名人申请费是多少？"}})
+		w.in.Brief += "甲区" + s.Program + "报名人申请费是多少？"
 	}
 	lookup := w.searchWritingScopes(w.scopes, false)
 	w.questions, w.overLimit = lookup.questions, lookup.overLimit

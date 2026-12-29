@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
@@ -29,7 +30,6 @@ type writingQuestionMatch struct {
 }
 
 type writingSearch struct {
-	reviewCandidates     map[repository.WritingScope]bool
 	catalogue, automatic []repository.WritingScope
 	reserve              []repository.WritingScope // 仅本机重排可访问，未进入目录不可引用。
 	// 只记录原文允许使用的范围。主题或读者画像不能补全事件和日期。
@@ -124,10 +124,6 @@ func (p writingPassage) required() bool {
 
 func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft bool) writingSearch {
 	search := writingSearch{allowed: make(map[writingReference][]repository.WritingScope)}
-	review := !draft && w.in.Mode == "review"
-	if review {
-		search.reviewCandidates = make(map[repository.WritingScope]bool)
-	}
 	var alternatives []policy.Scope
 	titles := map[string]int{}
 	for _, h := range w.searchHints {
@@ -147,22 +143,18 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 		}
 	}
 	var original string
-	title, brief, materials, blocks := w.in.Subject, w.in.Brief, w.in.References, w.original
+	title, brief, materials := w.in.Subject, w.in.Brief, w.in.References
+	var blocks []dto.WritingBlock
 	if draft {
 		original = evidence.SearchText(w.article())
 		title, brief, materials, blocks = w.title, "", "", w.candidate
 	}
-	passages := writingPassages(title, brief, materials, blocks, alternatives, review)
+	passages := writingPassages(title, brief, materials, blocks, alternatives)
 	var index writingIndex
 	if !draft {
 		index = newWritingIndex(rows, w.searchHints)
 	}
 	reader := evidence.SearchText(w.in.Reader)
-	var feedback string
-	if !draft && w.feedback != nil {
-		// 仅为原稿命中的候选事项辅助排序，不用旧审核意见新增范围或办理日期。
-		feedback = evidence.SearchText(strings.Join(w.feedback.overview, "\n"))
-	}
 	var groups, weak, discovery [][]writingHit
 	var unavailableTitles []repository.WritingScope
 	explicit := map[writingReference]bool{}
@@ -172,9 +164,6 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 	slices.SortStableFunc(passages, func(a, b writingPassage) int { return cmp.Compare(b.weight, a.weight) })
 	root := passages[0]
 	for _, p := range passages {
-		if p.scopeOnly {
-			continue
-		}
 		focus := p.focus()
 		var lexical map[int]writingLexicalHit
 		terms := writingLexicalTerms(focus)
@@ -185,7 +174,6 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 		private := writingLivingCost.MatchString(focus) && !writingOfficialFee.MatchString(focus)
 		var reliable bool
 		required := !draft && p.required()
-		localClasses := writingClasses(p.terms)
 		var hits []writingHit
 		var exact []repository.WritingScope
 		q := writingQuestionMatch{ref: p.ref, question: ai.Clip(p.text, 200)}
@@ -235,9 +223,6 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 			if evidence.ContainsTerm(reader, s.SubjectType) {
 				score++
 			}
-			if feedback != "" && evidence.ContainsTerm(feedback, s.Topic) {
-				score++
-			}
 			auto := complete && s.EventType == "当前" && !p.timed && !root.timed &&
 				locationIssue(s, alternatives, "", root.terms, p.terms, "", classes[i]) == ""
 			applicable := false
@@ -278,13 +263,6 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 						exact = append(exact, row)
 					}
 					q.applicable = append(q.applicable, row)
-					if review && p.weight >= 8 && p.weight != writingBriefWeight && ref.EventDate == "" && row.EventType == "当前" && !p.timed && !root.timed {
-						direct := structured > 0 && writingTopicMention(p.terms, s.Topic)
-						category := match.relevant() && slices.ContainsFunc(localClasses, func(name string) bool { return slices.Contains(classes[i], name) })
-						if direct || category || match.anchors >= 3 && match.terms >= 5 {
-							search.reviewCandidates[row] = true
-						}
-					}
 					if !slices.Contains(search.allowed[ref], row) {
 						search.allowed[ref] = append(search.allowed[ref], row)
 					}
@@ -316,7 +294,7 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 					n = first
 				}
 			}
-			if n == 0 && !review {
+			if n == 0 {
 				// 仅在没有任何可用候选时保留发现线索，不能抢占其他问题的名额。
 				discovery = append(discovery, slices.Clone(hits[:min(len(hits), writingCatalogueLimit)]))
 			} else if n > 0 && reliable {
@@ -397,11 +375,6 @@ func (w *writingWork) searchWritingScopes(rows []repository.WritingScope, draft 
 				break
 			}
 		}
-	}
-	if review {
-		// 复核只展示原稿可使用的记录。发现线索的缺失原因已按问题另存。
-		search.catalogue, _ = search.referenceOptions(w.article())
-		return search
 	}
 	// 写作时明确给出完整政策标题但缺少办理日，仅用剩余名额记录发现线索。
 	// referenceOptions 仍然只显示通过范围和版本校验的项目。

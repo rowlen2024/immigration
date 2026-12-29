@@ -16,11 +16,7 @@ func Writing(mode string) []string {
 	if mode == "seo" {
 		return []string{Common, "writing-seo"}
 	}
-	if mode == "review" {
-		// 手改稿复用旧稿策划，只审核提交内容，不执行自动修订。
-		return []string{Common, "writing-optimize", "writing-review", "writing-seo"}
-	}
-	return []string{Common, "writing-" + mode, "writing-review", "writing-revise", "writing-seo"}
+	return []string{Common, "writing-create", "writing-review", "writing-revise", "writing-seo"}
 }
 
 // Policy 的两项版本用于检查规则可用性和记录用量，政策提示词由提取及独立核验流程固定提供。

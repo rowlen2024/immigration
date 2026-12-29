@@ -235,24 +235,24 @@ func eventConflict(s string, facts []string) string {
 }
 
 func originalConflict(in Input) string {
-	if in.Excerpt == "" {
+	if in.Body == "" {
 		return ""
 	}
 	if in.PageType == "" {
 		shared := sharedDimensions(in.Title + "。" + in.Description)
-		for _, different := range differentDimension.FindAllStringSubmatch(compact(in.Excerpt), -1) {
+		for _, different := range differentDimension.FindAllStringSubmatch(compact(in.Body), -1) {
 			if slices.Contains(shared, different[1]) {
 				return "原稿与类目简介对各项目的" + different[1] + "是否相同存在冲突，请核实。"
 			}
 		}
 	}
-	facts := splitFacts(in.Excerpt)
+	facts := splitFacts(in.Body)
 	for _, original := range splitFacts(in.Title + "。" + in.Description) {
 		if issue := eventConflict(original, facts); issue != "" {
 			return issue
 		}
 		for _, number := range figure.FindAllString(original, -1) {
-			// 原稿可能还有正文摘录未覆盖的次要事项。只有相同事项下出现矛盾时判定冲突。
+			// 原稿可能还有正文没有提及的次要事项。只有相同事项下出现矛盾时判定冲突。
 			kind, conflict := figureKind(number), ""
 			for _, fact := range facts {
 				if !figure.MatchString(fact) || dateRole(original) != dateRole(fact) || hasDifferentPlan(original, fact) {
@@ -286,7 +286,7 @@ func originalConflict(in Input) string {
 				}
 				for _, other := range values {
 					if figureKind(other) == kind {
-						conflict = "原稿为" + number + "，摘录为" + other
+						conflict = "原稿为" + number + "，正文为" + other
 						break
 					}
 				}
@@ -382,15 +382,15 @@ func numberIssue(candidate, source, title, value string) string {
 func citedFacts(in Input, basis []Basis) map[string][]string {
 	out := map[string][]string{}
 	bySegment := map[string]string{}
-	for _, p := range fragments(in.Excerpt) {
+	for _, p := range fragments(in.Body) {
 		bySegment[p.ID] = p.Text
 	}
 	for _, b := range basis {
-		if in.Excerpt != "" && b.Source != "excerpt" {
+		if in.Body != "" && b.Source != "body" {
 			continue
 		}
 		source := bySegment[b.segment]
-		if in.Excerpt == "" {
+		if in.Body == "" {
 			source = map[string]string{"title": in.Title, "subject": in.Subject, "description": in.Description}[b.Source]
 		}
 		facts := splitFacts(source)
@@ -439,7 +439,7 @@ func checkPair(in Input, basis []Basis, title, description string) string {
 	if strings.Count(in.Title, "{site_name}") != strings.Count(title, "{site_name}") || strings.Count(title, "{site_name}") > 1 {
 		return "请保留原有的站点名模板并避免重复品牌。"
 	}
-	material := in.Excerpt
+	material := in.Body
 	if material == "" {
 		material = in.Subject + "。" + in.Title + "。" + in.Description
 	}

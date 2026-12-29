@@ -36,7 +36,7 @@ type writingPassage struct {
 	text, ref, raw, terms string
 	weight                int
 	timed                 bool
-	scopeOnly             bool // 原文的经营类标题只供正文识别计划，不能成为待核问题。
+
 	// 同一位置提到的计划、身份和地区。只用库中已有的名称消歧。
 	names [3][]string
 }
@@ -45,7 +45,8 @@ func writingScopeNames(s policy.Scope) [3]string {
 	return [3]string{s.Program, s.SubjectType, s.Jurisdiction}
 }
 
-func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock, scopes []policy.Scope, review bool) []writingPassage {
+// writingPassages 将选题、写作材料或新稿按原始位置组织为检索句段。
+func writingPassages(title, brief, materials string, blocks []dto.WritingBlock, scopes []policy.Scope) []writingPassage {
 	var names [3][]string
 	for _, s := range scopes {
 		for i, name := range writingScopeNames(s) {
@@ -57,19 +58,12 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 	var out []writingPassage
 	seen := map[string]int{}
 	add := func(ref, context, text string, weight int) {
-		// 先判断本句，再加入标题和表头。上文的官方表述不能让经营宣传
-		// 变成政策问题。含独立规则的混合句仍交给逐项审核。
-		scopeOnly := review && outsidePolicy(coverageText(text))
-		if scopeOnly && ref != "选题" {
-			return
-		}
 		raw := strings.TrimSpace(context + "\n" + text)
 		if seen[raw] >= weight {
 			return
 		}
 		seen[raw] = weight
 		p := writingPassage{text: raw, ref: ref, raw: evidence.Normalize(raw), terms: evidence.SearchText(raw), weight: weight}
-		p.scopeOnly = scopeOnly
 		p.timed = writingTimeHint.MatchString(p.raw)
 		if ref == "选题" {
 			p.timed = writingTitleTimeHint(p.raw)
@@ -77,7 +71,7 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 		p.names = writingScopeMentions(p.terms, names, scopes)
 		out = append(out, p)
 	}
-	// 标题单留一份供章节继承。表头与最近标题可跨批，正文中的身份和日期只在本句有效。
+	// 标题单留一份供章节继承。标题用于定位其后的正文，正文中的身份和日期只在本句有效。
 	add("选题", "", title, 32)
 	split := func(ref, context, text string, weight int) {
 		for i, sentence := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("\n。!?！？；;", r) }) {
@@ -92,23 +86,13 @@ func writingPassages(title, brief, materials string, blocks [][]dto.WritingBlock
 	split("简报", "", brief, writingBriefWeight)
 	split("资料", "", materials, 4)
 	heading := ""
-	headers := map[string]string{}
-	for _, batch := range blocks {
-		for _, b := range batch {
-			if b.Kind == "heading" {
-				heading = b.Text
-				if review && outsidePolicy(coverageText(heading)) {
-					heading = ""
-					continue
-				}
-				add(b.ID, "", b.Text, 12)
-				continue
-			}
-			split(b.ID, heading+"\n"+headers[b.TableHeader], b.Text, 8)
-			if b.Kind == "table_row" && b.TableHeader == b.ID {
-				headers[b.ID] = b.Text
-			}
+	for _, b := range blocks {
+		if b.Kind == "heading" {
+			heading = b.Text
+			add(b.ID, "", b.Text, 12)
+			continue
 		}
+		split(b.ID, heading, b.Text, 8)
 	}
 	return out
 }
@@ -239,7 +223,7 @@ func (w *writingWork) writingCatalogueHints(passages []writingPassage, rows []re
 	var text strings.Builder
 	hasProgram := false
 	for _, p := range passages {
-		if p.weight < writingBriefWeight || p.scopeOnly {
+		if p.weight < writingBriefWeight {
 			continue
 		}
 		for i, group := range p.names {
@@ -365,61 +349,6 @@ func (s writingSearch) referenceOptions(article string) ([]repository.WritingSco
 	}
 }
 
-// 审核已有文字时，模型越界的建议不能成为依据，也不能阻止其余位置被核对。
-// 在读库前移除越界项，由每一条事实的核验结果决定是否缺证，版本冲突等实际查询错误原样返回。
-func (w *writingWork) resolveReviewPlan(repo Versions) ([]writingProof, []string, error) {
-	if w.in.Mode != "review" || w.lookup == nil {
-		return w.resolvePlanProofs(repo)
-	}
-	_, options := w.lookup.referenceOptions(w.article())
-	refs := w.plan.References
-	w.plan.References = slices.DeleteFunc(slices.Clone(refs), func(ref writingReference) bool {
-		return !slices.Contains(options, ref)
-	})
-	proofs, gaps, err := w.resolvePlanProofs(repo)
-	if err != nil || w.lookup.overLimit || len(gaps) > 0 || len(proofs) >= 8 {
-		return proofs, gaps, err
-	}
-	// 逐批审核前集中补查一次。只交给审核员核对，选中本身不改变任何位置的结论。
-	missing, eligible := w.reviewSupplement(proofs)
-	added, gaps, err := resolveWritingProofs(repo, missing, eligible, w.article())
-	return append(proofs, added...), gaps, err
-}
-
-// 原文中明确出现的完整结论可能被策划目录的名额截掉。复用初检范围，
-// 跳过只靠近义词、历史日期猜测或另一份参考资料才能命中的内容。
-func (w *writingWork) reviewSupplement(proofs []writingProof) ([]writingReference, []repository.WritingScope) {
-	facts := make(map[string]bool)
-	for _, batch := range w.original {
-		for _, block := range batch {
-			facts[strings.TrimSuffix(strings.TrimSpace(block.Text), "。")] = true
-			for _, sentence := range splitWritingText(block.Text, true) {
-				facts[strings.TrimRight(sentence, "。，,")] = true
-			}
-		}
-	}
-	var rows []repository.WritingScope
-	for _, row := range w.scopes {
-		h := w.searchHints[row]
-		if row.EventType == "当前" && h.available("") && h.conclusion != "" && facts[strings.TrimSuffix(h.conclusion, "。")] {
-			rows = append(rows, row)
-		}
-	}
-	for _, q := range w.questions {
-		if q.eventDate == "" && len(q.applicable) == 1 && q.applicable[0].EventType == "当前" {
-			rows = append(rows, q.applicable[0])
-		}
-	}
-	// 同一句可能有多个不同事项。只从已展示的当前适用范围补入有直接
-	// 事项或明确限定的候选，保留策划顺序。补查结果仍须由审核逐句选证。
-	for _, row := range w.lookup.catalogue {
-		if w.lookup.reviewCandidates[row] && row.EventType == "当前" && w.searchHints[row].available("") {
-			rows = append(rows, row)
-		}
-	}
-	return w.lookup.addAutomatic(rows, nil, nil, proofs)
-}
-
 func (w *writingWork) resolvePlanProofs(repo Versions) ([]writingProof, []string, error) {
 	lookup := w.lookup
 	if lookup == nil {
@@ -459,7 +388,9 @@ func (w *writingWork) resolvePlanProofs(repo Versions) ([]writingProof, []string
 	if len(w.plan.Outline) > 0 {
 		plan := *w
 		plan.title = w.in.Subject
-		plan.candidate = [][]dto.WritingBlock{{{Text: strings.Join(append([]string{w.plan.Question}, w.plan.Outline...), "\n")}}}
+		plan.candidate = []dto.WritingBlock{{
+			Text: strings.Join(append([]string{w.plan.Question}, w.plan.Outline...), "\n"),
+		}}
 		hits := plan.searchWritingScopes(w.scopes, true)
 		automatic = append(automatic, hits.automatic...)
 	}

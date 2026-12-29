@@ -39,14 +39,14 @@ const role = { id: 1, name: '运营', code: 'ops', status: 1 }
 const user = { id: 1, username: 'sample', display_name: '测试', role: 'ops', status: 1 }
 const active = { steps: '核对材料。', requirements: '避免重复。', positive_example: '', negative_example: '' }
 const skillNames = {
-  'writing-common': '通用写作规范', 'writing-create': '文章创作', 'writing-optimize': '全文优化',
+  'writing-common': '通用写作规范', 'writing-create': '文章创作',
   'writing-review': '事实审核', 'writing-revise': '自动修订', 'writing-seo': 'SEO 优化',
 }
 const skillPath = 'ai-writing/skills'
 function sample(stage, scene) {
   return {
     id: stage + '-' + scene + '-demo', stage, scene, name: '虚构样例 ' + scene, input: {
-      subject: '公开页面', title: '指南', description: '说明', excerpt: '核对材料。',
+      subject: '公开页面', title: '指南', description: '说明', body: '核对材料。',
       ...(scene === 'seo-category' ? {} : { page_type: scene === 'seo-news' ? 'news' : 'default' }),
     },
   }
@@ -55,16 +55,15 @@ const seoSamples = ['seo-page', 'seo-news', 'seo-category'].map(scene => sample(
 const articles = stage => [sample(stage, 'seo-page'), sample(stage, 'seo-news')]
 function skill(key, name) {
   const samples = {
-    'writing-common': [sample('create', 'seo-page'), sample('optimize', 'seo-news'), ...seoSamples],
+    'writing-common': [sample('create', 'seo-page'), sample('create', 'seo-news'), ...seoSamples],
     'writing-create': [...articles('plan'), ...articles('create')],
-    'writing-optimize': [...articles('plan'), ...articles('optimize')],
     'writing-review': [...articles('review'), ...articles('recheck')],
     'writing-revise': articles('revise'),
     'writing-seo': seoSamples,
   }
   return {
     key, name, scope: '影响范围 ' + name, active_version: 2, draft_revision: 3, base_version: 2,
-    model_settings_version: 4, suite_version: 1, dependencies: key === 'writing-common'
+    model_settings_version: 4, suite_version: 3, dependencies: key === 'writing-common'
       ? Object.fromEntries(Object.keys(skillNames).slice(1).map(k => [k, 2])) : { 'writing-common': 2 },
     initial: { ...active, steps: '初版' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
     samples: samples[key],
@@ -178,8 +177,8 @@ async function scenario(path, permissions, options = {}) {
         sample_kind: required ? 'required' : 'custom',
         tests: item.tests, latency_ms: 16, result: {
         status: summary.passed ? 'suggested' : 'needs_review', reason: '理由', warnings: ['须人工核对'],
-        issues: required ? [] : [{ field: 'excerpt', quote: body.sample.excerpt, reason: '请核实材料来源' }],
-        basis: [{ source: 'excerpt', quote: '核对材料。' }], focus: '核对要求',
+        issues: required ? [] : [{ field: 'body', quote: body.sample.body, reason: '请核实材料来源' }],
+        basis: [{ source: 'body', quote: '核对材料。' }], focus: '核对要求',
         suggestion: { title: summary.passed ? '优化结果' : '不可展示', description: '依据公开材料' },
         apply: { both: { allowed: true, reason: '' } },
       } })
@@ -525,7 +524,7 @@ async function publishing() {
   await visible('必测进度 · 3 / 3')
   await visible('标题 · 优化结果')
   assert.equal(await page.getByText('不可展示', { exact: false }).count(), 0)
-  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, model_settings_version: 4, suite_version: 1 }
+  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, model_settings_version: 4, suite_version: 3 }
   assert.deepEqual(calls.filter(row => row.api.endsWith('/test')).map(row => row.body),
     seoSamples.flatMap(({ scene, id }) => ['active', 'draft'].map(target => ({ ...versions, target, stage: 'seo', scene, sample_id: id }))))
   await page.getByRole('combobox', { name: '选择材料' }).press('Enter')
@@ -535,8 +534,15 @@ async function publishing() {
   await custom.click()
   await page.getByRole('combobox', { name: '试跑阶段和场景' }).press('Enter')
   await page.getByRole('option', { name: 'SEO · 新闻资讯', exact: true }).click()
-  const sample = { subject: '', title: '', description: '', excerpt: '核对材料。', page_type: 'news' }
-  await page.getByLabel('正文或类目介绍').fill(sample.excerpt)
+  // 临时试跑必须与文章优化使用相同正文，不得选段或按旧上限截取。
+  const sample = {
+    subject: '',
+    title: '',
+    description: '',
+    body: '材料。'.repeat(1400) + '仅限本期。',
+    page_type: 'news',
+  }
+  await page.getByLabel('正文或类目介绍').fill(sample.body)
   await button('对比生效版与草稿 · 2 次').click()
   await page.getByText('已完成 · 不参与必测', { exact: false }).nth(1).waitFor()
   await visible('请核实材料来源')
@@ -614,7 +620,7 @@ async function common() {
   assert.equal(temp.stage, 'seo')
   assert(!Object.hasOwn(temp, 'sample_id'))
   assert.equal(temp.sample.page_type, 'default')
-  assert(!temp.sample.excerpt.includes('13812345678'))
+  assert(!temp.sample.body.includes('13812345678'))
   await tab('版本历史')
   await visible('版本 1')
   assert.equal(await button('回滚').count(), 0)

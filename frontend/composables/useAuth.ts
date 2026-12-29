@@ -19,7 +19,7 @@ export const useAdminSeoSession = () => {
   const correction = useState<unknown>('correction-selection', () => null);
   const queue = useState<unknown>('seo-workbench-queue', () => null);
   const filters = useState<unknown>('seo-workbench-return', () => null);
-  /** 审核意见和选取的依据随工作台一并撤销。 */
+  /** 未保存的搜索文案和生成建议随工作台一并撤销。 */
   const notes = useState<unknown>('seo-review-notes', () => ({}));
   // 仅撤销工作台队列及尚未领取的建议，保留当前会话和已经打开的编辑表单。
   const discardWorkbench = () => {

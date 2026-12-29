@@ -68,8 +68,6 @@ type writingWork struct {
 	in              dto.WritingInput
 	stamp           [32]byte
 	projects        ai.CategoryPreview
-	original        [][]dto.WritingBlock
-	feedback        *reviewFeedback
 	plan            writingPlan
 	scopes          []repository.WritingScope
 	searchHints     map[repository.WritingScope]writingHint
@@ -80,9 +78,8 @@ type writingWork struct {
 	gaps            []string
 	priorIssues     []string
 	essential       []string
-	needsEvidence   bool
 	title           string
-	candidate       [][]dto.WritingBlock
+	candidate       []dto.WritingBlock
 	changes, issues []string
 	suggestions     []string // 可选表达建议，不进入待修订问题或证据判断。
 	checks          []dto.WritingCheck
@@ -91,19 +88,19 @@ type writingWork struct {
 	seo             *seo.Result
 }
 
-// writingBody 是写作任务单个分段的只读视图，直接复用候选稿中的正文块。
+// writingBody 是候选稿的只读视图，直接复用生成的正文块。
 type writingBody struct {
 	// title 是本轮审校的稿件标题。
 	title string
-	// blocks 按候选稿中的顺序包含所有可编辑和只读块。
+	// blocks 按候选稿中的顺序包含所有生成块。
 	blocks []dto.WritingBlock
 }
 
-// body 按从 1 开始的任务分段编号取出待审校内容。
-func (w *writingWork) body(part int) writingBody {
+// body 提供新稿标题与完整的正文用于审校。
+func (w *writingWork) body() writingBody {
 	return writingBody{
 		title:  w.title,
-		blocks: w.candidate[part-1],
+		blocks: w.candidate,
 	}
 }
 
@@ -117,12 +114,10 @@ func (w *writingWork) evidence() []policy.Check {
 func (w *writingWork) seoInput() seo.Input {
 	in := writingInput(w.in)
 	in.Extra.Projects = w.projects.Items
-	in.Extra.Partial = in.Extra.Partial || w.projects.Partial
+	in.Extra.Partial = w.projects.Partial
 	if w.in.Mode != "seo" {
-		text := writingText(w.candidate)
 		in.Subject = w.title
-		in.Excerpt = ai.Clip(text, 4000)
-		in.Extra.Partial = in.Excerpt != text
+		in.Body = writingText(w.candidate)
 		in.Extra.Policies = w.evidence()
 	}
 	return in
@@ -169,13 +164,7 @@ func (s *Service) writeOnce(ctx context.Context, w *writingWork, step Step, run 
 		switch step.Stage {
 		case "plan":
 			err = w.parsePlan(raw)
-			if err != nil && w.in.Mode == "review" {
-				// 只在确实收到模型回复时采用本地检索。拒绝整份回复，不复用任何字段。
-				// 连接、额度、权限或读库失败仍走正常错误路径。
-				w.plan = writingPlan{}
-				return "plan_rejected", nil
-			}
-		case "create", "optimize", "revise":
+		case "create", "revise":
 			err = w.parseDraft(step, raw)
 		case "review", "recheck":
 			outcome, err = w.parseReview(step, raw)
@@ -185,23 +174,32 @@ func (s *Service) writeOnce(ctx context.Context, w *writingWork, step Step, run 
 		return step.Stage, err
 	})
 	if err == nil && step.Stage == "plan" {
-		w.proofs, w.gaps, err = w.resolveReviewPlan(repo)
+		w.proofs, w.gaps, err = w.resolvePlanProofs(repo)
 		w.overLimit = w.lookup.overLimit
 		w.lookup, w.searchHints = nil, nil
-		if w.in.Mode == "review" {
-			// 所有批次已上传，复审、生成 SEO 与采用时始终使用编辑提交的同一份正文。
-			w.title, w.candidate = w.in.Subject, w.original
-		}
 	}
-	if err == nil && step.Part == w.in.PartCount && (step.Stage == "create" || step.Stage == "optimize" || step.Stage == "revise") {
+	if err == nil && (step.Stage == "create" || step.Stage == "revise") {
 		err = w.supplementProofs(repo)
 	}
 	return outcome, err
 }
 
 func trialWork(stage, scene string, in seo.Input) writingWork {
-	block := []dto.WritingBlock{{ID: "B1", Kind: "paragraph", Text: in.Excerpt}}
-	return writingWork{in: dto.WritingInput{Mode: stage, Scene: scene, Subject: in.Subject, References: in.Excerpt, PartCount: 1}, original: [][]dto.WritingBlock{block}, candidate: [][]dto.WritingBlock{block}, title: in.Subject}
+	block := []dto.WritingBlock{{
+		ID:   "B1",
+		Kind: "paragraph",
+		Text: in.Body,
+	}}
+	return writingWork{
+		in: dto.WritingInput{
+			Mode:       stage,
+			Scene:      scene,
+			Subject:    in.Subject,
+			References: in.Body,
+		},
+		candidate: block,
+		title:     in.Subject,
+	}
 }
 
 // TrialPrompt 使用正式任务的提示词为单阶段试跑准备输入。
@@ -212,7 +210,6 @@ func TrialPrompt(key, stage, scene string, in seo.Input, common, skill seo.Rules
 	}
 	return w.prompt(Step{
 		Stage: stage,
-		Part:  1,
 	}, common, skill)
 }
 
@@ -221,7 +218,6 @@ func ParseTrial(stage, scene string, in seo.Input, raw string) (string, error) {
 	w := trialWork(stage, scene, in)
 	step := Step{
 		Stage: stage,
-		Part:  1,
 	}
 	switch stage {
 	case "plan":
@@ -229,7 +225,7 @@ func ParseTrial(stage, scene string, in seo.Input, raw string) (string, error) {
 			return "", ai.ErrBadRequest
 		}
 		return w.plan.Question + "\n" + strings.Join(w.plan.Outline, "\n"), nil
-	case "create", "optimize", "revise":
+	case "create", "revise":
 		if err := w.parseDraft(step, raw); err != nil {
 			return "", err
 		}

@@ -12,9 +12,6 @@
         <el-option v-for="item in detail.samples" :key="item.id" :value="item.id" :label="trialScope(item)" />
       </el-select>
       <span v-if="custom" class="admin-row-meta">仅限经授权的脱敏材料。临时结果不计入必测。</span>
-      <el-checkbox v-if="custom && scene !== 'seo-category'" v-model="enhanced" :disabled="running">
-        增强摘录 · 最多 4000 字
-      </el-checkbox>
     </div>
 
     <el-form v-if="custom" label-position="top" :disabled="running" @submit.prevent>
@@ -27,7 +24,7 @@
       <div v-if="prepared.error" class="admin-row-meta">{{ prepared.error }}</div>
     </el-form>
     <details v-if="samples.length" :open="custom">
-      <summary>查看发送内容{{ custom && prepared.partial ? ' · 已选取部分正文' : '' }}</summary>
+      <summary>查看发送内容</summary>
       <div v-for="item in samples" :key="item.id" class="panel">
         <strong>{{ trialScope(item) }} · {{ item.name }}</strong>
         <div v-for="(label, key) in sources" :key="key">{{ label }} · {{ item.input[key] || '—' }}</div>
@@ -99,7 +96,13 @@ const emit = defineEmits<{
 }>();
 const api = useApi();
 const statuses = { suggested: '已生成建议', keep: '保留原稿', needs_input: '需补充', needs_review: '需核实' };
-const sources = { subject: '主题', title: '标题', description: '描述', excerpt: '摘录' };
+/** 将模型返回的依据字段映射到对应的试跑材料。 */
+const sources = {
+  subject: '主题',
+  title: '标题',
+  description: '描述',
+  body: '正文或类目介绍',
+};
 const actions = { title: '仅标题', description: '仅描述', both: '同时采用' };
 const input = reactive({ subject: '', title: '', description: '', content: '' });
 const selection = ref(props.detail.samples.length > 1 ? 'all' : props.detail.samples[0]?.id);
@@ -108,12 +111,13 @@ const selectedScope = computed(() => props.detail.samples.find(item => item.id =
 const scene = computed(() => selectedScope.value?.scene || '');
 const stage = computed(() => selectedScope.value?.stage || '');
 const custom = computed(() => selection.value === 'custom');
-const enhanced = ref(false);
 const prepared = computed(() => prepareSeoInput({
-  ...input, title: stage.value === 'seo' ? input.title : '', description: stage.value === 'seo' ? input.description : '',
+  ...input,
+  title: stage.value === 'seo' ? input.title : '',
+  description: stage.value === 'seo' ? input.description : '',
   kind: scene.value === 'seo-category' ? 'category' : 'page',
   pageType: scene.value === 'seo-news' ? 'news' : 'default',
-}, { enhanced: enhanced.value && scene.value !== 'seo-category' }));
+}));
 const samples = computed<SkillSample[]>(() => {
   if (custom.value) return prepared.value.error || !selectedScope.value ? [] : [{
     id: 'custom', name: '临时材料', scene: scene.value, stage: stage.value, input: prepared.value.payload,
@@ -131,7 +135,7 @@ const canRun = computed(() => !props.locked && samples.value.length > 0);
 const targets = computed<Target[]>(() => comparing.value ? ['active', 'draft'] : ['draft']);
 let disposed = false;
 onBeforeUnmount(() => { disposed = true; });
-watch([selection, input, customScope, enhanced], () => {
+watch([selection, input, customScope], () => {
   shown.value = [];
   results.value = {};
   queue.value = [];

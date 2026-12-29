@@ -34,10 +34,13 @@ func TestWritingRankScopes(t *testing.T) {
 	wrongRole := retrievalScope(4, "松涛计划", "申请费", "配偶")
 	wrongProgram := retrievalScope(5, "云海计划", "申请费", "申请人")
 	weak := retrievalScope(6, "松涛计划", "体检预约", "申请人")
-	w := writingWork{in: dto.WritingInput{Subject: "甲区松涛计划申请人的申请费如何支付"}, original: [][]dto.WritingBlock{
-		{{Text: "附录"}},
-		{{Text: "还需要核对住宿证明。"}},
-	}, scopes: []repository.WritingScope{wrongRegion, wrongRole, wrongProgram, other, weak, main}}
+	w := writingWork{
+		in: dto.WritingInput{
+			Subject: "甲区松涛计划申请人的申请费如何支付",
+			Brief:   "附录。还需要核对住宿证明。",
+		},
+		scopes: []repository.WritingScope{wrongRegion, wrongRole, wrongProgram, other, weak, main},
+	}
 	full := slices.Clone(w.scopes)
 	got := w.rankScopes(w.scopes)
 	if !slices.Equal(got, []repository.WritingScope{main, other}) || !slices.Equal(full, w.scopes) {
@@ -48,7 +51,7 @@ func TestWritingRankScopes(t *testing.T) {
 		t.Fatalf("未展示的候选编号不应可用：%v", err)
 	}
 	w.in.Subject = "甲区松涛计划申请人的来信"
-	w.original = nil
+	w.in.Brief = ""
 	if got := w.rankScopes(full); len(got) != 0 {
 		t.Fatalf("仅计划、地区和身份命中：%+v", got)
 	}
@@ -105,22 +108,42 @@ func TestWritingScopeLocality(t *testing.T) {
 	cross := retrievalScope(3, "松涛计划", "通行证", "子女")
 	extra := retrievalScope(4, "白沙计划", "旅行证", "申请人")
 	w := writingWork{in: dto.WritingInput{Subject: "甲区云海计划与松涛计划对比"}, scopes: []repository.WritingScope{cross, first, second, extra}}
-	w.original = [][]dto.WritingBlock{
-		{{Kind: "heading", Text: "云海计划配偶"}},
-		{{Kind: "paragraph", Text: "如何领取通行证？"}, {Kind: "heading", Text: "松涛计划"}, {Kind: "table_row", ID: "B4", TableHeader: "B4", Text: "子女"}},
-		{{Kind: "table_row", ID: "B5", TableHeader: "B4", Text: "住宿证明"}, {Kind: "paragraph", Text: "办理流程"}},
-	}
+	w.in.Brief = "云海计划配偶如何领取通行证？松涛计划子女住宿证明。"
 	ranked, automatic := w.selectWritingScopes(w.scopes, false)
 	if !slices.Equal(ranked, []repository.WritingScope{first, second}) || !slices.Equal(ranked, automatic) {
-		t.Fatalf("跨批章节与表头：%+v / %+v", ranked, automatic)
+		t.Fatalf("不同计划的事项串用：%+v / %+v", ranked, automatic)
 	}
-	w.title, w.candidate = w.in.Subject, slices.Clone(w.original)
-	w.candidate = append(w.candidate, []dto.WritingBlock{{Kind: "heading", Text: "甲区白沙计划申请人旅行证"}})
+	w.title = w.in.Subject
+	w.candidate = []dto.WritingBlock{
+		{
+			Kind: "heading",
+			Text: "云海计划配偶",
+		},
+		{
+			Kind: "paragraph",
+			Text: "如何领取通行证？",
+		},
+		{
+			Kind: "heading",
+			Text: "松涛计划",
+		},
+		{
+			Kind: "paragraph",
+			Text: "子女住宿证明",
+		},
+		{
+			Kind: "heading",
+			Text: "甲区白沙计划申请人旅行证",
+		},
+	}
 	_, automatic = w.selectWritingScopes(w.scopes, true)
 	if !slices.Equal(automatic, ranked) {
 		t.Fatalf("模型新增的计划不能扩大原文范围：%+v", automatic)
 	}
-	w.candidate = [][]dto.WritingBlock{{{Kind: "paragraph", Text: "配偶通行证"}}}
+	w.candidate = []dto.WritingBlock{{
+		Kind: "paragraph",
+		Text: "配偶通行证",
+	}}
 	if _, automatic = w.selectWritingScopes(w.scopes, true); len(automatic) != 0 {
 		t.Fatalf("标题涉及多个计划，位置不明确：%+v", automatic)
 	}
@@ -177,7 +200,7 @@ func TestWritingScopeHints(t *testing.T) {
 			t.Fatalf("模型未选择却尝试补证：%+v，%v", proofs, err)
 		}
 		w.title = tc.subject
-		w.candidate = [][]dto.WritingBlock{{{Text: tc.brief}}}
+		w.candidate = []dto.WritingBlock{{Text: tc.brief}}
 		if ranked, automatic = w.selectWritingScopes(w.scopes, true); len(ranked) > 0 || len(automatic) > 0 {
 			t.Errorf("起稿后不能靠提示词补证：%+v / %+v", ranked, automatic)
 		}
@@ -247,11 +270,7 @@ func BenchmarkWritingScopeSelection(b *testing.B) {
 		w.scopes = append(w.scopes, retrievalScope(uint64(i), "青叶计划", topic, "申请人"))
 	}
 	for i := 1; i <= 24; i++ {
-		var batch []dto.WritingBlock
-		for j := 1; j <= 24; j++ {
-			batch = append(batch, dto.WritingBlock{Kind: "paragraph", Text: fmt.Sprintf("第%d次材料评估", i) + strings.Repeat("准备资料。", 30)})
-		}
-		w.original = append(w.original, batch)
+		w.in.References += fmt.Sprintf("第%d次材料评估", i) + strings.Repeat("准备资料。", 30)
 	}
 	b.ResetTimer()
 	for b.Loop() {

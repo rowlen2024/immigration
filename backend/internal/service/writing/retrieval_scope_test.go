@@ -7,12 +7,9 @@ package writing
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
-	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/policy"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/policy/evidence"
 )
@@ -22,9 +19,8 @@ func TestWritingGuideYearIsNotAnEvent(t *testing.T) {
 	row := retrievalScope(7, "高才通", "续签", "申请人")
 	row.Jurisdiction = "香港"
 	w := exampleReviewWork()
-	w.in.Mode = "review"
 	w.in.Subject = year + " 香港高才通申请+续签完整官方攻略"
-	w.original = [][]dto.WritingBlock{{{ID: "B1", Text: "申请人续签必须提交材料。"}}}
+	w.in.Brief = "申请人续签必须提交材料。"
 	rows := []repository.WritingScope{row}
 	if got := w.searchWritingScopes(rows, false); !slices.Equal(got.automatic, rows) {
 		t.Fatalf("当年攻略未正确区分标题年份与办理日 %+v", got)
@@ -36,17 +32,17 @@ func TestWritingGuideYearIsNotAnEvent(t *testing.T) {
 		}
 	}
 	w.in.Subject = year + " 年香港高才通官方指南"
-	w.original[0][0].Text = year + "年申请人续签必须提交材料。"
+	w.in.Brief = year + "年申请人续签必须提交材料。"
 	if got := w.searchWritingScopes(rows, false); len(got.allowed) > 0 {
 		t.Fatal("正文中的办理年份被标题抹去")
 	}
 	event := row
 	event.EventType = "获批"
-	w.original[0][0].Text = "获批后申请人续签必须提交材料。"
+	w.in.Brief = "获批后申请人续签必须提交材料。"
 	if got := w.searchWritingScopes([]repository.WritingScope{event}, false); len(got.allowed) > 0 {
 		t.Fatal("凭攻略年份捏造了获批日")
 	}
-	w.original[0][0].Text = "2020-02-01获批后申请人续签必须提交材料。"
+	w.in.Brief = "2020-02-01获批后申请人续签必须提交材料。"
 	ref := writingReference{Key: event.PolicyID, EventDate: "2020-02-01", Historical: true}
 	if got := w.searchWritingScopes([]repository.WritingScope{event}, false); len(got.allowed[ref]) != 1 || len(got.automatic) > 0 {
 		t.Fatal("明确的历史办理日未保留")
@@ -61,7 +57,7 @@ func TestWritingRegionalLabelDoesNotSelectForeignProgram(t *testing.T) {
 	rows := []repository.WritingScope{other, main}
 	w := exampleReviewWork()
 	w.in.Subject = "香港投资移民｜新资本投资者入境计划"
-	w.original = [][]dto.WritingBlock{{{ID: "B1", Text: "申请人净资产须达到指定金额。"}}}
+	w.in.Brief = "申请人净资产须达到指定金额。"
 	got := w.searchWritingScopes(rows, false)
 	if !slices.Equal(got.automatic, []repository.WritingScope{main}) || len(got.allowed) != 1 {
 		t.Fatalf("地区泛称误解为另一计划 %+v", got)
@@ -81,7 +77,7 @@ func TestWritingRegionalLabelDoesNotSelectForeignProgram(t *testing.T) {
 	foreign := retrievalScope(4, "永居", "持有期限", "申请人")
 	foreign.Jurisdiction = "乙区"
 	w.in.Subject = "取得永居的条件｜甲区合格投资者永居"
-	w.original[0][0].Text = "申请人须核对持有期限。"
+	w.in.Brief = "申请人须核对持有期限。"
 	got = w.searchWritingScopes([]repository.WritingScope{local, foreign}, false)
 	if !slices.Equal(got.automatic, []repository.WritingScope{local}) || len(got.allowed) != 1 {
 		t.Fatal("紧随明确本地计划的标签不应触发另一地区的计划")
@@ -107,33 +103,10 @@ func TestWritingClassDoesNotReplaceRole(t *testing.T) {
 		{"A类申请人全年收入须达标。", true, true},
 		{"B类申请人全年收入须达标。", false, false},
 	} {
-		w.original = [][]dto.WritingBlock{{{ID: "B1", Text: tc.text}}}
+		w.in.References = tc.text
 		got := w.searchWritingScopes(rows, false)
 		if slices.Contains(got.allowed[writingReference{Key: main.PolicyID}], main) != tc.offered || slices.Contains(got.automatic, main) != tc.auto {
 			t.Errorf("%s %+v", tc.text, got)
 		}
-	}
-}
-
-func TestWritingReviewQuestionsExcludeBusinessClaims(t *testing.T) {
-	w := exampleReviewWork()
-	w.in.Mode = "review"
-	w.in.Subject = "甲区春山计划申请人的续签条件"
-	w.original = [][]dto.WritingBlock{{
-		{ID: "B1", Kind: "heading", Text: "政府公布续签规定"},
-		{ID: "B2", Text: "本机构服务客户500名，续签成功率98%。"},
-		{ID: "B3", Text: "我们服务过多名客户，申请人续签必须提交纳税证明。"},
-	}}
-	rows := []repository.WritingScope{retrievalScope(7, "春山计划", "续签", "申请人")}
-	got := w.searchWritingScopes(rows, false)
-	if slices.ContainsFunc(got.questions, func(q writingQuestionMatch) bool { return strings.HasPrefix(q.ref, "B2") }) {
-		t.Fatal("经营信息被标题带入待核问题")
-	}
-	if !slices.ContainsFunc(got.questions, func(q writingQuestionMatch) bool { return strings.HasPrefix(q.ref, "B3") }) {
-		t.Fatal("混合句的政策事实被过滤")
-	}
-	original := writingPassages(w.in.Subject, "", "", w.original, []policy.Scope{rows[0].Scope}, false)
-	if !slices.ContainsFunc(original, func(p writingPassage) bool { return strings.HasPrefix(p.ref, "B2") }) {
-		t.Fatal("改变了其他写作模式")
 	}
 }

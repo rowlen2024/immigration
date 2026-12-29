@@ -74,10 +74,11 @@ func TestWritingMixedPractice(t *testing.T) {
 	}
 }
 
-func TestWritingPersonalScheduleTable(t *testing.T) {
+// TestWritingPersonalScheduleList 检查清单中的个人建议无需政策证据。
+func TestWritingPersonalScheduleList(t *testing.T) {
 	in := coverageSample("建议提前３周准备申请材料。")
-	in.blocks[0].Kind = "table_row"
+	in.blocks[0].Kind = "list_item"
 	if got := checkWritingCoverage(in, contextReviews(in), nil); len(got.unverified) != 0 {
-		t.Fatalf("个人建议不因出现在表格中要求政策证据 %+v", got)
+		t.Fatalf("个人建议不因出现在清单中要求政策证据 %+v", got)
 	}
 }

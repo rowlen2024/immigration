@@ -16,10 +16,8 @@ import (
 // TestDependencies 核对每种写作模式和政策提取、核验共用的技能清单。
 func TestDependencies(t *testing.T) {
 	for mode, want := range map[string][]string{
-		"create":   {"writing-common", "writing-create", "writing-review", "writing-revise", "writing-seo"},
-		"optimize": {"writing-common", "writing-optimize", "writing-review", "writing-revise", "writing-seo"},
-		"review":   {"writing-common", "writing-optimize", "writing-review", "writing-seo"},
-		"seo":      {"writing-common", "writing-seo"},
+		"create": {"writing-common", "writing-create", "writing-review", "writing-revise", "writing-seo"},
+		"seo":    {"writing-common", "writing-seo"},
 	} {
 		if got := Writing(mode); !slices.Equal(got, want) {
 			t.Errorf("写作模式 %s 依赖 %v，期望 %v", mode, got, want)

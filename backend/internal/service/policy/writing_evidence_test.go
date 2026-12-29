@@ -26,7 +26,6 @@ import (
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/policy/evidence"
-	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/service/writing"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -43,7 +42,7 @@ type writingProbe struct {
 	reply string
 }
 
-// newWritingProbe 为新稿和编辑稿复审共用生产仓储和模拟模型。
+// newWritingProbe 为新稿组装生产仓储和模拟模型。
 func newWritingProbe(t *testing.T, repos *repository.Repository, subject string, id uint64) *writingProbe {
 	t.Helper()
 	probe := &writingProbe{}
@@ -271,71 +270,5 @@ func TestWritingEvidenceMySQL(t *testing.T) {
 	scopes(0)
 	if err := p.revalidate(t); err != ai.ErrConflict {
 		t.Fatalf("withdrawn receipt: %v", err)
-	}
-}
-
-// 编辑稿即使与已发布的正文完全一致，复审和申请采用凭据也不能改页面或登记原文通过。
-func TestWritingDraftReviewIsReadOnlyMySQL(t *testing.T) {
-	tx := servicetest.Open(t).Begin()
-	defer tx.Rollback()
-	defer repository.SetDefaultDB(nil)
-	ctx := t.Context()
-	repos := repository.New(tx)
-	article := model.Page{
-		Title:           "交流活动如何准备",
-		Slug:            uuid.NewString(),
-		Status:          "published",
-		PageType:        "news",
-		Content:         `<p><strong> 先把活动记录按时间整理好。</strong></p><img src="/uploads/example.jpg">`,
-		MetaTitle:       "活动记录",
-		MetaDescription: "交流活动的准备工作",
-	}
-	if err := tx.Create(&article).Error; err != nil {
-		t.Fatal(err)
-	}
-	load := func() model.Page {
-		t.Helper()
-		page, err := repos.Page.WritingPage(ctx, article.ID, false)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return page
-	}
-	before := load()
-	base := snapshot.Page(before)
-	p := newWritingProbe(t, repos, before.Title, 0)
-	task, err := p.service.StartWriting(ctx, 7, dto.WritingInput{
-		ClientRequestID: uuid.NewString(), BaseRevision: base, PageID: article.ID, Mode: "review",
-		Scene: "seo-news", Subject: before.Title, PartCount: 1, Budget: 3,
-		Blocks: []dto.WritingBlock{{ID: "W1.1", Kind: "paragraph", Text: "先把活动记录按时间整理好。"}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	p.task = task
-	p.step(t, "")
-	p.step(t, `{"batch":"TAG","context":[1,2],"issues":[],"next":"complete"}`)
-	p.step(t, "")
-	rev, err := strconv.ParseUint(p.task.Revision, 10, 64)
-	if err != nil || !p.task.BodyApproved || p.task.State != "done" {
-		t.Fatalf("候选稿未通过审核 %+v %v", p.task, err)
-	}
-	for i := 0; i < 2; i++ {
-		proof, err := p.service.VerifyWriting(ctx, 7, p.task.TaskID, rev, []string{"body"})
-		if err != nil || proof.BaseRevision != base || proof.AdoptionRevision == "" {
-			t.Fatal("候选稿未获得版本绑定凭证", err)
-		}
-		page := load()
-		if snapshot.Page(page) != base || page.Content != article.Content || !page.UpdatedAt.Equal(before.UpdatedAt) {
-			t.Fatalf("候选稿复审修改了页面 %+v", page)
-		}
-		refs, _, err := repos.Policies.ReviewData([]uint64{article.ID}, 0, 0)
-		if err != nil || len(refs) != 0 {
-			t.Fatalf("未保存的候选稿写入了审核引用 %+v %v", refs, err)
-		}
-		var events int64
-		if err := tx.Model(&model.ArticleReviewEvent{}).Where("page_id = ?", article.ID).Count(&events).Error; err != nil || events != 0 {
-			t.Fatalf("候选稿不能直接登记为原文审核通过 %d %v", events, err)
-		}
 	}
 }

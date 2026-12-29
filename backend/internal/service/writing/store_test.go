@@ -22,7 +22,7 @@ import (
 func TestStoreCapacity(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var store Store[string]
-		flow, err := NewFlow("seo", 1, 1)
+		flow, err := NewFlow("seo", 1)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +85,7 @@ func TestStoreCapacity(t *testing.T) {
 func TestStoreConcurrentRetry(t *testing.T) {
 	var store Store[string]
 	var group sync.WaitGroup
-	flow, err := NewFlow("seo", 1, 1)
+	flow, err := NewFlow("seo", 1)
 	if err != nil {
 		t.Fatal(err)
 	}

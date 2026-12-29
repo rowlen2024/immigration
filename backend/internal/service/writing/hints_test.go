@@ -35,7 +35,6 @@ func TestWritingHintUsesCurrentVerifiedCatalogueOnly(t *testing.T) {
 	}
 	_, message := w.prompt(Step{
 		Stage: "plan",
-		Part:  1,
 	}, seo.Rules{}, seo.Rules{})
 	if !strings.Contains(message, r.Title) || strings.Contains(message, r.Conclusion) || strings.Contains(message, r.Sources[0].Quote) {
 		t.Fatal("策划只能看到已核目录和标题")

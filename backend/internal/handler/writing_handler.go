@@ -18,13 +18,6 @@ func (h *Handler) WritingRevision(c *gin.Context) {
 	aiReply(c, out, err)
 }
 
-// ReviewProgress 恢复本人仍有权限的任务。不推进步骤、不写入审核记录。
-func (h *Handler) ReviewProgress(c *gin.Context) {
-	c.Header("Cache-Control", "no-store")
-	out, err := h.svc.Writing.ReviewProgress(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"))
-	aiReply(c, out, err)
-}
-
 func (h *Handler) StartWriting(c *gin.Context) {
 	var in dto.WritingInput
 	if !aiRead(c, &in, "client_request_id", "mode", "subject", "scene", "budget") {
@@ -58,19 +51,6 @@ func (v *writingVersion) read(c *gin.Context, req any, keys ...string) uint64 {
 		return 0
 	}
 	return n
-}
-func (h *Handler) AddWritingPart(c *gin.Context) {
-	var in struct {
-		writingVersion
-		Part   int                `json:"part"`
-		Blocks []dto.WritingBlock `json:"blocks"`
-	}
-	rev := in.read(c, &in, "part", "blocks")
-	if rev == 0 {
-		return
-	}
-	out, err := h.svc.Writing.AddWritingPart(c.Request.Context(), c.GetUint64("user_id"), c.Param("id"), rev, in.Part, in.Blocks)
-	aiReply(c, out, err)
 }
 func (h *Handler) StepWriting(c *gin.Context) {
 	var in struct {

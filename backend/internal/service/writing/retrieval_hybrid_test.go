@@ -16,7 +16,6 @@ import (
 	"strings"
 	"testing"
 
-	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/internal/policytest"
 	"mygo-immigration/backend/internal/service/policy/evidence"
@@ -67,35 +66,11 @@ func TestWritingCataloguePrioritizesEligiblePassages(t *testing.T) {
 	valid := retrievalScope(92, "青山计划", "就读期限", "学员")
 	other := retrievalScope(93, "松林计划", "就读期限", "学员")
 	rows = append(rows, valid, other)
-	w.original = [][]dto.WritingBlock{{{ID: "B1", Text: "甲区就读期限有多久？"}}}
+	w.in.Brief += "甲区就读期限有多久？"
 	got := w.searchWritingScopes(rows, false)
 	shown, opts := got.referenceOptions(w.article())
 	if len(opts) != 1 || !slices.Equal(shown, []repository.WritingScope{valid}) || got.catalogue[0] != valid {
 		t.Fatalf("后文可用事项被无日期、不同计划的候选挤出 %+v", got)
-	}
-}
-
-func TestWritingReviewSupplementMultipleTopicsWithinScope(t *testing.T) {
-	w := exampleReviewWork()
-	w.in.Mode, w.in.Subject = "review", "甲区青松计划"
-	w.original = [][]dto.WritingBlock{{{ID: "B1", Text: "申请时必须提交住宿证明和财务报表。"}, {ID: "B2", Text: "去年办理时必须提交健康证明。"}}}
-	first := retrievalScope(1, "青松计划", "住宿证明", "申请人")
-	second := retrievalScope(2, "青松计划", "财务报表", "申请人")
-	past := retrievalScope(3, "青松计划", "健康证明", "申请人")
-	other := retrievalScope(4, "远山计划", "财务报表", "申请人")
-	w.scopes = []repository.WritingScope{first, second, past, other}
-	w.searchHints = map[repository.WritingScope]writingHint{first: {}, second: {}, past: {}, other: {}}
-	lookup := w.searchWritingScopes(w.scopes, false)
-	w.lookup, w.questions = &lookup, lookup.questions
-	refs, _ := w.reviewSupplement(nil)
-	if len(lookup.automatic) > 0 || len(refs) != 2 || !slices.Contains(refs, writingReference{Key: 1}) || !slices.Contains(refs, writingReference{Key: 2}) {
-		t.Fatalf("未能将同句的两个明确事项交给审核，或混入历史、其他计划 %+v", refs)
-	}
-	// 当前权限一旦消失，即使被选入补查列表也不得交给审核。
-	delete(lookup.allowed, writingReference{Key: 1})
-	refs, _ = w.reviewSupplement(nil)
-	if !slices.Equal(refs, []writingReference{{Key: 2}}) {
-		t.Fatalf("初检权限未被复验 %+v", refs)
 	}
 }
 

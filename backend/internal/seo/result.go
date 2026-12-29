@@ -66,8 +66,8 @@ func verifyBasis(in Input, raw json.RawMessage) (Basis, bool, error) {
 		}
 		return Basis{}, false, nil
 	}
-	if b.Source == "excerpt" {
-		for _, p := range fragments(in.Excerpt) {
+	if b.Source == "body" {
+		for _, p := range fragments(in.Body) {
 			if (segment == "" || segment == p.ID) && strings.Contains(p.Text, b.Quote) {
 				if b.segment != "" {
 					// 旧格式未标段号且有多个同文片段，只可证明引文存在。
@@ -202,7 +202,7 @@ func validateResult(in Input, r Result) Result {
 		if in.Extra != nil && len(r.ContextBasis) > 0 {
 			for _, b := range r.ContextBasis {
 				// 类目补充资料仅支持举例，不能证明金额、期限或门槛。
-				current.Excerpt += "\n" + figure.ReplaceAllString(b.Quote, "")
+				current.Body += "\n" + figure.ReplaceAllString(b.Quote, "")
 				for _, p := range in.Extra.Projects {
 					if p.Ref == b.Ref && p.Name == b.Quote {
 						title = maskProgramCode(title, p.Name)

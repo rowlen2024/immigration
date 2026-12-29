@@ -10,7 +10,11 @@ import (
 
 func TestClassEnumerationAndColumnLabels(t *testing.T) {
 	source := "按条件区分高才通的A、B、C三类。"
-	in := Input{PageType: "default", Subject: "高才通分类", Excerpt: source}
+	in := Input{
+		PageType: "default",
+		Subject:  "高才通分类",
+		Body:     source,
+	}
 	expectStatus(t, in, modelAnswer("高才通 A/B/C 类条件", "对比高才通 A、B、C 三类条件。", source), "suggested")
 	expectStatus(t, in, modelAnswer("高才通A类条件", "高才通B类条件。", source), "needs_review")
 	expectStatus(t, in, modelAnswer("高才通A/B/D类条件", "对比高才通条件。", source), "needs_review")
@@ -21,15 +25,19 @@ func TestClassEnumerationAndColumnLabels(t *testing.T) {
 	}
 
 	source = "高才通首次逗留期限 A类15个月 续签核心要求 核对雇佣资料"
-	in.Excerpt = source
+	in.Body = source
 	expectStatus(t, in, modelAnswer("高才通A类", "高才通A类首次逗留15个月。", source), "suggested")
 	expectStatus(t, in, modelAnswer("高才通A类", "高才通A类续签15个月。", source), "needs_review")
-	in.Excerpt = "高才通首次逗留期限 B/C类12个月 15个月 续签核心要求 核对雇佣资料"
-	expectStatus(t, in, modelAnswer("高才通B/C类", "高才通B/C类首次逗留15个月。", in.Excerpt), "needs_review")
+	in.Body = "高才通首次逗留期限 B/C类12个月 15个月 续签核心要求 核对雇佣资料"
+	expectStatus(t, in, modelAnswer("高才通B/C类", "高才通B/C类首次逗留15个月。", in.Body), "needs_review")
 }
 
 func TestNumericBasisKeepsVerifiedSegment(t *testing.T) {
-	in := Input{PageType: "news", Subject: "续签要求", Excerpt: "甲类续签24个月。\n乙类续签24个月。"}
+	in := Input{
+		PageType: "news",
+		Subject:  "续签要求",
+		Body:     "甲类续签24个月。\n乙类续签24个月。",
+	}
 	raw := modelAnswer("续签要求", "乙类续签24个月。", "续签24个月")
 	tagged := func(segment string) string {
 		return strings.Replace(raw, `"quote":`, `"segment":"`+segment+`","quote":`, 1)
@@ -41,14 +49,18 @@ func TestNumericBasisKeepsVerifiedSegment(t *testing.T) {
 	if strings.Contains(string(data), "segment") {
 		t.Fatal("private basis metadata exposed")
 	}
-	in.Excerpt = strings.ReplaceAll(in.Excerpt, "\n", "")
+	in.Body = strings.ReplaceAll(in.Body, "\n", "")
 	expectStatus(t, in, tagged("E1"), "needs_review")
 	expectStatus(t, in, modelAnswer("续签要求", "乙类续签24个月。", "乙类续签24个月"), "suggested")
 }
 
 func TestAgeEvidencePoint(t *testing.T) {
 	source := "子女首次获签时未满16岁。"
-	in := Input{PageType: "news", Subject: "子女资格", Excerpt: source}
+	in := Input{
+		PageType: "news",
+		Subject:  "子女资格",
+		Body:     source,
+	}
 	expectStatus(t, in, modelAnswer("子女资格", "子女首次受养签证获签未满16岁。", source), "suggested")
 	for _, claim := range []string{"子女首次受养签证获签时16岁或以下。", "子女入境时未满16岁。", "子女首次获批时未满16岁。"} {
 		expectStatus(t, in, modelAnswer("子女资格", claim, source), "needs_review")
@@ -92,7 +104,7 @@ func TestCategoryProjectBasis(t *testing.T) {
 	}
 	in := Input{
 		Subject: "购房移民",
-		Excerpt: "比较房产要求和申请条件",
+		Body:    "比较房产要求和申请条件",
 		Extra: &Materials{
 			Projects: []ProjectMaterial{p},
 		},

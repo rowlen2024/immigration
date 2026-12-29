@@ -32,13 +32,7 @@ type AdminPage struct {
 	BaseRevision string `json:"base_revision"`
 }
 
-// PageAuditSourceRequest 一次定位工作台当前复查页所需的文章。
-type PageAuditSourceRequest struct {
-	// IDs 按复查清单顺序传入，批次上限与工作台每页 20 篇一致。
-	IDs []uint64 `form:"ids" collection_format:"csv" binding:"required,min=1,max=20,dive,gt=0"`
-}
-
-// PageAuditSource 用后台列表底稿和所在位置衔接审核与页面编辑。
+// PageAuditSource 为 SEO 工作台提供当前文章的底稿和编辑器列表位置。
 type PageAuditSource struct {
 	// AdminPage 保留原文及与编辑器一致的底稿版本。
 	AdminPage

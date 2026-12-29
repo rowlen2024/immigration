@@ -13,9 +13,9 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"maps"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/seo"
@@ -52,7 +52,7 @@ func (w *writingWork) parsePlan(raw string) error {
 	if writingJSON(raw, &p) != nil || len(p.Outline) == 0 || len(p.Outline) > 24 || len(p.References) > 8 {
 		return ai.ErrBadRequest
 	}
-	source := w.in.Subject + "\n" + writingText(w.original)
+	source := w.article()
 	question := seo.RedactDocumentNote(p.Question, source)
 	redacted := redactReviewNotes(p.Outline, source) || question != p.Question
 	p.Question = question
@@ -71,7 +71,7 @@ func (w *writingWork) parsePlan(raw string) error {
 	return nil
 }
 
-// parseDraft 检查草稿块的结构与只读内容并更新工作副本。
+// parseDraft 检查新稿结构与修订前后的块对应关系并更新工作副本。
 func (w *writingWork) parseDraft(step Step, raw string) error {
 	var d writingDraft
 	if writingJSON(raw, &d) != nil {
@@ -79,60 +79,42 @@ func (w *writingWork) parseDraft(step Step, raw string) error {
 	}
 	d.ArticleTitle = writingProseTitle(d.ArticleTitle)
 	if strings.TrimSpace(d.ArticleTitle) == "" || !evidence.Text(d.ArticleTitle, 255) || strings.ContainsAny(d.ArticleTitle, "\r\n") ||
-		!review.SafeNotes(d.Changes) || !review.SafeNotes(d.Issues) || step.Part > 1 && w.title != d.ArticleTitle {
+		!review.SafeNotes(d.Changes) || !review.SafeNotes(d.Issues) {
 		return ai.ErrBadRequest
 	}
-	var before []dto.WritingBlock
-	if step.Stage == "optimize" {
-		before = w.original[step.Part-1]
+	if len(d.Blocks) == 0 || len(d.Blocks) > 24 || step.Stage == "revise" && len(d.Blocks) != len(w.candidate) {
+		return ai.ErrBadRequest
+	}
+	// 新稿与其自动修订稿沿用相同的段落编号和类型，字数含块间换行。
+	n := len(d.Blocks) - 1
+	for i, b := range d.Blocks {
+		if b.ID != fmt.Sprintf("B%d", i+1) || !slices.Contains([]string{"paragraph", "heading", "list_item"}, b.Kind) || strings.ContainsAny(b.Text, "\n\r") ||
+			step.Stage == "revise" && w.candidate[i].Kind != b.Kind {
+			return ai.ErrBadRequest
+		}
+		d.Blocks[i].Text = writingProseTitle(b.Text)
+		if corrected, _ := seo.WritingCalculation(d.Blocks[i].Text); corrected != d.Blocks[i].Text {
+			d.Blocks[i].Text = corrected
+			d.Changes = append(d.Changes, b.ID+" 已按整月复算并更正算式。")
+		}
+		n += utf8.RuneCountInString(d.Blocks[i].Text)
+		if strings.TrimSpace(d.Blocks[i].Text) == "" || n > 4000 {
+			return ai.ErrBadRequest
+		}
+		if !safeWritingText(d.Blocks[i].Text) {
+			return ai.ErrBlocked
+		}
 	}
 	if step.Stage == "revise" {
-		before = w.candidate[step.Part-1]
-	}
-	if len(before) > 0 && len(before) != len(d.Blocks) {
-		return ai.ErrBadRequest
-	}
-	for i, b := range d.Blocks {
-		if len(before) > 0 {
-			orig := before[i]
-			if b.ID != orig.ID || b.Kind != orig.Kind || orig.ReadOnly && b.Text != orig.Text {
-				return ai.ErrBadRequest
-			}
-			d.Blocks[i].ReadOnly, d.Blocks[i].TableHeader = orig.ReadOnly, orig.TableHeader
-		} else if b.ID != fmt.Sprintf("B%d", i+1) || !slices.Contains([]string{"paragraph", "heading", "list_item"}, b.Kind) || b.ReadOnly {
-			return ai.ErrBadRequest
-		}
-		if !d.Blocks[i].ReadOnly && strings.ContainsAny(b.Text, "\n\r") {
-			return ai.ErrBadRequest
-		}
-		if !d.Blocks[i].ReadOnly {
-			d.Blocks[i].Text = writingProseTitle(b.Text)
-			if corrected, _ := seo.WritingCalculation(d.Blocks[i].Text); corrected != d.Blocks[i].Text {
-				d.Blocks[i].Text = corrected
-				d.Changes = append(d.Changes, b.ID+" 已按整月复算并更正算式。")
-			}
-		}
-	}
-	if err := validateWritingBlocks(w.candidate[:step.Part-1], d.Blocks); err != nil {
-		return err
-	}
-	if pending := w.preserveOriginal(step, &d); len(pending) > 0 {
-		d.Issues = append(d.Issues, pending...)
-		if err := validateWritingBlocks(w.candidate[:step.Part-1], d.Blocks); err != nil {
-			return err
-		}
-	}
-	if step.Stage == "revise" && step.Part == 1 {
 		w.priorIssues = slices.Clone(w.issues)
 		w.issues = nil
 	}
-	w.candidate = slices.Clone(w.candidate)
-	w.candidate[step.Part-1] = d.Blocks
+	w.candidate = d.Blocks
 	w.title = d.ArticleTitle
 	w.changes = append(slices.Clone(w.changes), d.Changes...)
 	w.issues = append(slices.Clone(w.issues), d.Issues...)
 	candidate := w.title + "\n" + writingText(w.candidate)
-	if containsOriginalMask(candidate) || !safeWritingText(candidate) {
+	if !safeWritingText(candidate) {
 		return ai.ErrBlocked
 	}
 	return nil
@@ -150,16 +132,9 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 	if len(report.Checks) == 0 || len(report.Checks) > 512 {
 		return Failed, ai.ReviewCount
 	}
-	body := w.body(step.Part)
+	body := w.body()
 	rejected := positionRejections{}
-	if step.Part == 1 {
-		w.links = make(map[string][]claimLink)
-	} else {
-		w.links = maps.Clone(w.links)
-		if w.links == nil {
-			w.links = make(map[string][]claimLink)
-		}
-	}
+	w.links = make(map[string][]claimLink)
 	var reviews []coverageReview
 	unresolved, skipped := false, false
 	for i := range report.Checks {
@@ -175,13 +150,13 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 		}
 		text := coverageText(c.Text)
 		if strings.Contains(c.Text, originalDamageMask) {
-			c.Verdict, c.Reason, c.Claims, c.EvidenceIDs = "unverified", "原稿此处有损坏字符，请核对原始材料并修复，尤其留意相邻数字。", nil, nil
+			c.Verdict, c.Reason, c.Claims, c.EvidenceIDs = "unverified", "此处有损坏字符，请核对原始材料并修复，尤其留意相邻数字。", nil, nil
 		} else if c.Verdict == "unverified" && outsidePolicy(text) && (serviceProcess.MatchString(text) || operatorStatement.MatchString(text)) {
 			c.Verdict, c.Reason = "context", "机构服务或推广内容，无需政策依据。"
 			skipped = true
 		}
 		unresolved = unresolved || c.Verdict == "unverified"
-		if len(c.Claims) > 0 && (step.Part == 1 || c.Ref != "H1") {
+		if len(c.Claims) > 0 {
 			w.links[c.Ref] = c.Claims
 		}
 		reviews = append(reviews, coverageReview{
@@ -191,36 +166,11 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 			c.EvidenceIDs, c.Claims,
 		})
 	}
-	verified := w.verifyPositions(step.Part, rejected)
+	verified := w.verifyPositions(rejected)
 	result := checkWritingCoverage(body, reviews, verified)
-	if step.Part == 1 {
-		w.checks = nil
-		w.suggestions = nil
-		w.coverage = nil
-		w.needsEvidence = false
-	}
-	w.needsEvidence = w.needsEvidence || next == "evidence" && (!skipped || unresolved || len(report.Issues) > 0)
-	w.checks = slices.Clone(w.checks)
+	needsEvidence := next == "evidence" && (!skipped || unresolved || len(report.Issues) > 0)
+	w.checks = nil
 	for _, u := range coverageUnits(body) {
-		if u.ref == "H1" && step.Part > 1 && !slices.Contains(result.missing, u.ref) {
-			// 全文标题只计一个位置；任何一批发现的问题均保留。
-			if slices.Contains(result.unverified, u.ref) && len(w.checks) > 0 && w.checks[0].Ref == "H1" {
-				h := &w.checks[0]
-				h.Status, h.EvidenceIDs = "unverified", nil
-				h.Reason = result.reasons[u.ref]
-				if h.Reason == "" {
-					for _, item := range report.Checks {
-						if item.Ref == u.ref {
-							h.Reason = item.Reason
-							break
-						}
-					}
-				}
-			}
-			result.total--
-			result.assessed--
-			continue
-		}
 		check := dto.WritingCheck{
 			Ref:    u.ref,
 			Quote:  u.text,
@@ -260,20 +210,12 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 	for _, issue := range report.Issues {
 		w.issues = appendDistinct(w.issues, issue)
 	}
-	w.suggestions = slices.Clone(w.suggestions)
+	w.suggestions = nil
 	for _, suggestion := range report.Suggestions {
 		w.suggestions = appendDistinct(w.suggestions, suggestion)
 	}
 	status := result.status
-	levels := []string{"no_policy", "supported", "missing_evidence", "incomplete"}
-	if old := w.coverage; old != nil {
-		result.total += old.Total
-		result.assessed += old.Assessed
-		if slices.Index(levels, old.Status) > slices.Index(levels, status) {
-			status = old.Status
-		}
-	}
-	if step.Part == w.in.PartCount && status != "incomplete" && w.in.Mode != "review" {
+	if status != "incomplete" {
 		// 原选题本身要求政策答案时，删去核心断言改成普通导读不能通过。
 		for _, requirement := range writingAnswerRequirements(w.in.Subject, w.verifiedAnswers()...) {
 			status = "missing_evidence"
@@ -292,7 +234,7 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 			}
 		}
 	}
-	if w.needsEvidence && status != "incomplete" {
+	if needsEvidence && status != "incomplete" {
 		status = "missing_evidence"
 	}
 	w.coverage = &dto.WritingCoverage{
@@ -303,8 +245,8 @@ func (w *writingWork) parseReview(step Step, raw string) (Outcome, error) {
 	if status == "incomplete" {
 		return Blocked, nil
 	}
-	// 必须补证的核心缺口无法靠复述补足。等各批均审完，再停在可检查的候选稿。
-	if step.Part == w.in.PartCount && (w.needsEvidence || w.in.Mode != "review" && len(w.questionDiagnostics(false)) > 0) {
+	// 必须补证的核心缺口无法靠复述补足，保留候选稿供人工核对。
+	if needsEvidence || len(w.questionDiagnostics(false)) > 0 {
 		if len(w.issues) == 0 && !slices.ContainsFunc(w.checks, func(c dto.WritingCheck) bool { return c.Status == "unverified" }) {
 			w.issues = append(w.issues, "核心答案缺少适用依据，已保留候选稿。")
 		}

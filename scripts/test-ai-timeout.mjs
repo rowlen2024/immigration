@@ -64,7 +64,6 @@ export async function testAIRequestTimeouts(scenario) {
         stage: 'plan',
         calls: 0,
         budget: 6,
-        part: 1,
         expires_at: new Date(Date.now() + 1800000).toISOString(),
         body_approved: false,
       },

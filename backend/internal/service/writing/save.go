@@ -125,26 +125,24 @@ func writingVisible(content string) (string, bool) {
 	return strings.Join(strings.Fields(b.String()), " "), true
 }
 
-// 超长段可能按句分批，渲染时分界处不会额外插入空格。
+// 渲染后的相邻完整句之间可以没有空格。
 // 只允许完整句之间省去分隔，不删除词内、数字或单位之间的空白。
 func (w *writingWork) matchesVisible(visible string) bool {
 	var previous string
-	for _, batch := range w.candidate {
-		for _, b := range batch {
-			if previous != "" {
-				last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(previous, "”」』’）】"))
-				if strings.HasPrefix(visible, " ") {
-					visible = visible[1:]
-				} else if !strings.ContainsRune("。！？!?", last) {
-					return false
-				}
-			}
-			previous = strings.Join(strings.Fields(b.Text), " ")
-			if previous == "" || !strings.HasPrefix(visible, previous) {
+	for _, b := range w.candidate {
+		if previous != "" {
+			last, _ := utf8.DecodeLastRuneInString(strings.TrimRight(previous, "”」』’）】"))
+			if strings.HasPrefix(visible, " ") {
+				visible = visible[1:]
+			} else if !strings.ContainsRune("。！？!?", last) {
 				return false
 			}
-			visible = visible[len(previous):]
 		}
+		previous = strings.Join(strings.Fields(b.Text), " ")
+		if previous == "" || !strings.HasPrefix(visible, previous) {
+			return false
+		}
+		visible = visible[len(previous):]
 	}
 	return visible == ""
 }
@@ -289,7 +287,11 @@ func (s *Service) SaveWritingPage(ctx context.Context, uid, id uint64, req dto.U
 			return ai.ErrConflict
 		}
 		if slices.Contains(a.Fields, "body") {
-			return w.recordApproval(tx, uid, saved.ID, "adopt", w.pageRefs(saved))
+			refs := w.pageRefs(saved)
+			if len(refs) == 0 {
+				return ai.ErrConflict
+			}
+			return tx.ReplaceRefs(saved.ID, refs)
 		}
 		return nil
 	})

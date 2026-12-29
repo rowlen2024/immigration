@@ -50,7 +50,7 @@ func TestWritingSkillScopeMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx := t.Context()
-	for _, mode := range []string{"seo", "create", "optimize"} {
+	for _, mode := range []string{"seo", "create"} {
 		in := dto.WritingInput{
 			ClientRequestID: uuid.NewString(),
 			Mode:            mode,
@@ -64,13 +64,6 @@ func TestWritingSkillScopeMySQL(t *testing.T) {
 		} else {
 			expected = append(expected, "writing-"+mode, "writing-review", "writing-revise")
 		}
-		if mode == "optimize" {
-			in.Blocks = []dto.WritingBlock{{
-				ID:   "B1",
-				Kind: "paragraph",
-				Text: "文件按日期归档。",
-			}}
-		}
 		start, err := writer.StartWriting(ctx, uid, in)
 		if err != nil {
 			t.Fatal(mode, err)
@@ -78,21 +71,22 @@ func TestWritingSkillScopeMySQL(t *testing.T) {
 		for _, key := range writingSkillOrder {
 			// 使用与原版相同的规则，只改变已发布版本，排除材料和文案差异。
 			var row model.AISkillVersion
-			if err := tx.Where("skill_key=? AND version=1", key).Take(&row).Error; err != nil {
+			version := writingTemplates[key].version
+			if err := tx.Where("skill_key=? AND version=?", key, version).Take(&row).Error; err != nil {
 				t.Fatal(err)
 			}
-			row.Version = 2
+			row.Version = version + 1
 			if err := tx.Create(&row).Error; err != nil {
 				t.Fatal(err)
 			}
-			if err := tx.Exec("UPDATE ai_skills SET active_version=2 WHERE skill_key=?", key).Error; err != nil {
+			if err := tx.Exec("UPDATE ai_skills SET active_version=? WHERE skill_key=?", row.Version, key).Error; err != nil {
 				t.Fatal(err)
 			}
 			_, err = writer.GetWriting(ctx, uid, start.TaskID)
 			if slices.Contains(expected, key) && err != ai.ErrConflict || !slices.Contains(expected, key) && err != nil {
 				t.Errorf("%s 切换 %s 后结果错误 %v", mode, key, err)
 			}
-			if err := tx.Exec("UPDATE ai_skills SET active_version=1 WHERE skill_key=?", key).Error; err != nil {
+			if err := tx.Exec("UPDATE ai_skills SET active_version=? WHERE skill_key=?", version, key).Error; err != nil {
 				t.Fatal(err)
 			}
 			if err := tx.Delete(&row).Error; err != nil {

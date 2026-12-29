@@ -38,7 +38,7 @@ func writingProseTitle(s string) string {
 
 var (
 	// 经验与算例的例外只覆盖明确的表达方式。监管条件、法定数字、保证和真实事件
-	// 即使前置了“建议”或“假设”，仍须有证据。表格数值另行强制检查。
+	// 即使前置了“建议”或“假设”，仍须有证据。
 	policySignal = regexp.MustCompile(`政策|法规|政府|官方|主管|法定|法律|签证|申请|审批|批准|获批|资格|续签|入境|出境|居留|就业|受雇|就读|入学|税|缴|许可|递交|举证|证明材料|担保|费用标准|门槛|截止|实施|生效|公告|上限|下限|义务|法例|享受|豁免|免除|一律|必须|应当|禁止|强制|不得|有权|仅限|合规|允许|最低|最高|至少|规定|要求|受理|需提交|须提交|承诺|限制|回报|利率|法律效力`)
 	hypothetical = regexp.MustCompile(`^(?:举例[：:]?|例如[，,：:]?|仅作演示[，,：:]?)?(?:假设|假如|设想|仅为示例|演算示例|虚构示例)`)
 	advice       = regexp.MustCompile(`^(?:建议|不妨|可以先|你可以|可先|可将|可以把|请先|尽量|试着)`)
@@ -98,10 +98,6 @@ var personalSchedule = regexp.MustCompile(`(?:` + opinionStart.String() + `|` + 
 	`(?:准备|整理|核对|梳理|复盘|练习|模拟)(?:申请材料|申请文件|材料|资料|文件|记录|清单|简历|面谈|面试|发音|表达)?` +
 	`|(?:把|将)(?:过去|近|最近)` + practicePeriod + `的?(?:收支|支出|消费|行程|活动|学习|工作)?记录(?:整理|汇总|列)(?:成|为)清单` +
 	`)(?:比较稳妥|更稳妥|更合适)?[。!;]?$`)
-
-func writingPersonalSchedule(u coverageUnit, text string) bool {
-	return u.kind != "table_row" && personalSchedule.MatchString(text)
-}
 
 // 只识别推理方法，保留被比较的内容和其他分句，避免掩盖另一个事实断言。
 var (
@@ -171,7 +167,7 @@ func outsidePolicy(text string) bool {
 // 单个数字、正文中另一事实、企业承诺或个人日程不再使一整批变成政策问题。
 func requiresPolicyCheck(u coverageUnit) string {
 	text := coverageText(u.text)
-	if text == "" || outsidePolicy(text) || coverageDisclaimer.MatchString(text) || (u.kind != "table_row" && asksWithoutClaim(text)) {
+	if text == "" || outsidePolicy(text) || coverageDisclaimer.MatchString(text) || asksWithoutClaim(text) {
 		return ""
 	}
 	if attributedStats.MatchString(text) {
@@ -190,9 +186,6 @@ func requiresPolicyCheck(u coverageUnit) string {
 }
 
 func writingContextIssue(u coverageUnit, text string) string {
-	if u.kind == "table_row" && coverageNumber.MatchString(text) && (writingRegulated.MatchString(text) || writingStandard.MatchString(text) || strings.Contains(text, "家庭成员")) {
-		return "表格含数值，请按表头核对数值、单位及适用条件。"
-	}
 	if coverageDisclaimer.MatchString(text) {
 		return ""
 	}
@@ -226,7 +219,7 @@ func writingContextIssue(u coverageUnit, text string) string {
 			!scheduleException.MatchString(text) && !writingStandard.MatchString(text) &&
 			!writingRegulated.MatchString(text) && !writingCharge.MatchString(text) &&
 			writingDuration.MatchString(text) && !coverageQuantity.MatchString(writingDuration.ReplaceAllString(text, " "))
-		if !planning && !writingPersonalSchedule(u, text) && (writingStandard.MatchString(text) || writingCharge.MatchString(text) || explicitRule.MatchString(text) || coverageRule.MatchString(text)) && !writingIllustration(u.text) {
+		if !planning && !personalSchedule.MatchString(text) && (writingStandard.MatchString(text) || writingCharge.MatchString(text) || explicitRule.MatchString(text) || coverageRule.MatchString(text)) && !writingIllustration(u.text) {
 			return "涉及数值或时限，请核对来源、单位和起算条件，演算需明确标为假设。"
 		}
 	}

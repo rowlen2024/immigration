@@ -12,8 +12,7 @@ import (
 
 func TestReviewOptionalSuggestions(t *testing.T) {
 	w := exampleReviewWork()
-	w.in.Mode = "review"
-	step := Step{Stage: "review", Part: 1}
+	step := Step{Stage: "review"}
 	_, tag := w.reviewUnits(step)
 	raw := `{"batch":"` + tag + `","context":[1,2],"issues":[],"suggestions":["可举例。","可举例。"],"next":"complete"}`
 	outcome, err := w.parseReview(step, raw)
@@ -22,24 +21,9 @@ func TestReviewOptionalSuggestions(t *testing.T) {
 	}
 	for _, bad := range []string{strings.Replace(raw, `"issues":[]`, `"issues":["关键结论冲突"]`, 1), strings.Replace(raw, `"complete"`, `"evidence"`, 1), strings.Replace(raw, "可举例。", "电话：13800000000", 1), strings.Replace(raw, "[1,2]", "[1]", 1)} {
 		trial := exampleReviewWork()
-		trial.in.Mode = "review"
 		if got, _ := trial.parseReview(step, bad); got == OK {
 			t.Fatal("建议不能掩盖证据缺口、风险信息或遗漏")
 		}
-	}
-}
-
-func TestReviewedContextDoesNotInheritHeadingGap(t *testing.T) {
-	w := exampleReviewWork()
-	w.in.Mode = "review"
-	w.candidate[0][0].Text = "建议分别核对个人文件。"
-	w.questions = []writingQuestionMatch{{ref: "B1.1", question: "申请要求是什么？\n\n建议分别核对个人文件"}}
-	if assessAsContext(t, &w, "review") != OK || len(w.researchQuestions()) != 0 {
-		t.Fatal("已查明是操作建议，不应继承标题的资料缺口")
-	}
-	w.candidate[0][0].Text = "建议分别核对个人文件，批准后即可工作。"
-	if assessAsContext(t, &w, "review") == OK {
-		t.Fatal("建议中的实际规定仍需核实")
 	}
 }
 
@@ -78,7 +62,6 @@ func TestOnlyQuestionAndAbstractNouns(t *testing.T) {
 
 func TestReviewMixedFactWithOpinion(t *testing.T) {
 	w := exampleReviewWork()
-	w.in.Mode = "review"
 	rule := policytest.Example()
 	rule.Program = "青岚计划"
 	rule.Conditions, rule.Exceptions = "无", "无"
@@ -87,43 +70,39 @@ func TestReviewMixedFactWithOpinion(t *testing.T) {
 	w.title = "香港青岚计划受养人就业指南"
 	w.in.Subject = w.title
 	const fact = "受养人须先获得许可方可受雇，"
-	w.candidate[0][0].Text = fact + "因此我们认为应当先做好家庭分工。"
-	w.original = w.candidate
+	w.candidate[0].Text = fact + "因此我们认为应当先做好家庭分工。"
 	v := policytest.Version(1, rule, evidence.ScopeIndex(rule.Scope))
 	repo := &adoptionStore{version: v}
 	row := repository.WritingScope{PolicyID: 7, Version: 1, Scope: evidence.ScopeIndex(rule.Scope)}
 	w.scopes = []repository.WritingScope{row}
 	w.searchHints = map[repository.WritingScope]writingHint{row: {conclusion: rule.Conclusion}}
 	ref := writingReference{Key: 7}
-	w.lookup = &writingSearch{allowed: map[writingReference][]repository.WritingScope{ref: {row}}}
-	proofs, gaps, err := w.resolveReviewPlan(repo)
+	w.plan.References = []writingReference{ref}
+	w.lookup = &writingSearch{
+		catalogue: w.scopes,
+		allowed:   map[writingReference][]repository.WritingScope{ref: {row}},
+	}
+	proofs, gaps, err := w.resolvePlanProofs(repo)
 	if err != nil || len(proofs) != 1 || len(gaps) > 0 || len(repo.events) != 1 {
-		t.Fatalf("应只补查一次 %v %v %d", err, gaps, len(proofs))
-	}
-	if extra, _ := w.reviewSupplement(proofs); len(extra) != 0 {
-		t.Fatal("重复补查")
-	}
-	w.lookup.allowed = nil
-	if extra, _ := w.reviewSupplement(nil); len(extra) != 0 {
-		t.Fatal("不可补查范围外的版本")
+		t.Fatalf("应只核对一次 %v %v %d", err, gaps, len(proofs))
 	}
 	w.proofs = proofs
-	step := Step{Stage: "review", Part: 1}
+	step := Step{Stage: "review"}
 	units, tag := w.reviewUnits(step)
-	if len(units) != 3 || units[1].Text != fact || units[1].Text+units[2].Text != w.original[0][0].Text {
+	if len(units) != 3 || units[1].Text != fact || units[1].Text+units[2].Text != w.candidate[0].Text {
 		t.Fatalf("错误切分 %+v", units)
 	}
 	raw := `{"batch":"` + tag + `","context":[1,3],"supported":[{"n":2,"evidence_ids":["K7V1"]}],"issues":[],"next":"complete"}`
 	if outcome, err := w.parseReview(step, raw); err != nil || outcome != OK || w.coverage.Status != "supported" || w.checks[2].Status != "context" {
 		t.Fatalf("应核实事实并保留观点 %v %v %+v %v", outcome, err, w.checks, w.issues)
 	}
-	w.candidate[0][0].Text = fact + "因此我们认为申请人可以直接受雇。"
+	w.candidate[0].Text = fact + "因此我们认为申请人可以直接受雇。"
 	_, next := w.reviewUnits(step)
 	if outcome, err := w.parseReview(step, strings.Replace(raw, tag, next, 1)); err != nil || outcome == OK || w.checks[2].Status != "unverified" {
 		t.Fatalf("观点不能包装权利 %v %v %+v", outcome, err, w.checks)
 	}
 	for _, s := range []string{"他说：“想去看展，因此我们认为很有意思”。", "须先登记，未成年人除外。", "行程（周末，因此我们建议早些出发）已确定。"} {
-		if len(splitWritingText(s, true)) != 1 {
+		if len(writingSentences(s)) != 1 {
 			t.Fatalf("不应截断原句 %s", s)
 		}
 	}

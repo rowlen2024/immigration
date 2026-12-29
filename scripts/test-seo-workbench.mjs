@@ -1,7 +1,7 @@
 // 本机浏览器回归。模拟全部 API，不需要登录凭据、真实模型或业务库。
 import assert from 'node:assert/strict'
 import { correctionFixture, testCorrectionWorkflow } from './test-policy-corrections-ui.mjs'
-import { articleFixture, reviewFixture } from './seo-workbench-fixture.mjs'
+import { articleFixture } from './seo-workbench-fixture.mjs'
 import { testWritingOpportunities } from './test-seo-writing-opportunities-ui.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -36,50 +36,8 @@ const result = { request_id: 'mock', status: 'suggested', reason: '聚焦准备�
   basis: [{ source: 'subject', quote: '青岚' }], suggestion, apply: { both: allowed, title: allowed, description: allowed } }
 const perms = ['pages:read', 'pages:write', 'projects:read', 'projects:write', 'ai:seo']
 
-/** 待修订项目携带服务端给出的明确建议。 */
-function revisionOf(article) {
-  return {
-    page_id: article.id,
-    title: article.title,
-    status: 'revise',
-    reason: '依据已变化',
-    suggestion: '按新公告更新文章中的材料清单',
-  }
-}
-
-/** 尚无审核记录时没有任何可交给 AI 的修订要求。 */
-function firstReviewOf(article) {
-  return {
-    page_id: article.id,
-    title: article.title,
-    status: 'untracked',
-    reason: '尚无完整审核记录，需先补查，不能判定为无需修改。',
-  }
-}
-
-// 六十个位置的重复原因已超过 2000 字，旧审核依据也超过 4000 字。两者均不占用编辑填写的额度。
-const repeatedReason = '原句或所在段落与已核结论不一致，请对照完整结论核对数值、条件和例外。'
-const longText = '按已保存的时间表准备。'.repeat(60)
-function longReview(id) {
-  return {
-    checks: [
-      { ref: 'H1', status: 'context', reason: '该标题不需要政策依据。' },
-      ...Array.from({ length: 60 }, (_, i) => ({ ref: id + '.S' + (i + 1), status: 'unverified', reason: repeatedReason })),
-    ],
-    evidence: Array.from({ length: 8 }, (_, i) => ({
-      id: 'P' + i, title: '上轮政策资料' + i, version: 1, conclusion: '具体适用条件和范围。'.repeat(55), sources: [],
-    })),
-  }
-}
-
-function assertSourceReview(input, taskId, revision, opinion = '') {
-  assert.deepEqual(input.source_review, { task_id: taskId, revision })
-  assert.equal(input.brief, opinion)
-  assert.equal(input.references, '')
-  assert.doesNotMatch(JSON.stringify(input), /请补充适用对象|与已核结论不一致|上轮政策资料|尚无完整审核记录/)
-}
-
-async function open(permissions = perms, width = 1370, articles = pages, reviews = []) {
+/** 每个工作台用例使用相互独立的登录权限、文章和任务。 */
+async function open(permissions = perms, width = 1370, articles = pages) {
   const p = await browser.newPage({ viewport: { width, height: 900 }, reducedMotion: 'reduce' })
   p.setDefaultTimeout(20000)
   p.on('pageerror', e => errors.push(e.message))
@@ -87,15 +45,9 @@ async function open(permissions = perms, width = 1370, articles = pages, reviews
   const test = { p, permissions, pages: structuredClone(articles), category: { ...cat }, requests: [], calls: [], delay: 0, status: 200 }
   // 区分工作台查询和预览前的原稿读取，避免浏览器遍历全站。
   test.articleRequests = []
-  test.metrics = []
   test.pageRequests = []
-  // 打开首屏前注入清单，防止模拟数据和自动检查相互争抢。
-  test.reviews = structuredClone(reviews)
-  test.reviewRequests = []
   // 只记录页面和类目编辑器实际发出的更新请求。
   test.writes = []
-  // 人工复核通过单独的交接版本提交，不应写入编辑表单。
-  test.confirmations = []
   const corrections = correctionFixture(test)
   await p.route('**/*', async route => {
     const req = route.request()
@@ -108,97 +60,9 @@ async function open(permissions = perms, width = 1370, articles = pages, reviews
     const ok = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
     if (api.startsWith('admin/ai-corrections/')) return corrections(route, api, ok, searchParams)
     if (req.method() === 'GET') {
-      if (api.endsWith('/review-progress')) {
-        assert.equal(api, 'admin/ai-writing/tasks/' + test.snapshot.task.task_id + '/review-progress')
-        return ok(test.snapshot)
-      }
       if (api === 'admin/seo-workbench/articles') {
         test.articleRequests.push(Object.fromEntries(searchParams))
         return ok(articleFixture(test, searchParams))
-      }
-      if (api === 'admin/seo-workbench/articles/1/history') {
-        assert.equal(searchParams.get('per_page'), '10')
-        assert.equal(searchParams.get('page'), '1')
-        if (test.historyFailed) return route.fulfill({ status: 500 })
-        const item = { total: 10, assessed: 10, action: 'original', current: true }
-        return ok({
-          total: 4,
-          items: [
-            { ...item, id: 3, created_at: '2026-12-25T10:00:00+08:00', result: 'approved', missing: 0 },
-            { ...item, id: 2, created_at: '2026-12-25T09:00:00+08:00', result: 'evidence', missing: 2, has_detail: true },
-            { ...item, id: 1, created_at: '2026-12-24T09:00:00+08:00', action: 'candidate', result: 'revise', missing: 0, current: false, has_detail: true },
-            { ...item, id: 4, created_at: '2026-12-23T09:00:00+08:00', result: 'evidence', missing: 1, has_detail: false },
-          ],
-        })
-      }
-      if (api === 'admin/seo-workbench/articles/1/history/2') {
-        assert.ok(test.permissions.includes('pages:write'))
-        if (test.detailFailed) return route.fulfill({ status: 403 })
-        return ok({
-          checks: [
-            { ref: 'B4.S2', status: 'unverified', quote: '申请可获五年居留。', reason: '缺少五年期限的官方依据。' },
-            { ref: 'H1', status: 'unverified', quote: '申请门槛降低', reason: '核对生效日期。' },
-            { ref: 'B3.S1', status: 'supported', quote: '应提交护照。', reason: '列于材料清单。', evidence_ids: ['K1V3'] },
-          ],
-          evidence: [{ id: 'K1V3', version: 3, title: '材料要求', sources: [
-            { authority: '主管机关', title: '申请指南', url: 'https://example.gov/guide', quote: '申请时出示护照。' },
-          ] }],
-        })
-      }
-      if (api === 'admin/seo-workbench/articles/1/history/1') return ok({ checks: [], issues: ['核对全篇使用的项目名称。'] })
-      if (api === 'admin/seo-workbench/articles/2/history') return ok({ total: 0, items: [] })
-      if (api === 'admin/seo-workbench/metrics') {
-        const { from, to } = Object.fromEntries(searchParams)
-        assert.match(from, /^\d{4}-\d{2}-\d{2}$/)
-        assert.match(to, /^\d{4}-\d{2}-\d{2}$/)
-        assert.ok(from <= to)
-        test.metrics.push({ from, to })
-        if (from === to) {
-          const total = { attempts: 0, articles: 0, approved: 0, evidence: 0, revise: 0, seo: 0 }
-          return ok({ total, days: [] })
-        }
-        const total = { attempts: 2, articles: 1, approved: 1, evidence: 1, revise: 0, seo: 0 }
-        return ok({ total, days: [{ date: to, ...total }] })
-      }
-      if (api === 'admin/ai-policies') {
-        assert.equal(searchParams.get('state'), 'published')
-        assert.equal(searchParams.get('per_page'), '20')
-        return ok([{
-          id: 5,
-          title: '青岚准备资料说明',
-          current_version: 1,
-        }], { total: 1 })
-      }
-      if (api === 'admin/ai-policies/5') return ok({
-        id: 5,
-        current: {
-          state: test.policyState || 'active',
-          version: 1,
-          snapshot: {
-            title: '青岚准备资料说明',
-            conclusion: '按家庭情况准备材料。',
-            conditions: '适用本次申请',
-            exceptions: '不含续签',
-            valid_from: '2026-01-01',
-            sources: [{
-              authority: '青岚办公室',
-              title: '申请公告',
-              quote: '申请资料按家庭情况确定。',
-              url: 'https://example.org/private-link',
-            }],
-          },
-        },
-        draft: { title: '不得外发的内部草稿' },
-      })
-      if (api === 'admin/seo-workbench/reviews') {
-        assert.deepEqual([...searchParams.keys()], ['ids'])
-        assert.ok(['pages:read', 'ai:seo', 'ai:body'].every(code => test.permissions.includes(code)))
-        const ids = searchParams.get('ids').split(',').map(Number)
-        assert.ok(ids.length > 0 && ids.length <= 20 && ids.every(id => Number.isSafeInteger(id) && id > 0))
-        assert.equal(new Set(ids).size, ids.length)
-        test.reviewRequests.push(ids)
-        const items = ids.map(id => reviewFixture(test.pages.find(row => row.id === id), test.reviews))
-        return ok({ items, total: items.length })
       }
       if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: test.revision ?? 'base', updated_at: pages[0].updated_at })
       if (api === 'admin/me/permissions') return ok({ permissions: test.permissions })
@@ -253,44 +117,28 @@ async function open(permissions = perms, width = 1370, articles = pages, reviews
       })
       return ok(test.writes.at(-1).body)
     }
-    if (req.method() === 'POST' && api === 'admin/ai-writing/reviews/1/confirm-seo') {
-      test.confirmations.push(req.postDataJSON())
-      if (test.status === 409) {
-        test.reviews[0].seo_review.base_revision = 'revision-2'
-        test.reviews[0].seo_review.title = '最新 SEO 标题'
-        return route.fulfill({
-          status: 409,
-          json: {
-            code: 409,
-            message: '版本已变更，请重新加载并核对修改',
-          },
-        })
-      }
-      test.reviews = []
-      return ok(null)
-    }
     if (api === 'admin/ai-writing/tasks') {
       const input = req.postDataJSON()
       test.calls.push(input)
-      if (input.source_review && test.sourceStatus) return route.fulfill({ status: test.sourceStatus })
-      test.task = { task_id: 'task-' + test.calls.length, state: 'ready', stage: input.mode === 'seo' ? 'seo' : 'plan', revision: '1',
-        calls: 0, part: 1, budget: input.budget, expires_at: new Date(Date.now() + 60000).toISOString(), body_approved: false }
-      if (input.part_count > 1) test.task.state = 'uploading'
+      assert.equal(input.mode, 'seo')
+      assert.equal(input.budget, 1)
+      assert.deepEqual(Object.keys(input.seo).sort(), ['body', 'description', 'title'])
+      test.task = {
+        task_id: 'task-' + test.calls.length,
+        state: 'ready',
+        stage: 'seo',
+        revision: '1',
+        calls: 0,
+        budget: input.budget,
+        expires_at: new Date(Date.now() + 60000).toISOString(),
+        body_approved: false,
+      }
       return ok(test.task)
     }
     if (req.method() === 'GET' && api === 'admin/ai-writing/tasks/' + test.task?.task_id) return ok(test.task)
-    if (api.endsWith('/parts')) {
-      const { part, blocks } = req.postDataJSON()
-      assert.equal(part, 2)
-      assert.equal(blocks[0].text, '尚未优化的末段。')
-      Object.assign(test.task, { state: 'ready', revision: '2' })
-      return ok(test.task)
-    }
-    if (api.endsWith('/verify')) return ok({ adoption_revision: 'manual-review-proof' })
     if (api.endsWith('/cancel')) return ok({ ...test.task, state: 'cancelled' })
     if (api.endsWith('/step')) {
       if (test.delay) await sleep(test.delay)
-      const input = test.calls.at(-1)
       const task = { ...test.task, revision: '3', calls: 1, state: 'done', seo: result }
       if (test.needsInput) task.seo = {
         status: test.needsInput,
@@ -298,35 +146,6 @@ async function open(permissions = perms, width = 1370, articles = pages, reviews
         reason: '缺少可用于标题的正文依据',
         warnings: [],
       }
-      if (input.mode === 'review') Object.assign(task, {
-        article_title: input.subject,
-        calls: 3,
-        body_approved: true,
-        blocks: input.blocks,
-        coverage: {
-          status: 'no_policy',
-          total: 2,
-          assessed: 2,
-        },
-      })
-      if (input.mode === 'optimize') Object.assign(task, {
-        article_title: '材料整理与准备', calls: 4, body_approved: true,
-        blocks: test.longReview ? input.blocks : input.blocks.map(b => ({ ...b, text: '按家庭情况整理材料。' })),
-        coverage: { status: 'no_policy', total: 2, assessed: 2 },
-      })
-      if (test.unapproved) Object.assign(task, {
-        state: 'needs_review',
-        stage: 'review',
-        body_approved: false,
-        issues: ['请补充适用对象'],
-        seo: undefined,
-        ...(test.longReview && longReview(task.blocks[0].id)),
-        ...(test.expiredReview && { expires_at: new Date(Date.now() - 1000).toISOString() }),
-      })
-      if (test.failSecondPart) Object.assign(task, {
-        state: 'failed', stage: 'optimize', part: 2, calls: 3, body_approved: false,
-        reason: '第二批模型响应超时。', coverage: undefined, seo: undefined,
-      })
       test.task = task
       return route.fulfill({ status: test.status, json: { code: test.status, data: task } }).catch(() => {})
     }
@@ -356,25 +175,6 @@ function articleList() {
   }))
 }
 
-/** 卡片兼作筛选按钮，数字始终对应当前来源的全部文章。 */
-function card(p, name) {
-  return p.locator('.stats button').filter({ hasText: name })
-}
-
-async function showWritingHistory(p) {
-  const archive = p.locator('.workbench-filters .archive')
-  await archive.waitFor()
-  if (!await archive.evaluate(el => el.open)) await archive.locator('summary').click()
-}
-
-async function expectTotals(p, all, pending) {
-  await showWritingHistory(p)
-  for (const [name, total] of [['全部已发布', all], ['待复查', pending], ['已审查通过', all - pending]]) {
-    const value = card(p, name).filter({ hasText: new RegExp(name + '\\s*' + total + '$') })
-    await value.waitFor()
-  }
-}
-
 function matches(p, count, page = 1) {
   return p.getByText('共匹配 ' + count + ' 条 · 第 ' + page + ' 页').waitFor()
 }
@@ -401,7 +201,6 @@ async function paging() {
   assert.equal(await rows.count(), 20)
   assert.deepEqual(t.articleRequests.map(q => q.page), ['1'])
   assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/seo-workbench/articles', 'site-config'])
-  assert.equal(await card(p, '待复查').count() + await card(p, '已审查通过').count(), 0)
   assert.equal(await rows.filter({ hasText: '标题重复' }).count(), 1)
   const comparison = rows.first().locator('details')
   await comparison.locator('summary').click()
@@ -414,7 +213,7 @@ async function paging() {
   assert.deepEqual(t.pageRequests, [])
   await rows.first().locator('.el-checkbox').click()
   await p.getByText('已选 2 / 20').waitFor()
-  await button('预览发送材料').click()
+  await button('批量优化 SEO').click()
   await button('确认生成 2 条').waitFor()
   assert.deepEqual(t.pageRequests, [1, 3])
   assert.equal(t.calls.length, 0)
@@ -431,78 +230,30 @@ async function paging() {
   console.log('工作台全局查重、跨页对照与勾选、跨来源全站检查通过')
 }
 
-async function pendingFilter() {
-  const articles = articleList()
-  const reviews = [revisionOf(articles[0]), ...articles.slice(21, 43).map(firstReviewOf)]
-  const t = await open([...perms, 'ai:body'], 1370, articles, reviews)
-  const { p, button } = t
-  const rows = p.locator('.audit-row')
-  await button('按建议修订').waitFor()
-  await expectTotals(p, 45, 23)
-  await p.locator('.admin-pagination-wrap .el-pager li').getByText('3', { exact: true }).click()
-  await matches(p, 45, 3)
-  await expectTotals(p, 45, 23)
-  assert.equal(await button('AI 政策纠错').count(), 5)
-  await showWritingHistory(p)
-  await card(p, '待复查').click()
-  await matches(p, 23)
-  assert.equal(await rows.count(), 20)
-  await p.locator('.admin-pagination-wrap .el-pager li').getByText('2', { exact: true }).click()
-  await matches(p, 23, 2)
-  assert.equal(await rows.count(), 3)
-  await option(p, '复查原因', '未审查')
-  await matches(p, 22)
-  assert.equal(await rows.count(), 20)
-  assert.equal(await button('按建议修订').count(), 0)
-  await expectTotals(p, 45, 23)
-  assert.deepEqual(t.articleRequests.map(q => [q.page, q.state, q.reasons]), [
-    ['1', undefined, undefined], ['3', undefined, undefined],
-    ['1', 'pending', undefined], ['2', 'pending', undefined], ['1', 'pending', 'untracked'],
-  ])
-  assert.deepEqual(t.pageRequests, [])
-  assert.deepEqual(t.reviewRequests, [])
-  assert.equal(t.calls.length + t.writes.length, 0)
-  await p.close()
-  console.log('复查卡片、全局数字、复查原因与远程分页通过')
-}
-
-/** 唯一已通过的新闻位于末页，同时与首页一篇待复查文章同名。 */
-async function approvedFilter() {
+/** 在后续页应用筛选条件，检查全局查重、页码和返回编辑后恢复条件。 */
+async function articleFilter() {
   const articles = articleList()
   const target = articles[42]
   target.id = 96
   target.page_type = 'news'
   articles[20].meta_title = ''
-  const reviews = articles.filter(row => row !== target).map(firstReviewOf)
-  const t = await open([...perms, 'ai:body'], 1370, articles, reviews)
+  const t = await open([...perms, 'ai:body'], 1370, articles)
   const { p, button } = t
   const rows = p.locator('.audit-row')
   await p.locator('.admin-pagination-wrap .el-pager li').getByText('3', { exact: true }).click()
   await matches(p, 45, 3)
-  await showWritingHistory(p)
-  await card(p, '已审查通过').click()
-  await matches(p, 1)
-  await rows.getByText('已审查通过', { exact: true }).waitFor()
-  assert.equal(t.articleRequests.at(-1).state, 'approved')
-  assert.match(await rows.locator('.meta').innerText(), /\/pages\/case-43/)
   await option(p, 'SEO 检查结果', '标题重复')
   await option(p, '页面类型', '新闻')
   await rows.first().waitFor()
   assert.equal(t.articleRequests.at(-1).kind, 'news')
   assert.equal(t.articleRequests.at(-1).issues, '标题重复')
-  assert.equal(t.articleRequests.at(-1).state, 'approved')
-  await expectTotals(p, 45, 44)
+  await matches(p, 1)
+  assert.match(await rows.locator('.meta').innerText(), /\/pages\/case-43/)
   const search = p.getByRole('textbox', { name: '站内搜索' })
   await search.fill('不存在的文章')
   await search.press('Enter')
   await matches(p, 0)
   assert.equal(await rows.count(), 0)
-  await expectTotals(p, 45, 44)
-  await button('清除其他筛选').click()
-  await matches(p, 1)
-  await rows.getByText('已审查通过', { exact: true }).waitFor()
-  assert.equal(t.articleRequests.at(-1).state, 'approved')
-  assert.equal(t.articleRequests.at(-1).q, undefined)
   await button('重置').click()
   await matches(p, 45)
   await option(p, 'SEO 检查结果', '标题重复')
@@ -514,169 +265,39 @@ async function approvedFilter() {
   await button('搜索').click()
   await matches(p, 1)
   assert.equal(t.articleRequests.at(-1).q, '96')
-  await rows.getByText('已审查通过', { exact: true }).waitFor()
   await button('回到编辑').click()
   await p.getByRole('dialog', { name: '编辑页面' }).waitFor()
   await p.goBack()
   await matches(p, 1)
-  await showWritingHistory(p)
   assert.equal(await search.inputValue(), '96')
   assert.equal(await rows.count(), 1)
   await Promise.all([p.waitForResponse('**/api/v1/admin/seo-workbench/articles?*'), button('重新检查 SEO').click()])
-  await rows.getByText('已审查通过', { exact: true }).waitFor()
+  await rows.first().waitFor()
   assert.equal(t.articleRequests.at(-1).refresh, 'true')
   assert.equal(t.calls.length + t.writes.length, 0)
   await p.close()
-  console.log('末页找已通过、复查与 SEO 组合、全局 ID 搜索、清空条件和编辑返回通过')
+  console.log('SEO 与类型组合筛选、全局 ID 搜索、清空条件和编辑返回通过')
 }
 
-/** 历史只按需读取，按日统计不受当前文章列表筛选影响。 */
-async function historyAndMetrics() {
-  const t = await open([...perms, 'ai:body'], 390)
-  const { p, button, tab } = t
-  assert.ok(!t.requests.some(path => /\/(history|metrics)$/.test(path)))
-  t.historyFailed = true
-  await button('审查历史').first().click()
-  const dialog = p.getByRole('dialog', { name: '审查历史' })
-  await dialog.getByText(/读取失败/).waitFor()
-  t.historyFailed = false
-  await dialog.getByRole('button', { name: '重试' }).click()
-  for (const status of ['已通过', '待补证', '待修订']) {
-    await dialog.getByText(status, { exact: true }).first().waitFor()
-  }
-  await dialog.getByText(/2 处缺少依据/).waitFor()
-  await dialog.getByText(/底稿已变化.*候选稿结论/).waitFor()
-  await dialog.getByText(/无法恢复当时的明细/).waitFor()
-  assert.ok(!t.requests.some(path => path.includes('/history/')))
-  const view = dialog.getByRole('button', { name: '查看明细' })
-  assert.equal(await view.count(), 2)
-  t.detailFailed = true
-  await view.first().click()
-  await dialog.getByText(/无法读取明细/).waitFor()
-  t.detailFailed = false
-  await dialog.getByRole('button', { name: '重试' }).click()
-  await dialog.getByText('正文块 B4 · 第 2 句').waitFor()
-  await dialog.getByText('缺少五年期限的官方依据。').waitFor()
-  await dialog.getByText('有依据 1', { exact: true }).click()
-  await dialog.getByText('应提交护照。').waitFor()
-  await dialog.getByText(/核对依据 K1V3/).click()
-  const proof = dialog.locator('.check details[open]')
-  await proof.getByText('申请时出示护照。').waitFor()
-  assert.equal(await proof.getByRole('link', { name: '主管机关 · 申请指南' }).getAttribute('href'), 'https://example.gov/guide')
-  await dialog.getByText(/当次选用的政策/).click()
-  await dialog.locator('.sources').getByText('申请时出示护照。').waitFor()
-  await dialog.getByRole('button', { name: '返回历史列表' }).click()
-  await view.last().click()
-  await dialog.getByText(/来自当时的工作稿/).waitFor()
-  await dialog.getByText('核对全篇使用的项目名称。').waitFor()
-  assert.equal(await dialog.getByText('应提交护照。').count(), 0)
-  assert.equal(t.metrics.length, 0)
-  await p.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'hidden' })
-  await button('审查历史').nth(1).click()
-  await dialog.getByText(/暂无审查历史/).waitFor()
-  assert.equal(await dialog.getByText('已通过', { exact: true }).count(), 0)
-  await p.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'hidden' })
-  await tab('写作统计')
-  const metrics = p.getByRole('region', { name: '审查统计', exact: true })
-  const totals = metrics.locator('.totals')
-  for (const [label, value] of [['审查次数', '2'], ['涉及文章', '1'], ['通过率', '50%']]) {
-    assert.equal(await totals.locator('div').filter({ hasText: label }).locator('strong').innerText(), value)
-  }
-  assert.equal(t.metrics.length, 1)
-  const days = range => (Date.parse(range.to) - Date.parse(range.from)) / 86400000 + 1
-  assert.equal(days(t.metrics[0]), 7)
-  await metrics.getByRole('rowheader', { name: t.metrics[0].to }).waitFor()
-  await metrics.getByLabel('开始日期').fill('2024-01-02')
-  await metrics.getByLabel('结束日期').fill('2024-01-01')
-  await button('查询').click()
-  await metrics.getByRole('alert').waitFor()
-  assert.equal(t.metrics.length, 1)
-  await metrics.getByLabel('开始日期').fill('2024-01-01')
-  await Promise.all([p.waitForResponse('**/api/v1/admin/seo-workbench/metrics?*'), button('查询').click()])
-  await metrics.getByText(/暂无审查记录/).waitFor()
-  assert.deepEqual(t.metrics[1], { from: '2024-01-01', to: '2024-01-01' })
-  assert.equal(await totals.locator('div').filter({ hasText: '通过率' }).locator('strong').innerText(), '—')
-  await button('近 30 天').click()
-  await metrics.getByRole('rowheader').waitFor()
-  assert.equal(days(t.metrics[2]), 30)
-  assert.equal(t.calls.length + t.writes.length, 0)
-  assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
-  await p.close()
-  const reader = await open(['pages:read', 'ai:seo', 'ai:body'])
-  await reader.button('审查历史').first().click()
-  const history = reader.p.getByRole('dialog', { name: '审查历史' })
-  await history.getByText(/2 处缺少依据/).waitFor()
-  assert.equal(await history.getByRole('button', { name: '查看明细' }).count(), 0)
-  assert.ok(!reader.requests.some(path => path.includes('/history/')))
-  await reader.p.close()
-  console.log('窄屏审查历史、明细权限、旧底稿、按日去重统计和通过率按需查询通过')
-}
-
-/** 恢复的是工作稿，已退役的原文审核进度不可重开。 */
-async function reopenProgress() {
-  {
-    const original = false
-    const now = Date.now()
-    const progress = {
-      original, task_id: 'recovery', state: 'needs_review',
-      stage: 'review', part: 2, parts: 2, missing: 1, body_approved: false,
-      created_at: new Date(now).toISOString(), expires_at: new Date(now + 60000).toISOString(),
-    }
-    const t = await open([...perms, 'ai:body'], 390, pages,
-      [{ ...firstReviewOf(pages[0]), progress: [{ ...progress, original: true, task_id: 'legacy' }, progress] }, firstReviewOf(pages[1])])
-    const { p, button } = t
-    const blocks = [{ id: 'W4.1', kind: 'heading', text: '材料范围' },
-      { id: 'W4.2', kind: 'paragraph', text: '核实申请时间。核实居民身份。' }]
-    t.snapshot = {
-      page_id: 1, base_revision: 'base', original, subject: pages[0].title, blocks,
-      part_count: 2, seo: { title: '', description: '' },
-      task: {
-        ...progress, revision: '6', calls: 4, budget: 4, blocks, article_title: pages[0].title,
-        coverage: { status: 'missing_evidence', total: 2, assessed: 2 },
-        checks: [
-          { ref: 'W4.2.S1', status: 'supported', reason: '适用期限已核对', evidence_ids: ['test'] },
-          { ref: 'W4.2.S2', quote: '核实居民身份。', status: 'unverified', reason: '请确认适用角色' },
-        ],
-        evidence: [{ id: 'test', title: '申请指南', version: 2, conclusion: '本年度适用。', sources: [] }],
-      },
-    }
-    assert.equal(await button('其他进度（1）').count(), 0)
-    await button('工作稿 · 核对 1 处缺证').click()
-    const drawer = p.locator('.working-progress')
-    await drawer.getByText('核实居民身份。', { exact: true }).waitFor()
-    assert.equal(await drawer.getByText('适用期限已核对').count(), 0)
-    await drawer.getByText(/所在章节.*材料范围/).waitFor()
-    await button('已有依据 1').press('Enter')
-    await drawer.getByText('适用期限已核对').waitFor()
-    await drawer.getByText(/核对依据 test/).click()
-    await drawer.getByText('本年度适用。').first().waitFor()
-    await button('到编辑器核对').waitFor()
-    assert.equal(await button('补充资料或说明分类').count(), 0)
-    assert.equal(await button('重试记录').count(), 0)
-    assert.equal(t.requests.filter(r => r.includes('ai-writing/tasks/')).length, 1)
-    assert.equal(t.calls.length + t.writes.length, 0)
-    assert.ok(await drawer.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
-    await p.close()
-  }
-  console.log('恢复工作稿、逐句依据和费用提示通过')
-}
-
-// 站内检查同时显示当前文章的复查状态，停止后仍可重新检查。
+/** 工作台只读取 SEO 检查和纠错状态，不加载已移除的审核历史。 */
 async function automaticAudit() {
-  const extra = { ...pages[0], id: 9, slug: 'a/9', title: '补证文章' }
-  const evidence = { ...firstReviewOf(extra), status: 'evidence', reason: '需要补充政策依据。' }
+  // 额外加入一篇新闻，核对全站结果中两种操作的数量。
+  const extra = {
+    ...pages[0],
+    id: 9,
+    slug: 'a/9',
+    title: '测试文章',
+  }
   const t = await open(['settings:read', 'pages:read', 'pages:write', 'ai:seo', 'ai:body'], 1370,
-    [pages[0], extra, pages[1]], [revisionOf(pages[0]), evidence])
+    [pages[0], extra, pages[1]])
   const { p, button } = t
-  await p.getByText('依据已变化').waitFor()
+  await button('AI 政策纠错').first().waitFor()
+  assert.equal(await p.getByRole('tab', { name: '写作统计' }).count(), 0)
+  assert.equal(await p.getByText('写作与 SEO 历史').count(), 0)
+  assert.equal(await button('审查历史').count(), 0)
   assert.ok(await p.locator('.audit-row input[type=checkbox]').first().isEnabled())
   assert.equal(await button('检查可优化的文章').count(), 0)
   assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/ai-corrections/statuses', 'admin/seo-workbench/articles', 'site-config'])
-  await showWritingHistory(p)
-  await p.getByText('已审查通过', { exact: true }).last().waitFor()
-  await p.getByText('待复查 · 待补证', { exact: true }).waitFor()
 
   // 主动查重后才跨来源读取，暂缓文章请求以验证停止和恢复。
   t.pausePages = Promise.withResolvers()
@@ -693,29 +314,24 @@ async function automaticAudit() {
   t.pages[0].meta_title = '重新检查后显示的新标题'
   await button('重新全站检查').click()
   await p.locator('.audit-row h3').filter({ hasText: t.pages[0].meta_title }).waitFor()
-  await button('按建议修订').waitFor()
-  // 全站结果含首页，仅按文章的实际顺序取状态。已通过和待补证都不能退回未审查。
-  assert.deepEqual(t.reviewRequests, [[1, 9, 2]])
   assert.equal(await button('AI 政策纠错').count(), 3)
-  assert.equal(await p.locator('.audit-row').filter({ hasText: '待复查 · 未审查' }).count(), 0)
+  assert.equal(await button('优化 SEO').count(), 3)
   assert.equal(t.requests.filter(path => path === 'admin/pages').length, 2)
 
   // 政策影响清单直达时仅定位所需文章，切回站内检查才读第一页。
   t.requests.length = 0
-  t.reviewRequests.length = 0
   t.articleRequests.length = 0
   await p.goto(base + '/admin/seo-workbench?review_page_id=1')
-  await button('按建议修订').waitFor()
+  await button('优化 SEO').waitFor()
   assert.equal(await p.locator('.audit-row').count(), 1)
   assert.deepEqual(t.articleRequests.map(q => q.focus_id), ['1'])
-  assert.deepEqual(t.reviewRequests, [])
   assert.equal(t.requests.includes('admin/pages'), false)
   await button('页面与新闻').click()
   await p.locator('.audit-row').nth(1).waitFor()
   assert.deepEqual(t.articleRequests.map(q => q.focus_id), ['1', undefined])
   assert.equal(t.calls.length + t.writes.length, 0)
   await p.close()
-  console.log('工作台自动检查、行内复查、政策直达、检查进度、停止与手动重试通过')
+  console.log('工作台自动检查、纠错入口、政策直达、检查进度、停止与手动重试通过')
 }
 
 // 首页只沿用基础读取权限。交接给网站编辑器时再检查 SEO 读写。
@@ -780,7 +396,7 @@ async function workflow() {
   await p.getByText('来自搜索表现').waitFor()
   assert.equal(await p.locator('.audit-row').count(), 1)
   await p.getByText('选择本页可生成项').click()
-  await button('预览发送材料').click()
+  await button('批量优化 SEO').click()
   await button('确认生成 1 条').waitFor()
   assert.equal(t.calls.length, 0)
   await button('确认生成 1 条').click()
@@ -789,7 +405,7 @@ async function workflow() {
   assert.equal(t.calls[0].scene, 'seo-news')
   assert.equal(t.calls[0].mode, 'seo')
   assert.doesNotMatch(JSON.stringify(t.calls.map(({client_request_id, ...rest}) => rest)), /外发的词|另一词|700|<p>|example.org/)
-  await p.getByText(/仅提供 SEO 建议，未审核正文/).waitFor()
+  assert.equal(t.calls[0].seo.body, '申请人可按家庭情况准备材料。')
   await button('到编辑器核对').click()
   await p.getByText(/仅填入 SEO 标题和描述，按手工编辑保存/).waitFor()
   await button('填入建议').click()
@@ -821,9 +437,9 @@ async function pageHandoff() {
     // 当前浏览器页和按钮定位器。
     const { p, button } = t
     await p.locator('.audit-row').filter({ has: p.locator('.meta').filter({ hasText: '/pages/a/2' }) }).locator('.el-checkbox').click()
-    await button('预览发送材料').click()
+    await button('批量优化 SEO').click()
     await button('确认生成 1 条').click()
-    await p.getByText(/仅提供 SEO 建议，未审核正文/).waitFor()
+    await button('到编辑器核对').waitFor()
     assert.equal(t.calls[0].scene, 'seo-page')
     if (scenario === '过期') {
       // 固定出发时点，避免依赖浏览器加载速度。
@@ -903,14 +519,13 @@ async function categoryHandoff(scenario) {
   const t = await open(['projects:read', 'projects:write', 'ai:seo'])
   const { p, button } = t
   await p.getByText('选择本页可生成项').click()
-  await button('预览发送材料').click()
+  await button('批量优化 SEO').click()
   await button('确认生成 1 条').click()
-  await p.getByText(/仅提供 SEO 建议，未审核正文/).waitFor()
   await button('到编辑器核对').click()
   await p.getByText(/仅填入 SEO 标题和描述，按手工编辑保存/).waitFor()
   await button('填入建议').waitFor()
   assert.equal(t.calls[0].scene, 'seo-category')
-  assert.deepEqual(Object.keys(t.calls[0].seo).sort(), ['description', 'excerpt', 'partial', 'title'])
+  assert.equal(t.calls[0].seo.body, cat.intro)
   if (scenario === '原文变化') t.category.intro = '之后更新的介绍'
   await button('填入建议').click()
   if (scenario === '原文变化') {
@@ -955,96 +570,76 @@ async function categoryHandoff(scenario) {
   console.log('类目工作台交接、手工字段及保存范围检查通过', scenario)
 }
 
-// 人工复核只允许页面写入人显式发起，冲突后必须重新确认服务端返回的最新底稿。
-async function manualSEOReview() {
-  for (const writable of [false, true]) {
-    // 阅读和 AI 复核权限始终有效，单独改变页面写权限。
-    const reviews = [{
-      page_id: 1,
-      title: pages[0].title,
-      status: 'review',
-      reason: '仅 SEO 待核。',
-      seo_review: {
-        base_revision: 'revision-1',
-        title: '人工核对标题',
-        description: '人工核对描述',
-      },
-    }]
-    const t = await open(['pages:read', 'ai:seo', 'ai:body', ...(writable ? ['pages:write'] : [])], 1370, pages, reviews)
-    const { p, button, tab } = t
-    await p.getByText('SEO 标题　人工核对标题').waitFor()
-    // 即使工作台仍保留待生成批次，人工复核也应可以独立完成。
-    if (writable) {
-      await p.locator('.audit-row').first().locator('.el-checkbox').click()
-      await button('预览发送材料').click()
-      await button('确认生成 1 条').waitFor()
-      await tab('站内检查')
-    }
-    await showWritingHistory(p)
-    await card(p, '待复查').click()
-    await matches(p, 1)
-    await p.getByText('SEO 标题　人工核对标题').waitFor()
-    await p.getByText('SEO 描述　人工核对描述').waitFor()
-    if (writable) {
-      await button('确认 SEO 已复核').click()
-      await p.locator('.el-message-box').getByRole('button', { name: '取消' }).click()
-      assert.equal(t.confirmations.length, 0)
-      t.status = 409
-      await button('确认 SEO 已复核').click()
-      await p.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
-      await p.getByText(/版本已变更，请重新加载并核对修改/).waitFor()
-      await p.getByText('SEO 标题　最新 SEO 标题').waitFor()
-      assert.deepEqual(t.confirmations, [{ base_revision: 'revision-1' }])
-      t.status = 200
-      await button('确认 SEO 已复核').click()
-      await p.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
-      await p.getByText('已记录 SEO 人工复核结果。').waitFor()
-      await p.getByText('本次筛选没有待复查记录。').waitFor()
-      assert.deepEqual(t.confirmations, [{ base_revision: 'revision-1' }, { base_revision: 'revision-2' }])
-    } else {
-      assert.equal(await button('确认 SEO 已复核').count(), 0)
-    }
-    assert.equal(t.writes.length + t.calls.length, 0)
-    await p.close()
-  }
-  console.log('仅 SEO 人工复核权限、取消、冲突后重新确认且不改稿不调用模型通过')
+/** 单篇与批量保留完整长段、活动信息和文末限制，过滤非可见内容与联系方式。 */
+async function fullBodySeo() {
+  // 单段超过旧上限，确保整段不会被跳过。
+  const longParagraph = '按季度核对申请材料。'.repeat(420)
+  // 预期外发材料保留营销语和末尾条件。
+  const lines = ['申请说明', longParagraph, '联系我们了解活动安排。', '仅限本轮收到邀请的家庭。']
+  // 将可见段落与隐藏节点、邮箱混排。
+  const articles = structuredClone(pages)
+  articles[0].content = '<h2>' + lines[0] + '</h2><p>' + longParagraph + '</p><p hidden>内部备注</p>'
+    + '<p>' + lines[2] + '</p><p>test@example.org</p><p>' + lines[3] + '</p>'
+  // 在同一会话内比较两条生成路径。
+  const t = await open(perms, 1370, articles)
+  const { p, button } = t
+  await button('优化 SEO').first().click()
+  // 展开发送内容，不触发模型请求。
+  const panel = p.locator('.review-panel')
+  await panel.getByText('查看将发送的内容').click()
+  assert.ok((await panel.locator('.body-text').textContent()).endsWith(lines.join('\n')))
+  assert.equal(t.calls.length, 0)
+  await button('生成 SEO 建议').click()
+  await button('填入建议').waitFor()
+  assert.equal(t.calls[0].seo.body, lines.join('\n'))
+  await button('返回列表').click()
+  await p.locator('.audit-row .el-checkbox').first().click()
+  await button('批量优化 SEO').click()
+  await p.locator('.entry').getByText('查看将发送的内容').click()
+  assert.ok((await p.locator('.entry .source p').last().textContent()).endsWith(lines.join('\n')))
+  assert.equal(t.calls.length, 1)
+  await button('确认生成 1 条').click()
+  await button('核对 SEO').click()
+  await button('填入建议').waitFor()
+  assert.equal(t.calls.length, 2)
+  assert.deepEqual(t.calls[1].seo, t.calls[0].seo)
+  assert.equal(t.writes.length, 0)
+  await p.close()
+  console.log('单篇和批量使用一致的完整脱敏正文，核对建议不重复生成通过')
 }
 
-// 从待人工审核结果开始，覆盖补证、重新生成、并发冲突、只保存 SEO 与重算重复项。
-async function evidenceReview() {
+/** 批量结果缺少依据可手工修正，重新生成和保存须维持原文及版本约束。 */
+async function editSEO() {
   const t = await open()
   const { p, button } = t
   await option(p, 'SEO 检查结果', '标题重复')
   await matches(p, 2)
   assert.equal(await p.locator('.audit-row').count(), 2)
   await p.locator('.audit-row .el-checkbox').first().click()
-  await button('预览发送材料').click()
+  await button('批量优化 SEO').click()
   t.needsInput = 'needs_review'
   await button('确认生成 1 条').click()
-  await button('人工审核').click()
-  await button('退回补证').click()
-  await p.getByLabel('补证原因').fill('仅供内部核对')
+  await button('核对 SEO').click()
+  await p.locator('.review-panel').getByText('缺少可用于标题的正文依据').waitFor()
+  // 验证关闭重开后及版本冲突时手改与建议均未丢失。
+  const title = p.getByRole('textbox', { name: 'SEO 标题', exact: true })
+  await title.fill('青岚手写标题')
   await button('返回列表').click()
-  await button('补充依据').click()
-  assert.equal(await p.getByLabel('补证原因').inputValue(), '仅供内部核对')
-  assert.ok(await button('根据补充依据重新生成').isDisabled())
-  await p.getByText('从正文选取依据', { exact: true }).click()
-  await p.locator('.passages input').first().check()
-  await p.getByLabel('去掉无依据的表述').fill('申请说明')
+  await button('核对 SEO').click()
+  assert.equal(await title.inputValue(), '青岚手写标题')
   assert.equal(t.calls.length, 1)
   t.needsInput = ''
-  await button('根据补充依据重新生成').click()
+  await button('生成 SEO 建议').click()
   await button('填入建议').click()
-  assert.equal(t.calls[1].seo.title, '青岚')
-  assert.equal(t.calls[1].seo.excerpt, '申请人可按家庭情况准备材料。')
-  assert.doesNotMatch(JSON.stringify(t.calls[1]), /内部核对/)
+  assert.equal(t.calls[1].seo.title, '青岚手写标题')
+  assert.equal(t.calls[1].seo.body, '申请人可按家庭情况准备材料。')
   assert.ok(!t.requests.some(path => path.startsWith('admin/ai-policies')))
   assert.equal(t.writes.length, 0)
   t.conflict = true
   await button('保存并复查').click()
   await button('确定').click()
   await p.locator('.review-panel').getByText(/页面已被修改/).waitFor()
-  assert.equal(await p.getByLabel('审核 SEO 标题').inputValue(), suggestion.title)
+  assert.equal(await title.inputValue(), suggestion.title)
   t.conflict = false
   await button('保存并复查').click()
   await button('确定').click()
@@ -1059,7 +654,7 @@ async function evidenceReview() {
   await t.tab('站内检查')
   assert.equal(await p.locator('.audit-row').count(), 0)
   await p.close()
-  console.log('人工审核、正文补证、剔除无据说法、冲突保稿和保存复查通过')
+  console.log('批量建议、手动修改、单篇重新生成、冲突保稿和保存复查通过')
 }
 
 /** 按浏览器实际渲染颜色校验文字，避免按钮存在且可点击、文字却与背景同色。 */
@@ -1088,258 +683,33 @@ async function checkButtonContrast(button) {
   assert.ok(ratio >= 4.5, (await button.innerText()) + ' 文字对比度不足，实际为 ' + ratio.toFixed(2))
 }
 
-// 需要补充材料和全文未通过时，检查列表是否直接给出可操作的下一步。
-async function batchReviewEntry(full) {
+/** 无法自动建议的结果仍允许直接修改搜索文案，检查操作对比度和键盘返回。 */
+async function batchReviewEntry() {
   const t = await open([...perms, 'ai:body'])
   const { p, button } = t
   await p.locator('.audit-row .el-checkbox').first().click()
-  if (!full) {
-    const preview = button('预览发送材料')
-    await checkButtonContrast(preview)
-    await checkButtonContrast(button('预览全文优化'))
-    await preview.hover()
-    await checkButtonContrast(preview)
-    await button('审核 SEO').first().hover()
-    await checkButtonContrast(button('审核 SEO').first())
-  }
-  await button(full ? '预览全文优化' : '预览发送材料').click()
-  if (full) t.unapproved = true
-  else t.needsInput = 'needs_input'
+  assert.equal(await button('预览全文优化').count(), 0)
+  assert.equal(await button('审核 SEO').count(), 0)
+  // 入口在普通与悬停状态均需可读。
+  const preview = button('批量优化 SEO')
+  await checkButtonContrast(preview)
+  await preview.hover()
+  await checkButtonContrast(preview)
+  await button('优化 SEO').first().hover()
+  await checkButtonContrast(button('优化 SEO').first())
+  await preview.click()
+  t.needsInput = 'needs_input'
   await button('确认生成 1 条').click()
-  if (!full) await checkButtonContrast(button('补充依据'))
-  await button(full ? '人工审核' : '补充依据').click()
-  if (full) {
-    await p.locator('.review-panel').getByText('请补充适用对象').waitFor()
-    assert.ok(await button('让 AI 按审核问题修订').isEnabled())
-    await p.getByLabel('修订意见').fill('重'.repeat(2001))
-    await p.getByText('修订意见超过 2000 字，请精简后再发送。').waitFor()
-    assert.ok(await button('提交并让 AI 修订').isDisabled())
-    assert.ok(await button('核查已保存原文').isEnabled())
-    await p.getByLabel('修订意见').fill('明确限定为首次申请')
-    await button('提交并让 AI 修订').click()
-    await button('确认让 AI 修订').waitFor()
-    await p.getByRole('region', { name: '审核问题' }).getByText('请补充适用对象').waitFor()
-    assert.equal(await p.getByLabel('修订意见').inputValue(), '明确限定为首次申请')
-    assert.equal(t.calls.length, 1)
-    t.unapproved = false
-    await button('确认让 AI 修订').click()
-    await button('采用整稿').waitFor()
-    assertSourceReview(t.calls[1], 'task-1', '3', '明确限定为首次申请')
-  } else {
-    await p.locator('.review-panel').getByText('待补证').waitFor()
-    assert.ok(await button('根据补充依据重新生成').isDisabled())
-    await checkButtonContrast(button('根据补充依据重新生成'))
-    await p.keyboard.press('Escape')
-    await p.locator('.review-panel').waitFor({ state: 'detached' })
-    await button('补充依据').waitFor()
-  }
-  assert.equal(t.calls.length, full ? 2 : 1)
-  assert.equal(t.writes.length, 0)
-  await p.close()
-  console.log(full ? '批量待核全文携带问题和意见进入编辑器通过' : '批量缺材料直达补证面板和键盘返回通过')
-}
-
-// 本地已过期、服务端提前失效或版本不匹配时，不能自动丢弃问题后发起付费请求。
-async function expiredReview(status) {
-  const t = await open([...perms, 'ai:body'])
-  const { p, button } = t
-  t.expiredReview = !status
-  t.unapproved = true
-  await p.locator('.audit-row .el-checkbox').first().click()
-  await button('预览全文优化').click()
-  await button('确认生成 1 条').click()
-  await button('人工审核').click()
-  await button('让 AI 按审核问题修订').click()
-  await button('确认让 AI 修订').waitFor()
-  const opinion = status ? '请保留手写意见' : ''
-  if (status) {
-    t.sourceStatus = status
-    await p.getByLabel('修订意见').fill(opinion)
-    await button('确认让 AI 修订').click()
-  }
-  await p.locator('.writing').getByRole('alert').filter({ hasText: status === 409 ? /不匹配/ : /已过期/ }).waitFor()
-  assert.ok(await button('确认让 AI 修订').isDisabled())
-  await button('重新审核当前稿').click()
-  await button('提交复审').waitFor()
-  assert.equal(t.calls.length, status ? 2 : 1)
-  if (status) assertSourceReview(t.calls[1], 'task-1', '3', opinion)
-  assert.equal(await p.getByLabel('修订意见').inputValue(), opinion)
-  t.unapproved = false
-  await button('提交复审').click()
-  await button('采用整稿').waitFor()
-  assert.equal(t.calls.length, status ? 3 : 2)
-  assert.equal(t.calls.at(-1).mode, 'review')
-  assert.equal(t.calls.at(-1).source_review, undefined)
-  assert.equal(t.calls.at(-1).brief, opinion)
-  assert.equal(t.writes.length, 0)
-  await p.close()
-  console.log('审核任务失效（' + (status || '本地过期') + '）提示、保留人工意见、重新确认当前稿并独立审核通过')
-}
-
-// 模拟已发布政策撤回，恢复后仅发已预览的文字，不带网址和草稿。
-async function policyReview() {
-  const t = await open([...perms, 'ai:policy'], 390)
-  const { p, button } = t
-  await button('审核 SEO').first().click()
-  await button('退回补证').click()
-  await p.getByText('从政策知识库选择', { exact: true }).click()
-  await p.locator('.evidence .el-select').click()
-  await p.getByRole('option', { name: /青岚准备资料说明/ }).click()
-  const add = button('加入这条政策依据')
-  await checkButtonContrast(add)
-  await add.click()
-  assert.ok(await add.isDisabled())
-  await checkButtonContrast(add)
-  t.policyState = 'withdrawn'
-  await button('根据补充依据重新生成').click()
-  await p.locator('.review-panel').getByText(/所选政策版本/).waitFor()
-  assert.equal(t.calls.length, 0)
-  t.policyState = 'active'
-  await button('根据补充依据重新生成').click()
-  await button('填入建议').waitFor()
-  assert.match(t.calls[0].seo.excerpt, /不含续签/)
-  assert.doesNotMatch(JSON.stringify(t.calls[0]), /private-link|内部草稿/)
-  assert.ok(await p.getByRole('dialog', { name: '标题与描述' }).evaluate(el => el.scrollWidth <= el.clientWidth))
-  await button('保留原文').click()
-  assert.equal(t.writes.length, 0)
-  await p.close()
-  console.log('窄屏政策补证、撤回复验与保留原文通过')
-}
-
-// 人工和 AI 两种分支均须在编辑器内再次授权，未通过的候选不能作为已审核整稿采用。
-async function revisionReview(manual) {
-  const t = await open([...perms, 'ai:body'], 1370, pages, [revisionOf(pages[0])])
-  const { p, button } = t
-  await button('按建议修订').click()
-  assert.equal(await p.getByLabel('修订意见').inputValue(), '按新公告更新文章中的材料清单')
-  await p.getByLabel('修订意见').fill('补充受理对象和申请时间')
-  await button('提交修订意见').click()
-  await button('返回列表').click()
-  await button('继续修订').click()
-  await button(manual ? '手动修订' : '让 AI 按意见修订').click()
-  const start = button(manual ? '提交复审' : '确认让 AI 修订')
-  await start.waitFor()
-  assert.equal(t.calls.length, 0)
-  if (manual) {
-    await button('去编辑正文').click()
-    // 等待编辑器获得焦点后再全选替换，避免切换焦点时把内容插入原段首。
-    const editor = p.locator('.ProseMirror')
-    await editor.click()
-    await editor.press('ControlOrMeta+a')
-    await p.keyboard.insertText('手动补充受理对象和申请时间。')
-    assert.equal(await editor.innerText(), '手动补充受理对象和申请时间。')
-    await button('返回助手核对并复审').click()
-    assert.ok(await start.evaluate(el => el === document.activeElement))
-  } else t.unapproved = true
-  await start.click()
-  if (!manual) {
-    await button('让 AI 按意见修订').waitFor()
-    assert.equal(await button('采用整稿').count(), 0)
-    assert.equal(t.calls[0].mode, 'optimize')
-    await button('让 AI 按意见修订').click()
-    await p.getByRole('region', { name: '审核问题' }).getByText('请补充适用对象').waitFor()
-    t.unapproved = false
-    await start.click()
-  }
-  await button('采用整稿').waitFor()
-  assert.equal(t.calls[0].source_review, undefined)
-  assert.match(t.calls[0].brief, /依据已变化.*补充受理对象和申请时间/)
-  if (!manual) assertSourceReview(t.calls[1], 'task-1', '3', '补充受理对象和申请时间')
-  if (manual) {
-    assert.equal(t.calls[0].mode, 'review')
-    assert.equal(t.calls[0].budget, 3)
-    assert.equal(t.calls[0].blocks[0].text, '手动补充受理对象和申请时间。')
-  }
-  await button('修改对照').click()
-  await p.locator('.candidate del').filter({ hasText: '申请人可按家庭情况准备材料。' }).waitFor()
-  await button('采用整稿').click()
-  await button('撤销采用').waitFor()
-  assert.equal(t.writes.length, 0)
-  await button('保存').click()
-  await p.getByText('更新成功').waitFor()
-  assert.equal(t.writes[0].body.ai_adoption.adoption_revision, 'manual-review-proof')
-  if (manual) assert.match(t.writes[0].body.content, /手动补充受理对象/)
-  await p.close()
-  console.log(manual ? '手动修订和原稿复审通过' : '意见交接、未通过后重新修订及凭证保存通过')
-}
-
-async function writingBatch() {
-  const t = await open([...perms, 'ai:body'], 1370, pages, [revisionOf(pages[0])])
-  const { p, button } = t
-  await showWritingHistory(p)
-  await card(p, '待复查').click()
-  await matches(p, 1)
-  await p.getByText('依据已变化').waitFor()
-  assert.equal(await button('确认 SEO 已复核').count(), 0)
-  await p.getByText('按新公告更新文章中的材料清单').waitFor()
-  await p.locator('.audit-row .el-checkbox').first().click()
-  await button('预览全文优化').click()
-  await button('确认生成 1 条').waitFor()
-  assert.equal(t.calls.length, 0)
-  assert.equal(await p.getByRole('spinbutton').inputValue(), '6')
-  await button('确认生成 1 条').click()
-  await p.getByText('正文通过审核').waitFor()
-  assert.equal(t.calls[0].mode, 'optimize')
-  assert.equal(t.calls[0].base_revision, 'base')
-  assert.equal(t.calls[0].blocks[0].text, '申请人可按家庭情况准备材料。')
-  await button('到编辑器核对').click()
-  await button('采用整稿').waitFor()
-  assert.ok(!t.requests.some(r => r.includes('suggestions')))
-  await p.close()
-  console.log('待复查清单、预算、全文任务和候选稿交接通过')
-}
-
-// 未审核通过的结果只能在编辑器中人工确认，失败的前序批次不得覆盖未生成的末段。
-async function manualBatchAdoption(partial) {
-  const articles = structuredClone(pages)
-  if (partial) articles[0].content = '<p>原文中的准备材料。</p>'.repeat(24) + '<p>尚未优化的末段。</p>'
-  const t = await open([...perms, 'ai:body'], 1370, articles)
-  const { p, button } = t
-  t.failSecondPart = partial
-  t.unapproved = !partial
-  if (partial) await p.getByText('选择本页可生成项').click()
-  else await p.locator('.audit-row .el-checkbox').first().click()
-  await button('预览全文优化').click()
-  await button(partial ? '确认生成 2 条' : '确认生成 1 条').click()
-  await button('到编辑器核对').waitFor()
-  assert.equal(await p.getByText('正文通过审核').count(), 0)
-  if (partial) {
-    await p.getByText(/已优化前 1 批，其余保留原文/).waitFor()
-    assert.equal(t.calls[0].part_count, 2)
-    assert.equal(t.calls.length, 1)
-    await button('忽略此条').first().click()
-    await button('撤销忽略').click()
-    await button('重新排队').waitFor()
-  }
-  await button('到编辑器核对').click()
-  await button(partial ? '采用已优化部分' : '采用候选稿').click()
-  await p.locator('.el-message-box').getByRole('button', { name: '确定' }).click()
-  const paragraphs = p.locator('.ProseMirror p')
-  await paragraphs.filter({ hasText: '按家庭情况整理材料。' }).first().waitFor()
-  if (partial) {
-    assert.equal(await paragraphs.count(), 25)
-    assert.equal(await paragraphs.last().textContent(), '尚未优化的末段。')
-  }
+  await checkButtonContrast(button('核对 SEO'))
+  await button('核对 SEO').click()
+  await p.locator('.review-panel').getByText('缺少可用于标题的正文依据').waitFor()
+  assert.equal(await button('退回补证').count(), 0)
+  await p.keyboard.press('Escape')
+  await p.locator('.review-panel').waitFor({ state: 'detached' })
   assert.equal(t.calls.length, 1)
   assert.equal(t.writes.length, 0)
-  assert.ok(!t.requests.some(path => path.endsWith('/verify')))
   await p.close()
-  console.log(partial ? '失败后停止队列，交接已优化批次并保留其余原稿通过' : '待核完整候选稿交接与人工确认通过')
-}
-
-async function staleRevision() {
-  const t = await open([...perms, 'ai:body'], 1370, pages, [revisionOf(pages[0])])
-  const { p, button } = t
-  await showWritingHistory(p)
-  await card(p, '待复查').click()
-  await matches(p, 1)
-  await p.locator('.audit-row .el-checkbox').first().click()
-  t.revision = 'newer'
-  await button('预览全文优化').click()
-  await p.getByText(/页面已变化，请重新检查/).waitFor()
-  assert.equal(t.calls.length, 0)
-  await p.close()
-  console.log('工作台拒绝将新版凭据与旧稿混用通过')
+  console.log('批量 SEO 缺少依据提示、按钮对比度和键盘返回通过')
 }
 
 async function guards() {
@@ -1349,7 +719,7 @@ async function guards() {
   assert.equal(await read.button('回到编辑').count(), 0)
   assert.equal(await read.button('审查历史').count(), 0)
   assert.equal(await read.p.getByRole('tab', { name: '写作统计' }).count(), 0)
-  assert.equal(await read.button('预览发送材料').count(), 0)
+  assert.equal(await read.button('批量优化 SEO').count(), 0)
   assert.ok(await read.p.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
   await read.p.close()
   const t = await open()
@@ -1357,7 +727,7 @@ async function guards() {
   await button('全站检查').click()
   await p.getByText(/正在查看全站结果/).waitFor()
   await p.getByText('选择本页可生成项').click()
-  await button('预览发送材料').click()
+  await button('批量优化 SEO').click()
   await button('确认生成 3 条').waitFor()
   await p.getByRole('spinbutton').fill('1')
   await p.getByRole('spinbutton').blur()
@@ -1387,17 +757,11 @@ try {
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await paging()
-  await pendingFilter()
-  await approvedFilter()
-  await reopenProgress()
+  await articleFilter()
   await testCorrectionWorkflow(open)
-  await batchReviewEntry(false)
-  await batchReviewEntry(true)
-  for (const status of [0, 404, 409]) await expiredReview(status)
-  await evidenceReview()
-  await policyReview()
-  await revisionReview(false)
-  await revisionReview(true)
+  await batchReviewEntry()
+  await fullBodySeo()
+  await editSEO()
   await homePermissions()
   await automaticAudit()
   await workflow()
@@ -1405,14 +769,8 @@ try {
   await categoryHandoff('原文变化')
   await categoryHandoff('撤权')
   await categoryHandoff('正常保存')
-  await manualSEOReview()
-  await writingBatch()
-  await manualBatchAdoption(true)
-  await manualBatchAdoption(false)
-  await staleRevision()
   await testWritingOpportunities(open)
   await guards()
-  await historyAndMetrics()
   assert.deepEqual(errors, [])
 } catch (err) {
   console.error(errors)

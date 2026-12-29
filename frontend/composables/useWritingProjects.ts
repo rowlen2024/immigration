@@ -1,6 +1,6 @@
 import type { PaginatedSelectRequest, PaginatedSelectResult } from '~/types/paginated-select';
 
-/** 工作稿复审和写作都只允许选择已发布项目，不改变页面关联。 */
+/** 新稿创作只允许选择已发布项目，不改变页面关联。 */
 export function useWritingProjects(allowed: ComputedRef<boolean>) {
   const api = useApi();
   const projectIds = ref<number[]>([]);

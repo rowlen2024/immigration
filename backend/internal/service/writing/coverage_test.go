@@ -40,18 +40,17 @@ func TestWritingCoverageFullText(t *testing.T) {
 	in.blocks = append(in.blocks,
 		dto.WritingBlock{
 			ID:   "B2",
-			Kind: "table_row",
+			Kind: "heading",
 			Text: "阶段 / 文件",
 		},
 		dto.WritingBlock{
-			ID:       "B3",
-			Kind:     "paragraph",
-			Text:     "请留存原始文件。",
-			ReadOnly: true,
+			ID:   "B3",
+			Kind: "paragraph",
+			Text: "请留存原始文件。",
 		},
 		dto.WritingBlock{
 			ID:   "B4",
-			Kind: "faq",
+			Kind: "list_item",
 			Text: "配偶能否工作？",
 		},
 		dto.WritingBlock{
@@ -133,12 +132,7 @@ func TestWritingCoverageNoEvidence(t *testing.T) {
 			t.Errorf("漏放 %q: %+v", claim, out)
 		}
 	}
-	in := coverageSample("家庭成员 / 5000")
-	in.blocks[0].Kind = "table_row"
-	if out := checkWritingCoverage(in, contextReviews(in), nil); out.status != "missing_evidence" {
-		t.Errorf("未核对表格数额 %+v", out)
-	}
-	in = coverageSample("我们不能保证获批。")
+	in := coverageSample("我们不能保证获批。")
 	if out := checkWritingCoverage(in, contextReviews(in), nil); out.status != "no_policy" {
 		t.Errorf("否认承诺被误判 %+v", out)
 	}

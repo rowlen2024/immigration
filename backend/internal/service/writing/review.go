@@ -130,14 +130,14 @@ type reviewUnit struct {
 	Text string `json:"text"`
 }
 
-// 位置号仅在当前版本、阶段与分批内有效。映射从服务端保存的原句重建，
+// 位置号仅在当前版本和审校阶段内有效。映射从服务端保存的原句重建，
 // 模型不回显长段正文，也不能用一个“全通过”标记替代逐位置审核。
 func (w *writingWork) reviewUnits(step Step) ([]reviewUnit, string) {
 	var units []reviewUnit
-	for i, u := range coverageUnits(w.body(step.Part)) {
+	for i, u := range coverageUnits(w.body()) {
 		units = append(units, reviewUnit{i + 1, u.ref, u.kind, u.text})
 	}
-	sum := snapshot.Digest([]any{step.Stage, step.Part, w.in.Subject, units, w.evidence()})
+	sum := snapshot.Digest([]any{step.Stage, w.in.Subject, units, w.evidence()})
 	return units, fmt.Sprintf("%x", sum[:8])
 }
 
@@ -182,7 +182,7 @@ func (w *writingWork) decodeReview(step Step, raw string) (writingReport, string
 	if !slices.Contains([]string{"complete", "revise", "evidence"}, v.Next) {
 		return report, "", ai.ReviewNext
 	}
-	source := w.title + "\n" + writingText(w.candidate[step.Part-1:step.Part])
+	source := w.title + "\n" + writingText(w.candidate)
 	report.Suggestions = v.Suggestions
 	if err := json.Unmarshal(v.Issues, &report.Issues); err != nil || report.Issues == nil {
 		var notes []string
@@ -203,7 +203,7 @@ func (w *writingWork) decodeReview(step Step, raw string) (writingReport, string
 		if json.Unmarshal(safe, &report.Issues) != nil {
 			return report, "", ai.ReviewIssues
 		}
-		slog.Info("审核说明已隐去原文公文号", "stage", step.Stage, "part", step.Part, "field", "issues", "cause", "review_issue_risk")
+		slog.Info("审核说明已隐去原文公文号", "stage", step.Stage, "field", "issues", "cause", "review_issue_risk")
 	}
 	add := func(n int, status, reason string, ids []string) error {
 		if n < 1 || n > len(units) {
@@ -255,7 +255,7 @@ func (w *writingWork) decodeReview(step Step, raw string) (writingReport, string
 		}
 	}
 	if replaced {
-		slog.Info("审核说明已隐去原文公文号", "stage", step.Stage, "part", step.Part, "field", "unverified.reason", "cause", "review_reason_risk")
+		slog.Info("审核说明已隐去原文公文号", "stage", step.Stage, "field", "unverified.reason", "cause", "review_reason_risk")
 	}
 	// 后续 checkWritingCoverage 仍独立检查漏项、重复、伪造证据和风险表达。
 	if v.Next != "complete" && len(report.Issues) == 0 && len(v.Unverified) == 0 {

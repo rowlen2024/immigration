@@ -129,22 +129,6 @@ func AdminPageItem(page model.Page) dto.AdminPage {
 	}
 }
 
-// AuditSources 为待复查清单提供与后台列表一致的底稿和打开编辑器所需的位置。
-func (s *Service) AuditSources(ids []uint64) ([]dto.PageAuditSource, error) {
-	rows, err := s.repo.FindAuditSources(ids)
-	if err != nil {
-		return nil, err
-	}
-	items := make([]dto.PageAuditSource, len(rows))
-	for i, row := range rows {
-		items[i] = dto.PageAuditSource{
-			AdminPage: AdminPageItem(row.Page),
-			Position:  row.Position,
-		}
-	}
-	return items, nil
-}
-
 // ListPublic 按仓储排序返回全部已发布文章，沿用列表包含正文的契约。
 func (s *Service) ListPublic() ([]dto.PageListItem, int64, error) {
 	pages, total, err := s.list(dto.PageListRequest{}, true)

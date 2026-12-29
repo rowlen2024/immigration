@@ -19,7 +19,19 @@ import (
 )
 
 func exampleReviewWork() writingWork {
-	return writingWork{in: dto.WritingInput{Mode: "create", Scene: "seo-page", Subject: "参观记录", PartCount: 1}, title: "参观记录", candidate: [][]dto.WritingBlock{{{ID: "B1", Kind: "paragraph", Text: "把笔记整理成提纲。"}}}}
+	return writingWork{
+		in: dto.WritingInput{
+			Mode:    "create",
+			Scene:   "seo-page",
+			Subject: "参观记录",
+		},
+		title: "参观记录",
+		candidate: []dto.WritingBlock{{
+			ID:   "B1",
+			Kind: "paragraph",
+			Text: "把笔记整理成提纲。",
+		}},
+	}
 }
 
 func TestWritingRequiredAnswers(t *testing.T) {
@@ -63,34 +75,33 @@ func TestWritingClaimResolutionRequiresMatchingEvidence(t *testing.T) {
 func TestWritingQuestionAndReviewContext(t *testing.T) {
 	w := exampleReviewWork()
 	w.in.Subject = "申请费用和办理时间如何计算"
-	w.in.PartCount = 3
-	w.candidate = append(w.candidate,
-		[]dto.WritingBlock{{ID: "B2", Kind: "paragraph", Text: "核对资料的顺序。"}},
-		[]dto.WritingBlock{{ID: "B3", Kind: "paragraph", Text: "最后保存核对结果。"}})
-	w.original = w.candidate
+	w.candidate = append(w.candidate, dto.WritingBlock{
+		ID:   "B2",
+		Kind: "paragraph",
+		Text: "最后保存核对结果。",
+	})
 	w.issues = []string{"未补交凭证"}
-	for _, stage := range []string{"plan", "create", "optimize", "revise", "review", "recheck"} {
+	for _, stage := range []string{"plan", "create", "revise", "review", "recheck"} {
 		_, prompt := w.prompt(Step{
 			Stage: stage,
-			Part:  2,
 		}, seo.Rules{}, seo.Rules{})
 		var fields struct {
-			Needs    []string        `json:"answer_requirements"`
-			Context  []reviewContext `json:"context"`
-			Concerns string          `json:"draft_concerns"`
+			Needs    []string     `json:"answer_requirements"`
+			Units    []reviewUnit `json:"units"`
+			Concerns string       `json:"draft_concerns"`
 		}
 		if json.Unmarshal([]byte(prompt), &fields) != nil || len(fields.Needs) != 2 {
 			t.Fatalf("%s 未传递原始问题的两个维度", stage)
 		}
 		if stage == "review" || stage == "recheck" {
 			var ctx []string
-			for _, c := range fields.Context {
+			for _, c := range fields.Units {
 				ctx = append(ctx, c.Text)
 			}
 			joined := strings.Join(ctx, "\n")
 			if strings.Count(joined, "把笔记整理成提纲。") != 1 || strings.Count(joined, "最后保存核对结果。") != 1 ||
-				strings.Contains(joined, "核对资料的顺序。") || fields.Concerns != w.issues[0] {
-				t.Fatalf("跨批摘要重复或缺失 %+v", fields)
+				fields.Concerns != w.issues[0] {
+				t.Fatalf("新稿审核材料重复或缺失 %+v", fields)
 			}
 		}
 	}
@@ -98,7 +109,7 @@ func TestWritingQuestionAndReviewContext(t *testing.T) {
 
 func TestWritingServerExplainsReviewOverride(t *testing.T) {
 	w := exampleReviewWork()
-	w.candidate[0][0].Text = "配偶自动获得工作许可。"
+	w.candidate[0].Text = "配偶自动获得工作许可。"
 	if assessAsContext(t, &w, "review") == OK || len(w.checks) != 2 {
 		t.Fatal("未核实的工作权利不能通过")
 	}
@@ -130,7 +141,6 @@ func TestWritingEvidenceReasonIdentifiesGap(t *testing.T) {
 func TestWritingCompactReviewBinding(t *testing.T) {
 	step := Step{
 		Stage: "review",
-		Part:  1,
 	}
 	work := exampleReviewWork()
 	_, tag := work.reviewUnits(step)
@@ -160,13 +170,12 @@ func TestWritingCompactReviewBinding(t *testing.T) {
 			t.Errorf("错误通过 %s", bad)
 		}
 	}
-	work.candidate[0][0].Text = "内容改了。"
+	work.candidate[0].Text = "内容改了。"
 	if r, e := work.parseReview(step, valid); e == nil && r == OK {
 		t.Fatal("旧稿响应不能对应新稿")
 	}
 	if _, e := work.parseReview(Step{
 		Stage: "recheck",
-		Part:  1,
 	}, valid); e == nil {
 		t.Fatal("首审不可用作复审")
 	}
@@ -174,29 +183,26 @@ func TestWritingCompactReviewBinding(t *testing.T) {
 
 func TestWritingIssueObjectsRemainBlocking(t *testing.T) {
 	w := exampleReviewWork()
-	_, tag := w.reviewUnits(Step{Stage: "review", Part: 1})
+	_, tag := w.reviewUnits(Step{Stage: "review"})
 	raw := `{"batch":"` + tag + `","context":[1,2],"next":"complete","issues":[{"refs":["B1.S1"],"reason":"缺少对比","missing":"两次差异","auto_fix":false},"核对范围"]}`
 	r, err := w.parseReview(Step{
 		Stage: "review",
-		Part:  1,
 	}, raw)
 	if err != nil || r != Fixable || len(w.issues) != 2 || !strings.Contains(w.issues[0], "两次差异") || !strings.Contains(w.issues[0], "B1.S1") {
 		t.Fatalf("问题丢失 %+v %v", w.issues, err)
 	}
-	if _, _, err := w.decodeReview(Step{Stage: "review", Part: 1}, `{"checks":[],"issues":[]}`); err == nil {
+	if _, _, err := w.decodeReview(Step{Stage: "review"}, `{"checks":[],"issues":[]}`); err == nil {
 		t.Fatal("无批次的旧回复不能进入审核")
 	}
 
 }
 
-func TestWritingCompactReviewRiskAndBatches(t *testing.T) {
+// TestWritingCompactReviewRisk 验证无依据的政策断言无法通过新稿审校。
+func TestWritingCompactReviewRisk(t *testing.T) {
 	w := exampleReviewWork()
-	w.in.PartCount = 2
-	w.candidate[0][0].Text = "办理许可必须提交健康证明。"
-	w.candidate = append(w.candidate, []dto.WritingBlock{{ID: "B2", Kind: "paragraph", Text: "附录另存。"}})
+	w.candidate[0].Text = "办理许可必须提交健康证明。"
 	step := Step{
 		Stage: "review",
-		Part:  1,
 	}
 	_, tag := w.reviewUnits(step)
 	for _, payload := range []string{
@@ -209,14 +215,8 @@ func TestWritingCompactReviewRiskAndBatches(t *testing.T) {
 		}
 	}
 	r, err := w.parseReview(step, `{"batch":"`+tag+`","context":[1],"unverified":[{"n":2,"reason":"缺少资料"}],"issues":["未覆盖要求"],"next":"evidence"}`)
-	if r != Fixable || err != nil {
-		t.Fatal("不能漏审后续批次")
-	}
-	step.Part++
-	_, tag = w.reviewUnits(step)
-	r, err = w.parseReview(step, `{"batch":"`+tag+`","context":[1,2],"issues":[],"next":"complete"}`)
-	if err != nil || r != Blocked || w.coverage.Total != 3 || w.coverage.Assessed != 3 {
-		t.Fatalf("未保留前批缺证 %+v %v", w.coverage, err)
+	if err != nil || r != Blocked || w.coverage.Total != 2 || w.coverage.Assessed != 2 {
+		t.Fatalf("未保留缺证结论 %+v %v", w.coverage, err)
 	}
 }
 

@@ -51,9 +51,8 @@ type Executor struct {
 
 // Run 描述一次模型请求使用的配置与技能快照。
 type Run struct {
-	// Stage 和 Part 仅记录服务端领取的写作阶段和批次，不发送给网关。
+	// Stage 仅记录服务端领取的写作阶段，不发送给网关。
 	Stage string
-	Part  int
 	// Failed 仅传递预占后失败的固定提示，不含请求或响应原文。
 	Failed func(reason string)
 	// Reserved 在每日额度预占成功后、外发之前通知任务已计费。
@@ -134,7 +133,7 @@ func (s Executor) Complete(ctx context.Context, run Run, system, user string, pa
 	slog.Info("AI 文案调用", "request_id", id, "user", run.User, "kind", run.Kind, "scene", run.Scene,
 		"provider", cfg.Provider, "model", cfg.Model, "settings_version", cfg.Version, "common_version", run.Common.Version,
 		"skill_version", run.Skill.Version, "draft_revision", run.DraftRevision, "latency_ms", time.Since(start).Milliseconds(),
-		"stage", run.Stage, "part", run.Part, "status", status, "failure", failure, "tokens", out.Tokens)
+		"stage", run.Stage, "status", status, "failure", failure, "tokens", out.Tokens)
 	if err != nil {
 		return "", GatewayError(err)
 	}

@@ -8,7 +8,7 @@ import (
 // 编号、年份、收入、年龄和逗留期限不能仅凭同一句里的“续签”来配对。
 func TestOriginalFactDimensions(t *testing.T) {
 	for _, c := range []struct {
-		title, excerpt, conflict string
+		title, body, conflict string
 	}{
 		{"2028年高才通和优才续签指南", "高才通年收入220万，续签核实工作记录。首次逗留15个月，续签另核资料。", ""},
 		{"优才续签36个月", "高才通续签24个月。", ""},
@@ -25,9 +25,13 @@ func TestOriginalFactDimensions(t *testing.T) {
 		{"2027/28学年居港1年", "2027/28学年，居港2年。2028/29学年，居港1年。", "2027/28"},
 		{"2027/28学年居港1年", "2028/29学年，居港2年。", ""},
 	} {
-		got := originalConflict(Input{PageType: "news", Title: c.title, Excerpt: c.excerpt})
+		got := originalConflict(Input{
+			PageType: "news",
+			Title:    c.title,
+			Body:     c.body,
+		})
 		if c.conflict == "" && got != "" || c.conflict != "" && !strings.Contains(got, c.conflict) {
-			t.Errorf("%s / %s: got %q; want issue containing %q", c.title, c.excerpt, got, c.conflict)
+			t.Errorf("%s / %s: got %q; want issue containing %q", c.title, c.body, got, c.conflict)
 		}
 	}
 }
@@ -47,14 +51,22 @@ func TestFigurePairBoundaries(t *testing.T) {
 		{"高才通首次逗留36个月。", "高才通首次逗留36个月。", "优才首次逗留36个月。"},
 		{"首次延期36个月。进一步延期24个月。", "首次延期36个月。", "进一步延期36个月。"},
 	} {
-		in := Input{PageType: "news", Subject: "事项核对", Excerpt: c.source}
+		in := Input{
+			PageType: "news",
+			Subject:  "事项核对",
+			Body:     c.source,
+		}
 		raw := func(s string) string { return modelAnswer("事项核对提示", s, c.source) }
 		t.Run(c.source, func(t *testing.T) {
 			expectStatus(t, in, raw(c.accepted), "suggested")
 			expectStatus(t, in, raw(c.rejected), "needs_review")
 		})
 	}
-	in := Input{PageType: "news", Subject: "优才与高才通", Excerpt: "高才通首次逗留36个月。"}
-	expectStatus(t, in, modelAnswer("优才", "首次逗留36个月。", in.Excerpt), "needs_review")
-	expectStatus(t, in, modelAnswer("高才通", "首次逗留36个月。", in.Excerpt), "suggested")
+	in := Input{
+		PageType: "news",
+		Subject:  "优才与高才通",
+		Body:     "高才通首次逗留36个月。",
+	}
+	expectStatus(t, in, modelAnswer("优才", "首次逗留36个月。", in.Body), "needs_review")
+	expectStatus(t, in, modelAnswer("高才通", "首次逗留36个月。", in.Body), "suggested")
 }

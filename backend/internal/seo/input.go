@@ -21,7 +21,8 @@ type Input struct {
 	Subject     string `json:"subject"`
 	Title       string `json:"title"`
 	Description string `json:"description"`
-	Excerpt     string `json:"excerpt,omitempty"`
+	// Body 为按文序提供的完整可见正文或类目简介。
+	Body string `json:"body,omitempty"`
 	// 仅由后端装配已鉴权的项目和政策资料，不允许试跑请求伪造。
 	Extra *Materials `json:"-"`
 }
@@ -62,8 +63,11 @@ func decodeObject(raw []byte, fields map[string]any) error {
 func (in *Input) UnmarshalJSON(raw []byte) error {
 	var v Input
 	fields := map[string]any{
-		"page_type": &v.PageType, "subject": &v.Subject, "title": &v.Title,
-		"description": &v.Description, "excerpt": &v.Excerpt,
+		"page_type":   &v.PageType,
+		"subject":     &v.Subject,
+		"title":       &v.Title,
+		"description": &v.Description,
+		"body":        &v.Body,
 	}
 	if decodeObject(raw, fields) != nil || (fields["page_type"] == nil && v.PageType == "") {
 		return errFormat
@@ -81,7 +85,6 @@ var (
 	personal        = regexp.MustCompile(`(?i)(?:微信号?|手机号?|联系(?:人|电话|方式)|电话|QQ号?|wx|护照(?:号码?)?|身份证(?:号码?)?|证件号码?|客户编号|姓名|住址|地址|账号|帐号|账户|银行卡号|用户名|登录名|支付宝|收款人|account|username)[:=][\p{Han}\w+@.-]{2,}|(?:客户|申请人|当事人)[\p{Han}]{1,4}(?:先生|女士|小姐|同学)|[\p{Han}]{1,3}(?:先生|女士)的?(?:个案|案例|申请|护照|电话)`)
 	address         = regexp.MustCompile(`[\p{Han}]{2,16}(?:路|街|巷|村|大道|胡同|弄)\d+号|\d+(?:栋|幢|单元)\d+(?:室|号|单元)`)
 	phoneSeparators = strings.NewReplacer("-", "", "(", "", ")", "", "·", "")
-	generic         = regexp.MustCompile(`^(?:移民资讯|移民新闻|最新消息|通知|资讯|最新资讯|了解更多|点击了解更多|详情请咨询|点击查看|敬请期待|查看更多|详情|待补充|无|暂无|更多|关于我们|[[:punct:]。，！？…、])+$`)
 	referral        = regexp.MustCompile(`(?:参阅|另见|详见|请见|请看|请点击|点击查看|参见|另文|另一篇|跳转至|见下方链接|查看链接)`)
 )
 
@@ -305,7 +308,7 @@ func plain(s string, max int) bool {
 
 // Validate 对编辑生成和技能试跑执行同一套检查。场景必须由调用端按路由确定。
 func Validate(in Input, scene string) (invalid string, unsafe bool) {
-	subjectLimit, excerptLimit := 255, 4000
+	subjectLimit := 255
 	switch scene {
 	case "seo-page":
 		if in.PageType != "default" {
@@ -319,7 +322,7 @@ func Validate(in Input, scene string) (invalid string, unsafe bool) {
 		if in.PageType != "" {
 			return "类目不接受页面类型", false
 		}
-		subjectLimit, excerptLimit = 128, 1200
+		subjectLimit = 128
 	default:
 		return "不支持的文案场景", false
 	}
@@ -327,7 +330,9 @@ func Validate(in Input, scene string) (invalid string, unsafe bool) {
 		name, text string
 		limit      int
 	}{
-		{"主题", in.Subject, subjectLimit}, {"标题", in.Title, 128}, {"描述", in.Description, 512}, {"摘录", in.Excerpt, excerptLimit},
+		{"主题", in.Subject, subjectLimit}, {"标题", in.Title, 128}, {"描述", in.Description, 512},
+		// 正文沿用接口请求体的大小限制，不再按字数选段。
+		{"正文", in.Body, len(in.Body)},
 	} {
 		if !plain(f.text, f.limit) {
 			return f.name + "超长或含非纯文本内容", false
@@ -339,19 +344,10 @@ func Validate(in Input, scene string) (invalid string, unsafe bool) {
 	return "", false
 }
 
-// Empty 只拦截明显空白、引流或仅有跳转的输入。含义不明的材料由技能进一步判断。
+// Empty 仅识别没有任何材料的试跑请求。是否包含有用事实由技能判断。
 func Empty(in Input) bool {
-	for _, s := range []string{in.Excerpt, in.Description, in.Title} {
-		for _, part := range sentences(s) {
-			value := compact(part)
-			if value != "" && !generic.MatchString(value) && !referral.MatchString(value) {
-				return false
-			}
-		}
-	}
-	// 只给主题时可据完整的问题优化。若摘录只有跳转，不能把跳转指引当作本页答案。
-	subject := compact(in.Subject)
-	return referral.MatchString(in.Excerpt) || subject == "" || generic.MatchString(subject) || referral.MatchString(subject)
+	return strings.TrimSpace(in.Subject) == "" && strings.TrimSpace(in.Title) == "" &&
+		strings.TrimSpace(in.Description) == "" && strings.TrimSpace(in.Body) == ""
 }
 
 func sentences(text string) []string {

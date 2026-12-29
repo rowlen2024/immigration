@@ -35,8 +35,8 @@ type coverageResult struct {
 	reasons             map[string]string
 }
 
-// 从当前候选全文枚举位置，不能用提取到的事实列表代替。只读限制修改，
-// 不豁免审校。章节路径也可能包含费用、条件等尚未出现在段落内的主张。
+// 从当前候选全文枚举位置，不能用提取到的事实列表代替。
+// 章节路径也可能包含费用、条件等尚未出现在段落内的主张。
 func coverageUnits(in writingBody) []coverageUnit {
 	out := []coverageUnit{{
 		ref:  "H1",
@@ -44,7 +44,7 @@ func coverageUnits(in writingBody) []coverageUnit {
 		kind: "title",
 	}}
 	for _, b := range in.blocks {
-		sentences := splitWritingText(b.Text, true)
+		sentences := writingSentences(b.Text)
 		if len(sentences) == 0 {
 			out = append(out, coverageUnit{b.ID, "", b.Kind})
 		}

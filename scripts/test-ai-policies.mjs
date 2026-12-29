@@ -97,7 +97,9 @@ export async function testPolicies(scenario) {
       await visible('材料要求已更新')
       await visible('请同步更新正文中的材料说明')
       await visible('按事件日保留历史表述')
-      assert.equal(await page.locator('a[href*="review_page_id=15"]').count(), 1)
+      // 待处理文章仍可按编号定位，历史版本不提供跳转。
+      const article = page.getByRole('link', { name: '在工作台查找已发布文章' })
+      assert.equal(await article.getAttribute('href'), '/admin/seo-workbench?review_page_id=15')
       assert.equal(await page.locator('a[href*="review_page_id=16"]').count(), 0)
       await page.getByLabel('引用版本号').fill('1')
       await Promise.all([

@@ -10,11 +10,6 @@ func registerAdminPolicyRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	policies := admin.Group("/ai-policies", middleware.RBAC("ai:policy"))
 	active := h.RequireActiveAIUser
 	admin.GET("/seo-workbench/articles", middleware.RBAC("pages:read"), h.WorkbenchArticles)
-	workbench := admin.Group("/seo-workbench", middleware.RBAC("pages:read"), middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"))
-	workbench.GET("/articles/:id/history", active, h.ArticleReviewHistory)
-	workbench.GET("/articles/:id/history/:event", middleware.RBAC("pages:write"), active, h.ArticleReviewDetail)
-	workbench.GET("/metrics", active, h.ArticleReviewMetrics)
-	workbench.GET("/reviews", active, h.WorkbenchReviews)
 	publish := middleware.RBAC("ai:policy-publish")
 	policies.GET("", active, h.Policies)
 	policies.POST("", active, h.CreatePolicy)
@@ -30,10 +25,6 @@ func registerAdminPolicyRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	policies.GET("/:id/impact", middleware.RBAC("pages:read"), active, h.PolicyImpact)
 
 	writing := admin.Group("/ai-writing")
-	// 复核清单和人工确认共享阅读及复核权限，写入审核结果还要求页面写权限。
-	reviews := writing.Group("/reviews", middleware.RBAC("pages:read"), middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"))
-	reviews.GET("", active, h.PolicyReviews)
-	reviews.POST("/:id/confirm-seo", middleware.RBAC("pages:write"), active, h.ConfirmPageSEOReview)
 	writing.POST("/policy-drafts/extract", middleware.RBAC("ai:policy"), active, h.ExtractPolicyDraft)
 	sources := writing.Group("/sources", middleware.RBAC("ai:policy"))
 	manage := middleware.RBAC("ai:manage")

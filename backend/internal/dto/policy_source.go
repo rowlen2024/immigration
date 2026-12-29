@@ -58,16 +58,6 @@ type PolicyProposal struct {
 	Calls int         `json:"calls"`
 }
 
-// PolicyReviewFilter 限定待复查清单，省略所有条件时保留原有查询范围。
-type PolicyReviewFilter struct {
-	// Status 指定待核、待修订或未建记录中的一种。
-	Status string `form:"status"`
-	// IDs 用当前检查页的文章编号限定复查范围，批次大小与底稿定位接口一致。
-	IDs []uint64 `form:"ids" collection_format:"csv" binding:"omitempty,max=20,dive,gt=0"`
-	// Published 仅在站内检查限定已发布文章，原清单仍可查看草稿。
-	Published bool `form:"published"`
-}
-
 type PolicyPageReview struct {
 	PageID     uint64    `json:"page_id"`
 	Title      string    `json:"title"`
@@ -78,16 +68,4 @@ type PolicyPageReview struct {
 	EventDate  string    `json:"event_date,omitempty"`
 	Version    uint64    `json:"version,omitempty"`
 	UpdatedAt  time.Time `json:"updated_at"`
-	// SEOReview 仅在整页所有引用均可沿用、唯一待核项为 SEO 时提供。
-	SEOReview *PolicySEOReview `json:"seo_review,omitempty"`
-}
-
-// PolicySEOReview 记录人工核对时看到的原始 SEO 字段和页面版本。
-type PolicySEOReview struct {
-	// BaseRevision 绑定整份编辑底稿，确认时拒绝过期版本。
-	BaseRevision string `json:"base_revision"`
-	// Title 是已保存的 SEO 标题，未填写时为空。
-	Title string `json:"title"`
-	// Description 是已保存的 SEO 描述，未填写时为空。
-	Description string `json:"description"`
 }
