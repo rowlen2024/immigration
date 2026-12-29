@@ -55,7 +55,7 @@ func Open(t testing.TB) *gorm.DB {
 	if err := database.RunMigrations(db, filepath.Join(filepath.Dir(file), "..", "..", "database", "migrations")); err != nil {
 		t.Fatal(err)
 	}
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.CheckSchema(db); err != nil {
 		t.Fatal(err)
 	}
 	return db

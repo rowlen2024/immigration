@@ -10,13 +10,21 @@
 
 ## 按任务查阅
 
-- 环境、日常命令和测试库见 [README](README.md)。部署见 [DEPLOY](DEPLOY.md)。后端从 `backend/` 启动，默认执行迁移，`MIGRATION_MODE=check` 只读检查。新增 SQL 只放 `backend/database/migrations/`，已登记的迁移保留完整文件名。
+- 环境、日常命令和测试库见 [README](README.md)。部署见 [DEPLOY](DEPLOY.md)。后端从 `backend/` 启动，默认执行迁移，`MIGRATION_MODE=check` 只读检查。
 - 后端遵循 Handler → Service → Repository → Model。查询、排序、计数和分页放在仓储层。改删除时核对软删除字段、硬删除、事务、回退路径、关联表及提交后的清理。跨服务依赖从 [service.New](backend/internal/service/service.go) 查起。
 - 路由、权限和列表先读 [接口契约](docs/接口契约.md)，对照路由、DTO 和实现。公开端和后台分开，新增业务接口分开编写处理器。后台由服务端校验有效权限。固定路由先于参数与通配路由。保留现有筛选字段、全量与分页行为、显式 ID 的顺序。
 - 公开接口按调用方实际需要查询字段。仓储层对主表和关联预加载显式选列，保留主键、关联键及业务计算所需字段。服务层用专用响应 DTO 明确返回字段，禁止直接返回完整 GORM 模型或依赖前端裁剪。列表、卡片与详情分别核对，测试字段白名单、可见性、空关联、排序和分页，避免影响后台查询。
 - 官网取原始响应，后台用 [useApi](frontend/composables/useApi.ts) 解包。公开页面核对 [路由缓存](frontend/nuxt.config.ts)、稳定数据键、[版本刷新](frontend/composables/usePublicDataFreshness.ts) 及关联变更。官网加载和交互遵循 [官网组件规范](docs/官网组件规范.md)。后台大数据量远程多选复用 [PaginatedMultiSelect](docs/后台分页选择组件.md)，默认每页 20 条，禁止取全量或固定首 500 条。
 - 官网仅显示已发布且未删除的项目，关联数据遵循[项目可见范围](docs/接口契约.md#项目可见范围)。下架时检查详情 404、首屏、导航、对比和站点地图。公开过滤不得改写后台配置或影响跨状态查重。
 - [导航、地区和类目](docs/项目地区类目与导航.md) 保留三级约束、整树校验及旧 `country` 回退。对比改动覆盖 `/compare?a=…&b=…`、`/compare/[a]-vs-[b]`、列表对比栏和详情内嵌表。内嵌表至少有两个不同的已发布项目。
+
+## 数据库结构
+
+- **[SQL 迁移](backend/database/migrations/)是数据库结构的唯一来源。** 表、列、类型、精度、可空性、默认值、索引和外键的变化都要新增版本化 SQL，说明回退方式。已登记的文件保留完整文件名及内容，禁止改写历史迁移。登记表由 `bootstrap.sql` 初始化。
+- 服务启动、命令行、仓储和服务测试共用 [RunMigrations](backend/internal/database/migrate.go)。禁止调用 GORM `AutoMigrate` 或通过模型、启动补丁和测试装配建表改表。模型保留读写、主键、关联映射和运行时默认值，禁止用 `index`、`uniqueIndex`、`unique`、`constraint` 标签维护结构。迁移专库可用显式 SQL 构造旧版、故障和中断现场。
+- 新增索引前按列顺序、前缀、方向、唯一性和类型核对现有定义。核对外键的源列、目标列、删除和更新规则及支撑索引，不能只按名称判断。MySQL 改表会隐式提交，验证部分完成后重试，遇到未知定义或孤立数据要报告并停止，禁止自动清洗数据或关闭外键检查。
+- 同步核对[启动文件清单](backend/cmd/server/migrate.go)、[只读结构检查](backend/database/migrations/schema.check.sql)及部署文档。结构不符时明确报错，禁止绕过迁移登记自动修表。修改编译内嵌 SQL 后重新构建后端。
+- 按[数据库测试](docs/数据库测试.md)在 MySQL 8.0、8.4 独立库比较空库初始化、旧库升级和重复启动后的列、索引、外键及业务数据，覆盖删除语义、回退和再升级。迁移编号、登记数量或 `migrate --check` 通过均不能代替实际对比。
 
 ## 验证与交付
 

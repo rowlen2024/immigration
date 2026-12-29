@@ -11,12 +11,12 @@ type Lead struct {
 	Name              string         `gorm:"size:128;not null;default:''" json:"name"`
 	Phone             string         `gorm:"size:32;not null;default:''" json:"phone"`
 	Email             string         `gorm:"size:128;not null;default:''" json:"email"`
-	InterestedProject string         `gorm:"size:64;not null;default:'';index" json:"interested_project"`
+	InterestedProject string         `gorm:"size:64;not null;default:''" json:"interested_project"`
 	ProjectName       string         `gorm:"-" json:"project_name,omitempty"`
 	Message           string         `gorm:"type:text" json:"message"`
-	Status            string         `gorm:"type:enum('new','contacted','qualified','closed');not null;default:'new';index" json:"status"`
+	Status            string         `gorm:"type:enum('new','contacted','qualified','closed');not null;default:'new'" json:"status"`
 	Notes             string         `gorm:"type:text" json:"notes"`
-	DeletedAt         gorm.DeletedAt `gorm:"index" json:"-"`
+	DeletedAt         gorm.DeletedAt `json:"-"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
 }

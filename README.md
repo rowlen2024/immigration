@@ -37,7 +37,7 @@ go run ./cmd/server
 
 上面的端口覆盖了示例文件中的 `3306`。自备数据库时改用其实际地址。Go 优先使用非空的进程环境变量，启动时先找当前目录的 `.env`，打不开才尝试 `../.env`，两个文件不会合并。常用配置见 [config.go](backend/internal/config/config.go)。
 
-**默认启动会写入数据库。** [服务入口](backend/cmd/server/root.go) 按文件名执行 [backend/database/migrations](backend/database/migrations) 下尚未登记的 `*.up.sql`，写入 `migrations` 表后再执行 GORM `AutoMigrate`。初始数据包含[示例账号与内容](backend/database/migrations/000012_seed_data.up.sql)。也可单独执行 `go run ./cmd/server migrate`，再执行 `go run ./cmd/server migrate --check` 只读校验。已完成迁移的环境可设置 `MIGRATION_MODE=check` 跳过启动写库。上传文件保存在 `backend/uploads/`。迁移和文件路径都依赖工作目录。
+**默认启动会写入数据库。** [服务入口](backend/cmd/server/root.go) 按完整文件名执行 [backend/database/migrations](backend/database/migrations) 下尚未登记的 `*.up.sql`，逐个登记到 `migrations` 表。数据库结构仅由 SQL 迁移维护。初始数据包含[示例账号与内容](backend/database/migrations/000012_seed_data.up.sql)。也可单独执行 `go run ./cmd/server migrate`，再执行 `go run ./cmd/server migrate --check` 只读校验。已完成迁移的环境可设置 `MIGRATION_MODE=check` 跳过启动写库。登记、关键结构或配置快照不符时启动失败，排查步骤见[数据库测试](docs/数据库测试.md#索引和外键核对)。上传文件保存在 `backend/uploads/`。迁移和文件路径都依赖工作目录。
 
 ### 3. 终端二检查接口并启动前端
 
@@ -74,7 +74,7 @@ npm run dev
 
 参见[知识库与自动维护](docs/政策清单/政策知识库与自动维护.md)和[清单维护与切换](docs/政策清单/清单维护与切换.md)。
 
-**升级前备份数据库、上传目录和模型密钥卷，前后台同步升级。** 请核对[迁移 000058 的范围和回退要求](DEPLOY.md#切换政策纠错和-seo-优化)。从旧版网站配置升级还需核对[配置迁移与回退](DEPLOY.md#配置迁移与回退)。
+**升级前备份数据库、上传目录和模型密钥卷，前后台同步升级。** 请核对[迁移 000058 的范围和回退要求](DEPLOY.md#切换政策纠错和-seo-优化)及 [000059、000060 的结构切换](DEPLOY.md#索引和外键迁移)。从旧版网站配置升级还需核对[配置迁移与回退](DEPLOY.md#配置迁移与回退)。
 
 `000050` 将[网站设置](docs/接口契约.md#保存项目和网站配置)分为基础资料、SEO 和机构信息、规范域名、第三方集成、咨询通知五组。原 `settings:read` 和 `settings:write` 仅覆盖基础资料。新组默认授予管理员角色，个人拒绝按读写分别继承。其他角色和账号不会因原有网站权限自动获得新权限，需由管理员另行分配。升级后先保留未提交内容，再刷新已打开的后台页面。
 

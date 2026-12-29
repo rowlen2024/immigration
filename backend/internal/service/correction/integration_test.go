@@ -15,6 +15,8 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/homepage"
+	"mygo-immigration/backend/internal/service/project"
 	"mygo-immigration/backend/internal/servicetest"
 )
 
@@ -112,6 +114,97 @@ func TestCorrectionLatestReadsMySQL(t *testing.T) {
 	latest, err = s.Latest(ctx, uid+2, page.ID)
 	if err != nil || latest != nil || !slices.Equal(tables, []string{"ai_correction_tasks"}) {
 		t.Fatal("无本人任务时不应再查文章或报告", latest, tables, err)
+	}
+}
+
+// TestCorrectionProjectDeletionMySQL 核对项目硬删除后旧关联和任务发起时的读取限制。
+func TestCorrectionProjectDeletionMySQL(t *testing.T) {
+	ctx := t.Context()
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	repo := repository.New(tx)
+	home := homepage.New(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion)
+	projects := project.New(project.NewDependencies(repo, home))
+	codes := []string{"pages:read", "pages:write", "ai:seo", "ai:body"}
+	// permissions 模拟当前账号在项目删除后重新取得项目读取权限。
+	permissions := func(uint64) ([]string, error) { return codes, nil }
+	s := New(repo, &fakeChannel{
+		authorized: true,
+	}, permissions)
+	// uid 是两项历史任务的发起人。
+	const uid = 70113
+	p := model.Project{
+		Name: "待删除的项目",
+		Slug: uuid.NewString(),
+	}
+	if err := tx.Create(&p).Error; err != nil {
+		t.Fatal(err)
+	}
+	// 第一篇只有发起时绑定的权限，第二篇的任务早于旧字段关联，分别验证两种限制。
+	pages := []model.Page{
+		{
+			Title:    "多对多关联",
+			Slug:     uuid.NewString(),
+			PageType: "news",
+			Status:   "published",
+		},
+		{
+			Title:     "历史单项目关联",
+			Slug:      uuid.NewString(),
+			PageType:  "news",
+			Status:    "published",
+			ProjectID: &p.ID,
+		},
+	}
+	if err := tx.Create(&pages).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Create(&model.ProjectNews{
+		PageID:    pages[0].ID,
+		ProjectID: p.ID,
+	}).Error; err != nil {
+		t.Fatal(err)
+	}
+	tasks := make([]model.CorrectionTask, len(pages))
+	for i, page := range pages {
+		tasks[i] = model.CorrectionTask{
+			UserID:           uid,
+			PageID:           page.ID,
+			RequestID:        uuid.NewString(),
+			RequiresProjects: i == 0,
+			Status:           "cancelled",
+		}
+	}
+	if err := tx.Create(&tasks).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := projects.Delete(p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Unscoped().First(&model.Project{}, p.ID).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal("项目未硬删除", err)
+	}
+	for i, task := range tasks {
+		current, linked, err := repo.Corrections(ctx).Page(task.PageID, false)
+		if err != nil || linked != (i == 1) || i == 1 && (current.ProjectID == nil || *current.ProjectID != p.ID) {
+			t.Fatal("删除后项目关联范围错误", task.PageID, err)
+		}
+		public, err := repo.Page.FindBySlugPublished(pages[i].Slug)
+		if err != nil || public.ProjectID != nil {
+			t.Fatal("公开文章应保留并隐藏失效项目", task.PageID, err)
+		}
+		if _, err := s.Detail(ctx, uid, task.ID); !errors.Is(err, forbidden) {
+			t.Fatal("缺少项目读取权限仍可读任务", task.ID, err)
+		}
+		if latest, err := s.Latest(ctx, uid, task.PageID); err != nil || latest != nil {
+			t.Fatal("最新记录泄露历史任务", task.ID, err)
+		}
+	}
+	codes = append(codes, "projects:read")
+	for _, task := range tasks {
+		if latest, err := s.Latest(ctx, uid, task.PageID); err != nil || latest == nil || latest.ID != task.ID {
+			t.Fatal("项目删除后有权账号应能查到历史任务", task.ID, err)
+		}
 	}
 }
 

@@ -8,6 +8,8 @@ import (
 	"sort"
 	"strings"
 
+	schema "mygo-immigration/backend/database"
+
 	"gorm.io/gorm"
 )
 
@@ -16,8 +18,21 @@ type migration struct {
 	SQL  string
 }
 
+// CheckSchema 在完整迁移后或只读启动时检查关键结构，发生偏差时报告涉及的表和对象。
+func CheckSchema(db *gorm.DB) error {
+	var problems []string
+	if err := db.Raw(schema.CheckSchema).Scan(&problems).Error; err != nil {
+		return fmt.Errorf("读取数据库结构失败: %w", err)
+	}
+	if len(problems) > 0 {
+		return fmt.Errorf("数据库结构与 SQL 迁移不一致: %s", strings.Join(problems, "、"))
+	}
+	return nil
+}
+
+// RunMigrations 仅按完整文件名执行尚未登记的升级脚本，模型不参与建表或改表。
 func RunMigrations(db *gorm.DB, migrationsDir string) error {
-	if err := db.Exec("CREATE TABLE IF NOT EXISTS `migrations` (`name` VARCHAR(255) PRIMARY KEY, `applied_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP)").Error; err != nil {
+	if err := db.Exec(schema.Bootstrap).Error; err != nil {
 		return fmt.Errorf("failed to create migrations table: %w", err)
 	}
 

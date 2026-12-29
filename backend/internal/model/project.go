@@ -8,7 +8,7 @@ import (
 
 type Project struct {
 	ID                 uint64         `gorm:"primaryKey;autoIncrement" json:"id"`
-	Slug               string         `gorm:"uniqueIndex;size:64;not null" json:"slug"`
+	Slug               string         `gorm:"size:64;not null" json:"slug"`
 	Name               string         `gorm:"size:128;not null" json:"name"`
 	Country            string         `gorm:"size:64;not null;default:''" json:"country"`
 	FlagEmoji          string         `gorm:"size:16;not null;default:''" json:"flag_emoji"`
@@ -35,13 +35,13 @@ type Project struct {
 	// 变体信息（不存数据库，仅 API 输出）
 	CoverImageVariants map[string]ImageVariantInfo `gorm:"-" json:"cover_image_variants,omitempty"`
 	Status             int8           `gorm:"not null;default:1" json:"status"`
-	DeletedAt          gorm.DeletedAt `gorm:"index" json:"-"`
+	DeletedAt          gorm.DeletedAt `json:"-"`
 	CreatedAt          time.Time      `json:"created_at"`
 	UpdatedAt          time.Time      `json:"updated_at"`
 
 	// 国家／地区关联用于导航分组，保留旧字段兼容历史数据。
-	RegionID *uint64        `gorm:"index:idx_projects_region_id" json:"-"`
-	Region   *ProjectRegion `gorm:"foreignKey:RegionID;constraint:OnDelete:RESTRICT" json:"-"`
+	RegionID *uint64        `json:"-"`
+	Region   *ProjectRegion `gorm:"foreignKey:RegionID" json:"-"`
 
 	Requirements   []Requirement   `gorm:"foreignKey:ProjectID" json:"requirements,omitempty"`
 	CostItems      []CostItem      `gorm:"foreignKey:ProjectID" json:"cost_items,omitempty"`
@@ -51,7 +51,7 @@ type Project struct {
 	FAQs           []FAQ           `gorm:"foreignKey:ProjectID" json:"faqs,omitempty"`
 	Cases          []Case          `gorm:"foreignKey:ProjectID" json:"cases,omitempty"`
 	Testimonials   []Testimonial   `gorm:"foreignKey:ProjectID" json:"testimonials,omitempty"`
-	News           []Page         `gorm:"many2many:project_news;" json:"news,omitempty"`
+	News           []Page         `gorm:"many2many:project_news" json:"news,omitempty"`
 	CompareConfig  *CompareConfig `gorm:"foreignKey:ProjectID" json:"compare_config,omitempty"`
 }
 

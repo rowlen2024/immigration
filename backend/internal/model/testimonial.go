@@ -8,13 +8,13 @@ import (
 
 type Testimonial struct {
 	ID        uint64         `gorm:"primaryKey;autoIncrement" json:"id"`
-	ProjectID *uint64        `gorm:"index" json:"project_id"`
+	ProjectID *uint64        `json:"project_id"`
 	AvatarURL string         `gorm:"size:512;not null;default:''" json:"avatar_url"`
 	Nickname  string         `gorm:"size:64;not null;default:''" json:"nickname"`
 	Rating    uint8          `gorm:"not null;default:5" json:"rating"`
 	Content   string         `gorm:"type:text;not null" json:"content"`
 	SortOrder int            `gorm:"not null;default:0" json:"sort_order"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+	DeletedAt gorm.DeletedAt `json:"-"`
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 

@@ -8,7 +8,7 @@ import (
 
 type CompareConfig struct {
 	ID            uint64         `gorm:"primaryKey;autoIncrement" json:"id"`
-	ProjectID     uint64         `gorm:"uniqueIndex;not null" json:"project_id"`
+	ProjectID     uint64         `gorm:"not null" json:"project_id"`
 	CompareWith   datatypes.JSON `gorm:"type:json;not null" json:"compare_with"`
 	CompareFields datatypes.JSON `gorm:"type:json;not null" json:"compare_fields"`
 	CreatedAt     time.Time      `json:"created_at"`

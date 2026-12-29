@@ -15,7 +15,7 @@ type Lawyer struct {
 	Title     string         `gorm:"size:128;not null;default:''" json:"title"`
 	Tags      string         `gorm:"size:512;not null;default:''" json:"-"`
 	SortOrder int            `gorm:"not null;default:0" json:"sort_order"`
-	DeletedAt gorm.DeletedAt `gorm:"index" json:"-"`
+	DeletedAt gorm.DeletedAt `json:"-"`
 	CreatedAt time.Time      `json:"created_at"`
 	UpdatedAt time.Time      `json:"updated_at"`
 

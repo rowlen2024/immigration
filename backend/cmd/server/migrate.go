@@ -23,7 +23,7 @@ func init() {
 	var check bool
 	cmd := &cobra.Command{
 		Use:   "migrate",
-		Short: "应用 SQL 与模型迁移，或只读检查迁移记录",
+		Short: "应用 SQL 迁移，或只读检查迁移记录和数据库结构",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			files, err := migrationFiles()
@@ -48,12 +48,11 @@ func init() {
 			return nil
 		},
 	}
-	cmd.Flags().BoolVar(&check, "check", false, "只读检查待执行的 SQL、关键列与配置快照，不修改数据库")
+	cmd.Flags().BoolVar(&check, "check", false, "只读检查待执行的 SQL、关键列、索引、外键和配置快照")
 	rootCmd.AddCommand(cmd)
 }
 
-// The repository root also contains a legacy database/migrations directory.
-// Reject that directory before opening a connection or executing any DDL.
+// migrationFiles 在连接数据库前核对后端迁移目录，防止误用旧脚本。
 func migrationFiles() ([]string, error) {
 	entries, err := os.ReadDir(migrationsDir)
 	if err != nil {
@@ -88,6 +87,8 @@ func migrationFiles() ([]string, error) {
 		"000056_correction_page_scope.up.sql",
 		"000057_retire_article_rewriting.up.sql",
 		"000058_retire_article_creation.up.sql",
+		"000059_deduplicate_indexes_and_foreign_keys.up.sql",
+		"000060_align_legacy_schema.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -96,14 +97,10 @@ func migrationFiles() ([]string, error) {
 	return files, nil
 }
 
-// Keep the manual command and startup on the same path, including legacy
-// schema changes that have not yet been replaced by explicit SQL.
+// prepareDatabase 统一服务启动和命令行入口，写库只执行未登记的 SQL 迁移。
 func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 	if !checkOnly {
 		if err := database.RunMigrations(db, migrationsDir); err != nil {
-			return err
-		}
-		if err := database.AutoMigrate(db); err != nil {
 			return err
 		}
 	}
@@ -119,6 +116,9 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		if !done[file] {
 			return fmt.Errorf("未执行迁移 %s，请先运行 server migrate", file)
 		}
+	}
+	if err := database.CheckSchema(db); err != nil {
+		return err
 	}
 	for _, field := range []struct{ table, column string }{
 		{"ai_policy_settings", "revision"}, {"ai_policy_settings", "config_value"}, {"ai_policy_settings", "updated_at"},

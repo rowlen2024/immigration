@@ -8,8 +8,8 @@ import (
 
 type Case struct {
 	ID               uint64   `gorm:"primaryKey;autoIncrement" json:"id"`
-	Slug             string   `gorm:"uniqueIndex;size:36;not null" json:"slug"`
-	ProjectID        *uint64  `gorm:"index" json:"project_id"`
+	Slug             string   `gorm:"size:36;not null" json:"slug"`
+	ProjectID        *uint64  `json:"project_id"`
 	Project          *Project `gorm:"foreignKey:ProjectID" json:"project,omitempty"`
 	Name             string   `gorm:"size:128;not null;default:''" json:"name"`
 	CountryFrom      string   `gorm:"column:country_from;size:64;not null;default:''" json:"country_from"`
@@ -23,7 +23,7 @@ type Case struct {
 
 	// 变体信息（不存数据库，仅 API 输出）
 	PhotoVariants map[string]ImageVariantInfo `gorm:"-" json:"photo_variants,omitempty"`
-	DeletedAt     gorm.DeletedAt              `gorm:"index" json:"-"`
+	DeletedAt     gorm.DeletedAt              `json:"-"`
 	CreatedAt     time.Time                   `json:"created_at"`
 	UpdatedAt     time.Time                   `json:"updated_at"`
 }

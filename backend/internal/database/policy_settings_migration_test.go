@@ -16,7 +16,6 @@ import (
 
 	"mygo-immigration/backend/internal/config"
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service"
 	"mygo-immigration/backend/internal/testdb"
@@ -126,6 +125,10 @@ func newSettingsMigrationFixture(t *testing.T, name, constraint string) settings
 	}
 }
 
+// legacyHomeTimestamps 复现升级前已经使用毫秒时间列的旧库，供两种配置的回退测试使用。
+const legacyHomeTimestamps = `ALTER TABLE home_configs
+	MODIFY created_at DATETIME(3) NULL, MODIFY updated_at DATETIME(3) NULL`
+
 // TestPolicySettingsMigration 验证未保存、迁移中断、升级后撤权和回退后再升级。
 func TestPolicySettingsMigration(t *testing.T) {
 	fixture := newSettingsMigrationFixture(t, "000048_create_ai_policy_settings", "ck_policy_settings_rollback_safe")
@@ -157,10 +160,8 @@ func TestPolicySettingsMigration(t *testing.T) {
 	}
 	rollback(false)
 	check(equal)
-	// 旧程序启动时还会执行模型迁移。重新升级须保留随后产生的修订和时间精度。
-	if err := db.AutoMigrate(&model.HomeConfig{}); err != nil {
-		t.Fatal(err)
-	}
+	// 重新升级须保留旧程序随后产生的修订和时间精度。
+	run(legacyHomeTimestamps)
 	run(`UPDATE home_configs SET config_value = JSON_SET(config_value, '$.revision', 6, '$.updated_by', 21, '$.embed_model', 'local-model'),
 		created_at = '2026-01-01 00:00:00.123', updated_at = '2026-02-02 00:00:00.456' WHERE config_key = 'ai_policy_settings'`)
 	migrate()
@@ -246,9 +247,7 @@ func TestSiteSettingsMigration(t *testing.T) {
 	// 另一处旧环境有站点配置但没有修订号，并且已经启用了毫秒级时间列。
 	f.run("DELETE FROM migrations")
 	f.run("DROP TABLE site_settings")
-	if err := f.db.AutoMigrate(&model.HomeConfig{}); err != nil {
-		t.Fatal(err)
-	}
+	f.run(legacyHomeTimestamps)
 	f.run(`UPDATE home_configs SET config_value='{"site_name":"原站点","same_as":[],"notification_email":"old@example.com","updated_by":15}',
         created_at='2026-01-02 03:04:05.123', updated_at='2026-02-03 04:05:06.456'`)
 	f.migrate()

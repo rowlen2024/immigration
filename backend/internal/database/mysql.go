@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"mygo-immigration/backend/internal/config"
-	"mygo-immigration/backend/internal/model"
 
 	"github.com/go-sql-driver/mysql"
 	gormmysql "gorm.io/driver/mysql"
@@ -35,31 +34,4 @@ func InitMySQL(cfg *config.Config) (*gorm.DB, error) {
 
 	log.Println("MySQL connected successfully")
 	return db, nil
-}
-
-func AutoMigrate(db *gorm.DB) error {
-	return db.AutoMigrate(
-		&model.User{},
-		&model.Role{},
-		&model.Permission{},
-		&model.RolePermission{},
-		&model.UserPermissionOverride{},
-		&model.ProjectRegion{},
-		&model.Project{},
-		&model.Requirement{},
-		&model.CostItem{},
-		&model.TimelinePhase{},
-		&model.Milestone{},
-		&model.ProjectAdvantage{},
-		&model.FAQ{},
-		&model.Case{},
-		&model.Lawyer{},
-		&model.Page{},
-		&model.Lead{},
-		&model.Media{},
-		&model.Navigation{},
-		&model.HomeConfig{},
-		&model.Testimonial{},
-		&model.OperationLog{},
-	)
 }

@@ -8,9 +8,9 @@ import (
 
 type Page struct {
 	ID         uint64   `gorm:"primaryKey;autoIncrement" json:"id"`
-	ProjectID  *uint64  `gorm:"index" json:"project_id"`
+	ProjectID  *uint64  `json:"project_id"`
 	Title      string   `gorm:"size:255;not null" json:"title"`
-	Slug       string   `gorm:"uniqueIndex;size:255;not null" json:"slug"`
+	Slug       string   `gorm:"size:255;not null" json:"slug"`
 	Content    string   `gorm:"type:longtext" json:"content"`
 	CoverImage string   `gorm:"size:512;not null;default:''" json:"cover_image"`
 	Tags       []string `gorm:"type:json;serializer:json" json:"tags"`
@@ -24,7 +24,7 @@ type Page struct {
 	Status             string                      `gorm:"type:enum('draft','published');not null;default:'draft'" json:"status"`
 	SortOrder          int                         `gorm:"not null;default:0" json:"sort_order"`
 	IsPinned           bool                        `gorm:"not null;default:false" json:"is_pinned"`
-	DeletedAt          gorm.DeletedAt              `gorm:"index" json:"-"`
+	DeletedAt          gorm.DeletedAt              `json:"-"`
 	CreatedAt          time.Time                   `json:"created_at"`
 	UpdatedAt          time.Time                   `json:"updated_at"`
 	Projects           []PageProject               `gorm:"-" json:"projects,omitempty"`
