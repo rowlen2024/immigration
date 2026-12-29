@@ -144,18 +144,24 @@ func (s *Service) Create(c *model.Case) (*model.Case, error) {
 	return c, nil
 }
 
-// Update 更新案例资料和正文。
-func (s *Service) Update(id uint64, req dto.UpdateCaseRequest) (*model.Case, error) {
+// Update 更新案例资料和正文。独立案例管理传入 nil，可修改或解除归属。
+func (s *Service) Update(projectID *uint64, id uint64, req dto.UpdateCaseRequest) (*model.Case, error) {
 	if id == 0 {
 		return nil, errors.New("case id is required")
 	}
-	existing, err := s.repo.FindByID(id)
+	existing, err := s.repo.FindByID(projectID, id)
 	if err != nil {
 		return nil, fmt.Errorf("case not found: %w", err)
 	}
 	existing.Name = req.Name
 	existing.CountryFrom = req.CountryFrom
-	existing.ProjectID = req.ProjectID
+	if projectID == nil {
+		// 转属或解除关联后，不能把修改前预加载的项目作为当前项目返回。
+		if existing.Project != nil && (req.ProjectID == nil || existing.Project.ID != *req.ProjectID) {
+			existing.Project = nil
+		}
+		existing.ProjectID = req.ProjectID
+	}
 	existing.InvestmentAmount = req.InvestmentAmount
 	existing.InvestmentValue = req.InvestmentValue
 	existing.ProcessingPeriod = req.ProcessingPeriod
@@ -163,18 +169,18 @@ func (s *Service) Update(id uint64, req dto.UpdateCaseRequest) (*model.Case, err
 	existing.PhotoURL = req.PhotoURL
 	existing.SortOrder = req.SortOrder
 	existing.IsPinned = req.IsPinned
-	if err := s.repo.Update(existing); err != nil {
+	if err := s.repo.Update(projectID, existing); err != nil {
 		return nil, fmt.Errorf("failed to update case: %w", err)
 	}
 	return existing, nil
 }
 
-// Delete 删除案例后清理首页精选引用。
-func (s *Service) Delete(id uint64) error {
+// Delete 在指定项目内删除案例，独立案例管理传入 nil。删除成功后清理首页精选引用。
+func (s *Service) Delete(projectID *uint64, id uint64) error {
 	if id == 0 {
 		return errors.New("case id is required")
 	}
-	if err := s.repo.Delete(id); err != nil {
+	if err := s.repo.Delete(projectID, id); err != nil {
 		return fmt.Errorf("failed to delete case: %w", err)
 	}
 	if err := s.homeConfigSvc.CleanupFeaturedRefs(homepage.DeletedFeaturedRefs{

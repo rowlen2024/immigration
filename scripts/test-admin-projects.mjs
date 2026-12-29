@@ -412,7 +412,11 @@ async function checkHomepage() {
     for (const _ of items) await action('删除').first().click()
     await submit(save, { ...body, [key]: [] })
   }
-  for (const [label, kind] of [['项目展示区', 'project'], ['案例展示区', 'case'], ['评价展示区', 'testimonial']]) {
+  for (const [label, kind, empty] of [
+    ['项目展示区', 'project', '暂无精选项目'],
+    ['案例展示区', 'case', '暂无成功案例'],
+    ['评价展示区', 'testimonial', '暂无客户评价'],
+  ]) {
     await tab(label).click()
     const key = kind + '_showcase'
     const ids = 'featured_' + kind + '_ids'
@@ -426,6 +430,7 @@ async function checkHomepage() {
     const payload = values => ({ [key]: { section_title, section_subtitle, [ids]: values } })
     await submit('保存', payload([...config[key][ids]].reverse()))
     for (const _ of config[key][ids]) await action('移除').first().click()
+    assert.ok((await active.locator('.admin-empty-hint').innerText()).includes(empty))
     await submit('保存', payload([]))
   }
   const writes = calls.filter(c => c.req.method() === 'PUT')

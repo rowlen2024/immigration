@@ -651,6 +651,51 @@ async function editSEO() {
   console.log('批量建议、手动修改、单篇重新生成、冲突保稿和保存复查通过')
 }
 
+/** 清空批次只撤下本批建议，保留手写稿和忽略后另行生成的单篇结果。 */
+async function clearSeoBatch() {
+  const t = await open()
+  const { p, button } = t
+  await p.getByText('选择本页可生成项').click()
+  await button('批量优化 SEO').click()
+  await button('确认生成 2 条').click()
+  await button('核对 SEO').nth(1).waitFor()
+  await button('核对 SEO').first().click()
+  await button('填入建议').waitFor()
+  const title = p.getByRole('textbox', { name: 'SEO 标题', exact: true })
+  const description = p.getByRole('textbox', { name: 'SEO 描述', exact: true })
+  await title.fill('手写标题')
+  await description.fill('手写描述')
+  await button('返回列表').click()
+
+  // 第一篇忽略后撤销，仍应能查看原建议。第二篇忽略后在站内检查中单独生成。
+  await button('忽略此条').first().click()
+  await button('撤销忽略').click()
+  await button('核对 SEO').first().click()
+  await button('填入建议').waitFor()
+  await button('返回列表').click()
+  await button('忽略此条').nth(1).click()
+  await t.tab('站内检查')
+  await button('优化 SEO').nth(1).click()
+  await button('生成 SEO 建议').click()
+  await button('填入建议').waitFor()
+  await button('返回列表').click()
+  await button('继续当前批次').click()
+  await button('清空批次').click()
+  await p.locator('.el-message-box .el-button--primary').click()
+
+  await button('优化 SEO').first().click()
+  assert.equal(await title.inputValue(), '手写标题')
+  assert.equal(await description.inputValue(), '手写描述')
+  assert.equal(await button('填入建议').count(), 0)
+  await button('返回列表').click()
+  await button('优化 SEO').nth(1).click()
+  await button('填入建议').waitFor()
+  assert.equal(t.calls.length, 3)
+  assert.equal(t.writes.length, 0)
+  await p.close()
+  console.log('清空批次移除本批建议、保留手写稿及独立单篇建议通过')
+}
+
 /** 按浏览器实际渲染颜色校验文字，避免按钮存在且可点击、文字却与背景同色。 */
 async function checkButtonContrast(button) {
   await button.waitFor()
@@ -751,6 +796,7 @@ try {
   await batchReviewEntry()
   await fullBodySeo()
   await editSEO()
+  await clearSeoBatch()
   await homePermissions()
   await automaticAudit()
   await workflow()

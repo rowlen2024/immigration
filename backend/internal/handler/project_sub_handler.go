@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
 
 	"mygo-immigration/backend/internal/dto"
@@ -8,7 +9,18 @@ import (
 	"mygo-immigration/backend/internal/model"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
+
+// respondProjectItemError 对不存在、已删除和归属不匹配的项目子项统一返回 404。
+func respondProjectItemError(c *gin.Context, err error) {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		c.JSON(http.StatusNotFound, dto.Error(404, "当前项目下未找到该记录"))
+		return
+	}
+	logging.Logger.Warn("项目子项操作失败", "route", c.FullPath(), "error", err)
+	c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+}
 
 // Requirements
 
@@ -66,8 +78,7 @@ func (h *Handler) UpdateRequirement(c *gin.Context) {
 	}
 	updated, err := h.svc.Requirement.Update(projectID, rid, &item)
 	if err != nil {
-		logging.Logger.Warn("business error in UpdateRequirement", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(updated))
@@ -85,8 +96,7 @@ func (h *Handler) DeleteRequirement(c *gin.Context) {
 		return
 	}
 	if err := h.svc.Requirement.Delete(projectID, rid); err != nil {
-		logging.Logger.Warn("business error in DeleteRequirement", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(nil))
@@ -148,8 +158,7 @@ func (h *Handler) UpdateCostItem(c *gin.Context) {
 	}
 	updated, err := h.svc.CostItem.Update(projectID, cid, &item)
 	if err != nil {
-		logging.Logger.Warn("business error in UpdateCostItem", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(updated))
@@ -167,8 +176,7 @@ func (h *Handler) DeleteCostItem(c *gin.Context) {
 		return
 	}
 	if err := h.svc.CostItem.Delete(projectID, cid); err != nil {
-		logging.Logger.Warn("business error in DeleteCostItem", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(nil))
@@ -230,8 +238,7 @@ func (h *Handler) UpdateTimelinePhase(c *gin.Context) {
 	}
 	updated, err := h.svc.TimelinePhase.Update(projectID, tid, &item)
 	if err != nil {
-		logging.Logger.Warn("business error in UpdateTimelinePhase", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(updated))
@@ -249,90 +256,88 @@ func (h *Handler) DeleteTimelinePhase(c *gin.Context) {
 		return
 	}
 	if err := h.svc.TimelinePhase.Delete(projectID, tid); err != nil {
-		logging.Logger.Warn("business error in DeleteTimelinePhase", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(nil))
 }
-	// Project Advantages
 
-	func (h *Handler) ListProjectAdvantages(c *gin.Context) {
-		projectID, err := parseIDParam(c, "id")
-		if err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
-			return
-		}
-		items, err := h.svc.Advantage.List(projectID)
-		if err != nil {
-			logging.Logger.Error("failed in ListProjectAdvantages", "error", err)
-			c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
-			return
-		}
-		c.JSON(http.StatusOK, dto.Success(items))
-	}
+// Project Advantages
 
-	func (h *Handler) CreateProjectAdvantage(c *gin.Context) {
-		projectID, err := parseIDParam(c, "id")
-		if err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
-			return
-		}
-		var item model.ProjectAdvantage
-		if err := c.ShouldBindJSON(&item); err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request"))
-			return
-		}
-		item.ID = 0 // ensure DB auto-increment
-		created, err := h.svc.Advantage.Create(projectID, &item)
-		if err != nil {
-			logging.Logger.Warn("business error in CreateProjectAdvantage", "error", err)
-			c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
-			return
-		}
-		c.JSON(http.StatusCreated, dto.Success(created))
+func (h *Handler) ListProjectAdvantages(c *gin.Context) {
+	projectID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
+		return
 	}
+	items, err := h.svc.Advantage.List(projectID)
+	if err != nil {
+		logging.Logger.Error("failed in ListProjectAdvantages", "error", err)
+		c.JSON(http.StatusInternalServerError, dto.Error(500, "internal server error"))
+		return
+	}
+	c.JSON(http.StatusOK, dto.Success(items))
+}
 
-	func (h *Handler) UpdateProjectAdvantage(c *gin.Context) {
-		projectID, err := parseIDParam(c, "id")
-		if err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
-			return
-		}
-		aid, err := parseIDParam(c, "aid")
-		if err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid advantage id"))
-			return
-		}
-		var item model.ProjectAdvantage
-		if err := c.ShouldBindJSON(&item); err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request"))
-			return
-		}
-		updated, err := h.svc.Advantage.Update(projectID, aid, &item)
-		if err != nil {
-			logging.Logger.Warn("business error in UpdateProjectAdvantage", "error", err)
-			c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
-			return
-		}
-		c.JSON(http.StatusOK, dto.Success(updated))
+func (h *Handler) CreateProjectAdvantage(c *gin.Context) {
+	projectID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
+		return
 	}
+	var item model.ProjectAdvantage
+	if err := c.ShouldBindJSON(&item); err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request"))
+		return
+	}
+	item.ID = 0 // ensure DB auto-increment
+	created, err := h.svc.Advantage.Create(projectID, &item)
+	if err != nil {
+		logging.Logger.Warn("business error in CreateProjectAdvantage", "error", err)
+		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		return
+	}
+	c.JSON(http.StatusCreated, dto.Success(created))
+}
 
-	func (h *Handler) DeleteProjectAdvantage(c *gin.Context) {
-		projectID, err := parseIDParam(c, "id")
-		if err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
-			return
-		}
-		aid, err := parseIDParam(c, "aid")
-		if err != nil {
-			c.JSON(http.StatusBadRequest, dto.Error(400, "invalid advantage id"))
-			return
-		}
-		if err := h.svc.Advantage.Delete(projectID, aid); err != nil {
-			logging.Logger.Warn("business error in DeleteProjectAdvantage", "error", err)
-			c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
-			return
-		}
-		c.JSON(http.StatusOK, dto.Success(nil))
+func (h *Handler) UpdateProjectAdvantage(c *gin.Context) {
+	projectID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
+		return
 	}
+	aid, err := parseIDParam(c, "aid")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid advantage id"))
+		return
+	}
+	var item model.ProjectAdvantage
+	if err := c.ShouldBindJSON(&item); err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request"))
+		return
+	}
+	updated, err := h.svc.Advantage.Update(projectID, aid, &item)
+	if err != nil {
+		respondProjectItemError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.Success(updated))
+}
+
+func (h *Handler) DeleteProjectAdvantage(c *gin.Context) {
+	projectID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
+		return
+	}
+	aid, err := parseIDParam(c, "aid")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid advantage id"))
+		return
+	}
+	if err := h.svc.Advantage.Delete(projectID, aid); err != nil {
+		respondProjectItemError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.Success(nil))
+}

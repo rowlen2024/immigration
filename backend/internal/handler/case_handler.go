@@ -94,7 +94,7 @@ func (h *Handler) UpdateCase(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.svc.Case.Update(id, req)
+	updated, err := h.svc.Case.Update(nil, id, req)
 	if err != nil {
 		logging.Logger.Warn("business error in UpdateCase", "error", err)
 		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
@@ -111,7 +111,7 @@ func (h *Handler) DeleteCase(c *gin.Context) {
 		return
 	}
 
-	if err := h.svc.Case.Delete(id); err != nil {
+	if err := h.svc.Case.Delete(nil, id); err != nil {
 		logging.Logger.Warn("business error in DeleteCase", "error", err)
 		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
 		return
@@ -166,8 +166,13 @@ func (h *Handler) CreateProjectCase(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.Success(created))
 }
 
-// UpdateProjectCase updates a case under a project.
+// UpdateProjectCase 按路径中的项目和案例编号更新，表单不改变归属。
 func (h *Handler) UpdateProjectCase(c *gin.Context) {
+	projectID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
+		return
+	}
 	caseID, err := parseIDParam(c, "cid")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid case id"))
@@ -180,27 +185,30 @@ func (h *Handler) UpdateProjectCase(c *gin.Context) {
 		return
 	}
 
-	updated, err := h.svc.Case.Update(caseID, req)
+	updated, err := h.svc.Case.Update(&projectID, caseID, req)
 	if err != nil {
-		logging.Logger.Warn("business error in UpdateProjectCase", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, dto.Success(updated))
 }
 
-// DeleteProjectCase hard-deletes a case under a project.
+// DeleteProjectCase 仅硬删除当前项目的案例。
 func (h *Handler) DeleteProjectCase(c *gin.Context) {
+	projectID, err := parseIDParam(c, "id")
+	if err != nil {
+		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
+		return
+	}
 	caseID, err := parseIDParam(c, "cid")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid case id"))
 		return
 	}
 
-	if err := h.svc.Case.Delete(caseID); err != nil {
-		logging.Logger.Warn("business error in DeleteProjectCase", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+	if err := h.svc.Case.Delete(&projectID, caseID); err != nil {
+		respondProjectItemError(c, err)
 		return
 	}
 

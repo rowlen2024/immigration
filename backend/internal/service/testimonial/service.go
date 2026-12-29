@@ -75,12 +75,12 @@ func (s *Service) list(req dto.TestimonialListRequest, public bool) ([]model.Tes
 	return items, total, nil
 }
 
-// Delete 删除评价后清理首页精选引用。
-func (s *Service) Delete(id uint64) error {
+// Delete 删除指定项目的评价后清理首页精选引用。
+func (s *Service) Delete(projectID, id uint64) error {
 	if id == 0 {
 		return errors.New("testimonial id is required")
 	}
-	if err := s.repo.Delete(id); err != nil {
+	if err := s.repo.Delete(projectID, id); err != nil {
 		return fmt.Errorf("failed to delete testimonial: %w", err)
 	}
 	// 与项目、案例保持一致，删除失败时保留精选引用。删除已成功时，清理故障不改变删除结果。
@@ -113,12 +113,12 @@ func (s *Service) Create(projectID uint64, t *model.Testimonial) (*model.Testimo
 	return t, nil
 }
 
-// Update 更新评价展示字段。
-func (s *Service) Update(id uint64, req dto.UpdateTestimonialRequest) (*model.Testimonial, error) {
+// Update 更新指定项目下的评价展示字段。
+func (s *Service) Update(projectID, id uint64, req dto.UpdateTestimonialRequest) (*model.Testimonial, error) {
 	if id == 0 {
 		return nil, errors.New("testimonial id is required")
 	}
-	existing, err := s.repo.FindByID(id)
+	existing, err := s.repo.FindByID(projectID, id)
 	if err != nil {
 		return nil, fmt.Errorf("testimonial not found: %w", err)
 	}
@@ -136,7 +136,7 @@ func (s *Service) Update(id uint64, req dto.UpdateTestimonialRequest) (*model.Te
 	existing.Rating = req.Rating
 	existing.Content = req.Content
 	existing.SortOrder = req.SortOrder
-	if err := s.repo.Update(existing); err != nil {
+	if err := s.repo.Update(projectID, existing); err != nil {
 		return nil, fmt.Errorf("failed to update testimonial: %w", err)
 	}
 	return existing, nil

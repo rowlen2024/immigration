@@ -10,9 +10,10 @@ type TestimonialRepo struct {
 	db *gorm.DB
 }
 
-func (r *TestimonialRepo) FindByID(id uint64) (*model.Testimonial, error) {
+// FindByID 读取指定项目下待编辑的评价。
+func (r *TestimonialRepo) FindByID(projectID, id uint64) (*model.Testimonial, error) {
 	var t model.Testimonial
-	err := r.db.First(&t, id).Error
+	err := r.db.Where("project_id = ?", projectID).First(&t, id).Error
 	if err != nil {
 		return nil, err
 	}
@@ -100,12 +101,14 @@ func (r *TestimonialRepo) Create(t *model.Testimonial) error {
 	return r.db.Create(t).Error
 }
 
-func (r *TestimonialRepo) Update(t *model.Testimonial) error {
-	return r.db.Omit("created_at").Save(t).Error
+// Update 按项目和评价编号更新展示字段。
+func (r *TestimonialRepo) Update(projectID uint64, t *model.Testimonial) error {
+	return updateProjectItem(r.db, &projectID, t.ID, t)
 }
 
-func (r *TestimonialRepo) Delete(id uint64) error {
-	return r.db.Unscoped().Delete(&model.Testimonial{}, id).Error
+// Delete 仅删除指定项目的评价。
+func (r *TestimonialRepo) Delete(projectID, id uint64) error {
+	return deleteProjectItem(r.db, projectID, id, &model.Testimonial{})
 }
 
 // DeleteByProjectID deletes all testimonials belonging to a project.

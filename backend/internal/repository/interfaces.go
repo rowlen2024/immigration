@@ -226,14 +226,17 @@ type CaseOptionRow struct {
 
 // CaseRepository defines the interface for case data access.
 type CaseRepository interface {
-	FindByID(id uint64) (*model.Case, error)
+	// FindByID 按案例编号查询，独立案例管理不限定项目。
+	FindByID(projectID *uint64, id uint64) (*model.Case, error)
 	FindByIDs(ids []uint64, public bool) ([]model.Case, error)
 	FindAll(filter CaseFilter) ([]model.Case, int64, error)
 	FindOptions(filter CaseFilter) ([]CaseOptionRow, int64, error)
 	FindBySlug(slug string) (*model.Case, error)
 	Create(c *model.Case) error
-	Update(c *model.Case) error
-	Delete(id uint64) error
+	// Update 仅在独立案例管理传入空项目范围时允许变更归属。
+	Update(projectID *uint64, c *model.Case) error
+	// Delete 限定案例所属项目，独立案例管理传入空项目范围。
+	Delete(projectID *uint64, id uint64) error
 	DeleteByProjectID(projectID uint64) error
 	FindAllPhotoURLs() ([]string, error)
 	FindAllContents() ([]string, error)
@@ -253,7 +256,8 @@ type RequirementRepository interface {
 	FindByProjectID(projectID uint64) ([]model.Requirement, error)
 	Create(requirement *model.Requirement) error
 	Update(requirement *model.Requirement) error
-	Delete(id uint64) error
+	// Delete 按项目和申请要求编号删除记录。
+	Delete(projectID, id uint64) error
 	DeleteByProjectID(projectID uint64) error
 }
 
@@ -262,7 +266,8 @@ type CostItemRepository interface {
 	FindByProjectID(projectID uint64) ([]model.CostItem, error)
 	Create(costItem *model.CostItem) error
 	Update(costItem *model.CostItem) error
-	Delete(id uint64) error
+	// Delete 按项目和费用项编号删除记录。
+	Delete(projectID, id uint64) error
 	DeleteByProjectID(projectID uint64) error
 }
 
@@ -271,7 +276,8 @@ type TimelinePhaseRepository interface {
 	FindByProjectID(projectID uint64) ([]model.TimelinePhase, error)
 	Create(phase *model.TimelinePhase) error
 	Update(phase *model.TimelinePhase) error
-	Delete(id uint64) error
+	// Delete 按项目和流程阶段编号删除记录。
+	Delete(projectID, id uint64) error
 	DeleteByProjectID(projectID uint64) error
 }
 
@@ -280,7 +286,8 @@ type ProjectAdvantageRepository interface {
 	FindByProjectID(projectID uint64) ([]model.ProjectAdvantage, error)
 	Create(adv *model.ProjectAdvantage) error
 	Update(adv *model.ProjectAdvantage) error
-	Delete(id uint64) error
+	// Delete 按项目和项目优势编号删除记录。
+	Delete(projectID, id uint64) error
 	DeleteByProjectID(projectID uint64) error
 }
 
@@ -308,13 +315,16 @@ type TestimonialOptionRow struct {
 
 // TestimonialRepository defines the interface for testimonial data access.
 type TestimonialRepository interface {
-	FindByID(id uint64) (*model.Testimonial, error)
+	// FindByID 查询指定项目的评价。
+	FindByID(projectID, id uint64) (*model.Testimonial, error)
 	FindByIDs(ids []uint64) ([]model.Testimonial, error)
 	FindAll(filter TestimonialFilter) ([]model.Testimonial, int64, error)
 	FindOptions(filter TestimonialFilter) ([]TestimonialOptionRow, int64, error)
 	Create(t *model.Testimonial) error
-	Update(t *model.Testimonial) error
-	Delete(id uint64) error
+	// Update 在当前项目范围内保存评价。
+	Update(projectID uint64, t *model.Testimonial) error
+	// Delete 按项目和评价编号删除记录。
+	Delete(projectID, id uint64) error
 	DeleteByProjectID(projectID uint64) error
 	FindAllAvatarURLs() ([]string, error)
 }

@@ -91,8 +91,9 @@ func (h *Handler) CreateProjectTestimonial(c *gin.Context) {
 	c.JSON(http.StatusCreated, dto.Success(created))
 }
 
+// UpdateProjectTestimonial 更新当前项目下的客户评价。
 func (h *Handler) UpdateProjectTestimonial(c *gin.Context) {
-	_, err := parseIDParam(c, "id")
+	projectID, err := parseIDParam(c, "id")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
 		return
@@ -107,17 +108,17 @@ func (h *Handler) UpdateProjectTestimonial(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request"))
 		return
 	}
-	updated, err := h.svc.Testimonial.Update(tid, req)
+	updated, err := h.svc.Testimonial.Update(projectID, tid, req)
 	if err != nil {
-		logging.Logger.Warn("business error in UpdateProjectTestimonial", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(updated))
 }
 
+// DeleteProjectTestimonial 删除当前项目下的客户评价。
 func (h *Handler) DeleteProjectTestimonial(c *gin.Context) {
-	_, err := parseIDParam(c, "id")
+	projectID, err := parseIDParam(c, "id")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid project id"))
 		return
@@ -127,9 +128,8 @@ func (h *Handler) DeleteProjectTestimonial(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid testimonial id"))
 		return
 	}
-	if err := h.svc.Testimonial.Delete(tid); err != nil {
-		logging.Logger.Warn("business error in DeleteProjectTestimonial", "error", err)
-		c.JSON(http.StatusBadRequest, dto.Error(400, err.Error()))
+	if err := h.svc.Testimonial.Delete(projectID, tid); err != nil {
+		respondProjectItemError(c, err)
 		return
 	}
 	c.JSON(http.StatusOK, dto.Success(nil))

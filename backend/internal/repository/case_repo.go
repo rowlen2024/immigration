@@ -34,9 +34,14 @@ func (r *CaseRepo) withProject(public bool) *gorm.DB {
 	})
 }
 
-func (r *CaseRepo) FindByID(id uint64) (*model.Case, error) {
+// FindByID 读取待编辑的案例，只有独立案例入口不限制项目。
+func (r *CaseRepo) FindByID(projectID *uint64, id uint64) (*model.Case, error) {
 	var c model.Case
-	err := r.withProject(false).First(&c, id).Error
+	q := r.withProject(false)
+	if projectID != nil {
+		q = q.Where("project_id = ?", *projectID)
+	}
+	err := q.First(&c, id).Error
 	if err != nil {
 		return nil, err
 	}
@@ -97,15 +102,20 @@ func (r *CaseRepo) Create(c *model.Case) error {
 	return r.db.Create(c).Error
 }
 
-func (r *CaseRepo) Update(c *model.Case) error {
-	return r.db.Omit("created_at").Save(c).Error
+// Update 写入时重新限定项目，避免读取后案例已被其他编辑转属。
+func (r *CaseRepo) Update(projectID *uint64, c *model.Case) error {
+	return updateProjectItem(r.db, projectID, c.ID, c)
 }
 
-func (r *CaseRepo) Delete(id uint64) error {
+// Delete 区分项目内删除和独立案例删除，保留后者按案例编号操作的契约。
+func (r *CaseRepo) Delete(projectID *uint64, id uint64) error {
+	if projectID != nil {
+		return deleteProjectItem(r.db, *projectID, id, &model.Case{})
+	}
 	return r.db.Unscoped().Delete(&model.Case{}, id).Error
 }
 
-// DeleteByProjectID soft-deletes all cases belonging to a project.
+// DeleteByProjectID 在项目删除事务中硬删除其全部案例。
 func (r *CaseRepo) DeleteByProjectID(projectID uint64) error {
 	return r.db.Unscoped().Where("project_id = ?", projectID).Delete(&model.Case{}).Error
 }

@@ -21,7 +21,8 @@ type handlerMockCaseRepo struct {
 	updateFn   func(c *model.Case) error
 }
 
-func (m *handlerMockCaseRepo) FindByID(id uint64) (*model.Case, error) {
+// FindByID 模拟独立案例管理读取案例。
+func (m *handlerMockCaseRepo) FindByID(_ *uint64, id uint64) (*model.Case, error) {
 	if m.findByIDFn != nil {
 		return m.findByIDFn(id)
 	}
@@ -41,13 +42,17 @@ func (m *handlerMockCaseRepo) Create(c *model.Case) error {
 	}
 	return nil
 }
-func (m *handlerMockCaseRepo) Update(c *model.Case) error {
+
+// Update 模拟独立案例管理保存案例。
+func (m *handlerMockCaseRepo) Update(_ *uint64, c *model.Case) error {
 	if m.updateFn != nil {
 		return m.updateFn(c)
 	}
 	return nil
 }
-func (m *handlerMockCaseRepo) Delete(uint64) error                 { return nil }
+
+// Delete 模拟按指定范围删除案例。
+func (m *handlerMockCaseRepo) Delete(*uint64, uint64) error        { return nil }
 func (m *handlerMockCaseRepo) DeleteByProjectID(uint64) error      { return nil }
 func (m *handlerMockCaseRepo) FindAllPhotoURLs() ([]string, error) { return nil, nil }
 func (m *handlerMockCaseRepo) FindAllContents() ([]string, error)  { return nil, nil }

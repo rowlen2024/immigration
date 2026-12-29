@@ -158,7 +158,7 @@ func Parse(in Input, raw string) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	if found := draftIssues(in); len(found) > 0 {
+	if found := draftArithmeticIssues(in); len(found) > 0 {
 		r = review(r.Basis, found[0].Reason)
 		r.Issues = found
 		return r, nil
@@ -184,9 +184,6 @@ func validateResult(in Input, r Result) Result {
 		return review(r.Basis, issue)
 	}
 	if r.Status == "keep" {
-		if issue := checkOutput(in, in.Title, in.Description); issue != "" {
-			return review(r.Basis, issue)
-		}
 		return r
 	}
 
@@ -194,10 +191,11 @@ func validateResult(in Input, r Result) Result {
 	if len(r.Basis)+len(r.ContextBasis) == 0 {
 		return review(r.Basis, "文案缺少可以核实的原文依据。")
 	}
+	// 原稿已逐字段核算。整组和单项采用均复用同一份建议，只需核算一次新增文案。
+	if found := arithmeticIssues("", "", s.Title+"。"+s.Description); len(found) > 0 {
+		return review(r.Basis, found[0].Reason)
+	}
 	check := func(title, description string) string {
-		if issue := checkOutput(in, title, description); issue != "" {
-			return issue
-		}
 		current := in
 		if in.Extra != nil && len(r.ContextBasis) > 0 {
 			for _, b := range r.ContextBasis {

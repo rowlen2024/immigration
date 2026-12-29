@@ -22,7 +22,7 @@ type TestimonialRepo struct {
 }
 
 // FindByID 模拟按编号读取详情。
-func (m *TestimonialRepo) FindByID(id uint64) (*model.Testimonial, error) {
+func (m *TestimonialRepo) FindByID(projectID, id uint64) (*model.Testimonial, error) {
 	return nil, nil
 }
 
@@ -53,12 +53,12 @@ func (m *TestimonialRepo) Create(t *model.Testimonial) error {
 }
 
 // Update 模拟更新记录。
-func (m *TestimonialRepo) Update(t *model.Testimonial) error {
+func (m *TestimonialRepo) Update(projectID uint64, t *model.Testimonial) error {
 	return nil
 }
 
 // Delete 模拟删除记录。
-func (m *TestimonialRepo) Delete(id uint64) error {
+func (m *TestimonialRepo) Delete(projectID, id uint64) error {
 	return nil
 }
 

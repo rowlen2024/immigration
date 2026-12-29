@@ -38,8 +38,16 @@ func TestHomeSingleDeleteMySQL(t *testing.T) {
 	defer repository.SetDefaultDB(nil)
 	repos := repository.New(tx)
 	services := service.New(repos, &config.Config{})
+	project := model.Project{
+		Name: "精选评价项目",
+		Slug: fmt.Sprintf("home-cleanup-project-%d", time.Now().UnixNano()),
+	}
+	if err := tx.Create(&project).Error; err != nil {
+		t.Fatal(err)
+	}
 	item := model.Testimonial{
-		Content: "精选评价",
+		ProjectID: &project.ID,
+		Content:   "精选评价",
 	}
 	if err := tx.Create(&item).Error; err != nil {
 		t.Fatal(err)
@@ -56,6 +64,16 @@ func TestHomeSingleDeleteMySQL(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if err := services.Testimonial.Delete(project.ID+1, item.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal("不应删除其他项目的评价", err)
+	}
+	if err := services.Case.Delete(&project.ID, story.ID); !errors.Is(err, gorm.ErrRecordNotFound) {
+		t.Fatal("不应从项目下删除未关联项目的案例", err)
+	}
+	data, err := readFeatured(repos.HomeConfig)
+	if err != nil || !slices.Equal(data.TestimonialShowcase.FeaturedTestimonialIDs, []uint64{item.ID}) || !slices.Equal(data.CaseShowcase.FeaturedCaseIDs, []uint64{story.ID}) {
+		t.Fatal("跨项目删除误清理了首页精选", data, err)
+	}
 	failure := errors.New("模拟评价删除失败")
 	failDelete := true
 	if err := tx.Callback().Delete().Before("gorm:delete").Register("test:fail_testimonial", func(q *gorm.DB) {
@@ -66,14 +84,14 @@ func TestHomeSingleDeleteMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Callback().Delete().Remove("test:fail_testimonial")
-	if err := services.Testimonial.Delete(item.ID); !errors.Is(err, failure) {
+	if err := services.Testimonial.Delete(project.ID, item.ID); !errors.Is(err, failure) {
 		t.Fatal(err)
 	}
-	data, err := readFeatured(repos.HomeConfig)
+	data, err = readFeatured(repos.HomeConfig)
 	if err != nil || !slices.Equal(data.TestimonialShowcase.FeaturedTestimonialIDs, []uint64{item.ID}) {
 		t.Fatal("删除失败丢失了精选评价", data, err)
 	}
-	if err := services.Case.Delete(story.ID); err != nil {
+	if err := services.Case.Delete(nil, story.ID); err != nil {
 		t.Fatal(err)
 	}
 	failDelete = false
@@ -86,7 +104,7 @@ func TestHomeSingleDeleteMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer tx.Callback().Update().Remove("test:fail_single_cleanup")
-	if err := services.Testimonial.Delete(item.ID); err != nil {
+	if err := services.Testimonial.Delete(project.ID, item.ID); err != nil {
 		t.Fatal("清理失败改变了评价删除结果", err)
 	}
 	failCleanup = false

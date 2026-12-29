@@ -72,8 +72,7 @@ func (s *RequirementService) Delete(projectID uint64, id uint64) error {
 	if id == 0 {
 		return errors.New("id is required")
 	}
-	_ = projectID
-	if err := s.repo.Delete(id); err != nil {
+	if err := s.repo.Delete(projectID, id); err != nil {
 		return fmt.Errorf("failed to delete requirement: %w", err)
 	}
 	return nil
@@ -135,8 +134,7 @@ func (s *CostItemService) Delete(projectID uint64, id uint64) error {
 	if id == 0 {
 		return errors.New("id is required")
 	}
-	_ = projectID
-	if err := s.repo.Delete(id); err != nil {
+	if err := s.repo.Delete(projectID, id); err != nil {
 		return fmt.Errorf("failed to delete cost item: %w", err)
 	}
 	return nil
@@ -198,8 +196,7 @@ func (s *TimelinePhaseService) Delete(projectID uint64, id uint64) error {
 	if id == 0 {
 		return errors.New("id is required")
 	}
-	_ = projectID
-	if err := s.repo.Delete(id); err != nil {
+	if err := s.repo.Delete(projectID, id); err != nil {
 		return fmt.Errorf("failed to delete timeline phase: %w", err)
 	}
 	return nil
@@ -261,8 +258,7 @@ func (s *AdvantageService) Delete(projectID uint64, id uint64) error {
 	if id == 0 {
 		return errors.New("id is required")
 	}
-	_ = projectID
-	if err := s.repo.Delete(id); err != nil {
+	if err := s.repo.Delete(projectID, id); err != nil {
 		return fmt.Errorf("failed to delete project advantage: %w", err)
 	}
 	return nil

@@ -47,7 +47,7 @@
           <el-form-item label="精选项目">
             <div class="featured-area">
               <div v-if="projectShowcase.featured_project_ids.length === 0" class="admin-empty-hint">
-                未选择精选项目，首页将展示全部项目。
+                未选择精选项目时，首页显示「暂无精选项目」。
               </div>
               <div v-else class="config-list">
                 <div v-for="(id, i) in projectShowcase.featured_project_ids" :key="id" class="config-item">
@@ -137,7 +137,7 @@
             <el-form-item label="精选案例">
               <div class="featured-area">
                 <div v-if="caseShowcase.featured_case_ids.length === 0" class="admin-empty-hint">
-                  未选择精选案例，首页将展示全部案例。
+                  未选择精选案例时，首页显示「暂无成功案例」。
                 </div>
                 <div v-else class="config-list">
                   <div v-for="(id, i) in caseShowcase.featured_case_ids" :key="id" class="config-item">
@@ -180,7 +180,7 @@
             <el-form-item label="精选评价">
               <div class="featured-area">
                 <div v-if="testimonialShowcase.featured_testimonial_ids.length === 0" class="admin-empty-hint">
-                  未选择精选评价，首页将展示全部评价。
+                  未选择精选评价时，首页显示「暂无客户评价」。
                 </div>
                 <div v-else class="config-list">
                   <div v-for="(id, i) in testimonialShowcase.featured_testimonial_ids" :key="id" class="config-item">

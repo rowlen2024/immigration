@@ -339,7 +339,7 @@ func TestCase_Update_Success(t *testing.T) {
 
 	svc := newTestCase(t, repo)
 
-	c, err := svc.Update(1, dto.UpdateCaseRequest{
+	c, err := svc.Update(nil, 1, dto.UpdateCaseRequest{
 		Name:     "Updated Case",
 		IsPinned: true,
 	})
@@ -365,7 +365,7 @@ func TestCase_Update_NotFound(t *testing.T) {
 	}
 	svc := newTestCase(t, repo)
 
-	_, err := svc.Update(1, dto.UpdateCaseRequest{Name: "Test"})
+	_, err := svc.Update(nil, 1, dto.UpdateCaseRequest{Name: "Test"})
 	if err == nil {
 		t.Fatal("expected error for non-existent case")
 	}
@@ -375,7 +375,7 @@ func TestCase_Update_ZeroID(t *testing.T) {
 	repo := &testfixture.CaseRepo{}
 	svc := newTestCase(t, repo)
 
-	_, err := svc.Update(0, dto.UpdateCaseRequest{Name: "Test"})
+	_, err := svc.Update(nil, 0, dto.UpdateCaseRequest{Name: "Test"})
 	if err == nil {
 		t.Fatal("expected error for zero id")
 	}
@@ -396,7 +396,7 @@ func TestCase_Update_RepoError(t *testing.T) {
 
 	svc := newTestCase(t, repo)
 
-	_, err := svc.Update(1, dto.UpdateCaseRequest{Name: "Test"})
+	_, err := svc.Update(nil, 1, dto.UpdateCaseRequest{Name: "Test"})
 	if err == nil {
 		t.Fatal("expected error from repo")
 	}
@@ -415,7 +415,7 @@ func TestCase_Delete_Success(t *testing.T) {
 
 	svc := newTestCase(t, repo)
 
-	err := svc.Delete(5)
+	err := svc.Delete(nil, 5)
 	if err != nil {
 		t.Fatalf("expected success, got error: %v", err)
 	}
@@ -431,7 +431,7 @@ func TestCase_Delete_ZeroID(t *testing.T) {
 	repo := &testfixture.CaseRepo{}
 	svc := newTestCase(t, repo)
 
-	err := svc.Delete(0)
+	err := svc.Delete(nil, 0)
 	if err == nil {
 		t.Fatal("expected error for zero id")
 	}
@@ -446,7 +446,7 @@ func TestCase_Delete_RepoError(t *testing.T) {
 
 	svc := newTestCase(t, repo)
 
-	err := svc.Delete(1)
+	err := svc.Delete(nil, 1)
 	if err == nil {
 		t.Fatal("expected error from repo")
 	}

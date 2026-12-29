@@ -38,7 +38,7 @@ type CaseRepo struct {
 }
 
 // FindByID 模拟按编号读取详情。
-func (m *CaseRepo) FindByID(id uint64) (*model.Case, error) {
+func (m *CaseRepo) FindByID(_ *uint64, id uint64) (*model.Case, error) {
 	if m.FindByIDFn != nil {
 		return m.FindByIDFn(id)
 	}
@@ -78,7 +78,7 @@ func (m *CaseRepo) Create(c *model.Case) error {
 }
 
 // Update 模拟更新记录。
-func (m *CaseRepo) Update(c *model.Case) error {
+func (m *CaseRepo) Update(_ *uint64, c *model.Case) error {
 	if m.UpdateFn != nil {
 		return m.UpdateFn(c)
 	}
@@ -86,7 +86,7 @@ func (m *CaseRepo) Update(c *model.Case) error {
 }
 
 // Delete 模拟删除记录。
-func (m *CaseRepo) Delete(id uint64) error {
+func (m *CaseRepo) Delete(_ *uint64, id uint64) error {
 	if m.DeleteFn != nil {
 		return m.DeleteFn(id)
 	}

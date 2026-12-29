@@ -95,64 +95,16 @@ func arithmeticIssues(field, id, s string) []Issue {
 	return out
 }
 
-var riskRules = []struct {
-	code         string
-	scope, claim *regexp.Regexp
-	reason       string
-}{
-	{"study_employment", regexp.MustCompile(`进修|就读身份|学生签证|来港就读`), regexp.MustCompile(`(?:配偶|受养人).{0,30}(?:可(?:以)?(?:直接)?在(?:香港|港)(?:工作|从事雇佣|就业|受雇)|(?:无须|无需|不必).{0,9}(?:工作签证|许可)|一律不得就业|绝对禁止工作)`), "请核实保证人为就读身份时，受养人就业是否须事先获许可，并区分在港就读。"},
-	{"parent_scope", regexp.MustCompile(`父母`), regexp.MustCompile(`(?:非永居不能|永居才可|唯一能带上父母|除非你已经是永久居民|父母须在保证人取得永久居民|只有永居|必须(?:取得|是)永居)`), "请核实父母担保范围。留意永久居民以外不受逗留期限约束的香港居民，以及内地居民适用限制。"},
-	{"job_change", regexp.MustCompile(`专才|换雇主|转换雇主`), regexp.MustCompile(`获批.{0,18}(?:才|再).{0,12}离职|必须.{0,8}离职|由新雇主重新提出一次专才申请`), "请分别核实转换工作前的审批要求和离职时点，不能把建议顺序写成统一义务。"},
-	{"tuition", regexp.MustCompile(`学费|资助学额`), regexp.MustCompile(`(?:学费|差额)(?:一律|都|每年)?(?:高出|相差|差|为)(?:十几|十余|[0-9]+)万|(?:续签|签证).{0,12}(?:会中断居港记录|居港记录.{0,6}清零)`), "请核实学费差额是否因院校而异，并区分保证人签证状态与居港记录认定。"},
-}
-var quotedWarning = regexp.MustCompile(`误区|谣言|不要相信|并非|不可写|不能说|错误说法|错误示例|不应|不代表|并不意味着`)
-
-func auditText(scope, field, id, text string) []Issue {
-	out := arithmeticIssues(field, id, text)
-	for _, part := range strings.FieldsFunc(text, func(r rune) bool { return strings.ContainsRune("。！!；;\n\r", r) }) {
-		for _, rule := range riskRules {
-			if !rule.scope.MatchString(scope) {
-				continue
-			}
-			for _, m := range rule.claim.FindAllStringIndex(part, -1) {
-				prefix := part[:m[0]]
-				if k := strings.LastIndexAny(prefix, "？?"); k >= 0 {
-					_, w := utf8.DecodeRuneInString(prefix[k:])
-					prefix = prefix[k+w:]
-				}
-				if quotedWarning.MatchString(prefix) || strings.ContainsAny(part[m[1]:], "？?") {
-					continue
-				}
-				if rule.code == "study_employment" && strings.Contains(prefix, "事先") && (strings.Contains(prefix, "许可") || strings.Contains(prefix, "获批")) {
-					continue
-				}
-				out = append(out, Issue{rule.code, field, id, part[m[0]:m[1]], rule.reason, true})
-				break
-			}
-		}
-	}
-	return out
-}
-
-func draftIssues(in Input) []Issue {
-	scope := in.Subject + "\n" + in.Body
-	out := auditText(scope, "subject", "", in.Subject)
+// draftArithmeticIssues 按主题、正文段落和原有 SEO 字段的顺序定位整月算式错误。
+func draftArithmeticIssues(in Input) []Issue {
+	out := arithmeticIssues("subject", "", in.Subject)
 	for _, f := range fragments(in.Body) {
-		out = append(out, auditText(scope, "body", f.ID, f.Text)...)
+		out = append(out, arithmeticIssues("body", f.ID, f.Text)...)
 	}
-	for _, f := range []struct{ k, v string }{{"title", in.Title}, {"description", in.Description}} {
-		out = append(out, auditText(scope, f.k, "", f.v)...)
-	}
+	out = append(out, arithmeticIssues("title", "", in.Title)...)
+	out = append(out, arithmeticIssues("description", "", in.Description)...)
 	if len(out) > 12 {
 		out = out[:12]
 	}
 	return out
-}
-
-func checkOutput(in Input, t, d string) string {
-	scope := in.Subject + "\n" + in.Body
-	if found := auditText(scope, "", "", t+"。"+d); len(found) > 0 {
-		return found[0].Reason
-	}
-	return ""
 }

@@ -454,6 +454,18 @@ export function useSeoWorkbench() {
     entry.phase = 'ready';
   }
 
+  /** 清空批次及其未采用建议，保留用户编辑的标题、描述和独立生成的结果。 */
+  function reset() {
+    if (busy.value) return;
+    for (const entry of cache.value?.entries ?? []) {
+      const note = notes.value[entry.row.key];
+      // 批次与面板共享同一份结果。忽略后单篇重生成的建议即使底稿相同，也不属于本批。
+      if (note?.result && note.result === entry.result) delete note.result;
+    }
+    writer.reset();
+    cache.value = null;
+  }
+
   /** 编辑器领取建议前，先确认文章内容和发布状态没有变化。 */
   function openEditor(row: AuditRow, entry?: Entry) {
     return perform('open', async signal => {
@@ -503,7 +515,6 @@ export function useSeoWorkbench() {
     restoreEntry,
     requeue,
     openEditor,
-    /** 清空当前批次并释放尚未采用的生成内容。 */
-    reset: () => { if (!busy.value) cache.value = null; },
+    reset,
   };
 }
