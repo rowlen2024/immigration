@@ -83,7 +83,7 @@ func officialTestGateway(t *testing.T, r *repository.PolicyRepo) (*Service, *fak
 	return s, g
 }
 
-// TestPolicyCallsWithoutSkillsMySQL 验证取证和核验无需任何技能记录，仍受模型配置版本约束。
+// TestPolicyCallsWithoutSkillsMySQL 验证取证和核验无需任何技能记录，仍受模型连接变更约束。
 func TestPolicyCallsWithoutSkillsMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	defer tx.Rollback()
@@ -116,7 +116,7 @@ func TestPolicyCallsWithoutSkillsMySQL(t *testing.T) {
 	}
 	// 响应返回时配置已经变更，不能将旧配置的结果交给编辑。
 	id, err := s.ExtractPolicy(ctx, editor, extraction.Instruction, "材料", func(string) (string, error) {
-		if err := tx.Exec("UPDATE ai_model_settings SET version=version+1 WHERE id=1").Error; err != nil {
+		if err := tx.Exec("UPDATE ai_model_settings SET model='changed' WHERE id=1").Error; err != nil {
 			t.Fatal(err)
 		}
 		return "proposal", nil
@@ -222,12 +222,7 @@ func TestPolicyMonitorGatewayMySQL(t *testing.T) {
 			// 保留服务启动时的目标校验和预设，只替代向上游发请求的步骤。
 			g := &monitorGateway{fakeAI{Client: models.gateway.(aigateway.Client)}}
 			models.gateway = g
-			initial, err := models.Settings(ctx)
-			if err != nil {
-				t.Fatal(err)
-			}
 			c := dto.AIConnection{
-				Version:        &initial.Version,
 				Provider:       tc.provider,
 				BaseURL:        tc.base,
 				Protocol:       "chat_completions",

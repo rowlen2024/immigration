@@ -28,7 +28,6 @@ import (
 
 func (s *Service) aiSettingsView(m model.AISettings) dto.AISettings {
 	return dto.AISettings{
-		Version:                m.Version,
 		Enabled:                m.Enabled,
 		Provider:               m.Provider,
 		Protocol:               m.Protocol,
@@ -55,12 +54,6 @@ var aiModelName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_./:@+-]{0,127}$`)
 var aiTokenValue = regexp.MustCompile(`^[!-~]+$`)
 
 func (s *Service) candidate(old model.AISettings, c dto.AIConnection) (model.AISettings, error) {
-	if c.Version == nil {
-		return old, ai.ErrBadRequest
-	}
-	if old.Version != *c.Version {
-		return old, ai.ErrConflict
-	}
 	if (c.Provider != "sub2api" && c.Provider != "openai") || c.Protocol != "chat_completions" ||
 		!aiModelName.MatchString(c.Model) || !ai.ValidTimeout(c.TimeoutSeconds) {
 		return old, ai.ErrBadRequest
@@ -115,7 +108,7 @@ type aiTicket struct {
 
 // 只保留短时有效的连接指纹，不保存候选令牌。额度和超时不参与连接身份判定。
 func candidateHash(m model.AISettings, c dto.AIConnection) [32]byte {
-	b, _ := json.Marshal([]any{m.Version, ai.Target(m), m.UseProxy, m.Model, c.TokenAction, c.Token})
+	b, _ := json.Marshal([]any{m.Enabled, m.TokenCipher, ai.Target(m), m.UseProxy, m.Model, c.TokenAction, c.Token})
 	return sha256.Sum256(b)
 }
 
@@ -184,7 +177,7 @@ func (s *Service) TestSettings(ctx context.Context, uid uint64, c dto.AIConnecti
 		_, err = seo.Parse(in, out.Content)
 	}
 	ms := time.Since(start).Milliseconds()
-	slog.Info("AI 连接测试", "user", uid, "version", old.Version, "latency_ms", ms, "success", err == nil, "tokens", out.Tokens)
+	slog.Info("AI 连接测试", "user", uid, "latency_ms", ms, "success", err == nil, "tokens", out.Tokens)
 	if err != nil {
 		return empty, ai.GatewayError(err)
 	}
@@ -236,25 +229,16 @@ func (s *Service) applySettings(uid uint64, old model.AISettings, in dto.AISetti
 
 func (s *Service) ChangeSettings(ctx context.Context, uid uint64, in dto.AISettingsChange) (dto.AISettings, error) {
 	var view dto.AISettings
-	if in.Version == nil {
-		return view, ai.ErrBadRequest
-	}
 	var fields []string
 	err := s.repo.ForRequest(ctx).Tx(func(r *repository.AIRepo) error {
 		old, err := r.Settings(true)
 		if err != nil {
 			return err
 		}
-		if old.Version != *in.Version {
-			return ai.ErrConflict
-		}
 		next := old
 		switch in.Action {
 		case "disable", "clear_token":
-			if in != (dto.AISettingsChange{
-				AIConnection: dto.AIConnection{Version: in.Version},
-				Action:       in.Action,
-			}) {
+			if in != (dto.AISettingsChange{Action: in.Action}) {
 				return ai.ErrBadRequest
 			}
 			next.Enabled = false
@@ -270,16 +254,20 @@ func (s *Service) ChangeSettings(ctx context.Context, uid uint64, in dto.AISetti
 			return ai.ErrBadRequest
 		}
 		fields = aiChangedFields(old, next)
-		next.Version++
 		now := time.Now()
 		next.UpdatedBy, next.UpdatedAt = uid, &now
 		if err := r.UpdateSettings(&next); err != nil {
 			return err
 		}
+		if !ai.SameConnection(old, next) {
+			if err := r.InvalidateModelWork(); err != nil {
+				return err
+			}
+		}
 		view = s.aiSettingsView(next)
 		return nil
 	})
-	slog.Info("AI 设置操作", "user", uid, "version", *in.Version, "fields", fields, "success", err == nil)
+	slog.Info("AI 设置操作", "user", uid, "fields", fields, "success", err == nil)
 	return view, err
 }
 

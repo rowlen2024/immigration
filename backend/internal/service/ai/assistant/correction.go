@@ -12,9 +12,9 @@ import (
 	"mygo-immigration/backend/internal/service/ai"
 )
 
-// CorrectionCall 每轮重新核对渠道版本，与 SEO 共享密钥、并发窗口与日额度。
+// CorrectionCall 每轮读取当前模型连接，与 SEO 共享密钥、并发窗口与日额度。
 // reserve 绑定任务租约和请求预算，若任务已撤销则不再外发。
-func (s *Service) CorrectionCall(ctx context.Context, userID, version uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
+func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
 	repo := s.repo.ForRequest(ctx)
 	cfg, err := repo.Settings(false)
 	if err != nil {
@@ -22,9 +22,6 @@ func (s *Service) CorrectionCall(ctx context.Context, userID, version uint64, sy
 	}
 	if !cfg.Enabled || cfg.Protocol != "chat_completions" || !ai.ValidTimeout(cfg.TimeoutSeconds) || cfg.MaxConcurrent < 1 || cfg.PerMinute < 1 || cfg.PerDay < 1 {
 		return nil, 0, ai.ErrDisabled
-	}
-	if version != cfg.Version {
-		return nil, 0, ai.ErrConflict
 	}
 	dest, err := s.gateway.NormalizeTarget(cfg.Provider, cfg.BaseURL, cfg.UseProxy)
 	if err != nil || dest != cfg.BaseURL {
@@ -94,7 +91,7 @@ func (s *Service) CorrectionCall(ctx context.Context, userID, version uint64, sy
 	if err == nil && (len(raw) == 0 || len(raw) > 6<<20 || bytes.Contains(raw, []byte(secret)) || tokens < 0 || tokens > 10000000) {
 		err = aigateway.ErrResponse
 	}
-	slog.Info("政策纠错调用", "user", userID, "model", cfg.Model, "version", version, "web", web, "ms", time.Since(started).Milliseconds(), "tokens", tokens, "ok", err == nil)
+	slog.Info("政策纠错调用", "user", userID, "model", cfg.Model, "web", web, "ms", time.Since(started).Milliseconds(), "tokens", tokens, "ok", err == nil)
 	if err != nil {
 		return nil, 0, err
 	}

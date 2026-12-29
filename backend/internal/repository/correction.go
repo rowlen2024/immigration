@@ -35,7 +35,8 @@ func (r *CorrectionRepo) Enqueue(tasks []model.CorrectionTask) error {
 	return r.db.Create(&tasks).Error
 }
 func (r *CorrectionRepo) ModelSettings() (model.AISettings, error) {
-	return (&AIRepo{db: r.db}).Settings(false)
+	// 入队与切换连接串行，避免旧连接的任务在清理后才入队。
+	return (&AIRepo{db: r.db}).Settings(true)
 }
 func (r *CorrectionRepo) Active(uid uint64, ids []uint64) (int64, error) {
 	q := r.db.Model(&model.CorrectionTask{}).Where("user_id=? AND status IN ('queued','running')", uid)

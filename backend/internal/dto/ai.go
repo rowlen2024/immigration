@@ -7,15 +7,14 @@ import (
 )
 
 type AIConnection struct {
-	Version        *uint64 `json:"version"`
-	Provider       string  `json:"provider"`
-	Protocol       string  `json:"protocol"`
-	BaseURL        string  `json:"base_url"`
-	UseProxy       *bool   `json:"use_proxy,omitempty"`
-	Model          string  `json:"model"`
-	TimeoutSeconds int     `json:"timeout_seconds"`
-	TokenAction    string  `json:"token_action"`
-	Token          string  `json:"token,omitempty"`
+	Provider       string `json:"provider"`
+	Protocol       string `json:"protocol"`
+	BaseURL        string `json:"base_url"`
+	UseProxy       *bool  `json:"use_proxy,omitempty"`
+	Model          string `json:"model"`
+	TimeoutSeconds int    `json:"timeout_seconds"`
+	TokenAction    string `json:"token_action"`
+	Token          string `json:"token,omitempty"`
 }
 
 type AISettingsChange struct {
@@ -29,7 +28,6 @@ type AISettingsChange struct {
 }
 
 type AISettings struct {
-	Version        uint64     `json:"version"`
 	Enabled        bool       `json:"enabled"`
 	Provider       string     `json:"provider"`
 	Protocol       string     `json:"protocol"`
@@ -62,11 +60,10 @@ type AIDraftRequest struct {
 	Rules         *seo.Rules `json:"rules"`
 }
 type AIVersions struct {
-	ActiveVersion        uint64            `json:"active_version"`
-	DraftRevision        uint64            `json:"draft_revision"`
-	Dependencies         map[string]uint64 `json:"dependencies"`
-	ModelSettingsVersion uint64            `json:"model_settings_version"`
-	SuiteVersion         int               `json:"suite_version"`
+	ActiveVersion uint64            `json:"active_version"`
+	DraftRevision uint64            `json:"draft_revision"`
+	Dependencies  map[string]uint64 `json:"dependencies"`
+	SuiteVersion  int               `json:"suite_version"`
 }
 type AIWritingTrial struct {
 	AIVersions
@@ -117,16 +114,15 @@ type AITestSummary struct {
 type AISkillDetail struct {
 	AISkillInfo
 	// Initial 提供当前技能的内置规则副本，供恢复初始设置使用。
-	Initial              seo.Rules                `json:"initial"`
-	BaseVersion          uint64                   `json:"base_version"`
-	Dependencies         map[string]uint64        `json:"dependencies"`
-	ModelSettingsVersion uint64                   `json:"model_settings_version"`
-	SuiteVersion         int                      `json:"suite_version"`
-	CanTest              bool                     `json:"can_test"`
-	Active               seo.Rules                `json:"active"`
-	Draft                *seo.Rules               `json:"draft"`
-	Samples              []AISample               `json:"samples"`
-	Tests                map[string]AITestSummary `json:"tests"`
+	Initial      seo.Rules                `json:"initial"`
+	BaseVersion  uint64                   `json:"base_version"`
+	Dependencies map[string]uint64        `json:"dependencies"`
+	SuiteVersion int                      `json:"suite_version"`
+	CanTest      bool                     `json:"can_test"`
+	Active       seo.Rules                `json:"active"`
+	Draft        *seo.Rules               `json:"draft"`
+	Samples      []AISample               `json:"samples"`
+	Tests        map[string]AITestSummary `json:"tests"`
 }
 type AITrialResult struct {
 	AIVersions
@@ -143,16 +139,15 @@ type AITrialResult struct {
 	Tests      map[string]AITestSummary `json:"tests"`
 }
 type AIHistory struct {
-	Key                  string                   `json:"key"`
-	Version              uint64                   `json:"version"`
-	Rules                *seo.Rules               `json:"rules,omitempty"`
-	Note                 string                   `json:"note"`
-	EditedBy             uint64                   `json:"edited_by"`
-	PublishedBy          uint64                   `json:"published_by"`
-	PublishedAt          time.Time                `json:"published_at"`
-	RollbackFrom         uint64                   `json:"rollback_from"`
-	Dependencies         map[string]uint64        `json:"dependencies"`
-	ModelSettingsVersion uint64                   `json:"model_settings_version"`
-	SuiteVersion         int                      `json:"suite_version"`
-	Tests                map[string]AITestSummary `json:"tests"`
+	Key          string                   `json:"key"`
+	Version      uint64                   `json:"version"`
+	Rules        *seo.Rules               `json:"rules,omitempty"`
+	Note         string                   `json:"note"`
+	EditedBy     uint64                   `json:"edited_by"`
+	PublishedBy  uint64                   `json:"published_by"`
+	PublishedAt  time.Time                `json:"published_at"`
+	RollbackFrom uint64                   `json:"rollback_from"`
+	Dependencies map[string]uint64        `json:"dependencies"`
+	SuiteVersion int                      `json:"suite_version"`
+	Tests        map[string]AITestSummary `json:"tests"`
 }

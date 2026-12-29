@@ -26,7 +26,7 @@ import (
 
 func TestAIQuotasAndTickets(t *testing.T) {
 	s := New(servicetest.DryRun(t).AI, config.Load())
-	digest := candidateHash(model.AISettings{Version: 1}, dto.AIConnection{Token: "dummy"})
+	digest := candidateHash(model.AISettings{}, dto.AIConnection{Token: "dummy"})
 	id, _ := s.issueTicket(1, digest)
 	if s.consumeTicket(2, id, digest) || !s.consumeTicket(1, id, digest) || s.consumeTicket(1, id, digest) {
 		t.Fatal("ticket identity or reuse")
@@ -53,7 +53,6 @@ func TestAIConnectionTimeout(t *testing.T) {
 		TokenCipher: []byte("fixture"),
 	}
 	c := dto.AIConnection{
-		Version:     &old.Version,
 		Provider:    old.Provider,
 		Protocol:    old.Protocol,
 		BaseURL:     old.BaseURL,
@@ -82,7 +81,6 @@ func TestAIConnectionBoundToTarget(t *testing.T) {
 			TokenCipher: []byte("fixture"),
 		}
 		c := dto.AIConnection{
-			Version:        &old.Version,
 			Provider:       old.Provider,
 			Protocol:       old.Protocol,
 			Model:          old.Model,
@@ -142,7 +140,6 @@ func TestAIRouteSettings(t *testing.T) {
 		t.Fatal("invalid public settings or exposed credentials")
 	}
 	in := dto.AIConnection{
-		Version:        &old.Version,
 		Provider:       old.Provider,
 		Protocol:       old.Protocol,
 		Model:          old.Model,

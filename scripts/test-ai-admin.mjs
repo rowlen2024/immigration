@@ -64,7 +64,7 @@ const seoSamples = scenes.map(scene => sample('writing-seo', scene))
 function skill(key, name) {
   return {
     key, name, scope: '影响范围 ' + name, active_version: 2, draft_revision: 3, base_version: 2,
-    model_settings_version: 4, suite_version: 4, dependencies: key === 'writing-common'
+    suite_version: 4, dependencies: key === 'writing-common'
       ? { 'writing-seo': 2 } : { 'writing-common': 2 },
     initial: { ...active, steps: '内置' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
     samples: scenes.map(scene => sample(key, scene)),
@@ -80,7 +80,7 @@ async function scenario(path, permissions, options = {}) {
   const calls = []
   const skills = Object.entries(skillNames).map(([key, name]) => skill(key, name))
   const settings = {
-    ...updated, version: 1, provider: 'sub2api', protocol: 'chat_completions', use_proxy: false, enabled: !options.disabled, model: 'sample',
+    ...updated, provider: 'sub2api', protocol: 'chat_completions', use_proxy: false, enabled: !options.disabled, model: 'sample',
     base_url: 'https://example.org/v1', has_token: true, timeout_seconds: 10, max_concurrent: 1, per_minute: 5, per_day: 30,
   }
   let trials = 0
@@ -120,12 +120,10 @@ async function scenario(path, permissions, options = {}) {
       })
     }
     if (api === 'ai-settings/test') {
-      if (options.conflict) return fail(409)
       return respond({ test_ticket: 'ticket', latency_ms: 110, expires_at: new Date(Date.now() + 300000).toISOString() })
     }
     if (api === 'ai-settings') {
       if (method === 'PUT') {
-        settings.version++
         settings.enabled = body.action === 'apply'
         if (body.action === 'clear_token') settings.has_token = false
         if (settings.enabled) {
@@ -147,7 +145,7 @@ async function scenario(path, permissions, options = {}) {
     if (action === 'versions') {
       const rows = [2, 1].map(version => ({
         version, key, edited_by: 2, published_by: 3, published_at: updated.updated_at, note: '版本 ' + version,
-        dependencies: { 'writing-common': 1 }, model_settings_version: 3, suite_version: 1, rollback_from: 0, tests: {},
+        dependencies: { 'writing-common': 1 }, suite_version: 1, rollback_from: 0, tests: {},
       }))
       if (id) return respond({ ...rows.find(row => row.version === Number(id)), rules: { ...active, steps: id === '1' ? '旧版规则。' : active.steps } })
       return respond(rows, rows.length)
@@ -165,7 +163,7 @@ async function scenario(path, permissions, options = {}) {
       }
     }
     if (action === 'test') {
-      const { active_version, draft_revision, model_settings_version, suite_version, dependencies, target, scene, stage } = body
+      const { active_version, draft_revision, suite_version, dependencies, target, scene, stage } = body
       const required = Boolean(body.sample_id)
       if (required === Boolean(body.sample) || !['active', 'draft'].includes(target)) return fail(400)
       if (!item.samples.some(s => s.stage === stage && s.scene === scene && (!required || s.id === body.sample_id))) return fail(400)
@@ -179,7 +177,7 @@ async function scenario(path, permissions, options = {}) {
           : target === 'draft' ? '通过本场景样例检查' : '应生成有依据、可同时采用的标题和描述',
       }
       if (required && target === 'draft') item.tests[body.sample_id] = summary
-      return respond({ ...summary, active_version, draft_revision, model_settings_version, suite_version, dependencies, target, scene, stage,
+      return respond({ ...summary, active_version, draft_revision, suite_version, dependencies, target, scene, stage,
         sample_kind: required ? 'required' : 'custom',
         tests: item.tests, latency_ms: 16, result: {
         status: summary.passed ? 'suggested' : 'needs_review', reason: '理由', warnings: ['须人工核对'],
@@ -282,7 +280,7 @@ async function httpSettings() {
   await test.click()
   await visible('测试通过')
   await enable.click()
-  await visible('版本 2')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.base_url, 'http://example.org:65535/v1')
   assert.equal(calls.at(-1).body.token, 'fixture-new-port')
   assert.equal(calls.at(-1).body.enabled, true)
@@ -295,7 +293,7 @@ async function httpSettings() {
   await test.click()
   await visible('测试通过')
   await button('保存并应用').click()
-  await visible('版本 3')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.base_url, 'https://example.org:1/v1')
   await page.close()
   console.log('HTTP 后台及网关风险提示、测试启用、协议和端口变更、非法地址保护通过')
@@ -318,17 +316,17 @@ async function timeoutSettings() {
   await visible('测试通过')
   assert.equal(calls.at(-1).body.timeout_seconds, 120)
   await button('保存并启用').click()
-  await visible('版本 2')
+  await visible('立即停用')
   assert.equal(calls.at(-1).body.timeout_seconds, 120)
   await page.reload()
-  await visible('版本 2')
+  await visible('立即停用')
   assert.equal(await timeout.inputValue(), '120')
 
   // 仅修改超时不改变已验证的连接，无需重新试连或提交测试凭证。
   await enter(0)
   assert.equal(await timeout.inputValue(), '1')
   await button('保存并应用').click()
-  await visible('版本 3')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.timeout_seconds, 1)
   assert.equal(calls.at(-1).body.token_action, 'keep')
   assert(!Object.hasOwn(calls.at(-1).body, 'test_ticket'))
@@ -338,8 +336,7 @@ async function timeoutSettings() {
 }
 
 async function settings() {
-  const flags = {}
-  const { page, visible, button, calls } = await scenario('ai-settings', ['ai:manage'], flags)
+  const { page, visible, button, calls } = await scenario('ai-settings', ['ai:manage'])
   await visible('原值不可查看')
   await visible('后台正在使用 HTTP')
   assert.equal(await page.locator('input[type=password]').count(), 0)
@@ -361,11 +358,11 @@ async function settings() {
   await test.click()
   await visible('测试通过')
   assert.deepEqual(calls.at(-1).body, {
-    version: 1, provider: 'sub2api', protocol: 'chat_completions', base_url: 'https://new.example.org/v1',
+    provider: 'sub2api', protocol: 'chat_completions', base_url: 'https://new.example.org/v1',
     model: 'candidate', timeout_seconds: 10, token_action: 'replace', token: 'fixture-only-token',
   })
   await apply.click()
-  await visible('版本 2')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.test_ticket, 'ticket')
   assert.equal(await token.count(), 0)
   assert(!await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]).includes('fixture-only-token')))
@@ -373,24 +370,21 @@ async function settings() {
   await quota.fill('40')
   await quota.press('Tab')
   await apply.click()
-  await visible('版本 3')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.per_day, 40)
   assert(!Object.hasOwn(calls.at(-1).body, 'test_ticket'))
-  flags.conflict = true
-  await model.fill('outdated')
-  await test.click()
-  await visible('设置已被其他人更新')
-  assert(await apply.isDisabled())
+  assert.equal(await page.locator('.live-config').getByText(/版本/).count(), 0)
+  assert(calls.every(row => !Object.hasOwn(row.body || {}, 'version')))
   await button('立即停用').click()
   await button('确定').click()
   await visible('已停用')
-  assert.deepEqual(calls.at(-1).body, { action: 'disable', version: 3 })
+  assert.deepEqual(calls.at(-1).body, { action: 'disable' })
   await button('清除 Token').click()
   await button('确定').click()
   await visible('未配置')
-  assert.deepEqual(calls.at(-1).body, { action: 'clear_token', version: 4 })
+  assert.deepEqual(calls.at(-1).body, { action: 'clear_token' })
   await page.close()
-  console.log('模型设置凭据切换、测试凭证失效、额度、冲突、停用和清除通过')
+  console.log('模型设置凭据切换、测试凭证失效、额度、停用和清除通过')
 }
 
 async function modelRoutes() {
@@ -418,7 +412,7 @@ async function modelRoutes() {
   await test.click()
   await visible('测试通过')
   const direct = {
-    version: 1, provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
+    provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
     model: 'gpt-sample', timeout_seconds: 10, token_action: 'replace', token: 'fixture-api-key',
   }
   assert.deepEqual(calls.at(-1).body, direct)
@@ -429,7 +423,7 @@ async function modelRoutes() {
   await visible('测试通过')
   assert.deepEqual(calls.at(-1).body, { ...direct, use_proxy: true })
   await apply.click()
-  await visible('版本 2')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.use_proxy, true)
   assert.equal(calls.at(-1).body.test_ticket, 'ticket')
   await live.getByText('OpenAI · gpt-sample').waitFor()
@@ -452,11 +446,11 @@ async function modelRoutes() {
   await test.click()
   await visible('测试通过')
   assert.deepEqual(calls.at(-1).body, {
-    version: 2, provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
+    provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
     model: 'gpt-sample', timeout_seconds: 10, token_action: 'keep',
   })
   await apply.click()
-  await visible('版本 3')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   assert.equal(calls.at(-1).body.use_proxy, false)
   assert.equal(calls.at(-1).body.token_action, 'keep')
   assert.equal(calls.at(-1).body.test_ticket, 'ticket')
@@ -473,11 +467,11 @@ async function modelRoutes() {
   await test.click()
   await visible('测试通过')
   assert.deepEqual(calls.at(-1).body, {
-    version: 3, provider: 'sub2api', protocol: 'chat_completions', base_url: flags.internalBase,
+    provider: 'sub2api', protocol: 'chat_completions', base_url: flags.internalBase,
     model: 'gpt-sample', timeout_seconds: 10, token_action: 'replace', token: 'fixture-internal',
   })
   await apply.click()
-  await visible('版本 4')
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
   await live.getByText('内网直连').waitFor()
   assert(!Object.hasOwn(calls.at(-1).body, 'use_proxy'))
   assert.equal(calls.at(-1).body.base_url, flags.internalBase)
@@ -530,7 +524,7 @@ async function publishing() {
   await visible('必测进度 · 3 / 3')
   await visible('标题 · 优化结果')
   assert.equal(await page.getByText('不可展示', { exact: false }).count(), 0)
-  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, model_settings_version: 4, suite_version: 4 }
+  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, suite_version: 4 }
   assert.deepEqual(calls.filter(row => row.api.endsWith('/test')).map(row => row.body),
     seoSamples.flatMap(({ scene, id }) => ['active', 'draft'].map(target => ({ ...versions, target, stage: 'seo', scene, sample_id: id }))))
   await page.getByRole('combobox', { name: '选择材料' }).press('Enter')

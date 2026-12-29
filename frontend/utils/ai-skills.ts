@@ -29,7 +29,6 @@ export interface SkillRow {
 }
 interface Versions {
   dependencies: Record<string, number>;
-  model_settings_version: number;
   suite_version: number;
 }
 export interface SkillSample {
@@ -82,8 +81,8 @@ export interface SkillTrial extends Versions {
 }
 
 export function skillVersions(detail: SkillDetail) {
-  const { active_version, draft_revision, dependencies, model_settings_version, suite_version } = detail;
-  return { active_version, draft_revision, dependencies, model_settings_version, suite_version };
+  const { active_version, draft_revision, dependencies, suite_version } = detail;
+  return { active_version, draft_revision, dependencies, suite_version };
 }
 
 const names: Record<string, string> = {
@@ -93,7 +92,7 @@ const names: Record<string, string> = {
 export function describeVersions(value: Versions) {
   const entries = Object.entries(value.dependencies || {}).sort(([a], [b]) => a.localeCompare(b));
   return [...entries.map(([key, v]) => (names[key] || key) + ' v' + v),
-    '模型配置 v' + value.model_settings_version, '内置样例 v' + value.suite_version].join(' · ');
+    '内置样例 v' + value.suite_version].join(' · ');
 }
 
 export const rulesMatch = (a: SkillRules, b: SkillRules) => ruleFields.every(({ key }) => a[key] === b[key]);

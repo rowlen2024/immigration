@@ -134,7 +134,7 @@ func (s *Service) writingRun(ctx context.Context, t *seoTask) (ai.Run, error) {
 	return s.bindWritingRun(ctx, t)
 }
 
-// bindWritingRun 核对模型、技能和类目材料版本，页面保存时由编辑事务核对底稿。
+// bindWritingRun 核对模型连接、技能和类目材料，页面保存时由编辑事务核对底稿。
 func (s *Service) bindWritingRun(ctx context.Context, t *seoTask) (ai.Run, error) {
 	var run ai.Run
 	var projects ai.CategoryPreview
@@ -159,7 +159,7 @@ func (s *Service) bindWritingRun(ctx context.Context, t *seoTask) (ai.Run, error
 	if err != nil {
 		return run, err
 	}
-	stamp := snapshot.Digest([]any{settings.Version, versions, projects})
+	stamp := snapshot.Digest([]any{ai.Target(settings), settings.Model, settings.UseProxy, settings.TokenCipher, versions, projects})
 	if t.stamp != [32]byte{} && stamp != t.stamp {
 		return run, ai.ErrConflict
 	}

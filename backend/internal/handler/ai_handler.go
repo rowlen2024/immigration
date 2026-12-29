@@ -128,7 +128,7 @@ func aiRead(c *gin.Context, out any, required ...string) bool {
 	if dec.Decode(out) != nil || dec.Decode(new(any)) != io.EOF {
 		return invalidAIRequest(c)
 	}
-	if change, ok := out.(*dto.AISettingsChange); ok && change.Action != "apply" && len(keys) != 2 {
+	if change, ok := out.(*dto.AISettingsChange); ok && change.Action != "apply" && len(keys) != 1 {
 		return invalidAIRequest(c)
 	}
 	return true
@@ -149,7 +149,7 @@ func (h *Handler) AISettings(c *gin.Context) {
 
 func (h *Handler) TestAISettings(c *gin.Context) {
 	var req dto.AIConnection
-	if !aiRead(c, &req, "version") {
+	if !aiRead(c, &req) {
 		return
 	}
 	extendAIWriteDeadline(c)
@@ -159,7 +159,7 @@ func (h *Handler) TestAISettings(c *gin.Context) {
 
 func (h *Handler) ChangeAISettings(c *gin.Context) {
 	var req dto.AISettingsChange
-	if !aiRead(c, &req, "version", "action") {
+	if !aiRead(c, &req, "action") {
 		return
 	}
 	data, err := h.svc.AI.ChangeSettings(c.Request.Context(), c.GetUint64("user_id"), req)
@@ -186,7 +186,7 @@ func (h *Handler) AIDraft(c *gin.Context) {
 }
 
 func aiReadVersioned(c *gin.Context, out any) bool {
-	return aiRead(c, out, "active_version", "draft_revision", "dependencies", "model_settings_version", "suite_version")
+	return aiRead(c, out, "active_version", "draft_revision", "dependencies", "suite_version")
 }
 
 func (h *Handler) AIWritingTrial(c *gin.Context) {

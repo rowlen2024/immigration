@@ -2,12 +2,11 @@ package model
 
 import "time"
 
-// CorrectionTask 绑定发起人、底稿和渠道版本。Checkpoint 只在运行中保存加密的响应。
+// CorrectionTask 绑定发起人和文章底稿。Checkpoint 只在运行中保存加密的响应。
 type CorrectionTask struct {
 	ID, UserID, PageID                    uint64
 	RequiresProjects                      bool
 	RequestID, RequestHash, BaseRevision  string
-	SettingsVersion                       uint64
 	Title, Status, Stage, Error           string
 	Attempts, Calls, Tokens, FindingCount int
 	Owner                                 string

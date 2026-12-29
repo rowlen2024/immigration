@@ -31,7 +31,7 @@ type fakeChannel struct {
 }
 
 func (f *fakeChannel) ActiveUser(context.Context, uint64) bool { return f.authorized }
-func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, _ uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
+func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
 	if err := reserve(); err != nil {
 		return nil, 0, err
 	}

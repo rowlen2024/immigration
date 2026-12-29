@@ -74,12 +74,7 @@ func seoTestGateway(t *testing.T, repo *repository.AIRepo) (*Service, *fakeAI) {
 	g := &fakeAI{Client: aigateway.NewClient("", "")}
 	s.gateway = g
 	ctx := t.Context()
-	initial, err := s.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	conn := dto.AIConnection{
-		Version:        &initial.Version,
 		Provider:       "sub2api",
 		Protocol:       "chat_completions",
 		BaseURL:        "https://gateway.example/v1",
@@ -111,6 +106,74 @@ func seoTestGateway(t *testing.T, repo *repository.AIRepo) (*Service, *fakeAI) {
 	return s, g
 }
 
+// TestModelConnectionChangesMySQL 只改限额不影响待处理任务。换凭据后不能继续旧试跑或复用旧试连。
+func TestModelConnectionChangesMySQL(t *testing.T) {
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	s, _ := seoTestGateway(t, repository.New(tx).AI)
+	ctx := t.Context()
+	const uid = 72940
+	page := model.Page{Title: "连接变更", Slug: "connection-change", PageType: "default"}
+	if err := tx.Create(&page).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"queued", "running", "completed"} {
+		task := model.CorrectionTask{UserID: uid, PageID: page.ID, RequestID: status, Status: status}
+		if status == "running" {
+			task.Owner, task.LeaseUntil, task.Checkpoint = "owner", time.Now().Unix()+60, []byte("fixture")
+		}
+		if err := tx.Create(&task).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := tx.Exec("UPDATE ai_skills SET tests=JSON_OBJECT('sample',JSON_OBJECT('test_id','one')) WHERE skill_key='writing-seo'").Error; err != nil {
+		t.Fatal(err)
+	}
+	on := true
+	change := dto.AISettingsChange{
+		Action: "apply", Enabled: &on, MaxConcurrent: 2, PerMinute: 4, PerDay: 5,
+		AIConnection: dto.AIConnection{
+			Provider: "sub2api", Protocol: "chat_completions", Model: "fixture",
+			BaseURL: "https://gateway.example/v1", TokenAction: "keep", TimeoutSeconds: 90,
+		},
+	}
+	check := func(query string, want int) {
+		t.Helper()
+		var count int
+		if err := tx.Raw(query).Scan(&count).Error; err != nil || count != want {
+			t.Fatal(query, count, err)
+		}
+	}
+	if _, err := s.ChangeSettings(ctx, uid, change); err != nil {
+		t.Fatal(err)
+	}
+	const receipts = "SELECT COUNT(*) FROM ai_skills WHERE skill_key='writing-seo' AND tests IS NOT NULL"
+	check(receipts, 1)
+	check("SELECT COUNT(*) FROM ai_correction_tasks WHERE user_id=72940 AND status IN ('queued','running')", 2)
+
+	other := change
+	other.Model = "candidate"
+	prior, err := s.TestSettings(ctx, uid, other.AIConnection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change.TokenAction, change.Token = "replace", "fixture-next-key"
+	ticket, err := s.TestSettings(ctx, uid, change.AIConnection)
+	if err != nil {
+		t.Fatal(err)
+	}
+	change.TestTicket = ticket.TestTicket
+	if _, err := s.ChangeSettings(ctx, uid, change); err != nil {
+		t.Fatal(err)
+	}
+	check(receipts, 0)
+	check("SELECT COUNT(*) FROM ai_correction_tasks WHERE user_id=72940 AND status='expired' AND owner='' AND lease_until=0 AND checkpoint IS NULL", 2)
+	check("SELECT COUNT(*) FROM ai_correction_tasks WHERE user_id=72940 AND status='completed'", 1)
+	other.TestTicket = prior.TestTicket
+	_, err = s.ChangeSettings(ctx, uid, other)
+	aitest.RequireCode(t, err, 422)
+}
+
 func generateSkillSEO(ctx context.Context, s *Service, uid uint64, f dto.AISample) (seo.Result, error) {
 	rules, err := s.activeWritingSkills(ctx, skills.SEO())
 	if err != nil {
@@ -135,11 +198,10 @@ func generateSkillSEO(ctx context.Context, s *Service, uid uint64, f dto.AISampl
 
 func aiVersionSet(d dto.AISkillDetail) dto.AIVersions {
 	return dto.AIVersions{
-		ActiveVersion:        d.ActiveVersion,
-		DraftRevision:        d.DraftRevision,
-		Dependencies:         d.Dependencies,
-		ModelSettingsVersion: d.ModelSettingsVersion,
-		SuiteVersion:         d.SuiteVersion,
+		ActiveVersion: d.ActiveVersion,
+		DraftRevision: d.DraftRevision,
+		Dependencies:  d.Dependencies,
+		SuiteVersion:  d.SuiteVersion,
 	}
 }
 
@@ -167,10 +229,6 @@ func TestAIProxyChangeMySQL(t *testing.T) {
 	ctx := t.Context()
 	const uid = 72942
 	on, off := true, false
-	initial, err := s.Settings(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
 	change := dto.AISettingsChange{
 		Action:        "apply",
 		Enabled:       &on,
@@ -178,7 +236,6 @@ func TestAIProxyChangeMySQL(t *testing.T) {
 		PerMinute:     1,
 		PerDay:        1,
 		AIConnection: dto.AIConnection{
-			Version:        &initial.Version,
 			Provider:       "openai",
 			Protocol:       "chat_completions",
 			BaseURL:        aigateway.OpenAIBase,
@@ -202,7 +259,7 @@ func TestAIProxyChangeMySQL(t *testing.T) {
 	if err != nil || direct.UseProxy || !direct.Enabled {
 		t.Fatalf("direct: %v", err)
 	}
-	change.Version, change.TokenAction, change.Token = &direct.Version, "keep", ""
+	change.TokenAction, change.Token = "keep", ""
 	test()
 	change.UseProxy = &on
 	_, err = s.ChangeSettings(ctx, uid, change)
@@ -284,7 +341,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	tx.Model(&model.Role{}).Where("code = ?", "admin").Update("status", 1)
 
 	init, err := s.Settings(ctx)
-	if err != nil || init.Version != 0 || init.HasToken || init.Enabled || init.PerDay != 30 || init.TimeoutSeconds != 10 {
+	if err != nil || init.HasToken || init.Enabled || init.PerDay != 30 || init.TimeoutSeconds != 10 {
 		t.Fatalf("defaults %+v %v", init, err)
 	}
 	sample := aiSamples("writing-seo")[0]
@@ -296,7 +353,6 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatal("disabled called model")
 	}
 	c := dto.AIConnection{
-		Version:        &init.Version,
 		Provider:       provider,
 		Protocol:       "chat_completions",
 		BaseURL:        baseURL + "/",
@@ -333,7 +389,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	_, err = s.ChangeSettings(ctx, uid, changed)
 	aitest.RequireCode(t, err, 422)
 	saved, err := s.ChangeSettings(ctx, uid, change)
-	if err != nil || saved.Version != 1 || !saved.HasToken || !saved.Enabled || saved.BaseURL != baseURL {
+	if err != nil || !saved.HasToken || !saved.Enabled || saved.BaseURL != baseURL {
 		t.Fatalf("save %+v %v", saved, err)
 	}
 	if stored, err := s.Settings(ctx); err != nil || stored.BaseURL != baseURL || stored.TimeoutSeconds != 120 ||
@@ -341,13 +397,12 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatalf("read back base URL %q timeout %d: %v", stored.BaseURL, stored.TimeoutSeconds, err)
 	}
 	data, _ := json.Marshal(saved)
-	if strings.Contains(string(data), c.Token) || strings.Contains(string(data), "cipher") {
-		t.Fatal("secret in settings DTO")
+	if strings.Contains(string(data), c.Token) || strings.Contains(string(data), "cipher") || strings.Contains(string(data), "version") {
+		t.Fatal("unexpected field in settings DTO")
 	}
 	_, err = s.ChangeSettings(ctx, uid, change)
-	aitest.RequireCode(t, err, 409)
+	aitest.RequireCode(t, err, 422) // 已使用的试连凭证不得重放。
 	other := c
-	other.Version = &saved.Version
 	other.Token, other.TokenAction, other.BaseURL = "", "keep", "https://another.example/v1"
 	_, err = s.TestSettings(ctx, uid, other)
 	aitest.RequireCode(t, err, 422)
@@ -520,10 +575,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	_, err = s.WritingTrial(ctx, uid, "writing-seo", trial(page, sample))
 	aitest.RequireCode(t, err, 409)
 	common = draft(skills.Common)
-	stop := dto.AISettingsChange{
-		Action:       "disable",
-		AIConnection: dto.AIConnection{Version: &saved.Version},
-	}
+	stop := dto.AISettingsChange{Action: "disable"}
 	disabled, err := s.ChangeSettings(ctx, uid, stop)
 	if err != nil || disabled.Enabled || !disabled.HasToken {
 		t.Fatalf("disable: %v", err)
@@ -553,10 +605,10 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if err := os.Remove(filepath.Join(s.vault.Directory, "master.key")); err != nil {
 		t.Fatal(err)
 	}
-	other.BaseURL, other.Version = saved.BaseURL, &disabled.Version
+	other.BaseURL = saved.BaseURL
 	_, err = s.TestSettings(ctx, uid, other)
 	aitest.RequireCode(t, err, 503)
-	stop.Action, stop.Version = "clear_token", &disabled.Version
+	stop.Action = "clear_token"
 	cleared, err := s.ChangeSettings(ctx, uid, stop)
 	if err != nil || cleared.HasToken || cleared.Enabled {
 		t.Fatalf("clear %v", err)
