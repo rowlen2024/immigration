@@ -13,23 +13,25 @@ import (
 	"slices"
 
 	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service/snapshot"
+	"mygo-immigration/backend/internal/service/project"
 )
 
 // Service 负责工作台的站内检查和编辑底稿版本。
 type Service struct {
-	// repo 提供全站检查来源及旧文章接口的编辑底稿。
+	// repo 提供全站检查来源和按编号读取的编辑底稿。
 	repo *repository.Repository
+	// projects 补全项目编辑器需要的类目和地区关联。
+	projects *project.Service
 	// cache 仅复用相同权限范围、站点配置和检查输入对应的结果。
 	cache Cache
 }
 
 // New 为当前站点建立独立的 SEO 检查缓存。
-func New(repo *repository.Repository) *Service {
+func New(repo *repository.Repository, projects *project.Service) *Service {
 	return &Service{
-		repo: repo,
+		repo:     repo,
+		projects: projects,
 	}
 }
 
@@ -44,6 +46,37 @@ func displaySite(cfg dto.PublicSiteConfig) Site {
 
 // Check 先按有效权限读取所有可见来源，再按完整检查结果筛选分页。
 func (s *Service) Check(ctx context.Context, filter dto.WorkbenchCheckFilter, permissions []string, cfg dto.PublicSiteConfig) (dto.WorkbenchCheckResult, error) {
+	index, err := s.index(ctx, permissions, cfg, filter.Refresh)
+	if err != nil {
+		return dto.WorkbenchCheckResult{}, err
+	}
+	return index.Select(filter), nil
+}
+
+// Paths 复用完整检查的权限范围和公开路径，只交付搜索表现需要的字段。
+func (s *Service) Paths(ctx context.Context, permissions []string, cfg dto.PublicSiteConfig) (dto.WorkbenchPaths, error) {
+	index, err := s.index(ctx, permissions, cfg, false)
+	if err != nil {
+		return dto.WorkbenchPaths{}, err
+	}
+	result := dto.WorkbenchPaths{
+		CanonicalBase: cfg.CanonicalBase,
+		Items:         make([]dto.WorkbenchPath, len(index.Rows)),
+	}
+	for i := range index.Rows {
+		item := &index.Rows[i].Item
+		result.Items[i] = dto.WorkbenchPath{
+			WorkbenchKey: item.WorkbenchKey,
+			Path:         item.Path,
+			Subject:      item.Subject,
+			Indexable:    item.Indexable,
+		}
+	}
+	return result, nil
+}
+
+// index 在查重和生成路径目录前应用本次请求的有效读取权限。
+func (s *Service) index(ctx context.Context, permissions []string, cfg dto.PublicSiteConfig, refresh bool) (*repository.WorkbenchIndex, error) {
 	scope := repository.WorkbenchScope{
 		Home:     slices.Contains(permissions, "settings:read"),
 		Pages:    slices.Contains(permissions, "pages:read"),
@@ -51,7 +84,7 @@ func (s *Service) Check(ctx context.Context, filter dto.WorkbenchCheckFilter, pe
 	}
 	sources, err := s.repo.WorkbenchSources(ctx, scope)
 	if err != nil {
-		return dto.WorkbenchCheckResult{}, err
+		return nil, err
 	}
 	if scope.Home {
 		home := &sources[0]
@@ -59,23 +92,5 @@ func (s *Service) Check(ctx context.Context, filter dto.WorkbenchCheckFilter, pe
 		home.MetaTitle = cfg.SeoTitle
 		home.MetaDescription = cfg.SeoDescription
 	}
-	index := s.cache.check(displaySite(cfg), scope, sources, filter.Refresh)
-	return index.Select(filter), nil
-}
-
-// Articles 对所有已发布文章查重，按筛选分页结果附上编辑版本。
-func (s *Service) Articles(ctx context.Context, filter dto.WorkbenchFilter, cfg dto.PublicSiteConfig) (dto.WorkbenchResult, error) {
-	// audit 在分页前计算每篇文章的完整检查结果，保证跨页重复项可见。
-	audit := func(pages []model.Page) map[uint64]repository.WorkbenchSEO {
-		return s.cache.Analyze(displaySite(cfg), pages, filter.Refresh)
-	}
-	result, err := s.repo.Page.Workbench(ctx, filter, audit)
-	if err != nil {
-		return dto.WorkbenchResult{}, err
-	}
-	for i := range result.Items {
-		src := &result.Items[i].Source
-		src.BaseRevision = snapshot.Page(src.Page)
-	}
-	return result, nil
+	return s.cache.check(displaySite(cfg), scope, sources, refresh), nil
 }

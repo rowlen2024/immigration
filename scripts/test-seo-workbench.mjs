@@ -1,7 +1,7 @@
 // 本机浏览器回归。模拟全部 API，不需要登录凭据、真实模型或业务库。
 import assert from 'node:assert/strict'
 import { correctionFixture, testCorrectionWorkflow } from './test-policy-corrections-ui.mjs'
-import { articleFixture } from './seo-workbench-fixture.mjs'
+import { checkFixture, pathFixture, recordFixture } from './seo-workbench-fixture.mjs'
 import { testSeoComparison } from './test-seo-comparison-ui.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -44,7 +44,10 @@ async function open(permissions = perms, width = 1370, articles = pages) {
   await p.addInitScript(() => localStorage.setItem('token', 'fixture'))
   const test = { p, permissions, pages: structuredClone(articles), category: { ...cat }, requests: [], calls: [], delay: 0, status: 200 }
   // 区分工作台查询和预览前的原稿读取，避免浏览器遍历全站。
-  test.articleRequests = []
+  test.checkRequests = []
+  test.draftRequests = []
+  test.editorRequests = []
+  test.scopes = []
   test.pageRequests = []
   // 只记录页面和类目编辑器实际发出的更新请求。
   test.writes = []
@@ -59,33 +62,43 @@ async function open(permissions = perms, width = 1370, articles = pages) {
     test.requests.push(api)
     const ok = (data, pagination) => route.fulfill({ json: { code: 200, data, pagination } })
     if (api.startsWith('admin/ai-corrections/')) return corrections(route, api, ok, searchParams)
+    if (api === 'admin/seo-workbench/check') {
+      test.checkRequests.push(Object.fromEntries(searchParams))
+      const scope = req.method() === 'POST' ? req.postDataJSON() : undefined
+      if (scope) test.scopes.push(scope)
+      if (test.pauseCheck) await test.pauseCheck.promise
+      return ok(checkFixture(test, searchParams, scope?.keys))
+    }
+    if (api === 'admin/seo-workbench/paths') return ok(pathFixture(test))
+    if (api === 'admin/seo-workbench/drafts') {
+      const { items } = req.postDataJSON()
+      test.draftRequests.push(items)
+      return ok(items.map(ref => recordFixture(test, ref)).filter(Boolean))
+    }
+    if (api === 'admin/seo-workbench/editor') {
+      const ref = req.postDataJSON()
+      test.editorRequests.push(ref)
+      const raw = recordFixture(test, ref, true)
+      return raw ? ok(raw) : route.fulfill({ status: 409 })
+    }
     if (req.method() === 'GET') {
-      if (api === 'admin/seo-workbench/articles') {
-        test.articleRequests.push(Object.fromEntries(searchParams))
-        return ok(articleFixture(test, searchParams))
-      }
       if (/^admin\/ai-writing\/pages\/\d+\/revision$/.test(api)) return ok({ base_revision: test.revision ?? 'base', updated_at: pages[0].updated_at })
       if (api === 'admin/me/permissions') return ok({ permissions: test.permissions })
-      if (api === 'site-config') return ok({ site_name: '演示站点', seo_description: '站点描述', canonical_base: 'https://example.org' })
       if (api === 'admin/site-config') return ok({
         revision: 1,
         site_name: '演示站点',
         seo_title: '网站标题',
       })
-      if (api === 'project-categories') return ok([{ id: 5, slug: 'start', project_count: 1 }])
-      if (api === 'project-categories/start') return ok({
-        id: 5,
-        slug: 'start',
-        projects: [{ id: 1 }],
-      })
       if (api === 'admin/projects/regions') return ok([])
+      if (api === 'admin/project-categories/options') return ok({
+        items: [test.category],
+        total: 1,
+      })
       if (['admin/projects', 'admin/pages', 'admin/project-categories'].includes(api)) {
         const page = Number(searchParams.get('page'))
         const size = Number(searchParams.get('per_page'))
         if (api === 'admin/pages') test.pageRequests.push(page)
-        // 暂停文章响应，便于在检查中途核对进度并主动停止。
-        if (api === 'admin/pages' && test.pausePages) await test.pausePages.promise
-        // 工作台出发前也会重读同一接口，只在编辑器首批列表返回时模拟交接超时。
+        // 在首次列表响应时模拟编辑器超时。
         if (test.arrivalTime && api === 'admin/pages' && p.url() === base + '/admin/pages') {
           await p.clock.setFixedTime(test.arrivalTime)
         }
@@ -105,7 +118,7 @@ async function open(permissions = perms, width = 1370, articles = pages) {
         api,
         body,
       })
-      Object.assign(test.pages[0], body, { base_revision: 'new-revision' })
+      Object.assign(test.pages.find(page => page.id === 1), body, { base_revision: 'new-revision' })
       return ok(null)
     }
     if (req.method() === 'PUT' && /^admin\/(pages|project-categories)\/\d+$/.test(api)) {
@@ -196,37 +209,132 @@ async function paging() {
   const t = await open(perms, 1370, articleList())
   const { p, button } = t
   const rows = p.locator('.audit-row')
-  await matches(p, 45)
+  await matches(p, 46)
   assert.equal(await rows.count(), 20)
-  assert.deepEqual(t.articleRequests.map(q => q.page), ['1'])
-  assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/seo-workbench/articles', 'site-config'])
+  assert.deepEqual(t.checkRequests.map(q => q.page), ['1'])
+  assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/seo-workbench/check'])
   assert.equal(await rows.filter({ hasText: '标题重复' }).count(), 1)
   const comparison = rows.first().locator('details')
   await comparison.locator('summary').click()
   assert.match(await comparison.locator('.source').innerText(), /\/pages\/case-43/)
   await rows.first().locator('.el-checkbox').click()
   await p.locator('.admin-pagination-wrap .el-pager li').getByText('3', { exact: true }).click()
-  await matches(p, 45, 3)
-  assert.equal(await rows.count(), 5)
-  assert.deepEqual(t.articleRequests.map(q => q.page), ['1', '3'])
+  await matches(p, 46, 3)
+  assert.equal(await rows.count(), 6)
+  assert.deepEqual(t.checkRequests.map(q => q.page), ['1', '3'])
   assert.deepEqual(t.pageRequests, [])
   await rows.first().locator('.el-checkbox').click()
   await p.getByText('已选 2 / 20').waitFor()
   await button('批量优化 SEO').click()
   await button('确认生成 2 条').waitFor()
-  assert.deepEqual(t.pageRequests, [1, 3])
+  assert.deepEqual(t.pageRequests, [])
   assert.equal(t.calls.length, 0)
   await t.tab('站内检查')
-  await button('项目类目').click()
+  assert.deepEqual(t.draftRequests.map(batch => batch.map(ref => ref.id)), [[1, 41]])
+  await option(p, '页面类型', '项目类目')
   await rows.filter({ hasText: '创业移民' }).waitFor()
-  assert.deepEqual(t.pageRequests, [1, 3])
-  await button('全站检查').click()
-  await p.getByText(/正在查看全站结果/).waitFor()
+  assert.deepEqual(t.pageRequests, [])
+  await button('重置').click()
+  await matches(p, 46)
   await option(p, 'SEO 检查结果', '标题重复')
   assert.equal(await rows.count(), 2)
-  assert.deepEqual(t.pageRequests.slice(2), [1, 2, 3])
+  assert.deepEqual(t.pageRequests, [])
   await p.close()
   console.log('工作台全局查重、跨页对照与勾选、跨来源全站检查通过')
+}
+
+/** 页面、类目和项目同号时分别预览与定位，跨来源对照不受编号碰撞影响。 */
+async function sameID() {
+  const t = await open(perms, 1370, articleList())
+  const { p, button } = t
+  t.category.seo_title = '题目5'
+  t.project = {
+    id: 5,
+    status: 1,
+    name: '第五个项目',
+    slug: 'project-5',
+    overview_text: '项目概览',
+    categories: [t.category],
+    category_ids: [5],
+  }
+  const search = p.getByRole('textbox', { name: '站内搜索' })
+  await search.fill('#5')
+  await search.press('Enter')
+  await matches(p, 3)
+  const rows = p.locator('.audit-row')
+  await rows.first().locator('summary').click()
+  assert.match(await rows.first().locator('.source').innerText(), /projects\/category\/start/)
+  await p.getByText('选择本页可生成项').click()
+  await button('批量优化 SEO').click()
+  await button('确认生成 2 条').waitFor()
+  assert.deepEqual(t.draftRequests[0].map(item => [item.kind, item.id]), [['page', 5], ['category', 5]])
+  await t.tab('站内检查')
+  await rows.filter({ hasText: '第五个项目' }).getByRole('button', { name: '回到编辑' }).click()
+  const editor = p.getByRole('dialog', { name: '编辑项目' })
+  await editor.waitFor()
+  assert.equal(t.editorRequests[0].kind, 'project')
+  assert.ok((await editor.locator('input').evaluateAll(all => all.map(e => e.value))).includes('第五个项目'))
+  await editor.getByText(t.category.name, { exact: true }).first().waitFor()
+  await p.close()
+  console.log('同号文章、类目与项目的跨来源对照、合并取稿和编辑器关联通过')
+}
+
+/** 二十篇只合并预览一次，每轮发送前按版本读当前一条。 */
+async function fullBatch() {
+  const t = await open(perms, 1370, articleList())
+  const { p, button } = t
+  await p.getByText('选择本页可生成项').click()
+  await button('批量优化 SEO').click()
+  await button('确认生成 20 条').waitFor()
+  assert.deepEqual(t.draftRequests.map(group => group.length), [20])
+  assert.equal(t.calls.length, 0)
+  await button('确认生成 20 条').click()
+  await button('核对 SEO').nth(19).waitFor()
+  assert.equal(t.calls.length, 20)
+  assert.equal(t.draftRequests.length, 21)
+  for (const [i, [item, ...others]] of t.draftRequests.slice(1).entries()) {
+    assert.equal(others.length, 0)
+    assert.deepEqual(item, {
+      ...t.draftRequests[0][i],
+      base_revision: 'base',
+    })
+  }
+  assert.equal(t.checkRequests.length, 1)
+  assert.deepEqual(t.pageRequests, [])
+  await p.close()
+  console.log('20 篇合并预览、逐篇复验与生成通过，后台整页读取为零')
+}
+
+/** 复查保留有效页码，保存使末页消失时切回最后一个有效页。 */
+async function disappearingPage() {
+  const articles = articleList().slice(0, 21)
+  articles.push(articles.shift())
+  for (const article of articles) article.meta_title = ''
+  const t = await open(perms, 1370, articles)
+  const { p, button } = t
+  await option(p, '页面类型', '页面与新闻')
+  await option(p, 'SEO 检查结果', '内容回退')
+  await matches(p, 21)
+  await p.locator('.admin-pagination-wrap .el-pager li').getByText('2', { exact: true }).click()
+  await matches(p, 21, 2)
+  await button('全站检查').click()
+  await matches(p, 21, 2)
+  assert.equal(t.checkRequests.at(-1).refresh, 'true')
+  assert.equal(t.checkRequests.at(-1).kind, 'page,news')
+  await button('优化 SEO').click()
+  await p.getByRole('textbox', { name: 'SEO 标题', exact: true }).fill('补齐末页标题')
+  await button('保存并复查').click()
+  await button('确定').click()
+  await p.getByText(/已保存并复查/).waitFor()
+  await button('返回列表').click()
+  await matches(p, 20, 1)
+  assert.equal(t.checkRequests.at(-2).page, '2')
+  assert.equal(t.checkRequests.at(-2).issues, '内容回退')
+  assert.equal(t.checkRequests.at(-1).focus_id, '1')
+  assert.equal(await p.locator('.audit-row').count(), 20)
+  assert.deepEqual(t.pageRequests, [])
+  await p.close()
+  console.log('手动检查保留筛选和页码，保存复查后末页消失自动返回通过')
 }
 
 /** 在后续页应用筛选条件，检查全局查重、页码和返回编辑后恢复条件。 */
@@ -236,7 +344,7 @@ async function articleFilter() {
   target.id = 96
   target.page_type = 'news'
   articles[20].meta_title = ''
-  const t = await open([...perms, 'ai:body'], 1370, articles)
+  const t = await open(['pages:read', 'pages:write', 'ai:seo', 'ai:body'], 1370, articles)
   const { p, button } = t
   const rows = p.locator('.audit-row')
   await p.locator('.admin-pagination-wrap .el-pager li').getByText('3', { exact: true }).click()
@@ -244,8 +352,8 @@ async function articleFilter() {
   await option(p, 'SEO 检查结果', '标题重复')
   await option(p, '页面类型', '新闻')
   await rows.first().waitFor()
-  assert.equal(t.articleRequests.at(-1).kind, 'news')
-  assert.equal(t.articleRequests.at(-1).issues, '标题重复')
+  assert.equal(t.checkRequests.at(-1).kind, 'news')
+  assert.equal(t.checkRequests.at(-1).issues, '标题重复')
   await matches(p, 1)
   assert.match(await rows.locator('.meta').innerText(), /\/pages\/case-43/)
   const search = p.getByRole('textbox', { name: '站内搜索' })
@@ -259,20 +367,26 @@ async function articleFilter() {
   await matches(p, 2)
   await option(p, 'SEO 检查结果', '内容回退')
   await matches(p, 3)
-  assert.deepEqual(t.articleRequests.at(-1).issues.split(',').sort(), ['内容回退', '标题重复'])
+  assert.deepEqual(t.checkRequests.at(-1).issues.split(',').sort(), ['内容回退', '标题重复'])
   await search.fill('96')
   await button('搜索').click()
   await matches(p, 1)
-  assert.equal(t.articleRequests.at(-1).q, '96')
+  assert.equal(t.checkRequests.at(-1).q, '96')
+  // 其他文章置顶后仍按编号取稿，目标记录不在编辑器第一页。
+  t.pages.unshift(t.pages.pop())
+  t.pages[0].is_pinned = true
   await button('回到编辑').click()
   await p.getByRole('dialog', { name: '编辑页面' }).waitFor()
+  assert.deepEqual(t.pageRequests, [1])
+  assert.equal(t.editorRequests[0].id, 96)
+  assert.ok((await p.locator('.el-drawer input').evaluateAll(all => all.map(e => e.value))).includes(target.title))
   await p.goBack()
   await matches(p, 1)
   assert.equal(await search.inputValue(), '96')
   assert.equal(await rows.count(), 1)
-  await Promise.all([p.waitForResponse('**/api/v1/admin/seo-workbench/articles?*'), button('重新检查 SEO').click()])
+  await Promise.all([p.waitForResponse('**/api/v1/admin/seo-workbench/check?*'), button('全站检查').click()])
   await rows.first().waitFor()
-  assert.equal(t.articleRequests.at(-1).refresh, 'true')
+  assert.equal(t.checkRequests.at(-1).refresh, 'true')
   assert.equal(t.calls.length + t.writes.length, 0)
   await p.close()
   console.log('SEO 与类型组合筛选、全局 ID 搜索、清空条件和编辑返回通过')
@@ -292,37 +406,38 @@ async function automaticAudit() {
   const { p, button } = t
   await button('AI 政策纠错').first().waitFor()
   assert.ok(await p.locator('.audit-row input[type=checkbox]').first().isEnabled())
-  assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/ai-corrections/statuses', 'admin/seo-workbench/articles', 'site-config'])
+  assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/ai-corrections/statuses', 'admin/seo-workbench/check'])
 
-  // 主动查重后才跨来源读取，暂缓文章请求以验证停止和恢复。
-  t.pausePages = Promise.withResolvers()
+  // 首次进入已展示所有来源，暂缓检查以验证停止和恢复。
+  await matches(p, 4)
+  t.pauseCheck = Promise.withResolvers()
   await Promise.all([
-    p.waitForRequest('**/api/v1/admin/pages?*'),
+    p.waitForRequest('**/api/v1/admin/seo-workbench/check?*'),
     button('全站检查').click(),
   ])
-  await p.getByText(/已读取 1 条/).waitFor()
-  assert.ok(await button('页面与新闻').isDisabled())
+  await p.getByText(/正在检查全站/).waitFor()
+  assert.ok(await button('全站检查').isDisabled())
   await button('停止').click()
-  t.pausePages.resolve()
+  t.pauseCheck.resolve()
   await p.getByText(/站内检查已停止/).waitFor()
   t.pages[0].meta_title = '重新检查后显示的新标题'
-  await button('重新全站检查').click()
+  await button('全站检查').click()
   await p.locator('.audit-row h3').filter({ hasText: t.pages[0].meta_title }).waitFor()
   assert.equal(await button('AI 政策纠错').count(), 3)
   assert.equal(await button('优化 SEO').count(), 3)
-  assert.equal(t.requests.filter(path => path === 'admin/pages').length, 2)
+  assert.equal(t.requests.filter(path => path === 'admin/pages').length, 0)
 
   // 从政策影响清单直达时仅定位所需文章，切回站内检查才读第一页。
   t.requests.length = 0
-  t.articleRequests.length = 0
+  t.checkRequests.length = 0
   await p.goto(base + '/admin/seo-workbench?review_page_id=1')
   await button('优化 SEO').waitFor()
   assert.equal(await p.locator('.audit-row').count(), 1)
-  assert.deepEqual(t.articleRequests.map(q => q.focus_id), ['1'])
+  assert.deepEqual(t.checkRequests.map(q => q.focus_id), ['1'])
   assert.equal(t.requests.includes('admin/pages'), false)
-  await button('页面与新闻').click()
+  await button('重置').click()
   await p.locator('.audit-row').nth(1).waitFor()
-  assert.deepEqual(t.articleRequests.map(q => q.focus_id), ['1', undefined])
+  assert.deepEqual(t.checkRequests.map(q => q.focus_id), ['1', undefined])
   assert.equal(t.calls.length + t.writes.length, 0)
   await p.close()
   console.log('工作台自动检查、纠错入口、文章直达、检查进度、停止与手动重试通过')
@@ -339,7 +454,7 @@ async function homePermissions() {
   for (const extra of [[], ['settings:write'], ['seo:read'], ['seo:write'], ['seo:read', 'seo:write']]) {
     const t = await open(['settings:read', ...extra])
     assert.equal(await t.p.locator('.audit-row').count(), 1)
-    assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions'), ['site-config'])
+    assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions'), ['admin/seo-workbench/check'])
     const edit = t.button('回到编辑')
     if (extra.length === 2) {
       await edit.click()
@@ -372,8 +487,6 @@ function assertManualPageSave(t, row) {
 async function workflow() {
   const t = await open()
   const { p, button, tab } = t
-  await button('全站检查').click()
-  await p.getByText(/正在查看全站结果/).waitFor()
   assert.equal(await p.locator('.audit-row').count(), 3)
   assert.equal(await p.locator('.audit-row').filter({ hasText: '标题重复' }).count(), 2)
   // 重复提示只用于对照搜索字段，展开后标明未检查正文并列出关联页面。
@@ -388,6 +501,11 @@ async function workflow() {
     buffer: Buffer.from('平台,日期,页面,曝光,点击,查询词\nGoogle,2026-01-01,/pages/a/1,700,3,绝对不允许外发的词\nGoogle,2026-01-02,/pages/a/1,300,7,另一词') })
   await button(/转到站内检查/).click()
   await p.getByText('来自搜索表现').waitFor()
+  assert.deepEqual(t.scopes, [{ keys: [{
+    kind: 'news',
+    id: 1,
+  }] }])
+  await matches(p, 1)
   assert.equal(await p.locator('.audit-row').count(), 1)
   await p.getByText('选择本页可生成项').click()
   await button('批量优化 SEO').click()
@@ -444,7 +562,7 @@ async function pageHandoff() {
     }
     await button('到编辑器核对').click()
     if (scenario === '过期') {
-      await p.getByText(/记录、分页或权限已变化/).waitFor()
+      await p.getByText(/记录或权限已变化/).waitFor()
       assert.equal(await button('填入建议').count(), 0)
     } else {
       await button('填入建议').click()
@@ -653,7 +771,7 @@ async function editSEO() {
 
 /** 清空批次只撤下本批建议，保留手写稿和忽略后另行生成的单篇结果。 */
 async function clearSeoBatch() {
-  const t = await open()
+  const t = await open(['pages:read', 'pages:write', 'ai:seo'])
   const { p, button } = t
   await p.getByText('选择本页可生成项').click()
   await button('批量优化 SEO').click()
@@ -758,8 +876,6 @@ async function guards() {
   await read.p.close()
   const t = await open()
   const { p, button } = t
-  await button('全站检查').click()
-  await p.getByText(/正在查看全站结果/).waitFor()
   await p.getByText('选择本页可生成项').click()
   await button('批量优化 SEO').click()
   await button('确认生成 3 条').waitFor()
@@ -792,6 +908,9 @@ try {
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await paging()
   await articleFilter()
+  await sameID()
+  await fullBatch()
+  await disappearingPage()
   await testCorrectionWorkflow(open)
   await batchReviewEntry()
   await fullBodySeo()
@@ -804,7 +923,7 @@ try {
   await categoryHandoff('原文变化')
   await categoryHandoff('撤权')
   await categoryHandoff('正常保存')
-  await testSeoComparison(open)
+  await testSeoComparison(open, articleList())
   await guards()
   assert.deepEqual(errors, [])
 } catch (err) {

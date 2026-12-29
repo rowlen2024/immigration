@@ -248,7 +248,105 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 	if got := get(full, "kind=category&indexable=true", 200); got.Total != 1 || !slices.Contains(got.Items[0].Issues, "内容回退") {
 		t.Fatal(got)
 	}
+	editor, _ := account("wb-editor", "pages:read", "pages:write", "projects:read", "projects:write", "ai:seo")
+	pagesOnly, _ := account("wb-editor-pages", "pages:read", "pages:write", "ai:seo")
+	// request 在真实权限中间件后核对按需查询的状态与字段。
+	request := func(token, method, path string, body, target any, status int) {
+		t.Helper()
+		payload, err := json.Marshal(body)
+		must(err)
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "/api/v1/admin/seo-workbench/"+path, bytes.NewReader(payload))
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		engine.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("%s 状态码 %d，响应 %s", path, rec.Code, rec.Body)
+		}
+		if status == 200 {
+			if rec.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal(rec.Header())
+			}
+			var reply struct {
+				// Data 是本次被测接口返回的数据。
+				Data json.RawMessage `json:"data"`
+			}
+			must(json.Unmarshal(rec.Body.Bytes(), &reply))
+			must(json.Unmarshal(reply.Data, target))
+		}
+	}
+	var paths struct {
+		// Items 用于验证路径目录的字段白名单。
+		Items []map[string]any `json:"items"`
+	}
+	request(reader, "GET", "paths", nil, &paths, 200)
+	if len(paths.Items) != get(reader, "", 200).Total {
+		t.Fatal(paths)
+	}
+	for _, item := range paths.Items {
+		if len(item) != 5 || item["id"] == nil || item["subject"] == nil || item["path"] == nil || item["indexable"] == nil ||
+			(item["kind"] != "page" && item["kind"] != "news") {
+			t.Fatal(item)
+		}
+	}
+	// ref 从实际列表领取版本，覆盖 SQL 投影与完整模型的版本一致性。
+	ref := func(kind string) dto.WorkbenchRef {
+		t.Helper()
+		row := get(full, "kind="+kind, 200).Items[0]
+		return dto.WorkbenchRef{
+			Kind:     row.Kind,
+			ID:       row.ID,
+			Revision: row.Revision,
+		}
+	}
+	category, news, project := ref("category"), ref("news"), ref("project")
+	selection := dto.WorkbenchSelection{
+		Keys: []dto.WorkbenchKey{
+			{
+				Kind: category.Kind,
+				ID:   category.ID,
+			},
+			{
+				Kind: news.Kind,
+				ID:   news.ID,
+			},
+		},
+	}
+	var selected dto.WorkbenchCheckResult
+	request(reader, "POST", "check?page=10", selection, &selected, 200)
+	if selected.Total != 1 || selected.Page != 1 || selected.Items[0].Kind != "news" || selected.Summary.All != len(paths.Items) {
+		t.Fatal(selected)
+	}
+	var drafts []dto.WorkbenchDraft
+	mixed := dto.WorkbenchDraftRequest{
+		Items: []dto.WorkbenchRef{category, news},
+	}
+	request(full, "POST", "drafts", mixed, nil, 403)
+	request(pagesOnly, "POST", "drafts", mixed, nil, 403)
+	request(editor, "POST", "drafts", mixed, &drafts, 200)
+	if len(drafts) != 2 || drafts[0].Content != fixture.Category.Intro || drafts[0].BaseRevision == "" || drafts[1].Content != fixture.News.Content {
+		t.Fatal(drafts)
+	}
+	category.BaseRevision = drafts[0].BaseRevision
+	var group model.ProjectCategory
+	request(editor, "POST", "editor", category, &group, 200)
+	if group.ID != category.ID || group.Intro != fixture.Category.Intro {
+		t.Fatal(group)
+	}
+	var projectRow dto.AdminProject
+	request(editor, "POST", "editor", project, &projectRow, 200)
+	if projectRow.ID != project.ID || !slices.Contains(projectRow.CategoryIDs, category.ID) {
+		t.Fatal(projectRow)
+	}
+	request(reader, "POST", "editor", news, nil, 403)
+	request(editor, "POST", "drafts", dto.WorkbenchDraftRequest{Items: []dto.WorkbenchRef{project}}, nil, 400)
+	request(editor, "POST", "drafts", dto.WorkbenchDraftRequest{Items: slices.Repeat([]dto.WorkbenchRef{news}, 21)}, nil, 400)
 	must(tx.Delete(&member).Error)
+	request(editor, "POST", "drafts", mixed, &drafts, 200)
+	if len(drafts) != 1 || drafts[0].Kind != "news" {
+		t.Fatal(drafts)
+	}
+	request(editor, "POST", "editor", category, nil, 409)
 	if got := get(full, "kind=category&indexable=true", 200); got.Total != 0 || got.Page != 1 {
 		t.Fatal(got)
 	}

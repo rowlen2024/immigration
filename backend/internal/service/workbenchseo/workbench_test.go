@@ -16,6 +16,9 @@ import (
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/homepage"
+	"mygo-immigration/backend/internal/service/project"
 	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -26,7 +29,9 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
-	workbench := New(repo)
+	home := homepage.New(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion)
+	workbench := New(repo, project.New(project.NewDependencies(repo, home)))
+	perms := []string{"pages:read", "pages:write", "ai:seo"}
 	prefix := fmt.Sprintf("wb%d", time.Now().UnixNano())
 	var rows []model.Page
 	for i := range 25 {
@@ -68,52 +73,74 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 	if err := tx.Create(&extra).Error; err != nil {
 		t.Fatal(err)
 	}
-	positions, err := repo.Page.FindAuditSources([]uint64{page.ID})
-	if err != nil || len(positions) != 1 {
-		t.Fatal(err)
-	}
 	// 编辑器使用数据库读回的时区、毫秒精度和标签，不能直接使用 Create 的内存副本。
 	if err := tx.First(&page, page.ID).Error; err != nil {
 		t.Fatal(err)
 	}
 	// load 查询指定筛选条件对应的工作台结果。
-	load := func(f dto.WorkbenchFilter) dto.WorkbenchResult {
+	load := func(f dto.WorkbenchCheckFilter) dto.WorkbenchCheckResult {
 		t.Helper()
 		f.PerPage = 20
+		f.Page = max(1, f.Page)
 		if f.Query == "" {
 			f.Query = prefix
 		}
-		r, err := workbench.Articles(t.Context(), f, dto.PublicSiteConfig{SiteName: "官网示例"})
+		r, err := workbench.Check(t.Context(), f, perms, dto.PublicSiteConfig{SiteName: "官网示例"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return r
 	}
-	first := load(dto.WorkbenchFilter{Page: 1})
-	last := load(dto.WorkbenchFilter{Page: 43})
+	first := load(dto.WorkbenchCheckFilter{Page: 1})
+	last := load(dto.WorkbenchCheckFilter{Page: 43})
 	if first.Total != 23 || len(first.Items) != 20 || last.Page != 2 || len(last.Items) != 3 || first.Summary.All != last.Summary.All {
 		t.Fatal(first.Total, last.Total, last.Page, last.Summary)
 	}
-	result := load(dto.WorkbenchFilter{
+	result := load(dto.WorkbenchCheckFilter{
 		Page:   45,
-		Kind:   "news",
+		Kinds:  []string{"news"},
 		Issues: []string{"标题重复", "标题缺失"},
 	})
 	if result.Total != 1 || result.Page != 1 || result.Summary.Issues["标题重复"] < 2 {
 		t.Fatal(result.Total, result.Summary)
 	}
 	item := result.Items[0]
-	if item.Source.ID != page.ID || item.Source.Position != positions[0].Position || item.Source.BaseRevision != snapshot.Page(page) || len(item.Related) != 1 || item.Related[0].Path != "/pages/"+rows[22].Slug {
+	if item.ID != page.ID || len(item.Related) != 1 || item.Related[0].Path != "/pages/"+rows[22].Slug {
 		t.Fatal(item)
 	}
-	byID := load(dto.WorkbenchFilter{Query: fmt.Sprintf("#%d", page.ID)})
-	if byID.Total != 1 || byID.Items[0].Source.ID != page.ID {
+	ref := dto.WorkbenchRef{
+		Kind:     item.Kind,
+		ID:       item.ID,
+		Revision: item.Revision,
+	}
+	wrong := ref
+	wrong.Kind = "page"
+	drafts, err := workbench.Drafts(t.Context(), []dto.WorkbenchRef{wrong, ref}, perms)
+	if err != nil || len(drafts) != 1 || drafts[0].BaseRevision != snapshot.Page(page) || drafts[0].Content != page.Content {
+		t.Fatal(drafts, err)
+	}
+	ref.BaseRevision = drafts[0].BaseRevision
+	if _, err := workbench.Editor(t.Context(), ref, perms); err != nil {
+		t.Fatal(err)
+	}
+	// 模拟同一时间戳内仅正文变更，展示投影未变仍不能采用旧预览。
+	if err := tx.Model(&page).UpdateColumn("content", "新正文").Error; err != nil {
+		t.Fatal(err)
+	}
+	if drafts, err := workbench.Drafts(t.Context(), []dto.WorkbenchRef{ref}, perms); err != nil || len(drafts) != 0 {
+		t.Fatal(drafts, err)
+	}
+	if _, err := workbench.Editor(t.Context(), ref, perms); err != ai.ErrConflict {
+		t.Fatal(err)
+	}
+	byID := load(dto.WorkbenchCheckFilter{Query: fmt.Sprintf("#%d", page.ID)})
+	if byID.Total != 1 || byID.Items[0].ID != page.ID {
 		t.Fatal(byID.Summary)
 	}
-	if got := load(dto.WorkbenchFilter{Kind: "page"}); got.Total != 1 || got.Items[0].Source.ID != rows[22].ID {
+	if got := load(dto.WorkbenchCheckFilter{Kinds: []string{"page"}}); got.Total != 1 || got.Items[0].ID != rows[22].ID {
 		t.Fatal(got.Total)
 	}
-	if got := load(dto.WorkbenchFilter{
+	if got := load(dto.WorkbenchCheckFilter{
 		Page:    2,
 		FocusID: rows[23].ID,
 	}); got.Page != 1 || got.Total != 0 || len(got.Items) != 0 {
@@ -122,7 +149,7 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 	if err := tx.Model(&page).Update("meta_title", "修改后标题").Error; err != nil {
 		t.Fatal(err)
 	}
-	changed := load(dto.WorkbenchFilter{FocusID: page.ID})
+	changed := load(dto.WorkbenchCheckFilter{FocusID: page.ID})
 	if changed.Total != 1 || len(changed.Items[0].Related) > 0 {
 		t.Fatal(changed.Total, changed.Summary)
 	}

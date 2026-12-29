@@ -13,6 +13,17 @@ func (h *Handler) WorkbenchCheck(c *gin.Context) {
 		invalidAIRequest(c)
 		return
 	}
+	if c.Request.Method == "POST" {
+		var selection dto.WorkbenchSelection
+		if c.ShouldBindJSON(&selection) != nil {
+			invalidAIRequest(c)
+			return
+		}
+		filter.Scope = make(map[dto.WorkbenchKey]bool, len(selection.Keys))
+		for _, key := range selection.Keys {
+			filter.Scope[key] = true
+		}
+	}
 	cfg, _, err := h.svc.Site.GetPublicSiteConfig()
 	if err != nil {
 		aiReply(c, nil, err)
@@ -22,19 +33,38 @@ func (h *Handler) WorkbenchCheck(c *gin.Context) {
 	aiReply(c, data, err)
 }
 
-// WorkbenchArticles 按页面读取权限返回已发布文章及 SEO 检查结果。
-func (h *Handler) WorkbenchArticles(c *gin.Context) {
+// WorkbenchPaths 在用户查看搜索表现时提供当前有权匹配的路径。
+func (h *Handler) WorkbenchPaths(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
-	var filter dto.WorkbenchFilter
-	if c.ShouldBindQuery(&filter) != nil {
-		invalidAIRequest(c)
-		return
-	}
 	cfg, _, err := h.svc.Site.GetPublicSiteConfig()
 	if err != nil {
 		aiReply(c, nil, err)
 		return
 	}
-	data, err := h.svc.Workbench.Articles(c.Request.Context(), filter, *cfg)
+	data, err := h.svc.Workbench.Paths(c.Request.Context(), c.GetStringSlice("permissions"), *cfg)
+	aiReply(c, data, err)
+}
+
+// WorkbenchDrafts 合并读取勾选项的原始材料或复验发送前的底稿。
+func (h *Handler) WorkbenchDrafts(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var req dto.WorkbenchDraftRequest
+	if c.ShouldBindJSON(&req) != nil {
+		invalidAIRequest(c)
+		return
+	}
+	data, err := h.svc.Workbench.Drafts(c.Request.Context(), req.Items, c.GetStringSlice("permissions"))
+	aiReply(c, data, err)
+}
+
+// WorkbenchEditor 在目标编辑器中按版本领取一条后台记录。
+func (h *Handler) WorkbenchEditor(c *gin.Context) {
+	c.Header("Cache-Control", "no-store")
+	var ref dto.WorkbenchRef
+	if c.ShouldBindJSON(&ref) != nil {
+		invalidAIRequest(c)
+		return
+	}
+	data, err := h.svc.Workbench.Editor(c.Request.Context(), ref, c.GetStringSlice("permissions"))
 	aiReply(c, data, err)
 }

@@ -127,8 +127,8 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		Sitemap:         sitemap.New(repo.Project, repo.Page, repo.Case),
 		AI:              assistant.New(repo.AI, cfg),
 		Policies:        policy.New(repo.Policies),
-		Workbench:       workbenchseo.New(repo),
 	}
+	svc.Workbench = workbenchseo.New(repo, svc.Project)
 	svc.PublicVersion = publicversion.New(
 		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,
 		svc.Lawyer, svc.HomeConfig, svc.Site, svc.Nav, svc.Testimonial,

@@ -328,9 +328,8 @@ const searchQuery = ref('');
 const statusFilter = ref('');
 const pageTypeFilter = ref('');
 const handoffPanel = ref<InstanceType<typeof SeoHandoffSuggestion>>();
-const { fromWorkbench, offer, page: auditPage, takeRequest } = useSeoEditorHandoff<Page>('page', drawerVisible, editingId);
-if (auditPage) {
-  page.value = auditPage;
+const { fromWorkbench, offer, takeRequest } = useSeoEditorHandoff<Page>('page', drawerVisible, editingId);
+if (fromWorkbench.value) {
   pageSize.value = 20;
   statusFilter.value = 'published';
 }
@@ -398,8 +397,8 @@ const loadList = async () => {
     if (request !== listRequest) return;
     list.value = data.items ?? [];
     total.value = data.total ?? 0;
-    await locate?.(list.value, openEdit, () => request === listRequest && !searchQuery.value && !pageTypeFilter.value
-      && page.value === auditPage && statusFilter.value === 'published');
+    await locate?.(openEdit, () => request === listRequest && !searchQuery.value && !pageTypeFilter.value
+      && page.value === 1 && statusFilter.value === 'published');
   } catch {
     if (request !== listRequest) return;
     list.value = [];

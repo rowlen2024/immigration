@@ -5,7 +5,7 @@
         <strong>从本机导入搜索数据</strong>
         <el-button link type="primary" @click="download">下载 CSV 模板</el-button>
       </div>
-      <p>文件仅在当前工作台内存中分析，不会上传。转到站内检查只传递页面编号，不向模型提供查询词或统计数据。</p>
+      <p>文件仅在当前工作台内存中分析，不会上传。转到站内检查只传递站内类型和编号，不向模型提供查询词或统计数据。</p>
       <p v-if="origin">核对站点　{{ origin }}　·　UTF-8 CSV，最多 4 MB、50,000 条记录。重新导入会清除当前数据。</p>
       <p v-else class="warn" role="alert">未取得有效站点域名，暂时无法核对页面。</p>
       <details>
@@ -110,14 +110,14 @@
 </template>
 
 <script setup lang="ts">
-import type { AuditRow } from '~/utils/seo-audit';
+import type { AuditPath } from '~/utils/seo-audit';
 import SeoComparison from './SeoComparison.vue';
 import {
   emptySearchFilters, parseSearchCsv, searchCsvMaxBytes, searchCsvTemplate, searchCtr, searchFilterIssue,
   searchOrigin, searchPlatforms, summarizeSearch, type SearchData,
 } from '~/utils/seo-search-data';
 
-const props = defineProps<{ rows: AuditRow[]; siteUrl: string }>();
+const props = defineProps<{ rows: AuditPath[]; siteUrl: string }>();
 const emit = defineEmits<{ select: [keys: string[]] }>();
 const origin = computed(() => searchOrigin(props.siteUrl));
 const authorized = ref(false);

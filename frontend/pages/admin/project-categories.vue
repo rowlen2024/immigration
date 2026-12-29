@@ -296,8 +296,8 @@ const loadList = async () => {
     if (request !== listRequest) return;
     categories.value = result.items;
     total.value = result.total;
-    await locate?.(categories.value, openEdit, () => request === listRequest && !searchName.value
-      && page.value === auditPage && filters.status === 'published');
+    await locate?.(openEdit, () => request === listRequest && !searchName.value
+      && page.value === 1 && filters.status === 'published');
   } catch (err) {
     if (request === listRequest) notify.error(err, '加载类目失败');
   } finally {
@@ -329,9 +329,8 @@ const formRef = ref<FormInstance>();
 const editorVisible = ref(false);
 const editingId = ref<number | null>(null);
 const handoffPanel = ref<InstanceType<typeof SeoHandoffSuggestion>>();
-const { fromWorkbench, offer, page: auditPage, takeRequest } = useSeoEditorHandoff<Category>('category', editorVisible, editingId);
-if (auditPage) {
-  page.value = auditPage;
+const { fromWorkbench, offer, takeRequest } = useSeoEditorHandoff<Category>('category', editorVisible, editingId);
+if (fromWorkbench.value) {
   filters.status = statusFilter.value = 'published';
 }
 const assistant = ref<InstanceType<typeof WritingAssistant>>();

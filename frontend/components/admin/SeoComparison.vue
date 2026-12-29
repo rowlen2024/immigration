@@ -46,7 +46,7 @@
 </template>
 
 <script setup lang="ts">
-import type { AuditRow } from '~/utils/seo-audit';
+import type { AuditPath } from '~/utils/seo-audit';
 import { searchPlatforms, type SearchData, type SearchFilters } from '~/utils/seo-search-data';
 import { compareSeoPeriods, parseSeoInquiries, seoWindows } from '~/utils/seo-comparison';
 
@@ -59,7 +59,7 @@ const props = defineProps<{
   // 官网地址。
   siteUrl: string;
   // 当前可见的页面清单。
-  rows: AuditRow[];
+  rows: AuditPath[];
   // 操作人是否已确认用数授权。
   authorized: boolean;
 }>();

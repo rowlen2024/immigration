@@ -70,28 +70,6 @@ func TestPageRepoFindAllOrdersPinnedPagesFirst(t *testing.T) {
 	}
 }
 
-// TestPageAuditSourceQuery 确认排名范围与后台发布列表一致，正文只取本次指定的文章。
-func TestPageAuditSourceQuery(t *testing.T) {
-	db, recorder := newDryRunDB(t)
-	repo := &PageRepo{
-		db: db,
-	}
-	if _, err := repo.FindAuditSources([]uint64{5, 8, 2}); err != nil {
-		t.Fatal(err)
-	}
-	sql := lastSQL(t, recorder)
-	for _, fragment := range []string{
-		"select pages.*, ranked.position from pages",
-		"join (select id, row_number() over (order by is_pinned desc, sort_order asc, id desc) as position from pages where status = 'published' and pages.deleted_at is null) as ranked on ranked.id = pages.id",
-		"where pages.id in (5,8,2)",
-		"order by field(pages.id, 5,8,2)",
-	} {
-		if !strings.Contains(sql, fragment) {
-			t.Fatalf("定位查询缺失 %q，实际 SQL 为 %s", fragment, sql)
-		}
-	}
-}
-
 // TestPageReviewQueryScope 政策影响的计数和查询都限定引用版本。
 func TestPageReviewQueryScope(t *testing.T) {
 	db, recorder := newDryRunDB(t)

@@ -3,10 +3,7 @@
     <AdminPageHeader title="SEO 工作台" description="站内检查不调用 AI。政策纠错核查已保存文章，SEO 优化只生成标题和描述。">
       <template #actions>
         <el-button v-if="busy" @click="stop">{{ busy === 'generate' ? '停止生成' : '停止' }}</el-button>
-        <el-button v-if="allowed && tab === 'audit'" :disabled="!!busy" @click="refresh">
-          {{ range ? '重新检查 SEO' : '重新全站检查' }}
-        </el-button>
-        <el-button v-if="allowed && tab === 'audit' && range" type="primary" :disabled="!!busy" @click="scanAll">
+        <el-button v-if="allowed && tab === 'audit'" type="primary" :disabled="!!busy" @click="scan(page, true)">
           全站检查
         </el-button>
       </template>
@@ -15,19 +12,15 @@
     <AdminEmptyState v-else-if="!allowed" title="没有可查看的内容" />
     <template v-else>
       <p v-if="message" class="warning" role="alert">{{ message }}</p>
-      <p v-if="busy === 'scan'" role="status">{{ remote ? '正在读取文章…' : '正在检查' + (range ? sourceNames[range.resource] : '全站') + '，已读取 ' + progress + ' 条…' }}</p>
-      <el-tabs v-model="tab" :before-leave="() => !busy || busy === 'scan'">
+      <p v-if="busy === 'scan'" role="status">正在检查全站…</p>
+      <p v-if="busy === 'paths'" role="status">正在读取站内路径…</p>
+      <el-tabs v-model="tab" :before-leave="canSwitchTab">
         <el-tab-pane label="站内检查" name="audit">
-          <div ref="top" class="sources">
-            <el-button v-for="source in sources" :key="source" :disabled="!!busy" :aria-pressed="activeSource === source"
-              :type="activeSource === source ? 'primary' : 'default'" @click="browse(source)">
-              {{ sourceNames[source] }}
-            </el-button>
-            <span v-if="!range && scanned" class="muted">正在查看全站结果，选择内容类型可切回单一来源。</span>
+          <div ref="top" class="audit-top">
+            <SeoWorkbenchFilters v-if="summary" :kinds="kinds"
+              :names="names" :summary="summary" :filters="filters" :disabled="!!busy"
+              :page="page" :total="total" :loading="busy === 'scan'" :scoped="!!scope.length" @change="applyFilters" />
           </div>
-          <SeoWorkbenchFilters v-if="scanned || (busy === 'scan' && summary)" :source="range?.resource" :kinds="kinds"
-            :names="names" :summary="summary || localSummary" :filters="filters" :disabled="!!busy"
-            :page="pageNumber" :total="paginationTotal" :loading="busy === 'scan'" :scoped="!!scope" @change="applyFilters" />
           <template v-if="scanned">
             <div v-if="rows.some(pickable) || chosen.length" class="selection">
               <el-checkbox :model-value="pageSelected" :disabled="!selectable.length || !!queue || !!busy" @change="togglePage">选择本页可生成项</el-checkbox>
@@ -41,8 +34,8 @@
               <span v-else class="muted">一次最多选择 20 条。</span>
             </div>
             <p v-if="correctionProblem" class="warning" role="alert">纠错进度读取失败。{{ correctionProblem }} <el-button link type="primary" @click="refreshCorrections()">重新查询</el-button></p>
-            <AdminTableShell v-if="current.length">
-              <article v-for="{ row, relatedRows } in articles" :key="row.key" class="audit-row">
+            <AdminTableShell v-if="rows.length">
+              <article v-for="row in rows" :key="row.key" class="audit-row">
                 <el-checkbox v-if="pickable(row)" :aria-label="'选择 '+row.subject" :disabled="!!queue || !!busy || (chosen.length >= 20 && !chosen.includes(row.key))"
                   :model-value="chosen.includes(row.key)" @change="toggle(row)" />
                 <span v-else></span>
@@ -52,10 +45,10 @@
                   <h3>{{ row.title || '标题缺失' }}</h3>
                   <p>{{ row.description || '描述缺失' }}</p>
                   <small>标题取自{{ row.titleSource }} · 描述取自{{ row.descriptionSource }}</small>
-                  <details v-if="relatedRows.length">
-                    <summary>对照其他页面的搜索标题和描述（{{ remote && relatedRows.length === 20 ? '最多显示 20 条' : relatedRows.length }}）</summary>
+                  <details v-if="row.related.length">
+                    <summary>对照其他页面的搜索标题和描述（{{ row.related.length === 20 ? '最多显示 20 条' : row.related.length }}）</summary>
                     <p class="muted">检查未比对正文。请先核对原文，确认需要分别保留这些页面后，再调整搜索标题和描述。</p>
-                    <div v-for="other in relatedRows" :key="other.path" class="source">
+                    <div v-for="other in row.related" :key="other.kind + ':' + other.id" class="source">
                       <strong>{{ other.title }}</strong>　{{ other.path }}
                       <p>{{ other.description }}</p>
                     </div>
@@ -63,7 +56,7 @@
                 </div>
                 <div class="issues">
                   <el-tag v-if="canCorrect(row) && latest.has(row.id)" type="info">
-                    {{ correctionLabel(latest.get(row.id), row.baseRevision) }}
+                    {{ correctionLabel(latest.get(row.id)) }}
                   </el-tag>
                   <div class="seo-issues">
                     <el-tag v-for="item in row.issues" :key="item" size="small" :type="badge(item)">{{ item }}</el-tag>
@@ -81,8 +74,8 @@
             </AdminTableShell>
             <AdminEmptyState v-else-if="filters.focusId && !total" title="未找到已发布的文章。" />
             <AdminEmptyState v-else title="没有符合条件的记录" />
-            <div v-if="paginationTotal > 20" class="admin-pagination-wrap">
-              <el-pagination :current-page="pageNumber" :disabled="!!busy" :page-size="20" :total="paginationTotal"
+            <div v-if="total > 20" class="admin-pagination-wrap">
+              <el-pagination :current-page="page" :disabled="!!busy" :page-size="20" :total="total"
                 :pager-count="5" layout="prev, pager, next" @current-change="turnPage" />
             </div>
           </template>
@@ -92,9 +85,8 @@
             @open="correction = $event" @browse="tab = 'audit'" />
         </el-tab-pane>
         <el-tab-pane label="搜索表现" name="search">
-          <SeoSearchData v-if="scanned && !range" :rows="rows" :site-url="siteUrl" @select="selectOpportunities" />
-          <AdminEmptyState v-else-if="!busy" title="先做全站检查，再导入搜索数据" action-label="全站检查" @action="scanAll"
-            description="需要所有可读页面的路径才能匹配 CSV。文件和搜索词只在当前工作台处理。" />
+          <SeoSearchData v-if="paths" v-show="busy !== 'paths'" :rows="paths" :site-url="siteUrl" @select="selectOpportunities" />
+          <AdminEmptyState v-else-if="!busy" title="未取得站内路径" action-label="重新读取" @action="readPaths" />
         </el-tab-pane>
         <el-tab-pane :label="'批量 SEO 建议' + (queue ? '（'+queue.entries.length+'）' : '')" name="review">
           <AdminEmptyState v-if="!queue" title="尚未选择要优化的内容" description="在站内检查中勾选页面、新闻或类目，然后点击「批量优化 SEO」。" action-label="去选择" @action="tab = 'audit'" />
@@ -161,7 +153,7 @@
       </el-tabs>
       <CorrectionDrawer v-if="correction && correctionAllowed" :target="correction" :apply="applyCorrection"
         @close="correction = undefined" @changed="onCorrectionChange" />
-      <SeoReviewPanel v-if="panel" :key="panel.row.key" v-bind="panel" :related="related(panel.row)"
+      <SeoReviewPanel v-if="panel" :key="panel.row.key" v-bind="panel" :related="panel.row.related"
         :busy="busy" :saved="saved" :message="message" :has-next="!!nextRow"
         @close="panel = undefined" @next="nextReview" @save="saveAndCheck" @stop="stop" @suggest="suggest" />
     </template>
@@ -171,43 +163,40 @@
 <script setup lang="ts">
 import { ElMessageBox } from 'element-plus';
 import SeoSearchData from '~/components/admin/SeoSearchData.vue';
-import { emptyFilters, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
+import { emptyFilters, type WorkbenchFilters } from '~/utils/seo-review';
 import SeoWorkbenchFilters from '~/components/admin/SeoWorkbenchFilters.vue';
 import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
 import CorrectionDrawer from '~/components/admin/CorrectionDrawer.vue';
 import CorrectionTasks from '~/components/admin/CorrectionTasks.vue';
 import { correctionLabel, correctionError, type CorrectionSelection, type CorrectionTarget } from '~/utils/ai-corrections';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
-import type { AuditPage, AuditRow } from '~/utils/seo-audit';
+import type { AuditKey, AuditRow } from '~/utils/seo-audit';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
-const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, progress, busy, message,
+const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, paths, readPaths, correctionRevision, busy, message,
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
-  panel, inspect, suggest, saveReview, saved, sources, range, total, filters, summary, comparisons, planned } = useSeoWorkbench();
+  panel, inspect, suggest, saveReview, saved, kinds, scope, page, total, filters, summary, planned } = useSeoWorkbench();
 /** 通过链接定位文章时，只接受正整数编号。 */
 const route = useRoute();
 const router = useRouter();
 const focusId = Number(route.query.review_page_id);
 const reviewID = Number.isSafeInteger(focusId) && focusId > 0 ? focusId : 0;
 const tab = ref('audit');
+/** 内部回跳会同时切换页签并发起查询，只在操作期间阻止用户切走。 */
+function canSwitchTab(next: string | number) {
+  return next === tab.value || !busy.value;
+}
 /** 翻页后定位到新列表的开头。 */
 const top = ref<HTMLElement>();
-const names = { page: '普通页面', news: '新闻', category: '项目类目', project: '项目', home: '首页' };
-/** 单页来源中只有页面和新闻共用列表。 */
-const remote = computed(() => range.value?.resource === 'page');
-const kinds = computed<AuditRow['kind'][]>(() => range.value ? ['page', 'news'] : [...new Set(rows.value.map(row => row.kind))]);
-/** 站内检查按后台来源翻页，新闻和普通页面共用列表。 */
-const sourceNames = {
-  /** 后台已发布的页面和新闻。 */
-  page: '页面与新闻',
-  /** 后台已发布的项目类目。 */
+const names = {
+  /** 文章合并筛选项。 */
+  'page,news': '页面与新闻',
+  page: '普通页面',
+  news: '新闻',
   category: '项目类目',
-  /** 后台已发布的项目。 */
   project: '项目',
-  /** 站点首页。 */
   home: '首页',
 };
-const activeSource = computed(() => range.value?.resource);
 const phases = {
   ready: '待生成',
   sending: '正在生成',
@@ -220,37 +209,11 @@ const phases = {
   saved: '已保存搜索文案',
 };
 const outcomes = { suggested: '待核对建议', keep: '建议保留', needs_review: '需人工复核', needs_input: '需补材料' };
-const page = ref(1);
-const pageNumber = computed(() => remote.value ? range.value!.page : page.value);
-const scope = shallowRef<Set<string> | null>(null);
 /** 翻页保留轻量选择快照，预览时再次校验底稿。 */
 const selection = shallowRef<AuditRow[]>([]);
 const chosen = computed(() => selection.value.map(row => row.key));
 const byKey = computed(() => new Map(rows.value.map(r => [r.key, r])));
-const related = (r: AuditRow) => remote.value ? comparisons.value.get(r.id) || []
-  : r.similar.flatMap(key => byKey.value.get(key) || []);
 const badge = (s: string) => /缺失/.test(s) ? 'danger' : /相似|重复|待核实/.test(s) ? 'warning' : 'info';
-/** 非文章来源和跨来源检查均完成全量对照后，在完整结果内筛选。 */
-function issuesOf(row: AuditRow) {
-  return row.issues.length ? row.issues : ['无异常'];
-}
-const localSummary = computed<WorkbenchSummary>(() => {
-  const issues: Record<string, number> = {};
-  for (const row of rows.value) {
-    for (const issue of issuesOf(row)) issues[issue] = (issues[issue] || 0) + 1;
-  }
-  return { all: rows.value.length, issues };
-});
-const filtered = computed(() => {
-  const { keyword, kind, indexable, issues } = filters.value;
-  const query = keyword.toLowerCase();
-  return rows.value.filter(row => (!scope.value || scope.value.has(row.key)) && (!kind || row.kind === kind)
-    && (!indexable || indexable === (row.indexable === null ? 'unknown' : String(row.indexable)))
-    && (!issues.length || issuesOf(row).some(issue => issues.includes(issue)))
-    && (!query || String(row.id) === query.replace(/^#/, '') || [row.title, row.subject, row.path].join(' ').toLowerCase().includes(query)));
-});
-const paginationTotal = computed(() => remote.value ? total.value : filtered.value.length);
-const current = computed(() => remote.value ? rows.value : filtered.value.slice((page.value - 1) * 20, page.value * 20));
 const notify = useNotify();
 const corrections = useCorrections();
 const correctionAllowed = corrections.allowed;
@@ -261,16 +224,22 @@ const correcting = ref(false);
 const canCorrect = (row: AuditRow) => correctionAllowed.value && ['page', 'news'].includes(row.kind)
   && row.path !== LEGACY_ABOUT_PATH && row.id > 0;
 const pickable = (row: AuditRow) => canGenerate(row) || canCorrect(row);
-const correctionIds = computed(() => tab.value === 'audit' && scanned.value ? current.value.filter(canCorrect).map(row => row.id) : []);
+const correctionIds = computed(() => tab.value === 'audit' && scanned.value ? rows.value.filter(canCorrect).map(row => row.id) : []);
 const { list: correctionList, error: correctionProblem, reload: refreshCorrections } = useCorrectionList(
   () => correctionIds.value.join(','), () => corrections.statuses(correctionIds.value),
 );
 const latest = computed(() => new Map(correctionList.value?.items.map(task => [task.page_id, task])));
 const canBatchCorrect = computed(() => selection.value.length > 0 && selection.value.every(canCorrect));
-function openCorrection(row: AuditRow) {
+/** 打开纠错前读取完整版本，供提交时核对。 */
+async function openCorrection(row: AuditRow) {
   if (busy.value || !canCorrect(row)) return;
   panel.value = undefined;
-  correction.value = { pageId: row.id, title: row.subject, revision: row.baseRevision };
+  const revision = await correctionRevision(row);
+  if (revision && canCorrect(row)) correction.value = {
+    pageId: row.id,
+    title: row.subject,
+    revision,
+  };
 }
 function onCorrectionChange() {
   if (tab.value === 'corrections') void taskList.value?.reload(true);
@@ -302,13 +271,8 @@ async function startCorrections() {
     if (corrections.active()) notify.error(null, correctionError(error));
   } finally { correcting.value = false; }
 }
-const selectable = computed(() => current.value.filter(pickable));
+const selectable = computed(() => rows.value.filter(pickable));
 const pageSelected = computed(() => !!selectable.value.length && selectable.value.every(row => chosen.value.includes(row.key)));
-/** 先计算每行的相似页面，避免重复查找。 */
-const articles = computed(() => current.value.map(row => ({
-  row,
-  relatedRows: related(row),
-})));
 const remaining = shallowRef<string[]>([]);
 /** 下一条使用重新检查后的版本，跳过被下架或已经失权的记录。 */
 const nextRow = computed(() => remaining.value.map(key => {
@@ -319,11 +283,11 @@ const nextRow = computed(() => remaining.value.map(key => {
 /** 在相同底稿上打开批量生成的结果，不会再次调用 AI。 */
 function openReview(row: AuditRow) {
   const entries = queue.value?.entries.filter(e => e.phase === 'done') || [];
-  const order = tab.value === 'review' ? entries.map(e => e.row) : current.value;
+  const order = tab.value === 'review' ? entries.map(e => e.row) : rows.value;
   remaining.value = order.slice(order.findIndex(item => item.key === row.key) + 1).map(item => item.key);
   /** 只复用与当前底稿版本一致的批量结果。 */
   const entry = entries.find(e => e.row.key === row.key && e.row.revision === row.revision);
-  return inspect(row, entry?.result);
+  return inspect(row, entry?.result, entry?.baseRevision);
 }
 
 /** 在当前可编辑的 SEO 记录中继续核对。 */
@@ -336,23 +300,27 @@ async function saveAndCheck() {
   await saveReview();
   if (!saved.value) return;
   selection.value = selection.value.filter(row => row.key !== panel.value?.row.key);
-  page.value = Math.min(page.value, Math.max(1, Math.ceil(paginationTotal.value / 20)));
 }
 
-watch(allowed, value => { if (!value) selection.value = []; });
+watch(summary, value => { if (!value) selection.value = []; });
 
 /** 仅在当前登录会话返回编辑器来源时恢复查询，不保留正文和结果集。 */
 const restore = useState<{
-  source?: AuditPage['resource'];
+  /** 离开时的实际结果页。 */
   page: number;
+  /** 工作台筛选条件。 */
   filters: WorkbenchFilters;
-  scope?: string[];
+  /** 搜索表现选中的站内编号。 */
+  scope: AuditKey[];
 } | null>('seo-workbench-return', () => null);
 onBeforeRouteLeave(to => {
   if (['audit', 'corrections'].includes(tab.value) && allowed.value && scanned.value &&
     ['/admin/pages', '/admin/project-categories', '/admin/projects', '/admin/settings'].includes(to.path)) {
-    restore.value = { source: range.value?.resource, page: pageNumber.value, filters: filters.value,
-      scope: scope.value ? [...scope.value] : undefined };
+    restore.value = {
+      page: page.value,
+      filters: filters.value,
+      scope: scope.value,
+    };
   }
 });
 
@@ -362,21 +330,23 @@ async function enterWorkbench() {
   const last = restore.value;
   restore.value = null;
   if (!allowed.value) return;
-  if (reviewID && sources.value.includes('page')) {
-    filters.value = { ...emptyFilters(), focusId: reviewID };
-    await scan({ resource: 'page', page: 1 });
-  } else if (last && (!last.source || sources.value.includes(last.source))) {
+  if (reviewID) {
+    filters.value = {
+      ...emptyFilters(),
+      focusId: reviewID,
+    };
+  } else if (last) {
     filters.value = last.filters;
-    scope.value = last.scope ? new Set(last.scope) : null;
-    await scan(last.source && { resource: last.source, page: last.page });
-    page.value = Math.min(last.page, Math.max(1, Math.ceil(paginationTotal.value / 20)));
+    scope.value = last.scope;
+    page.value = last.page;
   } else if (queue.value) {
     tab.value = 'review';
-  } else await browse(sources.value[0]!);
+  }
+  await scan();
 }
-/** 直达其他页签后，首次进入站内检查再读第一页。 */
+/** 仅打开搜索表现时获取跨页路径，文件留在当前组件内。 */
 watch(tab, value => {
-  if (value === 'audit' && allowed.value && !scanned.value && !busy.value && !range.value) void browse(sources.value[0]!);
+  if (value === 'search') void readPaths();
 });
 onMounted(enterWorkbench);
 function toggle(row: AuditRow) {
@@ -397,39 +367,26 @@ async function applyFilters(next: WorkbenchFilters, clearScope = false) {
   if (busy.value) return;
   if (!next.focusId) leaveFocus();
   filters.value = next;
-  if (clearScope) scope.value = null;
-  page.value = 1;
-  if (remote.value) await scan({ resource: 'page', page: 1 });
+  if (clearScope) scope.value = [];
+  await scan(1);
 }
+/** 从本地匹配结果提取站内标识，避免发送文件和查询词。 */
 function selectOpportunities(keys: string[]) {
-  filters.value = emptyFilters();
+  const selected = new Set(keys);
+  scope.value = paths.value!.filter(row => selected.has(row.key)).map(({ kind, id }) => ({
+    kind,
+    id,
+  }));
   selection.value = [];
-  page.value = 1;
-  scope.value = new Set(keys);
   tab.value = 'audit';
+  void applyFilters(emptyFilters());
 }
-/** 指定来源独立统计。只有全站检查会读取所有来源并进行跨来源对照。 */
-function browse(resource?: AuditPage['resource']) {
-  leaveFocus();
-  filters.value = emptyFilters();
-  scope.value = null;
-  page.value = 1;
-  return scan(resource && { resource, page: 1 });
-}
+/** 翻页使用服务端实际返回的页码，保留原筛选和跨页选择。 */
 async function turnPage(target: number) {
-  if (busy.value || target === pageNumber.value) return;
-  if (remote.value) await scan({ resource: 'page', page: target });
-  else page.value = target;
+  if (busy.value || target === page.value) return;
+  await scan(target);
   await nextTick();
   top.value?.scrollIntoView({ block: 'start' });
-}
-function scanAll() {
-  selection.value = [];
-  return browse();
-}
-async function refresh() {
-  await scan(range.value, true);
-  page.value = Math.min(page.value, Math.max(1, Math.ceil(paginationTotal.value / 20)));
 }
 /** 只准备批次，等待确认后调用模型。 */
 async function preview() {
@@ -460,7 +417,7 @@ async function discard() {
 .selection, .controls, .entry-header { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
 .batch, .entry { background: #fff; border: 1px solid #e0e7ef; border-radius: 12px; padding: 20px; margin-bottom: 16px; }
 .row-actions { display: grid; justify-items: start; gap: 6px; }
-.sources { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-bottom: 14px; scroll-margin-top: 76px; }
+.audit-top { scroll-margin-top: 76px; }
 .selection { margin: 8px 0; font-size: 14px; }
 .workbench .el-button + .el-button { margin-left: 0; }
 .audit-row { display: grid; grid-template-columns: 22px minmax(0,1fr) 162px 120px; gap: 14px; align-items: start; padding: 18px 20px; }

@@ -1,24 +1,25 @@
 import assert from 'node:assert/strict'
 
 // 复用工作台的浏览器和请求模拟，检查筛选、授权撤销和本机隔离。
-export async function testSeoComparison(open) {
+export async function testSeoComparison(open, articles) {
   for (const width of [1370, 390]) {
-    const t = await open(undefined, width)
+    const t = await open(undefined, width, articles)
     const { p, tab, button } = t
     try {
+      assert.equal(t.requests.includes('admin/seo-workbench/paths'), false)
+      assert.equal(await p.locator('.audit-row').filter({ hasText: '/pages/case-42' }).count(), 0)
       await tab('搜索表现')
-      await button('全站检查').click()
       const local = p.getByRole('region', { name: '搜索表现', exact: true }).last()
       const marker = '本地查询词不允许外发'
       const leaks = []
       p.on('request', r => {
-        if (decodeURI(r.url()).includes(marker) || (r.postData() || '').includes(marker)) leaks.push(r.method())
+        if ([marker, '2024-01-04,6'].some(value => decodeURI(r.url()).includes(value) || (r.postData() || '').includes(value))) leaks.push(r.method())
       })
       const calls = t.calls.length
       const header = '平台,日期,页面,曝光,点击,查询词'
       const lines = ['01,10,5', '02,90,5', '03,400,300', '04,200,30', '05,0,0'].map(row => {
         const [d, impressions, clicks] = row.split(',')
-        return `Google,2024-01-${d},/pages/a/1,${impressions},${clicks},`
+        return `Google,2024-01-${d},/pages/case-42,${impressions},${clicks},`
       })
       const load = records => local.locator('input[type=file]').setInputFiles({
         name: 'search.csv', mimeType: 'text/csv', buffer: Buffer.from([header, ...records].join('\n')),
@@ -48,6 +49,14 @@ export async function testSeoComparison(open) {
       await comparison.getByRole('textbox', { name: /每日咨询量/ }).fill('2024-01-01,1\n2024-01-02,0\n2024-01-04,6\n2024-01-05,0')
       await comparison.getByText('+10.00 个百分点', { exact: true }).waitFor()
       assert.ok(await comparison.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
+      // 第三页的匹配项可对比并回跳，查询词和咨询量不进入请求。
+      await button(/转到站内检查/).click()
+      await p.locator('.audit-row .meta').filter({ hasText: '/pages/case-42' }).waitFor()
+      assert.deepEqual(t.scopes, [{ keys: [{
+        kind: 'page',
+        id: 42,
+      }] }])
+      await tab('搜索表现')
       await button('清除数据').click()
       assert.equal(await comparison.count(), 0)
       assert.equal(await local.getByText(marker, { exact: false }).count(), 0)

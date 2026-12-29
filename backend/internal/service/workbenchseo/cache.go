@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"sync"
 
-	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
@@ -51,50 +49,4 @@ func (c *Cache) check(site Site, scope repository.WorkbenchScope, sources []repo
 	c.scope, c.site, c.key = scope, site, key
 	c.index = repository.NewWorkbenchIndex(rows, sources)
 	return c.index
-}
-
-// Result 保留旧文章接口的按文章编号对照结构。
-type Result = repository.WorkbenchSEO
-
-// Analyze 独立检查文章，保留原有的文章编号索引。
-func Analyze(site Site, pages []model.Page) map[uint64]Result {
-	return new(Cache).Analyze(site, pages, false)
-}
-
-// Analyze 为原文章查询适配全站检查结果，旧接口继续按文章编号返回对照。
-func (c *Cache) Analyze(site Site, pages []model.Page, refresh bool) map[uint64]Result {
-	sources := make([]repository.WorkbenchSource, len(pages))
-	for i := range pages {
-		p := &pages[i]
-		kind := "page"
-		if p.PageType == "news" {
-			kind = "news"
-		}
-		sources[i] = repository.WorkbenchSource{
-			WorkbenchKey: dto.WorkbenchKey{
-				Kind: kind,
-				ID:   p.ID,
-			},
-			Slug:            p.Slug,
-			Subject:         p.Title,
-			MetaTitle:       p.MetaTitle,
-			MetaDescription: p.MetaDescription,
-			Body:            p.Content,
-		}
-	}
-	index := c.check(site, repository.WorkbenchScope{Pages: true}, sources, refresh)
-	results := make(map[uint64]Result, len(pages))
-	for i := range index.Rows {
-		row := &index.Rows[i]
-		result := Result{
-			Title:       row.Item.Title,
-			Description: row.Item.Description,
-			Issues:      row.Item.Issues,
-		}
-		for _, j := range row.Others {
-			result.Related = append(result.Related, pages[j].ID)
-		}
-		results[row.Item.ID] = result
-	}
-	return results
 }

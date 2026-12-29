@@ -1,6 +1,6 @@
 import { ElMessage } from 'element-plus';
 import { useAdminSeoSession } from '~/composables/useAuth';
-import { auditRevision, loadAuditSource, type AuditRow } from '~/utils/seo-audit';
+import { loadEditorRecord, loadAuditSource, type AuditRow } from '~/utils/seo-audit';
 import type { SeoFields } from '~/utils/seo-input';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
@@ -14,6 +14,8 @@ type Destination = Exclude<Kind, 'news' | 'home'>;
 interface Transfer {
   row: AuditRow;
   suggestion?: SeoFields;
+  /** 交接建议时绑定预览过的完整底稿版本。 */
+  baseRevision?: string;
   session: number;
   expires: number;
 }
@@ -34,7 +36,7 @@ function required(kind: Kind, suggested: boolean) {
 function allowed(row: AuditRow, suggestion?: SeoFields) {
   if (row.key !== row.kind + ':' + row.id) return false;
   if (row.kind === 'home') return row.id === 0 && !suggestion;
-  if (!Number.isSafeInteger(row.page) || row.page < 1 || !Number.isSafeInteger(row.id) || row.id < 1 || !row.revision) return false;
+  if (!Number.isSafeInteger(row.id) || row.id < 1 || !row.revision) return false;
   if (!suggestion) return true;
   return row.kind !== 'project' && row.indexable === true && row.path !== LEGACY_ABOUT_PATH
     && !!suggestion.title?.trim() && Array.from(suggestion.title).length <= 128
@@ -48,11 +50,14 @@ export function useSeoHandoff() {
   const pending = useState<Transfer | null>('seo-handoff', () => null);
   const permitted = (t: Transfer) => loaded.value && required(t.row.kind, !!t.suggestion).every(hasPermission);
 
-  async function open(row: AuditRow, suggestion?: SeoFields) {
+  async function open(row: AuditRow, suggestion?: SeoFields, baseRevision?: string) {
     const target = targets[row.kind];
     const entry: Transfer = {
-      row: { ...row }, suggestion: suggestion && { ...suggestion },
-      session: session.value, expires: Date.now() + 30_000,
+      row: { ...row },
+      suggestion: suggestion && { ...suggestion },
+      baseRevision,
+      session: session.value,
+      expires: Date.now() + 30_000,
     };
     if (!target || !valid(entry.session) || !permitted(entry) || !allowed(row, suggestion)) {
       ElMessage.warning('权限或记录状态已变化，请重新检查。');
@@ -99,15 +104,8 @@ export function useSeoHandoff() {
   return { open, take, permitted, session, valid, discardWorkbench };
 }
 
-interface ListedRecord {
-  id: string | number;
-  status: number | string;
-  page_type?: string;
-  deleted_at?: string | null;
-}
-
-// 一次性交给首个已发布列表请求。搜索或翻页抢先完成时，不得再自动打开旧记录。
-export function useSeoEditorHandoff<T extends ListedRecord>(
+/** 首次列表加载后按编号交接。搜索、翻页或手动打开其他记录后不再自动打开。 */
+export function useSeoEditorHandoff<T>(
   destination: Destination, visible: Ref<boolean>, editingId: Ref<string | number | null>,
 ) {
   const { take, permitted, session, valid, discardWorkbench } = useSeoHandoff();
@@ -115,9 +113,9 @@ export function useSeoEditorHandoff<T extends ListedRecord>(
   const fromWorkbench = ref(!!entry);
   const offer = ref<SeoOffer>();
   let first = true;
-  if (!entry) return { fromWorkbench, offer, page: undefined, takeRequest: () => undefined };
+  if (!entry) return { fromWorkbench, offer, takeRequest: () => undefined };
 
-  const { row, suggestion, expires } = entry;
+  const { row, suggestion, expires, baseRevision } = entry;
   const { permissions, hasPermission, loaded } = usePermissions();
   const api = useApi();
   const router = useRouter();
@@ -166,7 +164,7 @@ export function useSeoEditorHandoff<T extends ListedRecord>(
   async function verify() {
     try {
       if (!await authorize()) return false;
-      await loadAuditSource(api, row, controller.signal);
+      await loadAuditSource(api, row, controller.signal, baseRevision);
       return active() && attached && visible.value && Number(editingId.value) === row.id;
     } catch {
       return false;
@@ -176,15 +174,12 @@ export function useSeoEditorHandoff<T extends ListedRecord>(
   function takeRequest() {
     if (!first) return;
     first = false;
-    return async (rows: T[], edit: (record: T) => void, current: () => boolean) => {
-      const matches = rows.filter(item => Number(item.id) === row.id);
-      const record = matches.length === 1 ? matches[0] : undefined;
-      const kind = destination === 'page' && record?.page_type === 'news' ? 'news' : destination;
-      if (!record || record.deleted_at || kind !== row.kind
-        || record.status !== (kind === 'project' ? 1 : 'published')
-        || auditRevision(kind, record) !== row.revision || !await authorize().catch(() => false)
-        || !current() || visible.value || Date.now() >= expires) {
-        if (!controller.signal.aborted) ElMessage.warning('记录、分页或权限已变化，请返回 SEO 工作台重新检查。');
+    // 列表只提供编辑器的上下文，目标记录可能位于任何一页。
+    return async (edit: (record: T) => void, current: () => boolean) => {
+      const record = await authorize().then(ok => ok
+        ? loadEditorRecord<T>(api, row, controller.signal, baseRevision) : undefined).catch(() => undefined);
+      if (!record || !active() || !current() || visible.value || Date.now() >= expires) {
+        if (!controller.signal.aborted) ElMessage.warning('记录或权限已变化，或定位已过期，请返回 SEO 工作台重新检查。');
         return;
       }
       edit(record);
@@ -197,5 +192,5 @@ export function useSeoEditorHandoff<T extends ListedRecord>(
     };
   }
 
-  return { fromWorkbench, offer, page: row.page, takeRequest };
+  return { fromWorkbench, offer, takeRequest };
 }

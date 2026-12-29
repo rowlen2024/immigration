@@ -1,7 +1,7 @@
 <template>
   <section aria-label="全局统计和筛选" class="workbench-filters">
     <div class="count">
-      {{ source ? '全部已发布' : '全站检查' }} <strong>{{ summary.all }}</strong> 条
+      全站检查 <strong>{{ summary.all }}</strong> 条
     </div>
     <form class="filters" @submit.prevent="update({})">
       <div class="search">
@@ -9,7 +9,7 @@
           :disabled="disabled" clearable @clear="update({ keyword: '' })" />
         <el-button native-type="submit" type="primary" :disabled="disabled">搜索</el-button>
       </div>
-      <el-select v-if="!source || source === 'page'" :model-value="filters.kind" aria-label="页面类型" placeholder="全部类型"
+      <el-select :model-value="filters.kind" aria-label="页面类型" placeholder="全部类型"
         clearable :disabled="disabled" @change="update({ kind: $event || '' })">
         <el-option v-for="kind in kinds" :key="kind" :value="kind" :label="names[kind]" />
       </el-select>
@@ -21,12 +21,12 @@
             <span>{{ item }}</span><span class="quantity">{{ summary.issues[item] || 0 }}</span>
           </el-option>
         </el-option-group>
-        <template #footer><small>按来源统计，同篇可命中多项</small></template>
+        <template #footer><small>按全站统计，同篇可命中多项</small></template>
       </el-select>
       <el-select :model-value="filters.indexable" clearable aria-label="收录状态" placeholder="收录状态"
         :disabled="disabled" @change="update({ indexable: $event || '' })">
         <template v-for="(label, value) in indexing" :key="value">
-          <el-option v-if="value !== 'unknown' || !source || source === 'category'" :value="value" :label="label" />
+          <el-option :value="value" :label="label" />
         </template>
       </el-select>
       <div class="results">
@@ -45,13 +45,11 @@
 </template>
 
 <script setup lang="ts">
-import type { AuditPage, AuditRow } from '~/utils/seo-audit';
 import { emptyFilters, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
 
 const props = defineProps<{
-  source?: AuditPage['resource'];
-  names: Record<AuditRow['kind'], string>;
-  kinds: AuditRow['kind'][];
+  names: Record<Exclude<WorkbenchFilters['kind'], ''>, string>;
+  kinds: Exclude<WorkbenchFilters['kind'], ''>[];
   summary: WorkbenchSummary;
   filters: WorkbenchFilters;
   disabled: boolean;
@@ -63,12 +61,12 @@ const props = defineProps<{
 /** 提交 SEO 筛选，并可同时取消搜索表现的范围限制。 */
 const emit = defineEmits<{ change: [filters: WorkbenchFilters, clearScope?: boolean] }>();
 
-const indexing = { true: '可收录', false: '不收录', unknown: '待核实' };
+const indexing = { true: '可收录', false: '不收录' };
 const checks = {
   字段缺失: ['标题缺失', '描述缺失'],
   重复与相似: ['标题重复', '标题相似', '描述重复'],
   文案回退: ['内容回退', '全站回退'],
-  其他: ['无异常'],
+  其他: ['不收录', '无异常'],
 };
 const keyword = ref(props.filters.keyword);
 watch(() => props.filters, next => { keyword.value = next.keyword; });

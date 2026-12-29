@@ -1,9 +1,9 @@
 import { useWritingTask } from './useWritingTask';
-import { loadAuditSource, scanArticles, scanSeoAudit, type AuditPage, type AuditRow, type RelatedPage } from '~/utils/seo-audit';
+import { loadAuditPaths, loadAuditSource, loadAuditSources, scanSeoAudit, type AuditKey, type AuditPath, type AuditRow } from '~/utils/seo-audit';
 import { prepareSeoInput, type SeoDraft, type SeoFields, type SeoInput, type SeoResult } from '~/utils/seo-input';
 import { emptyFilters, type ReviewNote, type WorkbenchSummary } from '~/utils/seo-review';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
-import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
+import { canonicalOrigin, LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 
 type Phase = 'ready' | 'sending' | 'done' | 'error' | 'stale' | 'ignored' | 'opened' | 'saved';
 /** 单篇优化只持有打开时读取的底稿，不在批次中缓存额外的原始 HTML。 */
@@ -25,6 +25,8 @@ interface Entry {
   message: string;
   /** 用户确认的脱敏内容。 */
   input?: SeoInput;
+  /** 生成、交接和采用前再次核对的完整版本。 */
+  baseRevision?: string;
   /** 脱敏前的搜索字段，仅用于对照和恢复未改动的字段。 */
   original?: SeoFields;
   /** 当前记录的 SEO 生成结果。 */
@@ -70,25 +72,27 @@ export function useSeoWorkbench() {
   const defaultSiteUrl = String(useRuntimeConfig().public.siteUrl || '');
   const siteUrl = ref(defaultSiteUrl);
   const rows = shallowRef<AuditRow[]>([]);
-  /** 对应独立分页的来源，优先打开页面和新闻。 */
-  const sources = computed<AuditPage['resource'][]>(() => {
-    const items: AuditPage['resource'][] = [];
-    if (can('pages:read')) items.push('page');
-    if (can('projects:read')) items.push('category', 'project');
+  /** 服务端校正后的实际页码。 */
+  const page = ref(1);
+  /** 搜索表现回跳只保留标识。 */
+  const scope = shallowRef<AuditKey[]>([]);
+  /** 进入搜索表现后才读取路径目录。 */
+  const paths = shallowRef<AuditPath[]>();
+  /** 筛选提供当前用户有权读取的类型。 */
+  const kinds = computed(() => {
+    const items: Exclude<ReturnType<typeof emptyFilters>['kind'], ''>[] = [];
     if (can('settings:read')) items.push('home');
+    if (can('pages:read')) items.push('page,news', 'page', 'news');
+    if (can('projects:read')) items.push('category', 'project');
     return items;
   });
-  /** 文章按组合条件在后端分页，其他来源在完整检查结果内翻页。 */
-  const range = shallowRef<AuditPage>();
   const filters = shallowRef(emptyFilters());
   const summary = shallowRef<WorkbenchSummary>();
-  const comparisons = shallowRef(new Map<number, RelatedPage[]>());
   const total = ref(0);
   const scanned = ref(false);
-  const progress = ref(0);
   const message = ref('');
   /** 操作中的阶段，用于控制按钮与停止行为。 */
-  const busy = ref<'' | 'scan' | 'preview' | 'generate' | 'open' | 'suggest' | 'save'>('');
+  const busy = ref<'' | 'scan' | 'paths' | 'preview' | 'generate' | 'open' | 'suggest' | 'save'>('');
   /** 关闭面板后释放本次读取的原始 HTML。 */
   const panel = shallowRef<ReviewPanel>();
   /** 同一登录会话内保留未保存的搜索文案。 */
@@ -137,7 +141,10 @@ export function useSeoWorkbench() {
     saved.value = '';
     rows.value = [];
     summary.value = undefined;
-    comparisons.value.clear();
+    scope.value = [];
+    paths.value = undefined;
+    page.value = 1;
+    total.value = 0;
     filters.value = emptyFilters();
     scanned.value = false;
     cache.value = null;
@@ -171,7 +178,8 @@ export function useSeoWorkbench() {
       if (code === 401 || code === 403) {
         await accessDenied();
       } else {
-        message.value = phase === 'scan' ? '站内检查未完成，请核对网络与读取权限后重试。'
+        message.value = phase === 'paths' ? '未能获取站内路径，请重新读取。'
+          : phase === 'scan' ? '站内检查未完成，请核对网络与读取权限后重试。'
           : phase === 'save' && code === 409 ? '页面已被修改，未保存。请先复制编辑内容，重新检查最新稿。'
           : phase === 'save' ? '无法确认保存结果，请重新检查页面后核对。' : '未能重新核对内容，请刷新站内检查。';
       }
@@ -180,41 +188,28 @@ export function useSeoWorkbench() {
     }
   }
 
-  /** 仅显式传入全站范围时才拉取所有来源的分页。 */
-  const scan = (requested?: AuditPage, refresh = false) => perform('scan', async signal => {
-    if (requested?.resource !== range.value?.resource) summary.value = undefined;
-    range.value = requested;
+  /** 首次进入、筛选、翻页及保存后复查统一走服务端分页。 */
+  const scan = (requested = page.value, refresh = false) => perform('scan', async signal => {
     rows.value = [];
-    comparisons.value = new Map();
     scanned.value = false;
-    progress.value = 0;
-    const data = requested?.resource === 'page'
-      ? await scanArticles(api, signal, requested.page, filters.value, refresh)
-      : await scanSeoAudit(api, can, signal, n => { if (!signal.aborted) progress.value = n; },
-        requested && { resource: requested.resource });
+    const data = await scanSeoAudit(api, signal, requested, filters.value, refresh, scope.value);
     if (signal.aborted || !valid(owner)) return;
     rows.value = data.rows;
-    total.value = data.total ?? 0;
-    if ('summary' in data) {
-      range.value = { resource: 'page', page: data.page };
-      summary.value = data.summary;
-      comparisons.value = data.related;
-    } else {
-      siteUrl.value = data.siteUrl || defaultSiteUrl;
-      summary.value = undefined;
-    }
+    total.value = data.total;
+    page.value = data.page;
+    summary.value = data.summary;
     scanned.value = true;
     const latest = new Map(data.rows.map(r => [r.key, r]));
     for (const [key, note] of Object.entries(notes.value)) {
       const row = latest.get(key);
       // 本页之外的记录仍可继续处理，进入编辑器前另行复验底稿。
-      if (!row && requested) continue;
-      if (!row || row.revision !== note.revision || !canGenerate(row)) delete notes.value[key];
+      if (!row) continue;
+      if (row.revision !== note.revision || !canGenerate(row)) delete notes.value[key];
     }
     for (const e of queue.value?.entries || []) {
       const current = latest.get(e.row.key);
-      if (e.phase === 'saved' || (!current && requested)) continue;
-      if (!current || current.revision !== e.row.revision || !canGenerate(current)) {
+      if (e.phase === 'saved' || !current) continue;
+      if (current.revision !== e.row.revision || !canGenerate(current)) {
         e.phase = 'stale';
         e.message = '内容已更改或不可用，请重新选择。';
         e.input = undefined;
@@ -223,15 +218,41 @@ export function useSeoWorkbench() {
     }
   });
 
+  /** 每次进入搜索表现都刷新目录，保留浏览器内已授权导入的文件。 */
+  function readPaths() {
+    return perform('paths', async signal => {
+      try {
+        const data = await loadAuditPaths(api, signal);
+        if (signal.aborted || !valid(owner)) return;
+        siteUrl.value = canonicalOrigin(data.siteUrl) || defaultSiteUrl;
+        paths.value = data.rows;
+      } catch (error) {
+        if (!signal.aborted) paths.value = undefined;
+        throw error;
+      }
+    });
+  }
+
+  /** 纠错抽屉需要当前完整底稿版本，列表本身不携带正文。 */
+  async function correctionRevision(row: AuditRow) {
+    let revision: string | undefined;
+    await perform('open', async signal => {
+      const draft = await loadAuditSource(api, row, signal);
+      if (!signal.aborted && valid(owner)) revision = draft.baseRevision;
+    });
+    return revision;
+  }
+
   /** 打开搜索文案编辑器，沿用同一底稿的手写内容或批量建议。 */
-  function inspect(row: AuditRow, result?: SeoResult) {
+  function inspect(row: AuditRow, result?: SeoResult, baseRevision?: string) {
     return perform('open', async signal => {
       if (!canGenerate(row)) return;
-      const draft = await loadAuditSource(api, row, signal);
+      const draft = await loadAuditSource(api, row, signal, baseRevision);
       if (signal.aborted || !valid(owner)) return;
-      if (notes.value[row.key]?.revision !== row.revision) {
+      if (notes.value[row.key]?.baseRevision !== draft.baseRevision) {
         notes.value[row.key] = {
           revision: row.revision,
+          baseRevision: draft.baseRevision,
           title: draft.title,
           description: draft.description,
           result,
@@ -265,7 +286,7 @@ export function useSeoWorkbench() {
   function suggest(input: SeoInput) {
     const { row, note } = panel.value!;
     return perform('suggest', async signal => {
-      await loadAuditSource(api, row, signal);
+      await loadAuditSource(api, row, signal, note.baseRevision);
       if (signal.aborted || !valid(owner)) return;
       await requestSeo(row, input);
       if (signal.aborted || !valid(owner)) return;
@@ -276,7 +297,7 @@ export function useSeoWorkbench() {
       }
       // 再生成后批次和面板共用新结果，避免从“到编辑器核对”继续转交旧建议。
       const batch = queue.value;
-      const entry = batch?.entries.find(e => e.row.key === row.key && e.row.revision === row.revision && e.phase === 'done');
+      const entry = batch?.entries.find(e => e.row.key === row.key && e.baseRevision === note.baseRevision && e.phase === 'done');
       if (entry && batch) {
         batch.sent += task.calls;
         entry.input = input;
@@ -291,19 +312,19 @@ export function useSeoWorkbench() {
     const { row, note } = panel.value!;
     let committed = false;
     await perform('save', async signal => {
-      await loadAuditSource(api, row, signal);
+      await loadAuditSource(api, row, signal, note.baseRevision);
       if (signal.aborted || !valid(owner)) return;
       if (row.kind === 'category') {
         await handoff.open(row, {
           title: note.title,
           description: note.description,
-        });
+        }, note.baseRevision);
         return;
       }
       await api('/admin/pages/' + row.id + '/seo', {
         method: 'PUT',
         body: {
-          base_revision: row.baseRevision,
+          base_revision: note.baseRevision,
           meta_title: note.title,
           meta_description: note.description,
         },
@@ -324,11 +345,11 @@ export function useSeoWorkbench() {
     });
     if (!committed) return;
     // 跨页批次、筛选结果移除当前文章时仍要给出最新的全局 SEO 对照结果。
-    if (scanned.value && (!range.value || range.value.resource === 'page')) await scan(range.value);
+    await scan(page.value, true);
     let current = rows.value.find(item => item.key === row.key);
     if (!current && panel.value) {
       await perform('open', async signal => {
-        [current] = (await scanArticles(api, signal, 1, { ...emptyFilters(), focusId: row.id })).rows;
+        [current] = (await scanSeoAudit(api, signal, 1, { ...emptyFilters(), focusId: row.id })).rows;
       });
     }
     if (!panel.value) return;
@@ -336,10 +357,12 @@ export function useSeoWorkbench() {
       : '已保存并复查。' + (current.issues.length ? '仍有' + current.issues.join('、') : '当前检查范围内未发现标题或描述问题。');
   }
 
-  /** 批量生成前逐项读取底稿，供编辑展开核对。 */
+  /** 批量生成前合并读取勾选的底稿，供编辑展开核对。 */
   async function prepare(selection: AuditRow[]) {
     if (!selection.length || selection.length > 20 || queue.value || new Set(selection.map(r => r.key)).size !== selection.length) return;
     await perform('preview', async signal => {
+      if (!selection.every(canGenerate)) return;
+      const drafts = await loadAuditSources(api, selection, signal);
       const entries: Entry[] = [];
       for (const row of selection) {
         if (signal.aborted || !valid(owner) || !canGenerate(row)) return;
@@ -350,23 +373,23 @@ export function useSeoWorkbench() {
           message: '',
         };
         entries.push(e);
-        try {
-          const draft = await loadAuditSource(api, row, signal);
-          const input = prepareSeoInput(draft);
-          if (input.error) {
-            e.phase = 'stale';
-            e.message = input.error;
-          } else {
-            e.input = input.payload;
-            e.original = {
-              title: draft.title,
-              description: draft.description,
-            };
-          }
-        } catch (err: any) {
-          if ([401, 403].includes(err?.response?.status)) throw err;
+        const draft = drafts.get(row.key);
+        if (!draft) {
           e.phase = 'stale';
           e.message = '记录已变更或暂时无法读取，未加入生成。';
+          continue;
+        }
+        const input = prepareSeoInput(draft);
+        if (input.error) {
+          e.phase = 'stale';
+          e.message = input.error;
+        } else {
+          e.input = input.payload;
+          e.baseRevision = draft.baseRevision;
+          e.original = {
+            title: draft.title,
+            description: draft.description,
+          };
         }
       }
       if (signal.aborted || !valid(owner)) return;
@@ -386,7 +409,14 @@ export function useSeoWorkbench() {
       for (const e of requested) {
         if (signal.aborted || !valid(owner) || !canGenerate(e.row) || !queue.value || !e.input || !e.original) break;
         try {
-          const current = prepareSeoInput(await loadAuditSource(api, e.row, signal));
+          // 顺序发送时后续条目可能已发生变化，只重读当前条目的已确认版本。
+          const draft = (await loadAuditSources(api, [e.row], signal, e.baseRevision)).get(e.row.key);
+          if (!draft) {
+            e.phase = 'stale';
+            e.message = '无法核对当前记录，本条未发送。';
+            continue;
+          }
+          const current = prepareSeoInput(draft);
           if (signal.aborted || !valid(owner)) break;
           if (current.error || JSON.stringify(current.payload) !== JSON.stringify(e.input)) {
             e.phase = 'stale';
@@ -418,7 +448,7 @@ export function useSeoWorkbench() {
           e.result = result;
           // 只同步相同版本的建议，保留编辑器内手改的字段。
           const note = notes.value[e.row.key];
-          if (note?.revision === e.row.revision) note.result = result;
+          if (note && note.baseRevision === e.baseRevision) note.result = result;
           e.phase = 'done';
         } catch (err: any) {
           if (signal.aborted || !valid(owner)) return;
@@ -472,10 +502,10 @@ export function useSeoWorkbench() {
       if (!canEdit(row) || !valid(owner)) return;
       if (entry) {
         if (!canGenerate(row) || !canOpenResult(entry)) return;
-        await loadAuditSource(api, row, signal);
+        await loadAuditSource(api, row, signal, entry.baseRevision);
         if (signal.aborted || !valid(owner)) return;
       }
-      const opened = await handoff.open(row, entry?.result?.suggestion);
+      const opened = await handoff.open(row, entry?.result?.suggestion, entry?.baseRevision);
       if (opened && entry && valid(owner)) entry.phase = 'opened';
     });
   }
@@ -489,7 +519,9 @@ export function useSeoWorkbench() {
     planned,
     rows,
     scanned,
-    progress,
+    paths,
+    readPaths,
+    correctionRevision,
     busy,
     message,
     siteUrl,
@@ -498,12 +530,12 @@ export function useSeoWorkbench() {
     suggest,
     saveReview,
     saved,
-    sources,
-    range,
+    kinds,
+    scope,
+    page,
     total,
     filters,
     summary,
-    comparisons,
     scan,
     stop,
     queue,

@@ -1,45 +1,15 @@
 package dto
 
-// WorkbenchFilter 仅供工作台使用，按已发布文章筛选 SEO 检查结果。
-type WorkbenchFilter struct {
-	Page      int      `form:"page,default=1" binding:"min=1,max=10000000"`
-	PerPage   int      `form:"per_page,default=20" binding:"min=1,max=20"`
-	Query     string   `form:"q" binding:"max=256"`
-	Kind      string   `form:"kind" binding:"omitempty,oneof=page news"`
-	Issues    []string `form:"issues" collection_format:"csv" binding:"omitempty,max=10,dive,oneof=标题缺失 描述缺失 标题重复 标题相似 描述重复 内容回退 全站回退 不收录 待核实 无异常"`
-	Indexable *bool    `form:"indexable"`
-	FocusID   uint64   `form:"focus_id" binding:"omitempty,gt=0"`
-	Refresh   bool     `form:"refresh"`
-}
-
 // WorkbenchSummary 始终统计当前权限范围内筛选前的结果。
 type WorkbenchSummary struct {
 	All    int            `json:"all"`
 	Issues map[string]int `json:"issues"`
 }
 
-// WorkbenchRelated 仅提供跨页对照用的公开文案。
-type WorkbenchRelated struct {
-	Path        string `json:"path"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-}
-
-type WorkbenchArticle struct {
-	Source  PageAuditSource    `json:"source"`
-	Issues  []string           `json:"issues"`
-	Related []WorkbenchRelated `json:"related"`
-}
-
-type WorkbenchResult struct {
-	Summary WorkbenchSummary   `json:"summary"`
-	Items   []WorkbenchArticle `json:"items"`
-	Total   int                `json:"total"`
-	Page    int                `json:"page"`
-}
-
 // WorkbenchCheckFilter 约束全站检查入口，筛选条件不改变查重范围。
 type WorkbenchCheckFilter struct {
+	// Scope 仅在从搜索表现跳回时按类型和编号限制匹配范围。
+	Scope map[WorkbenchKey]bool `form:"-" json:"-"`
 	// Page 为请求页码，从 1 开始。
 	Page int `form:"page,default=1" binding:"min=1,max=10000000"`
 	// PerPage 是每页条数。
@@ -108,4 +78,64 @@ type WorkbenchCheckResult struct {
 	Total int `json:"total"`
 	// Items 仅包含当前页的结果。
 	Items []WorkbenchItem `json:"items"`
+}
+
+// WorkbenchSelection 只接收浏览器匹配出的站内标识，不携带搜索表现数据。
+type WorkbenchSelection struct {
+	// Keys 是允许跳转到工作台的文章及类目标识。
+	Keys []WorkbenchKey `json:"keys" binding:"required,min=1"`
+}
+
+// WorkbenchPath 用于浏览器内的搜索表现匹配。
+type WorkbenchPath struct {
+	// WorkbenchKey 标识站内记录。
+	WorkbenchKey
+	// Path 为官网相对路径。
+	Path string `json:"path"`
+	// Subject 是原始标题或名称。
+	Subject string `json:"subject"`
+	// Indexable 说明官网是否允许收录。
+	Indexable bool `json:"indexable"`
+}
+
+// WorkbenchPaths 按本次读取权限返回路径目录。
+type WorkbenchPaths struct {
+	// CanonicalBase 用于区分本站与外站链接。
+	CanonicalBase string `json:"canonical_base"`
+	// Items 包含各页的路径，不包含正文或检查结果。
+	Items []WorkbenchPath `json:"items"`
+}
+
+// WorkbenchRef 定位检查时的版本，后续复验同时携带完整底稿版本。
+type WorkbenchRef struct {
+	// Kind 区分可编辑的四种来源。
+	Kind string `json:"kind" binding:"required,oneof=page news category project"`
+	// ID 是来源主键。
+	ID uint64 `json:"id" binding:"required"`
+	// Revision 来自全站检查。
+	Revision string `json:"revision" binding:"required"`
+	// BaseRevision 来自首次取稿。
+	BaseRevision string `json:"base_revision"`
+}
+
+// WorkbenchDraftRequest 一次按勾选顺序读取最多二十篇材料。
+type WorkbenchDraftRequest struct {
+	// Items 是预览或发送前要核对的底稿。
+	Items []WorkbenchRef `json:"items" binding:"required,min=1,max=20,dive"`
+}
+
+// WorkbenchDraft 只返回准备 SEO 材料或发起纠错需要的字段。
+type WorkbenchDraft struct {
+	// WorkbenchKey 区分相同编号的不同来源。
+	WorkbenchKey
+	// BaseRevision 是真实编辑底稿版本。
+	BaseRevision string `json:"base_revision"`
+	// Subject 是页面标题或类目名。
+	Subject string `json:"subject"`
+	// Content 是原始正文或类目简介。
+	Content string `json:"content"`
+	// Title 是编辑器内的原始搜索标题。
+	Title string `json:"title"`
+	// Description 是编辑器内的原始搜索描述。
+	Description string `json:"description"`
 }

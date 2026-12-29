@@ -843,9 +843,8 @@ const activeTab = ref<ProjectTab>('basic');
 
 const searchQuery = ref('');
 const statusFilter = ref('');
-const { fromWorkbench, page: auditPage, takeRequest } = useSeoEditorHandoff<Project>('project', drawerVisible, editingId);
-if (auditPage) {
-  page.value = auditPage;
+const { fromWorkbench, takeRequest } = useSeoEditorHandoff<Project>('project', drawerVisible, editingId);
+if (fromWorkbench.value) {
   pageSize.value = 20;
   statusFilter.value = '1';
 }
@@ -1018,8 +1017,8 @@ const loadList = async () => {
     if (request !== listRequest) return;
     list.value = data.items ?? [];
     total.value = data.total ?? 0;
-    await locate?.(list.value, openEdit, () => request === listRequest && !searchQuery.value
-      && page.value === auditPage && statusFilter.value === '1');
+    await locate?.(openEdit, () => request === listRequest && !searchQuery.value
+      && page.value === 1 && statusFilter.value === '1');
   } catch {
     if (request !== listRequest) return;
     list.value = [];

@@ -15,7 +15,7 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		method, path string
 		required     []string
 	}{
-		{"GET", "/seo-workbench/articles", []string{"pages:read"}},
+		{"POST", "/seo-workbench/drafts", []string{"ai:seo"}},
 		{"GET", "/ai-settings", []string{"ai:manage"}},
 		{"PUT", "/ai-settings", []string{"ai:manage"}},
 		{"POST", "/ai-settings/test", []string{"ai:manage"}},

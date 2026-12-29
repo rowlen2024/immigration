@@ -13,16 +13,16 @@ export interface WorkbenchFilters {
   /** 按编号、标题或路径搜索。 */
   keyword: string;
   /** 限定检查内容类型。 */
-  kind: AuditRow['kind'] | '';
+  kind: AuditRow['kind'] | 'page,news' | '';
   /** 同时选中多个 SEO 问题时匹配任一项。 */
   issues: string[];
   /** 官网收录状态。 */
-  indexable: 'true' | 'false' | 'unknown' | '';
+  indexable: 'true' | 'false' | '';
   /** 从政策影响清单跳转时定位的文章编号。 */
   focusId?: number;
 }
 
-/** 每次切换来源均启用独立的筛选条件。 */
+/** 首次进入或重置时使用全站范围。 */
 export function emptyFilters(): WorkbenchFilters {
   return {
     keyword: '',
@@ -32,7 +32,7 @@ export function emptyFilters(): WorkbenchFilters {
   };
 }
 
-/** 工作台对当前来源全部已发布记录的 SEO 检查统计。 */
+/** 工作台对有权查看的全部记录的 SEO 检查统计。 */
 export interface WorkbenchSummary {
   /** 筛选前的记录数。 */
   all: number;
@@ -44,6 +44,8 @@ export interface WorkbenchSummary {
 export interface ReviewNote extends SeoFields {
   /** 打开时的站内检查版本。 */
   revision: string;
+  /** 打开时按需取得的完整底稿版本。 */
+  baseRevision: string;
   /** 用户选择后才填入编辑框的 SEO 建议。 */
   result?: SeoResult;
 }

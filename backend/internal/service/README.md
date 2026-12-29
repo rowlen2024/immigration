@@ -35,7 +35,7 @@
 | `Corrections` | [纠错任务](correction/service.go)、[后台执行器](correction/worker.go)、[官方取证](../correctionengine/sources.go)、[报告与采用](correction/report.go) |
 | `Policies` | [人工管理](policy/service.go)、[来源监测](policy/sources.go)、[自动维护](policy/maintenance/verify.go)、[知识库](policy/knowledge.go)、[变更索引](policy/knowledge/index.go)、[影响分析](policy/impact.go)、[重建](policy/rebuild.go) |
 | `PolicyDrafts` | [草稿提取](policy/extraction/service.go)、[调用模型](ai/assistant/policy_extract.go) |
-| `Workbench` | [全站检查与文章底稿](workbenchseo/workbench.go)、[官网展示](workbenchseo/display.go)、[查重](workbenchseo/audit.go)、[授权来源与分页](../repository/workbench_check.go)和[现有文章查询](../repository/workbench.go) |
+| `Workbench` | [全站检查与路径目录](workbenchseo/workbench.go)、[官网展示](workbenchseo/display.go)、[查重](workbenchseo/audit.go)、[授权来源与分页](../repository/workbench_check.go)、[底稿复验与交接](workbenchseo/records.go)和[合并取稿](../repository/workbench_records.go) |
 
 纠错与 SEO 使用相同的[底稿版本](snapshot/revision.go)和模型额度。纠错核对已保存文章，SEO 只生成搜索标题和描述。政策知识库和自动监测使用[独立的来源与证据规则](policy/evidence)，政策提取与核验不依赖 SEO 技能。
 

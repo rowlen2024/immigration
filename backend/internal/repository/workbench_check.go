@@ -93,9 +93,7 @@ func (r *Repository) WorkbenchSources(ctx context.Context, scope WorkbenchScope)
 			err := tx.Model(&model.ProjectCategory{}).Select(`id, 'category' AS kind, slug, name AS subject,
 				seo_title AS meta_title, seo_description AS meta_description, updated_at,
 				CASE WHEN OCTET_LENGTH(seo_description) = 0 THEN intro END AS body,
-				EXISTS (SELECT 1 FROM project_category_memberships m
-					JOIN projects p ON p.id = m.project_id AND p.status = 1 AND p.deleted_at IS NULL
-					WHERE m.category_id = project_categories.id) AS has_projects`).
+				`+categoryHasProjects+` AS has_projects`).
 				Where("status = ?", model.ProjectCategoryPublished).Order("id ASC").Find(&categories).Error
 			if err != nil {
 				return err
@@ -165,6 +163,9 @@ func (idx *WorkbenchIndex) Select(f dto.WorkbenchCheckFilter) dto.WorkbenchCheck
 	for i := range idx.Rows {
 		row := &idx.Rows[i]
 		item := &row.Item
+		if f.Scope != nil && !f.Scope[item.WorkbenchKey] {
+			continue
+		}
 		if f.FocusID != 0 && (item.ID != f.FocusID || (item.Kind != "page" && item.Kind != "news")) {
 			continue
 		}

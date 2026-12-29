@@ -160,7 +160,7 @@ func (d display) titleKey(s string) string {
 	return key
 }
 
-// 与 seo-audit.ts 相同，保留阿拉伯数字之间的小数点，忽略其他排版符号。
+// 保留阿拉伯数字之间的小数点，忽略其他排版符号。
 func normalize(s string) string {
 	s = cases.Lower(language.Und).String(norm.NFKC.String(s))
 	var out strings.Builder
