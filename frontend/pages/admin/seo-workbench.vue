@@ -19,7 +19,8 @@
           <div ref="top" class="audit-top">
             <SeoWorkbenchFilters v-if="summary" :kinds="kinds"
               :names="names" :summary="summary" :filters="filters" :disabled="!!busy"
-              :page="page" :total="total" :loading="busy === 'scan'" :scoped="!!scope.length" @change="applyFilters" />
+              :page="page" :total="total" :loading="busy === 'scan'" :scoped="!!scope.length"
+              :progress="correctionAllowed ? progress : undefined" @refresh="scanned ? refreshProgress() : scan()" @change="applyFilters" />
           </div>
           <template v-if="scanned">
             <div v-if="rows.some(pickable) || chosen.length" class="selection">
@@ -33,7 +34,7 @@
               </template>
               <span v-else class="muted">一次最多选择 20 条。</span>
             </div>
-            <p v-if="correctionProblem" class="warning" role="alert">纠错进度读取失败。{{ correctionProblem }} <el-button link type="primary" @click="refreshCorrections()">重新查询</el-button></p>
+            <p v-if="correctionProblem" class="warning" role="alert">纠错进度读取失败。{{ correctionProblem }} <el-button link type="primary" @click="refreshProgress()">重新查询</el-button></p>
             <AdminTableShell v-if="rows.length">
               <article v-for="row in rows" :key="row.key" class="audit-row">
                 <el-checkbox v-if="pickable(row)" :aria-label="'选择 '+row.subject" :disabled="!!queue || !!busy || (chosen.length >= 20 && !chosen.includes(row.key))"
@@ -55,7 +56,7 @@
                   </details>
                 </div>
                 <div class="issues">
-                  <CorrectionSummary v-if="canCorrect(row)" :task="latest.get(row.id)" />
+                  <CorrectionSummary v-if="canCorrect(row)" :article="row.correction" />
                   <div class="seo-issues">
                     <el-tag v-for="item in row.issues" :key="item" size="small" :type="badge(item)">{{ item }}</el-tag>
                     <span v-if="!row.issues.length" class="muted">SEO 无异常</span>
@@ -63,7 +64,7 @@
                 </div>
                 <div class="row-actions">
                   <el-button v-if="canCorrect(row)" size="small" type="primary" :disabled="!!busy" @click="openCorrection(row)">
-                    {{ latest.has(row.id) ? '查看纠错' : 'AI 政策纠错' }}
+                    {{ correctionAction(row.correction!) }}
                   </el-button>
                   <el-button v-if="canGenerate(row)" link type="primary" :disabled="!!busy" @click="openReview(row)">优化 SEO</el-button>
                   <el-button v-if="canEdit(row)" link :disabled="!!busy" @click="openEditor(row)">回到编辑</el-button>
@@ -77,10 +78,6 @@
                 :pager-count="5" layout="prev, pager, next" @current-change="turnPage" />
             </div>
           </template>
-        </el-tab-pane>
-        <el-tab-pane v-if="correctionAllowed" label="政策纠错" name="corrections">
-          <CorrectionTasks v-if="tab === 'corrections'" ref="taskList" :disabled="!!busy"
-            @open="correction = $event" @browse="tab = 'audit'" />
         </el-tab-pane>
         <el-tab-pane label="搜索表现" name="search">
           <SeoSearchData v-if="paths" v-show="busy !== 'paths'" :rows="paths" :site-url="siteUrl" @select="selectOpportunities" />
@@ -166,20 +163,20 @@
 </template>
 
 <script setup lang="ts">
-import { ElMessageBox } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import SeoSearchData from '~/components/admin/SeoSearchData.vue';
 import { emptyFilters, type WorkbenchFilters } from '~/utils/seo-review';
 import SeoWorkbenchFilters from '~/components/admin/SeoWorkbenchFilters.vue';
 import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
 import CorrectionDrawer from '~/components/admin/CorrectionDrawer.vue';
 import CorrectionSummary from '~/components/admin/CorrectionSummary.vue';
-import CorrectionTasks from '~/components/admin/CorrectionTasks.vue';
-import { correctionError, type SavedCorrection, type CorrectionTarget } from '~/utils/ai-corrections';
+import { correctionAction, correctionError, hasCorrectionReport, inProgress, type SavedCorrection, type CorrectionTarget } from '~/utils/ai-corrections';
 import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
 import type { AuditKey, AuditRow } from '~/utils/seo-audit';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
 const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, paths, readPaths, correctionRevision, busy, message,
+  corrections, progress, refreshProgress, stopPolling, correctionProblem,
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
   panel, inspect, suggest, saveReview, retainReview, saved, kinds, scope, page, total, filters, summary, planned } = useSeoWorkbench();
 /** 通过链接定位文章时，只接受正整数编号。 */
@@ -223,19 +220,22 @@ const chosen = computed(() => selection.value.map(row => row.key));
 const byKey = computed(() => new Map(rows.value.map(r => [r.key, r])));
 const badge = (s: string) => /缺失/.test(s) ? 'danger' : /相似|重复|待核实/.test(s) ? 'warning' : 'info';
 const notify = useNotify();
-const corrections = useCorrections();
 const correctionAllowed = corrections.allowed;
 const correction = shallowRef<CorrectionTarget>();
-const taskList = ref<InstanceType<typeof CorrectionTasks>>();
 const correcting = ref(false);
-const canCorrect = (row: AuditRow) => correctionAllowed.value && ['page', 'news'].includes(row.kind)
+const canCorrect = (row: AuditRow) => correctionAllowed.value && !!row.correction && ['page', 'news'].includes(row.kind)
   && row.path !== LEGACY_ABOUT_PATH && row.id > 0;
 const pickable = (row: AuditRow) => canGenerate(row) || canCorrect(row);
-const correctionIds = computed(() => tab.value === 'audit' && scanned.value ? rows.value.filter(canCorrect).map(row => row.id) : []);
-const { list: correctionList, error: correctionProblem, reload: refreshCorrections } = useCorrectionList(
-  () => correctionIds.value.join(','), () => corrections.statuses(correctionIds.value),
-);
-const latest = computed(() => new Map(correctionList.value?.items.map(task => [task.page_id, task])));
+// 统计覆盖全部已发布文章，即使检查中的记录因筛选或翻页离开当前页也要继续更新。
+watch([tab, progress, busy, scanned, correctionAllowed, correctionProblem], (_, __, cleanup) => {
+  if (tab.value !== 'audit' || !scanned.value || !correctionAllowed.value || busy.value) {
+    stopPolling();
+    return;
+  }
+  if (!progress.value?.active || correctionProblem.value) return;
+  const timer = setTimeout(refreshProgress, 5500);
+  cleanup(() => clearTimeout(timer));
+});
 const canBatchCorrect = computed(() => selection.value.length > 0 && selection.value.every(canCorrect));
 /** 打开纠错前读取完整版本，供提交时核对。 */
 async function openCorrection(row: AuditRow) {
@@ -249,15 +249,13 @@ async function openCorrection(row: AuditRow) {
   };
 }
 function onCorrectionChange() {
-  if (tab.value === 'corrections') void taskList.value?.reload(true);
-  else void refreshCorrections(true);
+  void refreshProgress();
 }
 watch(correctionAllowed, value => { if (!value) correction.value = undefined; });
 function onCorrectionSaved(article: SavedCorrection) {
   if (correction.value?.pageId !== article.page_id) return;
   correction.value = { ...correction.value, revision: article.base_revision, title: article.title };
   selection.value = selection.value.filter(row => !canCorrect(row) || row.id !== article.page_id);
-  if (tab.value === 'corrections') void taskList.value?.reload(true);
   void scan(page.value, true);
 }
 async function startCorrections() {
@@ -265,17 +263,36 @@ async function startCorrections() {
   const targets = selection.value;
   correcting.value = true;
   try {
-    const text = '将按最新保存版本核查所选 ' + targets.length + ' 篇文章。脱敏后的标题和正文会发送给联网模型，可能产生费用。任务在后台运行，结果不会自动写入文章。';
+    // 跨页勾选期间可能已有其他窗口完成检查。确认前先排除运行中、已有当前报告和已被替代的任务。
+    const status = await corrections.statuses(targets.map(row => row.id));
+    if (!corrections.active() || selection.value !== targets || busy.value) return;
+    const latest = new Map(status.items.map(task => [task.page_id, task]));
+    const pending = targets.filter(row => {
+      const current = latest.get(row.id);
+      return (current?.id || 0) === row.correction?.id && !inProgress(current)
+        && !(hasCorrectionReport(current) && !current?.stale);
+    });
+    const skipped = targets.length - pending.length;
+    if (!pending.length) {
+      ElMessage.info('所选文章已有当前报告、正在检查或已有更新任务，本次未提交。需要再次核查时请打开单篇报告。');
+      void refreshProgress();
+      return;
+    }
+    const text = '本次核查 ' + pending.length + ' 篇文章。' + (skipped ? '已跳过 ' + skipped + ' 篇已有报告、检查中或任务已更新的文章。' : '')
+      + '最新保存稿的脱敏标题和正文会发送给联网模型，可能产生费用。任务在后台运行，结果不会自动写入文章。';
     if (!await notify.confirm(text, '批量政策纠错').then(() => true, () => false)) return;
     if (!corrections.active() || selection.value !== targets || busy.value) return;
-    const data = await corrections.batch(targets.map(row => row.id));
+    const data = await corrections.batch(pending.map(row => row.id), pending.map(row => row.correction!.id));
     const queued = new Set(data.items.map(task => task.page_id));
-    selection.value = selection.value.filter(row => !queued.has(row.id));
-    if (targets.some(row => !queued.has(row.id))) notify.error(null, '部分文章未加入队列，已保留勾选。请核对任务列表。');
+    selection.value = selection.value.filter(row => !targets.includes(row) || (pending.includes(row) && !queued.has(row.id)));
+    if (pending.some(row => !queued.has(row.id))) notify.error(null, '部分文章未加入队列，已保留勾选。请刷新进度。');
     else notify.success('已提交 ' + targets.length + ' 篇文章，任务在后台进行。');
-    tab.value = 'corrections';
+    void refreshProgress();
   } catch (error) {
-    if (corrections.active()) notify.error(null, correctionError(error));
+    if (corrections.active()) {
+      notify.error(null, correctionError(error));
+      void refreshProgress();
+    }
   } finally { correcting.value = false; }
 }
 const selectable = computed(() => rows.value.filter(pickable));
@@ -331,7 +348,7 @@ const restore = useState<{
   scope: AuditKey[];
 } | null>('seo-workbench-return', () => null);
 onBeforeRouteLeave(to => {
-  if (['audit', 'corrections'].includes(tab.value) && allowed.value && scanned.value &&
+  if (tab.value === 'audit' && allowed.value && scanned.value &&
     ['/admin/pages', '/admin/project-categories', '/admin/projects', '/admin/settings'].includes(to.path)) {
     restore.value = {
       page: page.value,
@@ -364,6 +381,7 @@ async function enterWorkbench() {
 /** 仅打开搜索表现时获取跨页路径，文件留在当前组件内。 */
 watch(tab, value => {
   if (value === 'search') void readPaths();
+  if (value === 'audit' && scanned.value && correctionAllowed.value) void refreshProgress();
 });
 onMounted(enterWorkbench);
 function toggle(row: AuditRow) {

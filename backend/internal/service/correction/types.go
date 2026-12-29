@@ -44,14 +44,16 @@ type Body struct {
 type Detail struct {
 	Task
 	Body
+	LatestID   uint64    `json:"latest_id"`
 	PageStatus string    `json:"page_status"`
 	Findings   []Finding `json:"findings"`
 }
 type List struct {
-	Items  []Task `json:"items"`
-	Total  int64  `json:"total"`
-	Today  int64  `json:"today"`
-	Active int64  `json:"active"`
+	LatestID uint64 `json:"latest_id,omitempty"`
+	Items    []Task `json:"items"`
+	Total    int64  `json:"total"`
+	Today    int64  `json:"today"`
+	Active   int64  `json:"active"`
 }
 type Draft struct {
 	PageID       uint64 `json:"page_id"`

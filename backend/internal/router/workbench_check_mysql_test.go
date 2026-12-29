@@ -28,6 +28,7 @@ import (
 	"mygo-immigration/backend/internal/handler"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/servicetest"
 )
 
@@ -147,9 +148,66 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 		}
 		return reply.Data
 	}
-	for _, invalid := range []string{"kind=other", "kind=news,%20page", "issues=unknown", "page=0", "per_page=21", "indexable=maybe"} {
+	for _, invalid := range []string{"kind=other", "kind=news,%20page", "issues=unknown", "page=0", "per_page=21", "indexable=maybe", "correction=unknown"} {
 		get(full, invalid, 400)
 	}
+	t.Run("纠错按本人最新可见任务筛选且不污染全站索引", func(t *testing.T) {
+		get(reader, "correction=unchecked", 403)
+		perms := []string{"pages:read", "pages:write", "ai:seo", "ai:body"}
+		editor, owner := account("wb-correction", perms...)
+		other, otherID := account("wb-other", perms...)
+		var news model.Page
+		must(tx.First(&news, fixture.News.ID).Error)
+		add := func(uid, pid uint64, status, revision string, linked bool) uint64 {
+			task := model.CorrectionTask{UserID: uid, PageID: pid, RequestID: fmt.Sprintf("%d-%s-%t", uid, status, linked),
+				Status: status, BaseRevision: revision, RequiresProjects: linked}
+			must(tx.Create(&task).Error)
+			return task.ID
+		}
+		add(owner, news.ID, "expired", "", false)
+		add(owner, fixture.Page.ID, "failed", "", false)
+		draft := model.Page{Title: "草稿不进入工作台", Slug: "wb-draft", Status: "draft", PageType: "news"}
+		must(tx.Create(&draft).Error)
+		add(owner, draft.ID, "running", "", false)
+		if got := get(editor, "correction=recheck&per_page=1&page=2", 200); got.Total != 2 || got.Page != 2 ||
+			got.Progress == nil || got.Progress.Recheck != 2 || got.Items[0].ID != news.ID {
+			t.Fatal(got)
+		}
+		base := snapshot.Page(news)
+		add(owner, news.ID, "completed", base, false)
+		current := add(owner, news.ID, "partial", base, false)
+		add(owner, news.ID, "running", base, true)
+		add(otherID, news.ID, "queued", base, false)
+		got := get(editor, "correction=partial&kind=news", 200)
+		if got.Total != 1 || got.Summary.All != 3 || got.Items[0].Correction.ID != current ||
+			got.Progress.Today != 1 || got.Progress.Active != 0 || got.Progress.Recheck != 1 {
+			t.Fatal(got)
+		}
+		if got = get(other, "correction=unchecked", 200); got.Total != 1 || got.Items[0].ID != fixture.Page.ID ||
+			got.Progress.Today != 0 || got.Progress.Active != 1 || got.Progress.Recheck != 0 {
+			t.Fatal(got)
+		}
+		if got = get(editor, "correction=all", 200); got.Total != 3 || got.Progress == nil {
+			t.Fatal(got)
+		}
+		// 关联项目后丧失纠错资格，原有 SEO 行仍可见，不得误显示为「未检查」。
+		link := model.ProjectNews{ProjectID: fixture.Project.ID, PageID: news.ID}
+		must(tx.Create(&link).Error)
+		if got = get(editor, "correction=all&kind=news", 200); got.Total != 1 || got.Items[0].Correction != nil || got.Progress.Today != 0 {
+			t.Fatal("关联项目可见性不符", got)
+		}
+		must(tx.Where("project_id=? AND page_id=?", link.ProjectID, link.PageID).Delete(&model.ProjectNews{}).Error)
+		if got = get(reader, "", 200); got.Progress != nil || slices.ContainsFunc(got.Items, func(i dto.WorkbenchItem) bool { return i.Correction != nil }) {
+			t.Fatal("账号状态进入共享索引", got)
+		}
+		add(owner, news.ID, "partial", "old", true)
+		var role model.Role
+		must(tx.Where("code=?", "wb-correction").First(&role).Error)
+		must(repo.RBAC.ReplaceRolePermissions(role.ID, append(perms, "projects:read")))
+		if got = get(editor, "correction=recheck&kind=news", 200); got.Total != 1 || !got.Items[0].Correction.Stale {
+			t.Fatal("旧稿未进入待重查", got)
+		}
+	})
 	get(ai, "", 403)
 	if got := get(home, "", 200); got.Summary.All != 1 || got.Total != 1 || got.Items[0].Kind != "home" {
 		t.Fatal(got)
@@ -312,6 +370,12 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 		},
 	}
 	var selected dto.WorkbenchCheckResult
+	request(reader, "POST", "check?correction=recheck", selection, nil, 403)
+	checker, _ := account("wb-scope-correction", "pages:read", "pages:write", "ai:seo", "ai:body", "projects:read")
+	request(checker, "POST", "check?correction=unchecked&page=2", selection, &selected, 200)
+	if selected.Page != 1 || selected.Total != 1 || selected.Items[0].Kind != "news" || selected.Items[0].Correction.State != "unchecked" {
+		t.Fatal("搜索表现选中范围未与纠错筛选取交集", selected)
+	}
 	request(reader, "POST", "check?page=10", selection, &selected, 200)
 	if selected.Total != 1 || selected.Page != 1 || selected.Items[0].Kind != "news" || selected.Summary.All != len(paths.Items) {
 		t.Fatal(selected)

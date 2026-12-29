@@ -221,7 +221,9 @@ func TestCorrectionSaveMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	const uid = 70115
+	user := model.User{Username: "save-" + uuid.NewString(), Role: "admin", Status: 1}
+	must(tx.Create(&user).Error)
+	uid := user.ID
 	repo := repository.New(tx)
 	codes := []string{"pages:read", "pages:write", "ai:seo", "ai:body"}
 	s := New(repo, &fakeChannel{authorized: true}, func(uint64) ([]string, error) { return codes, nil })
@@ -342,31 +344,31 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	must(tx.Create(&q).Error)
 	ids := []uint64{q.ID, p.ID}
 	req := uuid.NewString()
-	if _, e = s.Start(ctx, uid, ids, req, "stale"); !errors.Is(e, ai.ErrConflict) {
+	if _, e = s.Start(ctx, uid, ids, req, "stale", nil); !errors.Is(e, ai.ErrConflict) {
 		t.Fatal(e)
 	}
-	if _, e = s.Start(ctx, uid, []uint64{q.ID, q.ID}, req, ""); !errors.Is(e, ai.ErrBadRequest) {
+	if _, e = s.Start(ctx, uid, []uint64{q.ID, q.ID}, req, "", nil); !errors.Is(e, ai.ErrBadRequest) {
 		t.Fatal(e)
 	}
-	rows, e := s.Start(ctx, uid, ids, req, "")
+	rows, e := s.Start(ctx, uid, ids, req, "", nil)
 	must(e)
 	if len(rows) != 2 || rows[0].PageID != q.ID || rows[1].PageID != p.ID || rows[1].Stale {
 		t.Fatal(rows)
 	}
 	must(tx.Model(&model.AISettings{}).Where("id=1").Update("enabled", false).Error)
-	again, e := s.Start(ctx, uid, ids, req, "")
+	again, e := s.Start(ctx, uid, ids, req, "", nil)
 	must(e)
-	if _, e = s.Start(ctx, uid, ids, uuid.NewString(), ""); !errors.Is(e, ai.ErrDisabled) {
+	if _, e = s.Start(ctx, uid, ids, uuid.NewString(), "", nil); !errors.Is(e, ai.ErrDisabled) {
 		t.Fatal("新请求必须检查模型设置", e)
 	}
 	must(tx.Model(&model.AISettings{}).Where("id=1").Update("enabled", true).Error)
 	if again[0].ID != rows[0].ID {
 		t.Fatal("未按请求编号去重")
 	}
-	if _, e = s.Start(ctx, uid, slices.Clone(ids[:1]), req, ""); !errors.Is(e, ai.ErrConflict) {
+	if _, e = s.Start(ctx, uid, slices.Clone(ids[:1]), req, "", nil); !errors.Is(e, ai.ErrConflict) {
 		t.Fatal(e)
 	}
-	if _, e = s.Start(ctx, uid, ids, uuid.NewString(), ""); !errors.Is(e, running) {
+	if _, e = s.Start(ctx, uid, ids, uuid.NewString(), "", nil); !errors.Is(e, running) {
 		t.Fatal(e)
 	}
 	if _, e = s.Detail(ctx, uid+1, rows[1].ID); !errors.Is(e, notFound) {
@@ -491,8 +493,25 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if list.Total != 2 || list.Active != 0 || list.Today != 2 || list.Items[0].ID != retry.ID {
 		t.Fatal(list)
 	}
-	started, e := s.Start(ctx, uid, []uint64{q.ID}, uuid.NewString(), done.BaseRevision)
+	if _, err := s.Retry(ctx, uid, claimed.ID); err == nil {
+		t.Fatal("不能从历史取消记录重复重试")
+	}
+	if _, err := s.Start(ctx, uid, []uint64{q.ID}, uuid.NewString(), done.BaseRevision, []uint64{0}); err == nil {
+		t.Fatal("另一窗口已完成核查，不能按未核查提交")
+	}
+	guarded := uuid.NewString()
+	started, e := s.Start(ctx, uid, []uint64{q.ID}, guarded, done.BaseRevision, []uint64{done.ID})
 	must(e)
+	replayed, e := s.Start(ctx, uid, []uint64{q.ID}, guarded, done.BaseRevision, []uint64{done.ID})
+	must(e)
+	priorReport, e := s.Detail(ctx, uid, done.ID)
+	must(e)
+	if replayed[0].ID != started[0].ID || priorReport.LatestID != started[0].ID {
+		t.Fatal("重发或历史跳转未定位最新任务")
+	}
+	if _, e = s.Draft(ctx, uid, done.ID, done.BaseRevision, []uint64{1}); !errors.Is(e, ai.ErrConflict) {
+		t.Fatal("历史报告只能查看", e)
+	}
 	latest, e = s.Latest(ctx, uid, q.ID)
 	must(e)
 	if latest == nil || latest.ID != started[0].ID || latest.Status != "queued" || len(latest.Lines) != 0 {
@@ -572,7 +591,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	}
 	codes = append(codes, "projects:read")
 	scopedRequest := uuid.NewString()
-	scoped, e := s.Start(ctx, uid, []uint64{p.ID}, scopedRequest, "")
+	scoped, e := s.Start(ctx, uid, []uint64{p.ID}, scopedRequest, "", nil)
 	must(e)
 	if latest, e = s.Latest(ctx, uid, p.ID); e != nil || latest == nil || latest.ID != scoped[0].ID {
 		t.Fatal("有项目权限时应能读取最新任务", latest, e)
@@ -582,7 +601,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if _, e = s.Detail(ctx, uid, scoped[0].ID); !errors.Is(e, forbidden) {
 		t.Fatal("不应泄露解绑前的任务", e)
 	}
-	if _, e = s.Start(ctx, uid, []uint64{p.ID}, scopedRequest, ""); !errors.Is(e, forbidden) {
+	if _, e = s.Start(ctx, uid, []uint64{p.ID}, scopedRequest, "", nil); !errors.Is(e, forbidden) {
 		t.Fatal("幂等重放不应泄露旧任务", e)
 	}
 	filter := repository.CorrectionFilter{UserID: uid, Page: 1, Size: 20, IDs: []uint64{p.ID}}

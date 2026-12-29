@@ -1,6 +1,7 @@
 import type { useApi } from '../composables/useApi';
 import type { SeoDraft } from './seo-input';
 import type { WorkbenchFilters, WorkbenchSummary } from './seo-review';
+import type { ArticleCorrection, CorrectionProgress } from './ai-corrections';
 
 /** 跨来源时必须一起使用类型和编号。 */
 export interface AuditKey {
@@ -34,6 +35,7 @@ interface RelatedPage extends AuditKey {
 
 /** 当前结果页的一条检查记录，不缓存原始正文。 */
 export interface AuditRow extends AuditPath, RelatedPage {
+  correction?: ArticleCorrection;
   /** 最终标题使用的字段。 */
   titleSource: string;
   /** 最终描述使用的字段。 */
@@ -59,6 +61,7 @@ interface CheckItem extends Omit<AuditRow, 'key' | 'titleSource' | 'descriptionS
 }
 /** 服务器计算的全站统计和当前页。 */
 interface CheckPage {
+  correction_progress?: CorrectionProgress;
   /** 未筛选的授权统计。 */
   summary: WorkbenchSummary;
   /** 服务器修正后的页码。 */
@@ -82,7 +85,7 @@ function keyOf(item: AuditKey) {
 
 /** 普通翻页和搜索表现回跳共用同一套筛选和服务端分页。 */
 export async function scanSeoAudit(api: Api, signal: AbortSignal, page: number, filters: WorkbenchFilters,
-  refresh = false, scope: AuditKey[] = []) {
+  refresh = false, scope: AuditKey[] = [], includeCorrections = false) {
   const data = await api<CheckPage>('/admin/seo-workbench/check', {
     method: scope.length ? 'POST' : 'GET',
     query: {
@@ -93,6 +96,7 @@ export async function scanSeoAudit(api: Api, signal: AbortSignal, page: number, 
       issues: filters.issues.join(',') || undefined,
       indexable: filters.indexable || undefined,
       focus_id: filters.focusId,
+      correction: includeCorrections ? filters.correction || 'all' : undefined,
       refresh: refresh || undefined,
     },
     // 导入文件的内容、查询词和统计信息都不进入请求。
@@ -105,6 +109,7 @@ export async function scanSeoAudit(api: Api, signal: AbortSignal, page: number, 
     cache: 'no-store',
   });
   return {
+    progress: data.correction_progress,
     summary: data.summary,
     page: data.page,
     total: data.total,

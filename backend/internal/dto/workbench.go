@@ -8,6 +8,9 @@ type WorkbenchSummary struct {
 
 // WorkbenchCheckFilter 约束全站检查入口，筛选条件不改变查重范围。
 type WorkbenchCheckFilter struct {
+	// Correction 为空时沿用纯 SEO 查询。个人状态只由服务端填充，不参与共享缓存。
+	Correction  string                         `form:"correction" binding:"omitempty,oneof=all unchecked active recheck partial completed"`
+	Corrections map[uint64]WorkbenchCorrection `form:"-" json:"-"`
 	// Scope 仅在从搜索表现跳回时按类型和编号限制匹配范围。
 	Scope map[WorkbenchKey]bool `form:"-" json:"-"`
 	// Page 为请求页码，从 1 开始。
@@ -26,6 +29,21 @@ type WorkbenchCheckFilter struct {
 	FocusID uint64 `form:"focus_id" binding:"omitempty,gt=0"`
 	// Refresh 要求跳过检查缓存并重新计算。
 	Refresh bool `form:"refresh"`
+}
+
+// WorkbenchCorrection 只表示本人在该文章上最新可见的一次检查，零编号表示尚未检查。
+type WorkbenchCorrection struct {
+	ID     uint64 `json:"id"`
+	Status string `json:"status"`
+	Count  int    `json:"count"`
+	Stale  bool   `json:"stale"`
+	State  string `json:"state"`
+}
+
+type WorkbenchProgress struct {
+	Today   int64 `json:"today"`
+	Active  int   `json:"active"`
+	Recheck int   `json:"recheck"`
 }
 
 // WorkbenchKey 用类型和编号共同定位一条记录。
@@ -50,6 +68,7 @@ type WorkbenchPeer struct {
 
 // WorkbenchItem 仅供列表展示和后续按版本定位，不包含原稿。
 type WorkbenchItem struct {
+	Correction *WorkbenchCorrection `json:"correction,omitempty"`
 	// WorkbenchPeer 记录当前条目的定位和展示字段。
 	WorkbenchPeer
 	// Subject 是原文标题、名称或站点名。
@@ -70,6 +89,7 @@ type WorkbenchItem struct {
 
 // WorkbenchCheckResult 将授权范围内的统计和筛选后的当前页分开。
 type WorkbenchCheckResult struct {
+	Progress *WorkbenchProgress `json:"correction_progress,omitempty"`
 	// Summary 在筛选前按记录统计。
 	Summary WorkbenchSummary `json:"summary"`
 	// Page 为匹配范围内的实际页码。

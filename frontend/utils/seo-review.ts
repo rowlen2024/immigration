@@ -1,5 +1,6 @@
 import type { SeoFields, SeoResult } from './seo-input';
 import type { AuditRow } from './seo-audit';
+import type { CorrectionFilter } from './ai-corrections';
 
 /** 按北京时间展示任务时间。 */
 export const reviewTime = new Intl.DateTimeFormat('zh-CN', {
@@ -10,6 +11,8 @@ export const reviewTime = new Intl.DateTimeFormat('zh-CN', {
 
 /** 各条件独立，页码与统计范围不属于筛选条件。 */
 export interface WorkbenchFilters {
+  /** 仅按本人在已发布文章上的最新纠错状态筛选。 */
+  correction?: CorrectionFilter;
   /** 按编号、标题或路径搜索。 */
   keyword: string;
   /** 限定检查内容类型。 */

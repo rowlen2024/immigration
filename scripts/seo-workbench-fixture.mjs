@@ -86,6 +86,22 @@ export function checkFixture(test, query, keys) {
   const focus = query.get('focus_id')
   const keyword = query.get('q')?.toLowerCase()
   const rows = records(test).map(row => row.item)
+  const filter = query.get('correction')
+  const progress = { today: 0, active: 0, recheck: 0 }
+  if (filter) {
+    assert.ok(['pages:read', 'pages:write', 'ai:seo', 'ai:body'].every(code => test.permissions.includes(code)))
+    for (const row of rows) {
+      if (!['page', 'news'].includes(row.kind) || row.path === '/pages/about') continue
+      const records = test.corrections.filter(task => task.page_id === row.id)
+      const task = records[0]
+      const ready = item => ['partial', 'completed'].includes(item.status)
+      const state = !task ? 'unchecked' : ['queued', 'running'].includes(task.status) ? 'active'
+        : ready(task) && !task.stale ? task.status : 'recheck'
+      row.correction = { state, id: task?.id || 0, status: task?.status || '', stale: !!task?.stale, count: task?.count || 0 }
+      if (records.some(ready)) progress.today++
+      if (state === 'active' || state === 'recheck') progress[state]++
+    }
+  }
   const summary = {
     all: rows.length,
     issues: {},
@@ -111,6 +127,7 @@ export function checkFixture(test, query, keys) {
   }
   const matches = rows.filter(row =>
     (!focus || (['page', 'news'].includes(row.kind) && String(row.id) === focus))
+    && (!filter || filter === 'all' || row.correction?.state === filter)
     && (!keys || keys.some(key => key.kind === row.kind && key.id === row.id))
     && (!kinds || kinds.includes(row.kind))
     && (!issues || issues.some(issue => issue === '无异常' ? !row.issues.length : row.issues.includes(issue)))
@@ -119,6 +136,7 @@ export function checkFixture(test, query, keys) {
       || [row.title, row.subject, row.path].some(value => value.toLowerCase().includes(keyword))))
   const page = Math.min(requested, Math.max(1, Math.ceil(matches.length / 20)))
   return {
+    correction_progress: filter ? progress : undefined,
     page,
     total: matches.length,
     summary,

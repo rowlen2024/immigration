@@ -82,16 +82,22 @@ type CorrectionRows struct {
 	Total, Active, Today int64
 }
 
+func (r *CorrectionRepo) visiblePages(projects bool) *gorm.DB {
+	pages := r.db.Model(&model.Page{}).
+		Where("BINARY pages.page_type IN ('news','default') AND BINARY TRIM(BOTH '/' FROM TRIM(pages.slug)) <> 'about'")
+	if !projects {
+		pages = pages.Where("(pages.project_id IS NULL OR pages.project_id=0) AND NOT EXISTS(SELECT 1 FROM project_news n WHERE n.page_id=pages.id)")
+	}
+	return pages
+}
+
 // visibleTasks 按本人、发起时的项目权限要求和文章当前关联限定可见任务。
 func (r *CorrectionRepo) visibleTasks(uid uint64, projects bool) *gorm.DB {
 	q := r.db.Model(&model.CorrectionTask{}).Where("user_id=?", uid)
-	pages := r.db.Model(&model.Page{}).Select("pages.id").
-		Where("BINARY pages.page_type IN ('news','default') AND BINARY TRIM(BOTH '/' FROM TRIM(pages.slug)) <> 'about'")
 	if !projects {
 		q = q.Where("requires_projects=0")
-		pages = pages.Where("(pages.project_id IS NULL OR pages.project_id=0) AND NOT EXISTS(SELECT 1 FROM project_news n WHERE n.page_id=pages.id)")
 	}
-	return q.Where("page_id IN (?)", pages)
+	return q.Where("page_id IN (?)", r.visiblePages(projects).Select("pages.id"))
 }
 
 // Latest 按编号取该文章最新的可见任务，保留排队、失败和取消等状态。
@@ -100,6 +106,18 @@ func (r *CorrectionRepo) Latest(uid, pid uint64, projects bool) (model.Correctio
 	err := r.visibleTasks(uid, projects).Where("page_id=?", pid).
 		Omit("checkpoint").Order("id DESC").Take(&task).Error
 	return task, err
+}
+
+// LatestIDs 在可见范围内按文章查询，不读取报告、正文或运行断点。
+func (r *CorrectionRepo) LatestIDs(uid uint64, ids []uint64, projects bool) (map[uint64]uint64, error) {
+	var rows []struct{ PageID, ID uint64 }
+	err := r.visibleTasks(uid, projects).Select("page_id, MAX(id) AS id").
+		Where("page_id IN ?", ids).Group("page_id").Scan(&rows).Error
+	out := make(map[uint64]uint64, len(rows))
+	for _, row := range rows {
+		out[row.PageID] = row.ID
+	}
+	return out, err
 }
 
 // List 权限过滤、按文章取最新记录、分页和今日统计使用同一账号范围。

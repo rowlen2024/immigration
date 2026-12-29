@@ -5,6 +5,7 @@ import { prepareSeoInput, type SeoDraft, type SeoInput, type SeoResult } from '~
 import { emptyFilters, type ReviewNote, type WorkbenchSummary } from '~/utils/seo-review';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
 import { canonicalOrigin, LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
+import { correctionError, type CorrectionProgress } from '~/utils/ai-corrections';
 
 /** 单篇优化只持有打开时读取的底稿，不在批次中缓存额外的原始 HTML。 */
 interface ReviewPanel {
@@ -38,6 +39,9 @@ const failure: Record<number, string> = {
 
 export function useSeoWorkbench() {
   const api = useApi();
+  const corrections = useCorrections();
+  const progress = shallowRef<CorrectionProgress>();
+  const correctionProblem = ref('');
   const notify = useNotify();
   const { permissions, hasPermission: can, hasAnyPermission, loaded, loadPermissions } = usePermissions();
   const { session, valid } = useAdminSeoSession();
@@ -117,6 +121,8 @@ export function useSeoWorkbench() {
     saved.value = '';
     rows.value = [];
     summary.value = undefined;
+    progress.value = undefined;
+    correctionProblem.value = '';
     scope.value = [];
     paths.value = undefined;
     page.value = 1;
@@ -168,8 +174,22 @@ export function useSeoWorkbench() {
   const scan = (requested = page.value, refresh = false) => perform('scan', async signal => {
     rows.value = [];
     scanned.value = false;
-    const data = await scanSeoAudit(api, signal, requested, filters.value, refresh, scope.value);
+    correctionProblem.value = '';
+    const include = corrections.allowed.value;
+    if (!include && filters.value.correction) filters.value = { ...filters.value, correction: undefined };
+    const query = (withProgress: boolean) => scanSeoAudit(api, signal, requested, filters.value, refresh, scope.value, withProgress);
+    const data = await query(include).catch((error) => {
+      // 纠错读数异常时，普通 SEO 检查仍可使用。指定纠错条件时不能回退到未筛选列表。
+      if (signal.aborted || !include || filters.value.correction || !(error?.response?.status >= 500)) throw error;
+      correctionProblem.value = correctionError(error);
+      return query(false);
+    });
     if (signal.aborted || !valid(owner)) return;
+    applyPage(data);
+  });
+
+  function applyPage(data: Awaited<ReturnType<typeof scanSeoAudit>>) {
+    progress.value = data.progress;
     rows.value = data.rows;
     total.value = data.total;
     page.value = data.page;
@@ -192,7 +212,34 @@ export function useSeoWorkbench() {
         e.result = undefined;
       } else e.row = current;
     }
-  });
+  }
+
+  // 静默刷新仍由服务端重算匹配数和页码。主动操作、切换页签和卸载都使旧响应失效。
+  let polling: AbortController | undefined;
+  function stopPolling() {
+    polling?.abort();
+    polling = undefined;
+  }
+  watch(busy, stopPolling, { flush: 'sync' });
+  onScopeDispose(stopPolling);
+  async function refreshProgress() {
+    if (!corrections.active() || !scanned.value || busy.value) return;
+    stopPolling();
+    const current = new AbortController();
+    polling = current;
+    try {
+      const data = await scanSeoAudit(api, current.signal, page.value, filters.value, false, scope.value, true);
+      if (current !== polling || !corrections.active() || !scanned.value) return;
+      correctionProblem.value = '';
+      applyPage(data);
+    } catch (error: any) {
+      if (polling !== current) return;
+      if ([401, 403].includes(error?.response?.status)) await accessDenied();
+      else correctionProblem.value = correctionError(error);
+    } finally {
+      if (current === polling) polling = undefined;
+    }
+  }
 
   /** 每次进入搜索表现都刷新目录，保留浏览器内已授权导入的文件。 */
   function readPaths() {
@@ -521,6 +568,11 @@ export function useSeoWorkbench() {
     paths,
     readPaths,
     correctionRevision,
+    corrections,
+    progress,
+    refreshProgress,
+    stopPolling,
+    correctionProblem,
     busy,
     message,
     siteUrl,

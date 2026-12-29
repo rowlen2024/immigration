@@ -29,7 +29,16 @@ func (h *Handler) WorkbenchCheck(c *gin.Context) {
 		aiReply(c, nil, err)
 		return
 	}
+	var progress *dto.WorkbenchProgress
+	if filter.Correction != "" {
+		filter.Corrections, progress, err = h.svc.Corrections.Workbench(c.Request.Context(), c.GetUint64("user_id"))
+		if err != nil {
+			aiReply(c, nil, err)
+			return
+		}
+	}
 	data, err := h.svc.Workbench.Check(c.Request.Context(), filter, c.GetStringSlice("permissions"), *cfg)
+	data.Progress = progress
 	aiReply(c, data, err)
 }
 

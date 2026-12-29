@@ -1,6 +1,6 @@
 import { aiRequestId } from '~/utils/ai-request-id';
 import { correctionError, inProgress, type CorrectionTask, type CorrectionList, type CorrectionSelection,
-  type CorrectionReport, type SavedCorrection, type CorrectionFinding, type CorrectionStatus } from '~/utils/ai-corrections';
+  type CorrectionReport, type SavedCorrection, type CorrectionFinding } from '~/utils/ai-corrections';
 
 const root = '/admin/ai-corrections';
 const taskPath = (id: number) => '/tasks/' + id;
@@ -36,17 +36,16 @@ export function useCorrections() {
   const post = <T>(path: string, body?: object) => request<T>(path, { method: 'POST', body });
   return {
     active, allowed,
-    create: (pageId: number, base?: string) => post<CorrectionTask>('/pages/' + pageId, {
-      client_request_id: aiRequestId(), ...(base ? { base_revision: base } : {}),
+    create: (pageId: number, expected: number, base?: string) => post<CorrectionTask>('/pages/' + pageId, {
+      client_request_id: aiRequestId(), expected_task_id: expected, ...(base ? { base_revision: base } : {}),
     }),
-    batch: (ids: number[]) => post<{ items: CorrectionTask[] }>('/batches', { client_request_id: aiRequestId(), page_ids: ids }),
+    batch: (ids: number[], expected: number[]) => post<{ items: CorrectionTask[] }>('/batches', {
+      client_request_id: aiRequestId(), page_ids: ids, expected_task_ids: expected,
+    }),
     statuses: (ids: number[]) => post<CorrectionList>('/statuses', { page_ids: ids }),
     latest: (pageId: number) => request<{ task: CorrectionReport | null }>('/pages/' + pageId + '/report'),
     detail: (id: number) => request<CorrectionReport>(taskPath(id)),
-    tasks: (page: number, status?: CorrectionStatus, pageId?: number) => request<CorrectionList>('/tasks', {
-      query: { page, per_page: 20, ...(status ? { status } : {}), ...(pageId ? { page_id: pageId } : {}) },
-    }),
-    history: (id: number, page: number) => request<Pick<CorrectionList, 'items' | 'total'>>('/pages/' + id + '/history', {
+    history: (id: number, page: number) => request<CorrectionList>('/pages/' + id + '/history', {
       query: { page, per_page: 10 },
     }),
     cancel: (id: number) => post<CorrectionTask>(taskPath(id) + '/cancel'),
@@ -60,7 +59,7 @@ export function useCorrections() {
 
 /** 翻页、筛选或关闭列表时，旧请求不能替换当前范围。只有当前可见任务在运行才持续轮询。 */
 export function useCorrectionList(
-  key: MaybeRefOrGetter<string>, fetch: () => Promise<CorrectionList>, trackOtherPages = false,
+  key: MaybeRefOrGetter<string>, fetch: () => Promise<CorrectionList>,
 ) {
   const list = shallowRef<CorrectionList>();
   const error = ref('');
@@ -82,7 +81,7 @@ export function useCorrectionList(
       if (current !== ticket) return;
       list.value = { ...result, items: result.items || [] };
       error.value = '';
-      if (list.value.items.some(inProgress) || (trackOtherPages && result.active)) {
+      if (list.value.items.some(inProgress)) {
         timer = setTimeout(() => reload(true), 5500);
       }
     } catch (e) {

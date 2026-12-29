@@ -67,7 +67,7 @@ async function open(permissions = perms, width = 1370, articles = pages) {
       const scope = req.method() === 'POST' ? req.postDataJSON() : undefined
       if (scope) test.scopes.push(scope)
       if (test.pauseCheck) await test.pauseCheck.promise
-      if (test.failCheck) return route.fulfill({ status: 500 })
+      if (test.failCheck || (test.failProgress && searchParams.has('correction'))) return route.fulfill({ status: 500 })
       return ok(checkFixture(test, searchParams, scope?.keys))
     }
     if (api === 'admin/seo-workbench/paths') return ok(pathFixture(test))
@@ -412,7 +412,8 @@ async function automaticAudit() {
   const { p, button } = t
   await button('AI 政策纠错').first().waitFor()
   assert.ok(await p.locator('.audit-row input[type=checkbox]').first().isEnabled())
-  assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions').sort(), ['admin/ai-corrections/statuses', 'admin/seo-workbench/check'])
+  assert.deepEqual(t.requests.filter(path => path !== 'admin/me/permissions'), ['admin/seo-workbench/check'])
+  assert.equal(t.checkRequests[0].correction, 'all')
 
   // 首次进入已展示所有来源，暂缓检查以验证停止和恢复。
   await matches(p, 4)
@@ -1139,7 +1140,7 @@ try {
   await sameID()
   await fullBatch()
   await disappearingPage()
-  await testCorrectionWorkflow(open)
+  await testCorrectionWorkflow(open, articleList())
   await batchReviewEntry()
   await fullBodySeo()
   await reviewWithoutSuggestion()

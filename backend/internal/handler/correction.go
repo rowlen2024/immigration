@@ -21,13 +21,18 @@ func (h *Handler) StartCorrection(c *gin.Context) {
 		return
 	}
 	var in struct {
-		Request string `json:"client_request_id"`
-		Base    string `json:"base_revision"`
+		Request  string  `json:"client_request_id"`
+		Base     string  `json:"base_revision"`
+		Expected *uint64 `json:"expected_task_id"`
 	}
 	if !aiRead(c, &in, "client_request_id") {
 		return
 	}
-	tasks, err := h.svc.Corrections.Start(c.Request.Context(), c.GetUint64("user_id"), []uint64{id}, in.Request, in.Base)
+	var expected []uint64
+	if in.Expected != nil {
+		expected = []uint64{*in.Expected}
+	}
+	tasks, err := h.svc.Corrections.Start(c.Request.Context(), c.GetUint64("user_id"), []uint64{id}, in.Request, in.Base, expected)
 	if err != nil {
 		aiReply(c, nil, err)
 		return
@@ -36,13 +41,14 @@ func (h *Handler) StartCorrection(c *gin.Context) {
 }
 func (h *Handler) BatchCorrections(c *gin.Context) {
 	var in struct {
-		Request string   `json:"client_request_id"`
-		Pages   []uint64 `json:"page_ids"`
+		Request  string   `json:"client_request_id"`
+		Pages    []uint64 `json:"page_ids"`
+		Expected []uint64 `json:"expected_task_ids"`
 	}
 	if !aiRead(c, &in, "client_request_id", "page_ids") {
 		return
 	}
-	tasks, err := h.svc.Corrections.Start(c.Request.Context(), c.GetUint64("user_id"), in.Pages, in.Request, "")
+	tasks, err := h.svc.Corrections.Start(c.Request.Context(), c.GetUint64("user_id"), in.Pages, in.Request, "", in.Expected)
 	aiReply(c, gin.H{"items": tasks}, err)
 }
 func (h *Handler) CorrectionStatuses(c *gin.Context) {

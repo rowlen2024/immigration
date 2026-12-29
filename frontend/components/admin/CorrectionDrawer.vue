@@ -11,12 +11,14 @@
       </div>
       <h3>{{ task?.title || target.title }}</h3>
       <template v-if="showHistory">
-        <p>历史记录仅包含自己的纠错任务。旧版底稿只能查看。</p>
+        <p>仅显示本人可见的任务。历史记录只供对照，请在最新任务中操作。</p>
         <div v-for="item in records?.items" :key="item.id" class="row record">
           <div>
             <div class="row">
               <strong>#{{ item.id }}</strong>
               <CorrectionSummary :task="item" :revision="target.revision" />
+              <span v-if="item.id === records?.latest_id">最新任务</span>
+              <span v-else-if="records?.latest_id">已有后续任务 #{{ records.latest_id }}</span>
             </div>
             <div>{{ reviewTime.format(new Date(item.created_at)) }} · 任务预算已用 {{ item.calls }} 次</div>
           </div>
@@ -50,10 +52,12 @@
             <span v-if="running && task.stage">{{ task.stage }} · </span>任务预算已用 {{ task.calls }} 次
             <span v-if="task.tokens"> · 已记录 {{ task.tokens.toLocaleString() }} tokens</span>
             <p v-if="running"><progress aria-label="政策纠错进行中"></progress>任务在后台执行，可关闭面板稍后查看。</p>
-            <p v-if="task.error" class="error">{{ task.error }}</p>
+            <p v-if="historical" role="status">这是历史记录，仅供对照。最新任务为 #{{ report?.latest_id }}。</p>
+            <p v-else-if="task.status === 'expired'" class="error">任务已过期，未生成报告。可按最新保存稿重新核查。</p>
+            <p v-else-if="task.error" class="error">{{ task.error }}</p>
             <p v-if="saved" role="status">已保存 {{ saved.ids.length }} 处修改。以下为保存前的核查报告，旧建议不能重复保存。</p>
-            <p v-else-if="stale" class="error">任务已过期或原稿版本已变化。旧结果仅供对照，请用最新保存稿重新核查。</p>
-            <p v-else-if="task.status === 'partial'" class="error">部分内容未能核实或安全修改，已保留原文。</p>
+            <p v-else-if="!historical && stale && task.status !== 'expired'" class="error">原稿版本已变化。旧结果仅供对照，请用最新保存稿重新核查。</p>
+            <p v-else-if="!stale && task.status === 'partial'" class="error">部分内容未能核实或安全修改，已保留原文。</p>
             <details v-if="report?.limits.length" :key="report.id" :open="!report.findings.length">
               <summary>核查范围与限制（{{ report.limits.length }}）</summary>
               <ul><li v-for="(note, i) in report.limits" :key="i">{{ note }}</li></ul>
@@ -89,7 +93,8 @@
           <el-button v-else :disabled="writing" @click="emit('close')">关闭</el-button>
           <el-button v-if="preview && saved" @click="preview = undefined">查看报告</el-button>
           <template v-if="!showHistory && !preview">
-            <el-button v-if="running" :disabled="busy" @click="cancel">取消任务</el-button>
+            <el-button v-if="historical" type="primary" :disabled="busy" @click="refresh(0)">查看最新任务</el-button>
+            <el-button v-else-if="running" :disabled="busy" @click="cancel">取消任务</el-button>
             <template v-else-if="!error">
               <el-button v-if="task && !stale && ['cancelled', 'failed'].includes(task.status)"
                 type="primary" :disabled="busy" @click="start(true)">重试任务</el-button>
@@ -139,13 +144,14 @@ const busy = computed(() => loading.value || writing.value);
 const running = computed(() => inProgress(task.value));
 const stale = computed(() => task.value && isOutdated(task.value, props.target.revision));
 const finished = computed(() => hasCorrectionReport(task.value));
-const canAdopt = computed(() => !!report.value && finished.value && !stale.value && !saved.value && !error.value
+const historical = computed(() => !!report.value?.latest_id && report.value.id !== report.value.latest_id);
+const canAdopt = computed(() => !!report.value && !historical.value && finished.value && !stale.value && !saved.value && !error.value
   && !!compareCorrections(report.value));
 const kept = computed(() => report.value?.findings.filter(item => item.decision !== 'ignored').length || 0);
 const accepted = computed(() => report.value?.findings.filter(item => item.decision === 'accepted').length || 0);
 const { list: records, error: historyError, reload: reloadHistory } = useCorrectionList(
   () => showHistory.value && api.allowed.value ? props.target.pageId + ':' + historyPage.value : '',
-  async () => ({ ...await api.history(props.target.pageId, historyPage.value), today: 0, active: 0 }),
+  () => api.history(props.target.pageId, historyPage.value),
 );
 let timer: ReturnType<typeof setTimeout> | undefined;
 let version = 0;
@@ -161,10 +167,10 @@ watch(api.allowed, value => { if (!value) emit('close'); });
 function show(data: CorrectionReport, expected?: number) {
   if (!data?.id || data.page_id !== props.target.pageId || (expected && data.id !== expected)) throw new Error();
   if (saved.value?.taskId !== data.id) saved.value = undefined;
-  const changed = task.value?.status !== data.status;
+  const changed = task.value?.status !== data.status || task.value?.id !== data.id;
   task.value = data;
   report.value = { ...data, findings: data.findings || [], limits: data.limits || [], lines: data.lines || [], after: data.after || [] };
-  if (changed && expected) emit('changed');
+  if (changed && expected !== undefined) emit('changed');
 }
 async function refresh(id = task.value?.id, poll = false) {
   if (writing.value || !api.active()) return;
@@ -186,7 +192,7 @@ async function refresh(id = task.value?.id, poll = false) {
     if (ticket === version) loading.value = false;
   }
 }
-onMounted(() => refresh(props.target.taskId));
+onMounted(() => refresh());
 watch(showHistory, open => {
   if (open) stop();
   else void refresh();
@@ -229,13 +235,16 @@ async function updateTask(job: () => Promise<CorrectionTask>) {
   if (updated) await refresh();
 }
 async function start(retry: boolean) {
+  if (historical.value || busy.value) return;
   const current = task.value;
   if (current) {
-    const warning = '将重新发送数据库中最新保存的脱敏标题和正文，调用联网模型，可能产生费用。未保存的编辑不会参与核查。';
+    const warning = (finished.value && !stale.value ? '当前底稿已有报告，' : '') +
+      '将新建任务，重新发送最新保存的脱敏标题和正文，调用联网模型，可能产生费用。未保存的编辑不会参与核查。';
     if (!await notify.confirm(warning, retry ? '重试任务' : '重新核查').then(() => true, () => false)) return;
   }
+  if (task.value !== current || historical.value) return;
   await updateTask(() => retry && current ? api.retry(current.id)
-    : api.create(props.target.pageId, props.target.revision));
+    : api.create(props.target.pageId, current?.id || 0, props.target.revision));
 }
 async function cancel() {
   const current = task.value;

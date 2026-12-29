@@ -2,6 +2,15 @@
   <section aria-label="全局统计和筛选" class="workbench-filters">
     <div class="count">
       全站检查 <strong>{{ summary.all }}</strong> 条
+      <div v-if="progress" class="progress" role="group" aria-label="我的政策纠错进度">
+        <span>我的纠错 · 今日已核查 <b>{{ progress.today }}</b> 篇</span>
+        <el-button v-for="key in quick" :key="key" size="small" :disabled="disabled"
+          :type="filters.correction === key ? 'primary' : 'default'" :aria-pressed="filters.correction === key"
+          @click="update({ correction: filters.correction === key ? undefined : key })">
+          {{ correctionFilters[key] }} {{ progress[key] }} 篇
+        </el-button>
+        <el-button link type="primary" :disabled="disabled" @click="emit('refresh')">刷新进度</el-button>
+      </div>
     </div>
     <form class="filters" @submit.prevent="update({})">
       <div class="search">
@@ -29,6 +38,11 @@
           <el-option :value="value" :label="label" />
         </template>
       </el-select>
+      <el-select v-if="progress" :model-value="filters.correction" clearable aria-label="政策纠错状态" placeholder="政策纠错状态"
+        :disabled="disabled" @change="update({ correction: $event || undefined })">
+        <el-option v-for="(label, value) in correctionFilters" :key="value" :value="value" :label="label" />
+        <template #footer><small>按本人最新任务筛选已发布文章</small></template>
+      </el-select>
       <div class="results">
         <strong v-if="!loading" role="status">共匹配 {{ total }} 条 · 第 {{ page }} 页</strong>
         <el-tag v-if="scoped" :closable="!disabled" @close="emit('change', filters, true)">来自搜索表现</el-tag>
@@ -38,6 +52,7 @@
       </div>
       <el-button :disabled="disabled" @click="emit('change', emptyFilters(), true)">重置</el-button>
     </form>
+    <p v-if="filters.correction === 'recheck'">待重查包含最新任务失败、取消、过期或底稿已更新的文章。已有新报告的文章会自动移出。</p>
     <p v-if="filters.issues.some(issue => issue.includes('回退'))">
       内容回退使用正文或名称补足字段。全站回退使用站点默认文案。
     </p>
@@ -46,11 +61,13 @@
 
 <script setup lang="ts">
 import { emptyFilters, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
+import { correctionFilters, type CorrectionProgress } from '~/utils/ai-corrections';
 
 const props = defineProps<{
   names: Record<Exclude<WorkbenchFilters['kind'], ''>, string>;
   kinds: Exclude<WorkbenchFilters['kind'], ''>[];
   summary: WorkbenchSummary;
+  progress?: CorrectionProgress;
   filters: WorkbenchFilters;
   disabled: boolean;
   loading: boolean;
@@ -59,7 +76,8 @@ const props = defineProps<{
   scoped: boolean;
 }>();
 /** 提交 SEO 筛选，并可同时取消搜索表现的范围限制。 */
-const emit = defineEmits<{ change: [filters: WorkbenchFilters, clearScope?: boolean] }>();
+const emit = defineEmits<{ change: [filters: WorkbenchFilters, clearScope?: boolean]; refresh: [] }>();
+const quick = ['active', 'recheck'] as const;
 
 const indexing = { true: '可收录', false: '不收录' };
 const checks = {
@@ -78,6 +96,7 @@ const tags = computed(() => {
   if (f.kind) items.push({ label: props.names[f.kind], clear: { kind: '' } });
   for (const issue of f.issues) items.push({ label: issue, clear: { issues: f.issues.filter(v => v !== issue) } });
   if (f.indexable) items.push({ label: indexing[f.indexable], clear: { indexable: '' } });
+  if (f.correction) items.push({ label: '纠错 · ' + correctionFilters[f.correction], clear: { correction: undefined } });
   return items;
 });
 
@@ -90,6 +109,9 @@ function update(patch: Partial<WorkbenchFilters>) {
 .workbench-filters { container-type: inline-size; padding: 16px; margin-bottom: 12px; background: #fff; border: 1px solid #e0e7ef; border-radius: 12px; font-size: 14px; }
 .count strong { font-size: 24px; color: #19394a; line-height: 1.25; font-variant-numeric: tabular-nums; }
 .count { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.progress { display: flex; align-items: center; gap: 6px 10px; flex-wrap: wrap; margin-left: auto; font-size: 13px; color: #41566a; }
+.progress b { color: #086957; font-variant-numeric: tabular-nums; }
+.progress .el-button { margin: 0; }
 .filters, .results, .search { display: flex; align-items: center; gap: 10px; }
 .filters, .results { flex-wrap: wrap; }
 .filters { margin-top: 16px; }
@@ -107,6 +129,8 @@ function update(patch: Partial<WorkbenchFilters>) {
   .search { flex-basis: 100%; }
 }
 @container (max-width: 710px) {
+  .progress { flex-basis: 100%; }
+  .progress span { flex-basis: 100%; }
   .filters .el-select { flex-basis: calc(50% - 6px); }
 }
 </style>

@@ -42,6 +42,7 @@ test('政策纠错分别展示修改建议与核查状态', () => {
   })
   assert.equal(outdated.label, '底稿已更新')
   assert.equal(outdated.suggestions, '')
+  assert.equal(correctionSummary({ status: 'expired', stale: false }).label, '任务已过期')
 })
 
 test('政策纠错按底稿定位，保留空白、引号和非 BMP 字符，采用时排除忽略项', () => {
@@ -122,6 +123,7 @@ test('工作台自动检查、组合筛选和强制复查不请求后台列表',
       issues: '标题重复,无异常',
       indexable: 'true',
       focus_id: 7,
+      correction: undefined,
       refresh: true,
     })
     return {

@@ -23,16 +23,21 @@ func binding(t model.CorrectionTask, kind string) string {
 
 // Detail 按任务编号读取本人有权查看的历史报告。
 func (s *Service) Detail(ctx context.Context, uid, id uint64) (Detail, error) {
-	t, p, err := s.load(ctx, uid, id)
+	t, p, projects, err := s.load(ctx, uid, id)
 	if err != nil {
 		return Detail{}, err
 	}
-	return s.buildDetail(ctx, t, p)
+	latest, err := s.repo.Corrections(ctx).LatestIDs(uid, []uint64{p.ID}, projects)
+	if err != nil {
+		return Detail{}, err
+	}
+	return s.buildDetail(ctx, t, p, latest[p.ID])
 }
 
 // buildDetail 复用已授权的任务和当前底稿，仅在任务已生成报告时读取加密快照和引文。
-func (s *Service) buildDetail(ctx context.Context, t model.CorrectionTask, p model.Page) (Detail, error) {
+func (s *Service) buildDetail(ctx context.Context, t model.CorrectionTask, p model.Page, latest uint64) (Detail, error) {
 	out := Detail{
+		LatestID:   latest,
 		Task:       summary(t, p),
 		PageStatus: p.Status,
 		Body: Body{
@@ -102,7 +107,7 @@ func (s *Service) Latest(ctx context.Context, uid, pid uint64) (*Detail, error) 
 	if err != nil {
 		return nil, err
 	}
-	d, err := s.buildDetail(ctx, t, p)
+	d, err := s.buildDetail(ctx, t, p, t.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +121,9 @@ func (s *Service) edit(ctx context.Context, uid, id uint64, fn func(*repository.
 		return err
 	}
 	return safe(s.repo.Corrections(ctx).Tx(func(tx *repository.CorrectionRepo) error {
+		if err := tx.LockAccount(uid); err != nil {
+			return err
+		}
 		t, e := tx.Task(uid, id, true)
 		if e != nil {
 			return e
@@ -124,7 +132,11 @@ func (s *Service) edit(ctx context.Context, uid, id uint64, fn func(*repository.
 		if e != nil {
 			return e
 		}
-		if !ready(t) || snapshot.Page(p) != t.BaseRevision {
+		latest, e := tx.LatestIDs(uid, []uint64{p.ID}, projects)
+		if e != nil {
+			return e
+		}
+		if latest[p.ID] != t.ID || !ready(t) || snapshot.Page(p) != t.BaseRevision {
 			return ai.ErrConflict
 		}
 		return fn(tx, t, p)

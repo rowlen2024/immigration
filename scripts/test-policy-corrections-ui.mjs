@@ -32,6 +32,9 @@ export function correctionFixture(test) {
     const { lines, after, findings, limits, page_status, ...fields } = t
     return fields
   }
+  test.createTask = create
+  const latestID = id => rows.find(t => t.page_id === id)?.id || 0
+  const detail = task => ({ ...task, latest_id: latestID(task.page_id) })
   return (route, api, ok, query) => {
     if (!perms.every(p => test.permissions.includes(p))) {
       assert.ok(test.revokeCorrection)
@@ -46,40 +49,35 @@ export function correctionFixture(test) {
       assert.ok(ids.length > 0 && ids.length <= 20)
       return ok({ items: ids.map(id => rows.find(t => t.page_id === id)).filter(Boolean).map(summary), active: 0, today: 0 })
     }
-    if (path === 'tasks') {
-      assert.equal(query.get('per_page'), '20')
-      const items = rows.filter(t => (!query.has('status') || query.get('status') === t.status)
-        && (!query.has('page_id') || Number(query.get('page_id')) === t.page_id))
-      return ok({ items: items.map(summary), today: rows.length, total: items.length, active: 0 })
-    }
     if (path === 'batches') {
       assert.match(input.client_request_id, /^[\da-f-]{36}$/i)
-      assert.deepEqual(input.page_ids, [1, 2])
+      assert.deepEqual(input.page_ids, test.expectedBatch || [1, 2])
+      assert.deepEqual(input.expected_task_ids, input.page_ids.map(latestID))
       return ok({ items: input.page_ids.map(id => summary(create(id))) })
     }
     const [kind, key, action] = path.split('/')
     const id = Number(key)
     if (kind === 'pages') {
-      if (action === 'report') return ok({ task: rows.find(t => t.page_id === id) || null })
+      if (action === 'report') {
+        const task = rows.find(t => t.page_id === id)
+        return ok({ task: task ? detail(task) : null })
+      }
       if (action === 'history') {
         assert.equal(query.get('per_page'), '10')
         const items = rows.filter(t => t.page_id === id)
-        return ok({ items: items.map(summary), total: items.length })
+        return ok({ items: items.map(summary), latest_id: latestID(id), total: items.length })
       }
       assert.equal(request.method(), 'POST')
-      if (!input.base_revision && rows.some(row => row.page_id === id && row.stale)) {
-        assert.deepEqual(Object.keys(input), ['client_request_id'])
-      } else {
-        assert.equal(input.base_revision, test.pages.find(page => page.id === id).base_revision)
-        assert.deepEqual(Object.keys(input).sort(), ['base_revision', 'client_request_id'])
-      }
+      assert.equal(input.expected_task_id, latestID(id))
+      assert.equal(input.base_revision, test.pages.find(page => page.id === id).base_revision)
+      assert.deepEqual(Object.keys(input).sort(), ['base_revision', 'client_request_id', 'expected_task_id'])
       assert.match(input.client_request_id, /^[\da-f-]{36}$/i)
       return ok(summary(create(id)))
     }
     if (kind === 'findings') {
       const task = rows.find(t => t.findings.some(f => f.id === id))
       task.findings.find(f => f.id === id).decision = input.decision
-      return ok(task)
+      return ok(detail(task))
     }
     assert.equal(kind, 'tasks')
     const task = rows.find(t => t.id === id)
@@ -110,7 +108,7 @@ export function correctionFixture(test) {
       return ok({ page_id: task.page_id, ...saved })
     }
     assert.equal(action, undefined, '审核面板不再请求整稿和旧编辑器草稿')
-    return ok(task)
+    return ok(detail(task))
   }
 }
 
@@ -211,7 +209,7 @@ async function reportWorkflow(open) {
   assert.equal(await panel.locator('ins').innerText(), '须按清单')
   assert.equal(new URL(p.url()).pathname, '/admin/seo-workbench')
   assert.equal(await p.getByRole('dialog', { name: '编辑页面' }).count(), 0)
-  await checkSummary(p.locator('.audit-row').first(), '底稿已更新')
+  await checkSummary(p.locator('.audit-row').first(), '待重查')
   await click(panel, '查看报告')
   assert.equal(await button('保存并更新官网').count(), 0)
   assert.equal(await button('选用').count(), 0)
@@ -284,12 +282,10 @@ async function batchWorkflow(open) {
   await p.getByText('选择本页可生成项').click()
   await button('批量政策纠错').click()
   await confirm(p)
-  const region = p.getByRole('region', { name: '我的纠错任务' })
-  await region.getByText(/今日完成/).waitFor()
-  await region.getByLabel('纠错文章编号').fill('1')
-  await click(region, '查询')
-  await region.getByText('共 1 条任务').waitFor()
-  await region.getByText('任务预算已用 0 次').waitFor()
+  assert.equal(await p.getByRole('tab', { name: '政策纠错' }).count(), 0)
+  const region = p.locator('.audit-row').first()
+  await button('检查中 2 篇').waitFor()
+  assert.ok(await p.locator('.workbench-filters').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
   await checkSummary(region, '排队中')
   await click(region, '查看进度')
   const panel = drawer(p)
@@ -300,7 +296,7 @@ async function batchWorkflow(open) {
   await click(panel, '重试任务')
   await confirm(p)
   await checkPartialReport(panel)
-  await checkSummary(region.locator('.task').first(), '核查受限', '2 处修改建议')
+  await checkSummary(region, '核查受限', '2 处修改建议')
   await panel.getByText(/任务预算已用 2 次/).waitFor()
   assert.equal(await panel.locator('.finding').count(), 2)
   assert.equal(t.corrections.length, 3)
@@ -311,6 +307,13 @@ async function batchWorkflow(open) {
   await panel.locator('.record').first().getByText(/任务预算已用 2 次/).waitFor()
   await panel.locator('.record').nth(1).getByText(/任务预算已用 0 次/).waitFor()
   assert.doesNotMatch(await panel.innerText(), /已调用/)
+  await panel.locator('.record').nth(1).getByText('已有后续任务 #3').waitFor()
+  await click(panel.locator('.record').nth(1), '查看记录')
+  await panel.getByText(/这是历史记录/).waitFor()
+  assert.equal(await panel.getByRole('button', { name: /重试任务|重新核查/ }).count(), 0)
+  await click(panel, '查看最新任务')
+  await checkPartialReport(panel)
+  await click(panel, '历史记录')
   t.corrections[0].stale = true
   await panel.getByRole('button', { name: '查看记录' }).first().click()
   await panel.getByText(/旧结果仅供对照/).waitFor()
@@ -346,8 +349,88 @@ async function batchWorkflow(open) {
   await click(panel, '保存并更新官网')
   await panel.getByText('已保存 1 处修改。已更新官网。').waitFor()
   assert.deepEqual(t.correctionSaves, [[t.corrections[0].findings[1].id]])
-  await checkSummary(region.locator('.task').first(), '底稿已更新')
+  await checkSummary(region, '待重查')
   assert.equal(new URL(p.url()).pathname, '/admin/seo-workbench')
+  await p.close()
+}
+
+/** 用同篇过期和后续受限报告复现旧列表重复引导重查的问题。 */
+async function latestArticleWorkflow(open) {
+  const t = await open(perms)
+  const { p, button } = t
+  t.initialState = 'expired'
+  t.createTask(1).error = '文章或模型设置已更新，请重新发起纠错。'
+  t.createTask(2)
+  t.initialState = 'partial'
+  t.createTask(1)
+  await button('刷新进度').click()
+  await button('待重查 1 篇').waitFor()
+  await checkSummary(p.locator('.audit-row').first(), '核查受限', '2 处修改建议')
+  await button('查看报告').click()
+  const panel = drawer(p)
+  await click(panel, '历史记录')
+  const old = panel.locator('.record').nth(1)
+  await checkSummary(old, '任务已过期')
+  await click(old, '查看记录')
+  await panel.getByText(/最新任务为 #3/).waitFor()
+  assert.doesNotMatch(await panel.innerText(), /请重新发起纠错|底稿已更新/)
+  assert.equal(await panel.getByRole('button', { name: /重试任务|重新核查/ }).count(), 0)
+  await click(panel, '查看最新任务')
+  await panel.getByText('任务 #3', { exact: true }).waitFor()
+  await click(panel, '关闭')
+  await button('待重查 1 篇').click()
+  await p.getByText('共匹配 1 条 · 第 1 页').waitFor()
+  await p.locator('.audit-row').getByText(/普通页面 #2/).waitFor()
+  await button('重新检查').waitFor()
+  assert.equal(t.checkRequests.at(-1).correction, 'recheck')
+  await button('重置').click()
+  await p.getByText('共匹配 2 条 · 第 1 页').waitFor()
+  t.expectedBatch = [2]
+  t.initialState = 'queued'
+  await p.getByText('选择本页可生成项').click()
+  await button('批量政策纠错').click()
+  await p.locator('.el-message-box').getByText(/本次核查 1 篇文章。已跳过 1 篇/).waitFor()
+  await confirm(p)
+  await button('检查中 1 篇').click()
+  await p.getByText('共匹配 1 条 · 第 1 页').waitFor()
+  assert.equal(t.corrections.length, 4)
+  Object.assign(t.corrections[0], { status: 'completed' })
+  await p.getByText('没有符合条件的记录').waitFor()
+  await button('检查中 0 篇').waitFor()
+  assert.equal(t.checkRequests.at(-1).correction, 'active')
+  await p.close()
+}
+
+async function correctionPaging(open, articles) {
+  const t = await open(perms, 1370, articles)
+  const { p, button } = t
+  t.failProgress = true
+  await button('全站检查').click()
+  await p.getByText(/纠错进度读取失败/).waitFor()
+  assert.equal(await button('优化 SEO').count(), 20)
+  assert.equal(await button('AI 政策纠错').count(), 0)
+  t.failProgress = false
+  await button('重新查询').click()
+  await p.locator('.el-select').filter({ has: p.getByRole('combobox', { name: '政策纠错状态' }) }).click()
+  await p.getByRole('option', { name: '未检查' }).click()
+  await p.getByText('纠错 · 未检查', { exact: true }).waitFor()
+  const rows = p.locator('.audit-row')
+  await rows.first().locator('.el-checkbox').click()
+  await p.locator('.admin-pagination-wrap .el-pager li').getByText('2', { exact: true }).click()
+  await p.getByText('共匹配 45 条 · 第 2 页').waitFor()
+  await rows.first().locator('.el-checkbox').click()
+  // 另一窗口已完成第一页勾选的文章，提交前必须跳过。
+  t.createTask(1)
+  t.expectedBatch = [21]
+  t.initialState = 'queued'
+  await button('批量政策纠错').click()
+  await p.locator('.el-message-box').getByText(/本次核查 1 篇文章。已跳过 1 篇/).waitFor()
+  await confirm(p)
+  await p.getByText('共匹配 43 条 · 第 2 页').waitFor()
+  await button('检查中 1 篇').waitFor()
+  assert.equal(t.checkRequests.at(-1).correction, 'unchecked')
+  assert.equal(t.corrections.length, 2)
+  assert.equal(await button('批量政策纠错').count(), 0)
   await p.close()
 }
 
@@ -407,10 +490,12 @@ async function pollingAndGuards(open) {
   await p.close()
 }
 
-export async function testCorrectionWorkflow(open) {
+export async function testCorrectionWorkflow(open, articles) {
   await reportWorkflow(open)
   await editorSave(open)
   await batchWorkflow(open)
+  await latestArticleWorkflow(open)
+  await correctionPaging(open, articles)
   await pollingAndGuards(open)
   const t = await open(['pages:read', 'ai:seo', 'ai:body'])
   assert.equal(await t.button('AI 政策纠错').count(), 0)

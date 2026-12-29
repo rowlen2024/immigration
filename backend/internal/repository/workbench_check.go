@@ -154,6 +154,14 @@ func NewWorkbenchIndex(rows []WorkbenchRow, sources []WorkbenchSource) *Workbenc
 	return index
 }
 
+func correctionFor(item *dto.WorkbenchItem, f dto.WorkbenchCheckFilter) (dto.WorkbenchCorrection, bool) {
+	if item.Kind != "page" && item.Kind != "news" {
+		return dto.WorkbenchCorrection{}, false
+	}
+	state, ok := f.Corrections[item.ID]
+	return state, ok
+}
+
 // Select 在授权快照中按原顺序筛选、计数并截取当前页，仅展开本页对照。
 func (idx *WorkbenchIndex) Select(f dto.WorkbenchCheckFilter) dto.WorkbenchCheckResult {
 	query := strings.ToLower(f.Query)
@@ -165,6 +173,11 @@ func (idx *WorkbenchIndex) Select(f dto.WorkbenchCheckFilter) dto.WorkbenchCheck
 		item := &row.Item
 		if f.Scope != nil && !f.Scope[item.WorkbenchKey] {
 			continue
+		}
+		if f.Correction != "" && f.Correction != "all" {
+			if state, ok := correctionFor(item, f); !ok || state.State != f.Correction {
+				continue
+			}
 		}
 		if f.FocusID != 0 && (item.ID != f.FocusID || (item.Kind != "page" && item.Kind != "news")) {
 			continue
@@ -192,6 +205,9 @@ func (idx *WorkbenchIndex) Select(f dto.WorkbenchCheckFilter) dto.WorkbenchCheck
 	for _, i := range matches[start:min(start+f.PerPage, len(matches))] {
 		row := &idx.Rows[i]
 		item := row.Item
+		if state, ok := correctionFor(&item, f); ok {
+			item.Correction = &state
+		}
 		item.Issues = append([]string{}, item.Issues...)
 		item.Related = make([]dto.WorkbenchPeer, 0, len(row.Others))
 		for _, j := range row.Others {

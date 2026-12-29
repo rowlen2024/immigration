@@ -98,8 +98,10 @@ func unique(ids []uint64, maxCount int) bool {
 	}
 	return true
 }
-func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, revision string) ([]Task, error) {
-	if !unique(ids, 20) || len(request) != 36 || uuid.Validate(request) != nil || request == uuid.Nil.String() || len(revision) > 64 {
+
+// Start 在账号锁内核对用户看到的最新任务。零表示尚未检查，旧客户端未传时沿用原行为。
+func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, revision string, expected []uint64) ([]Task, error) {
+	if !unique(ids, 20) || expected != nil && len(expected) != len(ids) || len(request) != 36 || uuid.Validate(request) != nil || request == uuid.Nil.String() || len(revision) > 64 {
 		return nil, ai.ErrBadRequest
 	}
 	project, err := s.access(ctx, uid)
@@ -107,6 +109,9 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 		return nil, err
 	}
 	hash := fmt.Sprintf("%x", snapshot.Digest([]any{ids, revision}))
+	if expected != nil {
+		hash = fmt.Sprintf("%x", snapshot.Digest([]any{ids, revision, expected}))
+	}
 	var out []Task
 	err = s.repo.Corrections(ctx).Tx(func(tx *repository.CorrectionRepo) error {
 		if e := tx.LockAccount(uid); e != nil {
@@ -128,6 +133,18 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 				out = append(out, summary(t, p))
 			}
 			return nil
+		}
+		// 同一请求号重发已在上面返回，新的请求不得越过另一窗口提交的任务。
+		if expected != nil {
+			latest, err := tx.LatestIDs(uid, ids, project)
+			if err != nil {
+				return err
+			}
+			for i, id := range ids {
+				if latest[id] != expected[i] {
+					return &ai.Error{Code: 409, Message: "已有更新的纠错记录，请先查看最新任务。"}
+				}
+			}
 		}
 		settings, e := tx.ModelSettings()
 		if e != nil {
@@ -185,6 +202,20 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 	return out, safe(err)
 }
 
+func todayStart() time.Time {
+	now := time.Now().In(zone)
+	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, zone)
+}
+
+// Workbench 仅为有纠错权限的本人计算已发布文章的状态，和编辑器复用同一底稿版本。
+func (s *Service) Workbench(ctx context.Context, uid uint64) (map[uint64]dto.WorkbenchCorrection, *dto.WorkbenchProgress, error) {
+	projects, err := s.access(ctx, uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	return s.repo.Corrections(ctx).WorkbenchCorrections(uid, projects, todayStart(), snapshot.Page)
+}
+
 func (s *Service) List(ctx context.Context, f repository.CorrectionFilter) (List, error) {
 	var out List
 	if f.Page < 1 || f.Page > 1000000 || f.Size < 1 || f.Size > 100 || f.IDs != nil && !unique(f.IDs, 100) ||
@@ -196,13 +227,18 @@ func (s *Service) List(ctx context.Context, f repository.CorrectionFilter) (List
 		return out, err
 	}
 	f.Projects = project
-	now := time.Now().In(zone)
-	since := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, zone)
-	rows, err := s.repo.Corrections(ctx).List(f, since)
+	rows, err := s.repo.Corrections(ctx).List(f, todayStart())
 	if err != nil {
 		return out, err
 	}
 	out = List{Items: []Task{}, Total: rows.Total, Today: rows.Today, Active: rows.Active}
+	if f.PageID != 0 {
+		latest, err := s.repo.Corrections(ctx).LatestIDs(f.UserID, []uint64{f.PageID}, project)
+		if err != nil {
+			return List{}, err
+		}
+		out.LatestID = latest[f.PageID]
+	}
 	for _, t := range rows.Tasks {
 		if p, ok := rows.Pages[t.PageID]; ok {
 			out.Items = append(out.Items, summary(t, p))
@@ -211,23 +247,23 @@ func (s *Service) List(ctx context.Context, f repository.CorrectionFilter) (List
 	return out, nil
 }
 
-func (s *Service) load(ctx context.Context, uid, id uint64) (model.CorrectionTask, model.Page, error) {
+func (s *Service) load(ctx context.Context, uid, id uint64) (model.CorrectionTask, model.Page, bool, error) {
 	var t model.CorrectionTask
 	var p model.Page
 	project, err := s.access(ctx, uid)
 	if err != nil {
-		return t, p, err
+		return t, p, false, err
 	}
 	r := s.repo.Corrections(ctx)
 	t, err = r.Task(uid, id, false)
 	if err != nil {
-		return t, p, safe(err)
+		return t, p, false, safe(err)
 	}
 	p, err = taskArticle(r, t, project, false)
-	return t, p, err
+	return t, p, project, err
 }
 func (s *Service) Page(ctx context.Context, uid, id uint64) (dto.AdminPage, error) {
-	t, p, err := s.load(ctx, uid, id)
+	t, p, _, err := s.load(ctx, uid, id)
 	if err != nil {
 		return dto.AdminPage{}, err
 	}
@@ -237,7 +273,7 @@ func (s *Service) Page(ctx context.Context, uid, id uint64) (dto.AdminPage, erro
 	return page.AdminPageItem(p), nil
 }
 func (s *Service) Cancel(ctx context.Context, uid, id uint64) (Task, error) {
-	t, p, err := s.load(ctx, uid, id)
+	t, p, _, err := s.load(ctx, uid, id)
 	if err != nil {
 		return Task{}, err
 	}
@@ -254,14 +290,14 @@ func (s *Service) Cancel(ctx context.Context, uid, id uint64) (Task, error) {
 	return summary(t, p), safe(err)
 }
 func (s *Service) Retry(ctx context.Context, uid, id uint64) (Task, error) {
-	t, _, err := s.load(ctx, uid, id)
+	t, _, _, err := s.load(ctx, uid, id)
 	if err != nil {
 		return Task{}, err
 	}
 	if !slices.Contains([]string{"failed", "cancelled", "partial"}, t.Status) {
 		return Task{}, ai.ErrConflict
 	}
-	rows, err := s.Start(ctx, uid, []uint64{t.PageID}, uuid.NewString(), t.BaseRevision)
+	rows, err := s.Start(ctx, uid, []uint64{t.PageID}, uuid.NewString(), t.BaseRevision, []uint64{t.ID})
 	if err != nil {
 		return Task{}, err
 	}

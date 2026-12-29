@@ -17,6 +17,31 @@ export const correctionStates = {
 } as const;
 export type CorrectionStatus = keyof typeof correctionStates;
 
+/** 筛选按文章汇总，详情仍保留每一次任务的执行状态。 */
+export const correctionFilters = {
+  unchecked: '未检查', active: '检查中', recheck: '待重查', partial: '核查受限', completed: '核查完成',
+} as const;
+export type CorrectionFilter = keyof typeof correctionFilters;
+export interface CorrectionProgress {
+  today: number;
+  active: number;
+  recheck: number;
+}
+export interface ArticleCorrection {
+  id: number;
+  status: CorrectionStatus | '';
+  count: number;
+  stale: boolean;
+  state: CorrectionFilter;
+}
+
+export function correctionAction(item: ArticleCorrection) {
+  if (item.state === 'active') return '查看进度';
+  if (item.state === 'recheck') return '重新检查';
+  if (item.state === 'unchecked') return 'AI 政策纠错';
+  return '查看报告';
+}
+
 export interface CorrectionTask {
   id: number;
   page_id: number;
@@ -52,6 +77,7 @@ export interface CorrectionFinding {
   decision: 'pending' | 'accepted' | 'ignored';
 }
 export interface CorrectionReport extends CorrectionTask {
+  latest_id: number;
   page_status: 'draft' | 'published';
   lines: string[];
   after: string[];
@@ -59,6 +85,7 @@ export interface CorrectionReport extends CorrectionTask {
   limits: string[];
 }
 export interface CorrectionList {
+  latest_id?: number;
   items: CorrectionTask[];
   today: number;
   active: number;
@@ -66,7 +93,6 @@ export interface CorrectionList {
 }
 export interface CorrectionTarget {
   pageId: number;
-  taskId?: number;
   title: string;
   revision?: string;
 }
@@ -101,7 +127,7 @@ export function correctionSummary(task: CorrectionTask, revision?: string) {
     /** 状态样式以底稿变更提示优先。 */
     state: outdated ? 'outdated' : task.status,
     /** 核查状态与建议数无关。 */
-    label: outdated ? '底稿已更新' : correctionStates[task.status],
+    label: task.status === 'expired' ? '任务已过期' : outdated ? '底稿已更新' : correctionStates[task.status],
     /** 零条建议也要与没有报告区分。 */
     suggestions: showCount ? (task.count ? task.count + ' 处修改建议' : '暂无修改建议') : '',
   };
@@ -193,5 +219,5 @@ export function correctionError(err: unknown) {
   };
   const status = e?.response?.status || 0;
   if ([400, 409, 422, 429, 503].includes(status) && typeof e.data?.message === 'string' && e.data.message) return e.data.message;
-  return messages[status] || '连接未完成。请刷新任务列表确认最新状态，避免重复发送。';
+  return messages[status] || '连接未完成。请刷新纠错进度确认最新状态，避免重复发送。';
 }
