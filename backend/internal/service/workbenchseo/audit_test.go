@@ -48,7 +48,7 @@ func TestArticleDisplay(t *testing.T) {
 		t.Fatalf("empty: %+v", empty)
 	}
 	prefix := strings.Repeat("中", 156) + "😀字"
-	if got := summary("<p>" + prefix + "，更多</p>"); got != prefix+"…" {
+	if got := summary("<p>"+prefix+"，更多</p>", 160); got != prefix+"…" {
 		t.Fatalf("summary: %q", got)
 	}
 }

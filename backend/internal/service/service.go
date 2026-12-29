@@ -89,7 +89,7 @@ type Service struct {
 	Policies *policy.Service
 	// PolicyDrafts 负责人工发起的政策草稿提取。
 	PolicyDrafts *extraction.Service
-	// Workbench 负责已发布文章的 SEO 检查、筛选和定位。
+	// Workbench 负责授权来源的 SEO 检查、筛选和定位。
 	Workbench *workbenchseo.Service
 	// Writing 负责 SEO 建议任务与采用保存。
 	Writing *writing.Service
@@ -127,7 +127,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		Sitemap:         sitemap.New(repo.Project, repo.Page, repo.Case),
 		AI:              assistant.New(repo.AI, cfg),
 		Policies:        policy.New(repo.Policies),
-		Workbench:       workbenchseo.New(repo.Page),
+		Workbench:       workbenchseo.New(repo),
 	}
 	svc.PublicVersion = publicversion.New(
 		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,

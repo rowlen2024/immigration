@@ -10,6 +10,7 @@ package workbenchseo
 
 import (
 	"context"
+	"slices"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
@@ -19,36 +20,56 @@ import (
 
 // Service 负责工作台的站内检查和编辑底稿版本。
 type Service struct {
-	// pages 提供已发布文章索引及当前页的完整底稿。
-	pages *repository.PageRepo
-	// cache 仅复用相同站点配置及文章内容对应的查重结果。
+	// repo 提供全站检查来源及旧文章接口的编辑底稿。
+	repo *repository.Repository
+	// cache 仅复用相同权限范围、站点配置和检查输入对应的结果。
 	cache Cache
 }
 
 // New 为当前站点建立独立的 SEO 检查缓存。
-func New(pages *repository.PageRepo) *Service {
+func New(repo *repository.Repository) *Service {
 	return &Service{
-		pages: pages,
+		repo: repo,
 	}
 }
 
-// Articles 对所有已发布文章查重，按筛选分页结果附上编辑版本。
-func (s *Service) Articles(ctx context.Context, filter dto.WorkbenchFilter, cfg dto.PublicSiteConfig) (dto.WorkbenchResult, error) {
-	site := Site{
+// displaySite 仅提取所有来源展示和查重都需要的公开配置。
+func displaySite(cfg dto.PublicSiteConfig) Site {
+	return Site{
 		SiteName:         cfg.SiteName,
 		OrganizationName: cfg.OrganizationName,
 		SEODescription:   cfg.SeoDescription,
 	}
+}
+
+// Check 先按有效权限读取所有可见来源，再按完整检查结果筛选分页。
+func (s *Service) Check(ctx context.Context, filter dto.WorkbenchCheckFilter, permissions []string, cfg dto.PublicSiteConfig) (dto.WorkbenchCheckResult, error) {
+	scope := repository.WorkbenchScope{
+		Home:     slices.Contains(permissions, "settings:read"),
+		Pages:    slices.Contains(permissions, "pages:read"),
+		Projects: slices.Contains(permissions, "projects:read"),
+	}
+	sources, err := s.repo.WorkbenchSources(ctx, scope)
+	if err != nil {
+		return dto.WorkbenchCheckResult{}, err
+	}
+	if scope.Home {
+		home := &sources[0]
+		home.Subject = cfg.SiteName
+		home.MetaTitle = cfg.SeoTitle
+		home.MetaDescription = cfg.SeoDescription
+	}
+	index := s.cache.check(displaySite(cfg), scope, sources, filter.Refresh)
+	return index.Select(filter), nil
+}
+
+// Articles 对所有已发布文章查重，按筛选分页结果附上编辑版本。
+func (s *Service) Articles(ctx context.Context, filter dto.WorkbenchFilter, cfg dto.PublicSiteConfig) (dto.WorkbenchResult, error) {
 	// audit 在分页前计算每篇文章的完整检查结果，保证跨页重复项可见。
 	audit := func(pages []model.Page) map[uint64]repository.WorkbenchSEO {
-		results := s.cache.Analyze(site, pages, filter.Refresh)
-		rows := make(map[uint64]repository.WorkbenchSEO, len(pages))
-		for id, r := range results {
-			rows[id] = repository.WorkbenchSEO(r)
-		}
-		return rows
+		return s.cache.Analyze(displaySite(cfg), pages, filter.Refresh)
 	}
-	result, err := s.pages.Workbench(ctx, filter, audit)
+	result, err := s.repo.Page.Workbench(ctx, filter, audit)
 	if err != nil {
 		return dto.WorkbenchResult{}, err
 	}

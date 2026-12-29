@@ -7,6 +7,7 @@ import (
 )
 
 func registerWritingRoutes(admin *gin.RouterGroup, h *handler.Handler) {
+	admin.GET("/seo-workbench/check", middleware.RBACAny("pages:read", "projects:read", "settings:read"), h.WorkbenchCheck)
 	admin.GET("/seo-workbench/articles", middleware.RBAC("pages:read"), h.WorkbenchArticles)
 	admin.GET("/ai-writing/pages/:id/revision", middleware.RBAC("ai:seo"), middleware.RBAC("pages:read"), middleware.RBAC("pages:write"), h.RequireActiveAIUser, h.WritingRevision)
 	corrections := admin.Group("/ai-corrections", middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), middleware.RBAC("pages:read"), middleware.RBAC("pages:write"), h.RequireActiveAIUser)

@@ -8,71 +8,68 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"golang.org/x/text/unicode/norm"
-	"mygo-immigration/backend/internal/model"
+	"mygo-immigration/backend/internal/repository"
 )
 
-// Result 为文章的展示文案、完整检查标签以及最多 20 个对照文章编号。
-type Result struct {
-	Title, Description string
-	Issues             []string
-	Related            []uint64
-}
-
+// maxRelated 限制每条记录返回的对照总数。
 const maxRelated = 20
 
+// titleGroup 按去品牌后的标题归组，组内下标只在当前有序快照内有效。
 type titleGroup struct {
-	label   string
-	ids     []uint64
-	pairs   int
-	similar []uint64
+	// label 是用于判重的标题。
+	label string
+	// positions 保存同标题的记录位置。
+	positions []int
+	// pairs 是相邻双字集合的大小。
+	pairs int
+	// similar 保存达到相似阈值的其他标题下的记录位置。
+	similar []int
 }
 
-type article struct {
-	id          uint64
-	result      Result
-	title       *titleGroup
+// candidate 记录一条可收录内容的分组信息。
+type candidate struct {
+	// position 是记录在全站快照中的位置。
+	position int
+	// title 指向该记录的标题分组。
+	title *titleGroup
+	// description 是参与查重的描述。
 	description string
 }
 
-// Analyze 在筛选与分页前检查完整来源。仅未填写 SEO 描述时需要传入正文。
-func Analyze(site Site, pages []model.Page) map[uint64]Result {
-	d := newDisplay(site)
-	results := make(map[uint64]Result, len(pages))
-	articles := make([]article, 0, len(pages))
+// markConflicts 对完整授权范围查重，不收录条目和全站回退描述不加入相应索引。
+func (d display) markConflicts(rows []repository.WorkbenchRow) {
+	candidates := make([]candidate, 0, len(rows))
 	byTitle := make(map[string]*titleGroup)
-	byDescription := make(map[string][]uint64)
+	byDescription := make(map[string][]int)
 	var groups []*titleGroup
-	for i := range pages {
-		p := &pages[i]
-		if p.Slug == "about" {
-			results[p.ID] = Result{Issues: []string{"不收录"}}
+	for i := range rows {
+		item := &rows[i].Item
+		if !item.Indexable {
 			continue
 		}
-		result, siteDescription := d.render(p)
-		a := article{id: p.ID, result: result}
-		if label := d.titleKey(result.Title); label != "" {
+		a := candidate{position: i}
+		if label := d.titleKey(item.Title); label != "" {
 			group := byTitle[label]
 			if group == nil {
 				group = &titleGroup{label: label}
 				byTitle[label] = group
 				groups = append(groups, group)
 			}
-			group.ids = append(group.ids, p.ID)
+			group.positions = append(group.positions, i)
 			a.title = group
 		}
-		if !siteDescription {
-			if key := normalize(result.Description); key != "" {
-				byDescription[key] = append(byDescription[key], p.ID)
+		if item.DescriptionSource != "全站默认描述" {
+			if key := normalize(item.Description); key != "" {
+				byDescription[key] = append(byDescription[key], i)
 				a.description = key
 			}
 		}
-		articles = append(articles, a)
+		candidates = append(candidates, a)
 	}
 	findSimilar(groups)
-	for _, a := range articles {
-		results[a.id] = a.conflicts(byDescription[a.description])
+	for _, a := range candidates {
+		a.conflicts(&rows[a.position], byDescription[a.description])
 	}
-	return results
 }
 
 // 同标题只建一次索引。对至少八字的不同标题计算相邻双字集合的 Dice 系数。
@@ -111,45 +108,45 @@ func findSimilar(groups []*titleGroup) {
 	}
 }
 
+// link 在相似组之间保留有限的对照位置。
 func (g *titleGroup) link(other *titleGroup) {
-	n := min(len(other.ids), maxRelated-len(g.similar))
-	g.similar = append(g.similar, other.ids[:n]...)
+	n := min(len(other.positions), maxRelated-len(g.similar))
+	g.similar = append(g.similar, other.positions[:n]...)
 }
 
 // 每种问题轮流取样，避免一个很大的重复组占满所有对照名额。数量统计只看标签。
-func (a article) conflicts(descriptions []uint64) Result {
-	row := a.result
-	var groups [][]uint64
-	if a.title != nil && len(a.title.ids) > 1 {
-		row.Issues = append(row.Issues, "标题重复")
-		groups = append(groups, a.title.ids)
+func (a candidate) conflicts(row *repository.WorkbenchRow, descriptions []int) {
+	var groups [][]int
+	if a.title != nil && len(a.title.positions) > 1 {
+		row.Item.Issues = append(row.Item.Issues, "标题重复")
+		groups = append(groups, a.title.positions)
 	}
 	if len(descriptions) > 1 {
-		row.Issues = append(row.Issues, "描述重复")
+		row.Item.Issues = append(row.Item.Issues, "描述重复")
 		groups = append(groups, descriptions)
 	}
 	if a.title != nil && len(a.title.similar) > 0 {
-		row.Issues = append(row.Issues, "标题相似")
+		row.Item.Issues = append(row.Item.Issues, "标题相似")
 		groups = append(groups, a.title.similar)
 	}
-	// 同组包含文章自身，最多需多检查一个位置。
+	// 同组包含记录自身，最多需多检查一个位置。
 	limit := 0
-	for _, ids := range groups {
-		limit = max(limit, len(ids))
+	for _, positions := range groups {
+		limit = max(limit, len(positions))
 	}
 	for i := range min(limit, maxRelated+1) {
-		for _, ids := range groups {
-			if i < len(ids) && ids[i] != a.id && !slices.Contains(row.Related, ids[i]) {
-				row.Related = append(row.Related, ids[i])
-				if len(row.Related) == maxRelated {
-					return row
+		for _, positions := range groups {
+			if i < len(positions) && positions[i] != a.position && !slices.Contains(row.Others, positions[i]) {
+				row.Others = append(row.Others, positions[i])
+				if len(row.Others) == maxRelated {
+					return
 				}
 			}
 		}
 	}
-	return row
 }
 
+// titleKey 优先去掉较长的首尾品牌，再对剩余标题判重。
 func (d display) titleKey(s string) string {
 	key := normalize(s)
 	for _, brand := range d.normalized {

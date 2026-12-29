@@ -10,7 +10,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
-import { displaySite, displayPage, displayNews, displayCategory, displayProject, displayRows } from './seo-display-fixture.mjs'
+import { displaySite, displayPage, displayNews, displayCategory, displayProject, displayRows, aboutRedirect, withdrawnProject } from './seo-display-fixture.mjs'
 
 const output = new URL('../frontend/.output/', import.meta.url)
 assert(existsSync(new URL('server/index.mjs', output)), '请先在 frontend 下运行 npm run build')
@@ -240,9 +240,9 @@ async function checkSitemapSource(base) {
   assert.equal(entries.filter(item => item.loc === '/about').length, 1)
   assert(!entries.some(item => item.loc === '/pages/about'))
   assert(entries.some(item => item.loc === '/pages/nested/about'))
-  const legacy = await fetch(base + '/pages/about', { redirect: 'manual' })
+  const legacy = await fetch(base + aboutRedirect[0], { redirect: 'manual' })
   assert.equal(legacy.status, 307)
-  assert.equal(legacy.headers.get('location'), '/about')
+  assert.equal(legacy.headers.get('location'), aboutRedirect[1])
   await legacy.text()
   try {
     // 公开列表仍有旧计数时，空详情必须从两种地图消失，恢复后重新收录。
@@ -271,8 +271,8 @@ async function checkSitemapSource(base) {
 }
 
 async function checkWithdrawal(base) {
-  const target = '/projects/recalled'
-  const project = { id: 10, slug: 'recalled', name: 'Recalled Project' }
+  const project = withdrawnProject
+  const target = '/projects/' + project.slug
   const preview = { id: 9, slug: 'recalled', name: 'Related Case', country_from: '香港', photo_url: '' }
   const card = { ...preview, summary: 'Visible case summary' }
   const testimonial = { id: 1, nickname: 'Test User', content: 'Visible testimonial', rating: 4, avatar_url: '' }

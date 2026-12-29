@@ -74,4 +74,6 @@ func TestWorkbenchHTTPMySQL(t *testing.T) {
 	if readOnly.Total != top.Total || readOnly.Summary.Issues["标题重复"] != top.Summary.Issues["标题重复"] {
 		t.Fatal("页面读取权限应可获得相同的站内检查结果")
 	}
+	perms = []string{"pages:read", "projects:read", "settings:read"}
+	measureWorkbenchCheck(t, tx, engine, prefix)
 }

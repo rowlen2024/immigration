@@ -26,7 +26,7 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 	defer tx.Rollback()
 	defer repository.SetDefaultDB(nil)
 	repo := repository.New(tx)
-	workbench := New(repo.Page)
+	workbench := New(repo)
 	prefix := fmt.Sprintf("wb%d", time.Now().UnixNano())
 	var rows []model.Page
 	for i := range 25 {
