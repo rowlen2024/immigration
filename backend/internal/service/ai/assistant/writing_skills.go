@@ -21,10 +21,13 @@ import (
 // writingSuiteVersion 标识两项技能各覆盖三种 SEO 场景的发布套件。
 const writingSuiteVersion = 4
 
-// writingSkillOrder 让技能列表和生成任务使用同一份依赖清单。
+// writingSkillOrder 仅包含同步测试和 SEO 生成的依赖。
 var writingSkillOrder = skills.SEO()
 
-// isWritingSkill 限定技能管理和试跑只访问两项 SEO 技能。
+// managedSkills 在 SEO 之外列出独立发布的政策纠错技能。
+var managedSkills = append(skills.SEO(), skills.Correction)
+
+// isWritingSkill 标识有内置 SEO 套件的技能。
 func isWritingSkill(key string) bool {
 	_, ok := writingTemplates[key]
 	return ok

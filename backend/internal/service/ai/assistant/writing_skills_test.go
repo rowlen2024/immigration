@@ -59,11 +59,11 @@ func TestWritingSkillSeeds(t *testing.T) {
 			},
 		}
 		detail := state.detail()
-		if detail.Initial != s.rules {
+		if detail.Initial != s.rules.Document() {
 			t.Fatalf("%s 初始规则与内置模板不符", key)
 		}
-		detail.Initial.Steps = "本地编辑"
-		if state.detail().Initial != s.rules {
+		detail.Initial.Markdown = "本地编辑"
+		if state.detail().Initial != s.rules.Document() {
 			t.Fatalf("%s 初始规则被编辑稿修改", key)
 		}
 	}
@@ -247,5 +247,41 @@ func TestWritingSkillModelSamples(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestMarkdownRules 检查满长旧稿转换、敏感信息、混合执行和新版本存储格式。
+func TestMarkdownRules(t *testing.T) {
+	old := seo.Rules{
+		Steps:           strings.Repeat("字", 3997),
+		Requirements:    "甲",
+		PositiveExample: "乙",
+		NegativeExample: "丙",
+	}
+	doc := old.Document()
+	if err := ai.ValidateRules(doc); err != nil || !strings.Contains(doc.Markdown, old.Steps) || !strings.HasSuffix(doc.Markdown, "丙") {
+		t.Fatalf("旧稿转换丢失内容：%v", err)
+	}
+	for _, text := range []string{"# 示例\n> 引用", "  无标题\n", strings.Repeat("界", 8192)} {
+		doc.Markdown = text
+		raw, err := json.Marshal(doc)
+		var got seo.Rules
+		if err != nil || json.Unmarshal(raw, &got) != nil || got != doc || strings.Contains(string(raw), "steps") || ai.ValidateRules(got) != nil {
+			t.Fatal("文档未按原文保存")
+		}
+	}
+	for _, text := range []string{" \n", "api_key=sample-key", strings.Repeat("界", 8193)} {
+		doc.Markdown = text
+		if ai.ValidateRules(doc) == nil {
+			t.Fatal("接受了无效规则")
+		}
+	}
+	doc.Markdown = "按原稿核查"
+	system, _ := seo.Prompt(seo.Input{}, "seo-news", old, doc)
+	if !strings.Contains(system, `"common":{"steps":`) || !strings.Contains(system, `"skill":{"markdown":"按原稿核查"}`) {
+		t.Fatal("混合版本未独立组装")
+	}
+	if json.Unmarshal([]byte(`{"steps":"甲","markdown":"乙"}`), &doc) == nil {
+		t.Fatal("接受了两份规则")
 	}
 }

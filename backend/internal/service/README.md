@@ -30,7 +30,7 @@
 
 | 服务字段 | 从哪里开始读 |
 |---|---|
-| `AI` | [模型服务](ai/assistant/service.go)、[连接设置](ai/assistant/settings.go)、[技能发布](ai/assistant/skills.go)、[试跑](ai/assistant/trials.go)。执行和限额见 [ai](ai) |
+| `AI` | [模型服务](ai/assistant/service.go)、[连接设置](ai/assistant/settings.go)、[技能发布](ai/assistant/skills.go)、[测试](ai/assistant/trials.go)。执行和限额见 [ai](ai) |
 | `Writing` | [SEO 任务](writing/task.go)、[推进与计量](writing/flow.go)、[材料](writing/material.go)、[采用保存](writing/save.go)与[事务装配](writing/repositories.go) |
 | `Corrections` | [纠错任务](correction/service.go)、[后台执行器](correction/worker.go)、[官方取证](../correctionengine/sources.go)、[报告与采用](correction/report.go) |
 | `Policies` | [人工管理](policy/service.go)、[来源监测](policy/sources.go)、[自动维护](policy/maintenance/verify.go)、[知识库](policy/knowledge.go)、[变更索引](policy/knowledge/index.go)、[影响分析](policy/impact.go)、[重建](policy/rebuild.go) |

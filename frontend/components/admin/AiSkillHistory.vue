@@ -23,12 +23,12 @@
       <el-table-column label="发布记录" min-width="220">
         <template #default="{ row }">
           <div>{{ row.note }}</div>
-          <div v-if="row.rollback_from" class="admin-row-meta">恢复自 v{{ row.rollback_from }} · 未重新试跑</div>
+          <div v-if="row.rollback_from" class="admin-row-meta">恢复自 v{{ row.rollback_from }} · 未重新测试</div>
           <div class="admin-row-meta">{{ formatDateTime(row.published_at) }}</div>
           <div class="admin-row-meta">编辑 {{ operator(row.edited_by) }} · 发布 {{ operator(row.published_by) }}</div>
         </template>
       </el-table-column>
-      <el-table-column label="试跑摘要与搭配版本" min-width="220">
+      <el-table-column v-if="detail.key !== 'policy-correction'" label="测试摘要与搭配版本" min-width="220">
         <template #default="{ row }">
           <div v-for="(summary, id) in row.tests" :key="id">
             {{ sampleName(String(id)) }} · {{ summary.passed ? '通过' : '未通过' }} · {{ summary.message }}
@@ -53,10 +53,7 @@
     <el-dialog v-model="visible" :title="'已发布版本 v' + selected?.version" width="min(690px, 92vw)" append-to-body>
       <template v-if="selected">
         <div class="admin-row-meta">{{ describeVersions(selected) }}</div>
-        <section v-for="field in ruleFields" :key="field.key" class="rule">
-          <strong>{{ field.title }}</strong>
-          <div>{{ selected.rules[field.key] || '—' }}</div>
-        </section>
+        <section class="rule">{{ selected.rules.markdown }}</section>
       </template>
     </el-dialog>
   </div>
@@ -64,7 +61,7 @@
 
 <script setup lang="ts">
 import AiRuleDiff from '~/components/admin/AiRuleDiff.vue';
-import { describeVersions, ruleFields, writingSkillsPath, type PublishedSkill, type SkillDetail, type SkillVersion } from '~/utils/ai-skills';
+import { describeVersions, writingSkillsPath, type PublishedSkill, type SkillDetail, type SkillVersion } from '~/utils/ai-skills';
 import { formatDateTime } from '~/utils/date';
 
 const props = defineProps<{ detail: SkillDetail; canPublish: boolean; locked: boolean }>();

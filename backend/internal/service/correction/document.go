@@ -26,6 +26,8 @@ type span struct {
 	section    int // 每个链接起止标签都划开边界，空锚点也不可跨越
 }
 type document struct {
+	// textOnly 表示历史提取文本，不具备网页定位与链接信息。
+	textOnly    bool
 	lines       []string
 	nodes       [][]span
 	raw         string
@@ -342,6 +344,9 @@ func (d *document) apply(items []ce.Finding) ([]string, string, error) {
 			return nil, "", ai.ErrConflict
 		}
 		lines[i] = val
+		if d.textOnly {
+			continue
+		}
 		for j, e := range g {
 			g[j], err = textChange(d.lines[i], d.nodes[i], e)
 			if err != nil {
@@ -370,6 +375,9 @@ func (d *document) apply(items []ce.Finding) ([]string, string, error) {
 				patches = append(patches, replacement{piece.start, piece.end, html.EscapeString(text)})
 			}
 		}
+	}
+	if d.textOnly {
+		return lines, "", nil
 	}
 	htmlBody, err := replace(d.raw, patches)
 	if err != nil {
@@ -407,12 +415,15 @@ func preservesMasks(before, masked string, changes []replacement) bool {
 
 // 逐项排除歧义或相互覆盖的片段，避免一处不安全的建议阻断整篇。
 func (d *document) vetted(result ce.Result) ce.Result {
-	var accepted []ce.Finding
+	accepted := make([]ce.Finding, 0, len(result.Findings))
 	for _, f := range result.Findings {
 		tentative := append(accepted, f)
 		if _, _, err := d.apply(tentative); err != nil || len(f.Sources) == 0 {
 			result.Partial = true
 			reason := "建议无法安全写回或缺少依据，已保留原文。"
+			if d.textOnly {
+				reason = "建议无法安全替换原文或缺少依据，已保留原文。"
+			}
 			if err == errLink {
 				reason = errLink.Message
 			}

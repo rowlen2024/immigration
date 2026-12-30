@@ -31,12 +31,15 @@ type fakeChannel struct {
 }
 
 func (f *fakeChannel) ActiveUser(context.Context, uint64) bool { return f.authorized }
-func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
+func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, system, user string, web bool, reserve, charged func() error) ([]byte, int, error) {
 	if err := reserve(); err != nil {
 		return nil, 0, err
 	}
 	if f.dailyLimit {
 		return nil, 0, ai.ErrRateLimited
+	}
+	if err := charged(); err != nil {
+		return nil, 0, err
 	}
 	if strings.Contains(user, "13812345678") || strings.Contains(user, "secret@") {
 		return nil, 0, ai.ErrBlocked
@@ -354,6 +357,11 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	must(e)
 	if len(rows) != 2 || rows[0].PageID != q.ID || rows[1].PageID != p.ID || rows[1].Stale {
 		t.Fatal(rows)
+	}
+	for _, row := range rows {
+		if row.CorrectionSkillVersion == nil || *row.CorrectionSkillVersion != 1 {
+			t.Fatal("批量纠错未统一绑定生效版本", row)
+		}
 	}
 	must(tx.Model(&model.AISettings{}).Where("id=1").Update("enabled", false).Error)
 	again, e := s.Start(ctx, uid, ids, req, "", nil)

@@ -25,25 +25,30 @@ import (
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 )
 
-func skillInfo(row model.AISkill) dto.AISkillInfo {
+func skillInfo(row model.AISkill, hasDraft bool) dto.AISkillInfo {
 	seed := writingTemplates[row.SkillKey]
+	if row.SkillKey == skills.Correction {
+		seed.name = "政策纠错"
+		seed.scope = "已保存普通页面和新闻的政策事实核查与终审"
+	}
 	return dto.AISkillInfo{
 		Key:           row.SkillKey,
 		Name:          seed.name,
 		Scope:         seed.scope,
 		ActiveVersion: row.ActiveVersion,
 		DraftRevision: row.DraftRevision,
-		HasDraft:      row.Draft != nil,
+		HasDraft:      hasDraft,
 		UpdatedAt:     row.UpdatedAt,
 		UpdatedBy:     row.UpdatedBy,
 	}
 }
 
 func (s *Service) ListWritingSkills(ctx context.Context) ([]dto.AISkillInfo, error) {
-	order := writingSkillOrder
-	rows, err := s.repo.ForRequest(ctx).Skills(false, order)
+	order := managedSkills
+	rows, err := s.repo.ForRequest(ctx).SkillSummaries(order)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +56,7 @@ func (s *Service) ListWritingSkills(ctx context.Context) ([]dto.AISkillInfo, err
 	for _, key := range order {
 		for _, row := range rows {
 			if key == row.SkillKey {
-				result = append(result, skillInfo(row))
+				result = append(result, skillInfo(row.AISkill, row.HasDraft))
 			}
 		}
 	}
@@ -62,15 +67,25 @@ func (s *Service) ListWritingSkills(ctx context.Context) ([]dto.AISkillInfo, err
 }
 
 type skillState struct {
+	// initial 是政策纠错的不可变首版，仅用于载入初始规则。
+	initial  seo.Rules
 	row      model.AISkill
 	active   model.AISkillVersion
 	settings model.AISettings
 	deps     map[string]uint64
 }
 
+// suite 返回当前技能采用的发布套件，零表示人工确认。
+func (st *skillState) suite() int {
+	if st.row.SkillKey == skills.Correction {
+		return 0
+	}
+	return writingSuiteVersion
+}
+
 func (st *skillState) matches(v dto.AIVersions) bool {
 	return st.row.ActiveVersion == v.ActiveVersion && st.row.DraftRevision == v.DraftRevision &&
-		v.SuiteVersion == writingSuiteVersion && maps.Equal(st.deps, v.Dependencies)
+		v.SuiteVersion == st.suite() && maps.Equal(st.deps, v.Dependencies)
 }
 
 func (st *skillState) validTests() map[string]model.AITest {
@@ -109,26 +124,36 @@ func testSummaries(tests map[string]model.AITest) map[string]dto.AITestSummary {
 
 func (st *skillState) detail() dto.AISkillDetail {
 	seed := writingTemplates[st.row.SkillKey]
+	if st.row.SkillKey == skills.Correction {
+		seed.rules = st.initial
+	}
+	var draft *seo.Rules
+	if st.row.Draft != nil {
+		doc := st.row.Draft.Document()
+		draft = &doc
+	}
 	return dto.AISkillDetail{
-		Initial:      seed.rules,
-		AISkillInfo:  skillInfo(st.row),
+		Initial:      seed.rules.Document(),
+		AISkillInfo:  skillInfo(st.row, st.row.Draft != nil),
 		BaseVersion:  st.row.BaseVersion,
 		Dependencies: st.deps,
-		SuiteVersion: writingSuiteVersion,
+		SuiteVersion: st.suite(),
 		CanTest:      st.settings.Enabled && len(st.settings.TokenCipher) > 0,
-		Active:       st.active.Rules,
-		Draft:        st.row.Draft,
+		Active:       st.active.Rules.Document(),
+		Draft:        draft,
 		Samples:      aiSamples(st.row.SkillKey),
 		Tests:        testSummaries(st.validTests()),
 	}
 }
 
-// 技能写入先锁定模型配置，再按键顺序锁定两项 SEO 技能，网络请求在事务外执行。
-// 记录试跑结果时再次核对同一快照。
+// 技能写入先锁定模型配置，再按键顺序锁定本次业务依赖的技能，网络请求在事务外执行。
+// 记录测试结果时再次核对同一快照。
 func (s *Service) withSkill(ctx context.Context, key string, write bool, fn func(*repository.AIRepo, *skillState) error) (dto.AISkillDetail, error) {
 	var view dto.AISkillDetail
 	order := writingSkillOrder
-	if !isWritingSkill(key) {
+	if key == skills.Correction {
+		order = []string{key}
+	} else if !isWritingSkill(key) {
 		return view, ai.ErrNotFound
 	}
 	err := s.repo.ForRequest(ctx).Tx(func(r *repository.AIRepo) error {
@@ -157,6 +182,16 @@ func (s *Service) withSkill(ctx context.Context, key string, write bool, fn func
 		st.active, err = r.Version(key, st.row.ActiveVersion)
 		if err != nil {
 			return err
+		}
+		if key == skills.Correction {
+			st.initial = st.active.Rules
+			if st.active.Version != 1 {
+				first, err := r.Version(key, 1)
+				if err != nil {
+					return err
+				}
+				st.initial = first.Rules
+			}
 		}
 		if fn != nil {
 			if err := fn(r, &st); err != nil {
@@ -192,6 +227,12 @@ func (s *Service) ChangeDraft(ctx context.Context, uid uint64, key string, in dt
 			if in.Rules == nil {
 				return ai.ErrBadRequest
 			}
+			if in.Rules.Markdown == "" {
+				return &ai.Error{
+					Code:    400,
+					Message: "请刷新后台并填写完整 Markdown 规则，旧表单不能覆盖文档",
+				}
+			}
 			if err := ai.ValidateRules(*in.Rules); err != nil {
 				return err
 			}
@@ -217,10 +258,10 @@ func (s *Service) ChangeDraft(ctx context.Context, uid uint64, key string, in dt
 }
 
 func (st *skillState) releaseTests(ids []string) (map[string]model.AITest, error) {
-	if !st.settings.Enabled {
+	if st.row.SkillKey != skills.Correction && !st.settings.Enabled {
 		return nil, ai.ErrDisabled
 	}
-	if st.row.Draft == nil || *st.row.Draft == st.active.Rules {
+	if st.row.Draft == nil || st.row.Draft.Document() == st.active.Rules.Document() {
 		return nil, &ai.Error{
 			Code:    422,
 			Message: "请先保存与生效版不同的草稿",
@@ -228,6 +269,12 @@ func (st *skillState) releaseTests(ids []string) (map[string]model.AITest, error
 	}
 	if st.row.BaseVersion != st.row.ActiveVersion {
 		return nil, ai.ErrConflict
+	}
+	if st.row.SkillKey == skills.Correction {
+		if ids != nil {
+			return nil, ai.ErrBadRequest
+		}
+		return nil, nil
 	}
 	tests := st.validTests()
 	required := aiSamples(st.row.SkillKey)
@@ -287,7 +334,7 @@ func (s *Service) releaseSkill(ctx context.Context, uid uint64, key string, in d
 			PublishedBy:  uid,
 			PublishedAt:  time.Now(),
 			Dependencies: st.deps,
-			SuiteVersion: writingSuiteVersion,
+			SuiteVersion: st.suite(),
 			RollbackFrom: previous,
 		}
 		if previous != 0 {
@@ -297,6 +344,10 @@ func (s *Service) releaseSkill(ctx context.Context, uid uint64, key string, in d
 			old, err := r.Version(key, previous)
 			if err != nil {
 				return aiVersionError(err)
+			}
+			// 回滚不能把不兼容的历史协议伪装为当前协议。
+			if key == skills.Correction && old.SuiteVersion != st.suite() {
+				return ai.ErrCorrectionSkill
 			}
 			next.Rules, next.EditedBy = old.Rules, old.EditedBy
 			// 保留其他编辑的草稿，原基线阻止发布，直至人工核对并基于恢复版本重新保存。
@@ -310,6 +361,9 @@ func (s *Service) releaseSkill(ctx context.Context, uid uint64, key string, in d
 			}
 			next.Rules, next.EditedBy, next.Tests = *row.Draft, row.DraftBy, tests
 			row.Draft, row.DraftBy, row.BaseVersion = nil, 0, next.Version
+		}
+		if key == skills.Correction && next.Rules.Markdown == "" {
+			return ai.ErrCorrectionSkill
 		}
 		if err := ai.ValidateRules(next.Rules); err != nil {
 			return err
@@ -351,13 +405,14 @@ func aiHistory(v model.AISkillVersion, detail bool) dto.AIHistory {
 		Tests:        testSummaries(v.Tests),
 	}
 	if detail {
-		item.Rules = &v.Rules
+		doc := v.Rules.Document()
+		item.Rules = &doc
 	}
 	return item
 }
 
 func (s *Service) History(ctx context.Context, key string, page, perPage int) ([]dto.AIHistory, int64, error) {
-	if !isWritingSkill(key) {
+	if !slices.Contains(managedSkills, key) {
 		return nil, 0, ai.ErrNotFound
 	}
 	rows, count, err := s.repo.ForRequest(ctx).Versions(key, page, perPage)
@@ -372,7 +427,7 @@ func (s *Service) History(ctx context.Context, key string, page, perPage int) ([
 }
 
 func (s *Service) HistoryItem(ctx context.Context, key string, version uint64) (dto.AIHistory, error) {
-	if !isWritingSkill(key) {
+	if !slices.Contains(managedSkills, key) {
 		return dto.AIHistory{}, ai.ErrNotFound
 	}
 	v, err := s.repo.ForRequest(ctx).Version(key, version)

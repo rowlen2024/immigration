@@ -6,20 +6,54 @@ import (
 	"strings"
 )
 
+// Rules 保留旧四字段或一份完整 Markdown，执行时使用版本原有的格式。
 type Rules struct {
+	// Markdown 是新版本唯一的规则字段。
+	Markdown        string `json:"-"`
 	Steps           string `json:"steps"`
 	Requirements    string `json:"requirements"`
 	PositiveExample string `json:"positive_example"`
 	NegativeExample string `json:"negative_example"`
 }
 
+// Document 只为管理页生成显示副本，不更新持久化规则或测试凭证。
+func (r Rules) Document() Rules {
+	if r.Markdown != "" {
+		return r
+	}
+	return Rules{
+		Markdown: "## 内容判断步骤\n\n" + r.Steps + "\n\n## 文案要求\n\n" + r.Requirements +
+			"\n\n## 正例\n\n" + r.PositiveExample + "\n\n## 反例及原因\n\n" + r.NegativeExample,
+	}
+}
+
+// MarshalJSON 保持旧版提示词及空示例不变，新版只序列化整份文档。
+func (r Rules) MarshalJSON() ([]byte, error) {
+	if r.Markdown != "" {
+		return json.Marshal(map[string]string{
+			"markdown": r.Markdown,
+		})
+	}
+	// legacy 沿用四字段的原始 JSON 标签。
+	type legacy Rules
+	return json.Marshal(legacy(r))
+}
+
 func (r *Rules) UnmarshalJSON(raw []byte) error {
 	var rules Rules
-	if err := decodeObject(raw, map[string]any{
-		"steps": &rules.Steps, "requirements": &rules.Requirements,
-		"positive_example": &rules.PositiveExample, "negative_example": &rules.NegativeExample,
-	}); err != nil {
+	fields := map[string]any{
+		"markdown":         &rules.Markdown,
+		"steps":            &rules.Steps,
+		"requirements":     &rules.Requirements,
+		"positive_example": &rules.PositiveExample,
+		"negative_example": &rules.NegativeExample,
+	}
+	if err := decodeObject(raw, fields); err != nil {
 		return err
+	}
+	// 解码器删除已消费的键，两种格式混写无法确定应执行哪份规则。
+	if _, legacy := fields["markdown"]; !legacy && len(fields) != 4 {
+		return errFormat
 	}
 	*r = rules
 	return nil

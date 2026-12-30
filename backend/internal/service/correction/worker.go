@@ -15,6 +15,7 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
@@ -82,6 +83,15 @@ func (s *Service) execute(parent context.Context, t model.CorrectionTask) {
 }
 
 func (s *Service) fail(ctx context.Context, t model.CorrectionTask, cause error) {
+	status, stage, msg := failure(cause)
+	err := s.repo.Corrections(ctx).Finish(t, status, stage, msg, nil, nil)
+	if err != nil && !errors.Is(err, repository.ErrCorrectionConflict) {
+		slog.Warn("写入纠错失败状态异常", "task_id", t.ID)
+	}
+}
+
+// failure 将网关、协议和计量故障转换为可展示的提示，不回显原始错误。
+func failure(cause error) (string, string, string) {
 	status, stage, msg := "failed", "核查未完成", "联网核查未完成，请稍后重试。"
 	var issue *ai.Error
 	switch {
@@ -104,10 +114,7 @@ func (s *Service) fail(ctx context.Context, t model.CorrectionTask, cause error)
 	case errors.As(cause, &issue):
 		msg = issue.Message
 	}
-	err := s.repo.Corrections(ctx).Finish(t, status, stage, msg, nil, nil)
-	if err != nil && !errors.Is(err, repository.ErrCorrectionConflict) {
-		slog.Warn("写入纠错失败状态异常", "task_id", t.ID)
-	}
+	return status, stage, msg
 }
 
 // 复核账号、底稿和启用状态。切换连接时由保存事务撤销旧任务租约。
@@ -139,7 +146,45 @@ func retryable(err error) bool {
 	return errors.Is(err, aigateway.ErrTimeout) || errors.Is(err, aigateway.ErrTransport) || errors.Is(err, aigateway.ErrUpstream) || errors.Is(err, aigateway.ErrBusy)
 }
 func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
-	spent := t.Calls
+	return s.stepCaller(t.UserID, t.Calls, cache, callSteps{
+		check: func(ctx context.Context) error {
+			_, err := s.check(ctx, t)
+			return err
+		},
+		reserve: func(ctx context.Context, stage string) error {
+			return s.repo.Corrections(ctx).Reserve(t, maxCalls, stage)
+		},
+		// 正式任务沿用原有计量字段，不单独保存日额度登记数。
+		charged: func(context.Context) error { return nil },
+		received: func(ctx context.Context, tokens int, next string) error {
+			// 只有正式任务需要把步骤缓存加密后写入断点。
+			payload, err := json.Marshal(cache)
+			if err != nil {
+				return err
+			}
+			sealed, err := s.vault.Seal(string(payload), binding(t, "checkpoint"), false)
+			if err != nil {
+				return err
+			}
+			return s.repo.Corrections(ctx).Checkpoint(t, sealed, tokens, next)
+		},
+	})
+}
+
+// callSteps 分离正式任务的断点保存和技能测试的即时进度反馈，复用同一请求预算、重试和缓存协议。
+type callSteps struct {
+	// check 在等待账号并发前后复查授权及底稿。
+	check func(context.Context) error
+	// reserve 预占任务预算并确认租约。
+	reserve func(context.Context, string) error
+	// charged 在日额度获批后登记实际次数。
+	charged func(context.Context) error
+	// received 处理本次响应的用量及下一步进度。
+	received func(context.Context, int, string) error
+}
+
+// stepCaller 每次审核独立计数，系统指令和输入共同决定断点能否命中。
+func (s *Service) stepCaller(uid uint64, spent int, cache stepCache, steps callSteps) ce.Call {
 	return func(ctx context.Context, system, user string, web bool) ([]byte, error) {
 		key := fmt.Sprintf("%x", snapshot.Digest([]any{web, system, user}))
 		if raw, ok := cache[key]; ok {
@@ -153,17 +198,17 @@ func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
 			if spent >= maxCalls {
 				return nil, errBudget
 			}
-			if _, err := s.check(ctx, t); err != nil {
+			if err := steps.check(ctx); err != nil {
 				return nil, err
 			}
-			data, tokens, err := s.models.CorrectionCall(ctx, t.UserID, system, user, web, func() error {
-				if _, e := s.check(ctx, t); e != nil {
+			data, tokens, err := s.models.CorrectionCall(ctx, uid, system, user, web, func() error {
+				if e := steps.check(ctx); e != nil {
 					return e
 				}
 				// 此处只预占任务预算，账号日额度获批后才会向模型发出请求。
 				spent++
-				return s.repo.Corrections(ctx).Reserve(t, maxCalls, stage)
-			})
+				return steps.reserve(ctx, stage)
+			}, func() error { return steps.charged(ctx) })
 			if err != nil {
 				if !retryable(err) || attempt > 0 || web && errors.Is(err, aigateway.ErrTimeout) {
 					return nil, err
@@ -176,19 +221,11 @@ func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
 				continue
 			}
 			cache[key] = data
-			payload, e := json.Marshal(cache)
-			if e != nil {
-				return nil, e
-			}
-			sealed, e := s.vault.Seal(string(payload), binding(t, "checkpoint"), false)
-			if e != nil {
-				return nil, e
-			}
 			next := "核对改后段落"
 			if web {
 				next = "复取官网正文并核对引文"
 			}
-			if e = s.repo.Corrections(ctx).Checkpoint(t, sealed, tokens, next); e != nil {
+			if e := steps.received(ctx, tokens, next); e != nil {
 				return nil, e
 			}
 			return data, nil
@@ -197,11 +234,27 @@ func (s *Service) caller(t model.CorrectionTask, cache stepCache) ce.Call {
 	}
 }
 
+// boundRules 从不可变版本恢复审核规则，禁止切换到当前生效版本。
+func (s *Service) boundRules(ctx context.Context, version uint64) (string, error) {
+	v, err := s.repo.AI.ForRequest(ctx).Version(skills.Correction, version)
+	if err != nil {
+		return "", ai.ErrCorrectionSkill
+	}
+	return ai.CorrectionRules(v)
+}
+
 func (s *Service) process(ctx context.Context, t model.CorrectionTask) error {
 	if t.Attempts > 3 {
 		return errBudget
 	}
 	p, err := s.check(ctx, t)
+	if err != nil {
+		return err
+	}
+	if t.CorrectionSkillVersion == nil {
+		return ai.ErrCorrectionSkill
+	}
+	rules, err := s.boundRules(ctx, *t.CorrectionSkillVersion)
 	if err != nil {
 		return err
 	}
@@ -220,7 +273,12 @@ func (s *Service) process(ctx context.Context, t model.CorrectionTask) error {
 			return ai.ErrConflict
 		}
 	}
-	in := ce.Input{Lines: lines, Date: t.CreatedAt.In(zone).Format("2006-01-02"), Published: p.CreatedAt.In(zone).Format("2006-01-02")}
+	in := ce.Input{
+		Rules:     rules,
+		Lines:     lines,
+		Date:      t.CreatedAt.In(zone).Format("2006-01-02"),
+		Published: p.CreatedAt.In(zone).Format("2006-01-02"),
+	}
 	res, err := ce.Run(ctx, in, s.caller(t, cache))
 	if err != nil {
 		return err

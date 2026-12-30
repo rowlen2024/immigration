@@ -74,8 +74,34 @@ func CheckVisibleSettings(m model.AISettings, token string) error {
 	return nil
 }
 
+// ErrCorrectionSkill 表示任务绑定的技能版本无法按当前核查协议执行。
+var ErrCorrectionSkill = &Error{
+	Code:    422,
+	Message: "政策纠错技能版本缺失、规则损坏或协议不兼容，请检查版本记录。",
+}
+
+// CorrectionRules 核对从数据库重新读取的政策文档和协议版本。
+func CorrectionRules(v model.AISkillVersion) (string, error) {
+	if v.SuiteVersion != 0 || v.Rules.Markdown == "" || ValidateRules(v.Rules) != nil {
+		return "", ErrCorrectionSkill
+	}
+	return v.Rules.Markdown, nil
+}
+
 // ValidateRules 核对草稿及持久化技能版本的文本约束。
 func ValidateRules(r seo.Rules) error {
+	if r.Markdown != "" {
+		if strings.TrimSpace(r.Markdown) == "" || utf8.RuneCountInString(r.Markdown) > 8192 {
+			return &Error{
+				Code:    400,
+				Message: "请填写不超过 8192 字符的 Markdown 规则",
+			}
+		}
+		if seo.Sensitive(r.Markdown) || strings.ContainsRune(r.Markdown, '\x00') {
+			return ErrBlocked
+		}
+		return nil
+	}
 	text := strings.Join([]string{r.Steps, r.Requirements, r.PositiveExample, r.NegativeExample}, "\n")
 	if strings.TrimSpace(r.Steps) == "" || strings.TrimSpace(r.Requirements) == "" || utf8.RuneCountInString(text) > 4003 {
 		return &Error{

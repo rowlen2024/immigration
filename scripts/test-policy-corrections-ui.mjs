@@ -11,6 +11,7 @@ export function correctionFixture(test) {
     const id = rows.length + 1
     const t = {
       id, page_id: pageId, page_status: page.status, base_revision: page.base_revision, title: page.title,
+      ...(id > 1 ? { correction_skill_version: 3 } : {}),
       status: test.initialState || 'completed', count: 2, stage: '联网核对',
       calls: test.initialState === 'queued' ? 0 : 2,
       tokens: test.initialState === 'queued' ? 0 : 1000,
@@ -135,6 +136,7 @@ async function checkSummary(container, state, suggestions) {
 
 async function checkPartialReport(panel) {
   await checkSummary(panel, '核查受限', '2 处修改建议')
+  await panel.getByText(/政策纠错 v3/).first().waitFor()
   await panel.getByText('部分内容未能核实或安全修改，已保留原文。').waitFor()
   const summary = panel.getByText('核查范围与限制（14）')
   await summary.waitFor()
@@ -315,6 +317,7 @@ async function batchWorkflow(open) {
   await checkSummary(panel.locator('.record').nth(1), '已取消')
   await panel.locator('.record').first().getByText(/任务预算已用 2 次/).waitFor()
   await panel.locator('.record').nth(1).getByText(/任务预算已用 0 次/).waitFor()
+  await panel.locator('.record').nth(1).getByText(/接入前固定规则/).waitFor()
   assert.doesNotMatch(await panel.innerText(), /已调用/)
   await panel.locator('.record').nth(1).getByText('已有后续任务 #3').waitFor()
   await click(panel.locator('.record').nth(1), '查看记录')
@@ -385,7 +388,7 @@ async function latestArticleWorkflow(open) {
   assert.doesNotMatch(await panel.innerText(), /请重新发起纠错|底稿已更新/)
   assert.equal(await panel.getByRole('button', { name: /重试任务|重新核查/ }).count(), 0)
   await click(panel, '查看最新任务')
-  await panel.getByText('任务 #3', { exact: true }).waitFor()
+  await panel.getByText('任务 #3 · 政策纠错 v3', { exact: true }).waitFor()
   await click(panel, '关闭')
   await button('待重查 1 篇').click()
   await p.getByText('共匹配 1 条 · 第 1 页').waitFor()

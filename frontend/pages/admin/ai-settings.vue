@@ -1,6 +1,6 @@
 <template>
   <div>
-    <AdminPageHeader title="AI 模型设置" description="页面、新闻、类目及技能试跑共用此连接。保存后对下一次请求生效。">
+    <AdminPageHeader title="AI 模型设置" description="页面、新闻、类目及技能测试共用此连接。保存后对下一次请求生效。">
       <template #actions>
         <el-button v-if="allowed" :disabled="!!busy" @click="reload">重新加载</el-button>
       </template>
@@ -116,7 +116,7 @@
               />
             </el-form-item>
           </div>
-          <div class="admin-row-meta">请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒。每人额度由政策纠错、手动提取政策、SEO 优化和技能试跑共享，每天北京时间零点重置。</div>
+          <div class="admin-row-meta">请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒。每人额度由政策纠错、手动提取政策、SEO 优化和技能测试共享，每天北京时间零点重置。</div>
         </section>
         <div class="admin-drawer-footer">
           <span class="hint" aria-live="polite">{{ help }}</span>

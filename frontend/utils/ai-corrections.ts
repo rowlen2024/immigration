@@ -50,6 +50,8 @@ export function correctionAction(item: ArticleCorrection) {
 }
 
 export interface CorrectionTask {
+  /** 旧报告未绑定技能版本。 */
+  correction_skill_version?: number;
   id: number;
   page_id: number;
   title: string;
@@ -115,6 +117,11 @@ export interface SavedCorrection {
   page_id: number;
   base_revision: string;
   updated_at: string;
+}
+
+// 历史报告按当时的版本标注，接入前的报告不能视作首版。
+export function correctionVersion(task: CorrectionTask) {
+  return task.correction_skill_version ? '政策纠错 v' + task.correction_skill_version : '接入前固定规则';
 }
 
 export const inProgress = (t?: CorrectionTask) => t?.status === 'queued' || t?.status === 'running';

@@ -163,7 +163,7 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	}
 	// 纠错用同一账号占完余下的三次额度，后续 SEO 调用应先等待，再受日额度限制。
 	for range 3 {
-		if _, _, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", false, func() error { return nil }); err != nil {
+		if _, _, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", false, func() error { return nil }, func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -200,6 +200,9 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	_, tokens, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", true, func() error {
 		reserved++
 		return nil
+	}, func() error {
+		t.Fatal("日额度已满不应登记实际用量")
+		return nil
 	})
 	if !errors.Is(err, ai.ErrRateLimited) || reserved != 1 || tokens != 0 || len(g.calls) != 4 {
 		t.Fatal("日额度耗尽时的任务预算或实际调用不符", reserved, tokens, len(g.calls), err)
@@ -223,7 +226,7 @@ func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 		return nil
 	}
 	for _, web := range []bool{true, false} {
-		_, tokens, err := models.CorrectionCall(ctx, 72943, "政策核查", "材料", web, reserve)
+		_, tokens, err := models.CorrectionCall(ctx, 72943, "政策核查", "材料", web, reserve, func() error { return nil })
 		if err != nil || web && tokens != 12 || !web && tokens != 0 {
 			t.Fatalf("纠错网关调用失败 web=%v tokens=%d err=%v", web, tokens, err)
 		}

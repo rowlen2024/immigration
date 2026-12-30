@@ -31,8 +31,9 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 			t.Fatal(sql, err)
 		}
 	}
-	// reset 按依赖顺序移除到 000033 为止创建的表。
+	// reset 按依赖顺序移除业务表和参与只读结构核对的纠错表。
 	reset := func() {
+		run("DROP TABLE IF EXISTS ai_correction_evidence, ai_correction_findings, ai_correction_reports, ai_correction_tasks, ai_skills, ai_skill_versions, ai_model_settings")
 		run("DROP TABLE IF EXISTS navigations, project_category_memberships, project_categories")
 		run("DROP TABLE IF EXISTS project_news, compare_configs, project_advantages, requirements, cost_items, timeline_phases, milestones, faqs, cases, testimonials")
 		run("DROP TABLE IF EXISTS pages, projects, project_regions, lawyers, leads, media, operation_logs, home_configs")
@@ -54,7 +55,9 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 	// 前 33 号迁移覆盖本次调整的业务表，包含两个同编号的 000023。
 	for _, file := range files {
 		name := filepath.Base(file)
-		if name >= "000034_" && name != cleanup+".up.sql" && name != alignment+".up.sql" {
+		if name >= "000034_" && name != cleanup+".up.sql" && name != alignment+".up.sql" &&
+			!strings.HasPrefix(name, "000034_") && !strings.HasPrefix(name, "000035_") && !strings.HasPrefix(name, "000061_") &&
+			!strings.HasPrefix(name, "000037_") && !strings.HasPrefix(name, "000055_") && !strings.HasPrefix(name, "000062_") {
 			continue
 		}
 		data, err := os.ReadFile(file)
@@ -115,6 +118,53 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 	run("UPDATE projects SET updated_at='2026-12-29 11:22:33.456' WHERE id=901")
 	run("INSERT INTO timeline_phases(project_id,phase_number) VALUES(901,4294967300)")
 	want := schema()
+	// 对照空库结构、接入前的报告及旧 SEO 自定义稿。模拟首次升级、DDL 中断、重试、回退和再升级。
+	const policy = "000062_policy_correction_skill"
+	downPolicy, err := os.ReadFile(filepath.Join(source, policy+".down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// rollbackPolicy 执行迁移专库内可逆的结构回退。
+	rollbackPolicy := func() {
+		t.Helper()
+		for _, stmt := range splitStatements(string(downPolicy)) {
+			run(stmt)
+		}
+		count("SELECT COUNT(*) FROM permissions WHERE code='ai:skills' AND name='编辑与试跑 AI 技能'", 1)
+		count("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ai_correction_tasks' AND COLUMN_NAME='correction_skill_version'", 0)
+	}
+	rollbackPolicy()
+	run("DELETE FROM ai_skill_versions WHERE skill_key='policy-correction'")
+	run("DELETE FROM ai_skills WHERE skill_key='policy-correction'")
+	run("INSERT INTO ai_skills(skill_key,draft,tests) VALUES('writing-seo', JSON_OBJECT('steps','旧稿'), JSON_OBJECT('sample','原凭证'))")
+	run("INSERT INTO ai_skill_versions(skill_key,version,rules,note,dependencies) VALUES('writing-seo',1,JSON_OBJECT('steps','旧版'),'保留',JSON_OBJECT())")
+	run("INSERT INTO ai_correction_tasks(id,user_id,page_id,request_id,request_hash,base_revision,title,status,stage,created_at,updated_at) VALUES(7,1,902,'request','hash','base','未绑定版本','completed','完成',NOW(),NOW())")
+	run("INSERT INTO ai_correction_reports(task_id,body) VALUES(7,X'FF0100')")
+	run("ALTER TABLE ai_correction_tasks ADD COLUMN correction_skill_version BIGINT UNSIGNED NULL")
+	startup()
+	count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='policy-correction' AND draft_revision=1 AND draft->>'$.markdown' LIKE '%充分条件%'", 1)
+	run("UPDATE ai_skills SET draft=JSON_OBJECT('markdown','自定义测试稿'),draft_revision=9 WHERE skill_key='policy-correction'")
+	count("SELECT COUNT(*) FROM permissions WHERE code='ai:skills' AND name='编辑与测试 AI 技能'", 1)
+	run("ALTER TABLE ai_correction_tasks MODIFY correction_skill_version BIGINT NULL")
+	run("DELETE FROM migrations WHERE name='" + policy + ".up.sql'")
+	if err := RunMigrations(db, dir); err == nil || !strings.Contains(err.Error(), "ck_000062_known_definition") {
+		t.Fatal("错误的纠错技能版本列定义未被拒绝", err)
+	}
+	run("ALTER TABLE ai_correction_tasks MODIFY correction_skill_version BIGINT UNSIGNED NULL")
+	for round := 0; round < 3; round++ {
+		if round == 1 {
+			rollbackPolicy()
+		}
+		startup()
+		if !slices.Equal(want, schema()) {
+			t.Fatal("纠错技能升级与空库结构不符", round)
+		}
+		count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='policy-correction' AND draft_revision=9 AND draft->>'$.markdown'='自定义测试稿'", 1)
+		count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='policy-correction' AND version=1 AND rules->>'$.markdown' LIKE '%统计口径%' AND rules->>'$.markdown' LIKE '%政策纠错终审%'", 1)
+		count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='writing-seo' AND draft->>'$.steps'='旧稿' AND tests->>'$.sample'='原凭证'", 1)
+		count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='writing-seo' AND rules->>'$.steps'='旧版'", 1)
+		count("SELECT COUNT(*) FROM ai_correction_tasks t JOIN ai_correction_reports r ON r.task_id=t.id WHERE t.id=7 AND t.correction_skill_version IS NULL AND r.body=X'FF0100'", 1)
+	}
 	for _, name := range []string{alignment, cleanup} {
 		down, err := os.ReadFile(filepath.Join(source, name+".down.sql"))
 		if err != nil {

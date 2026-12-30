@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,13 +15,14 @@ import (
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 	"mygo-immigration/backend/internal/service/page"
 	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 type Models interface {
 	ActiveUser(context.Context, uint64) bool
-	CorrectionCall(context.Context, uint64, string, string, bool, func() error) ([]byte, int, error)
+	CorrectionCall(context.Context, uint64, string, string, bool, func() error, func() error) ([]byte, int, error)
 }
 type Service struct {
 	repo        *repository.Repository
@@ -28,10 +30,20 @@ type Service struct {
 	permissions func(uint64) ([]string, error)
 	vault       aigateway.Vault
 	wake        chan struct{}
+	// testing 仅记录正在执行的账号和请求号，禁止重发造成并发重复计费。
+	testing sync.Map
 }
 
 func New(repo *repository.Repository, models Models, permissions func(uint64) ([]string, error)) *Service {
-	return &Service{repo: repo, models: models, permissions: permissions, vault: aigateway.Vault{Directory: "ai-secrets"}, wake: make(chan struct{}, 2)}
+	return &Service{
+		repo:        repo,
+		models:      models,
+		permissions: permissions,
+		vault: aigateway.Vault{
+			Directory: "ai-secrets",
+		},
+		wake: make(chan struct{}, 2),
+	}
 }
 
 var (
@@ -51,12 +63,20 @@ func safe(err error) error {
 	}
 }
 func (s *Service) access(ctx context.Context, uid uint64) (bool, error) {
+	return s.allowed(ctx, uid, false)
+}
+
+// allowed 复查有效账号和角色，只有技能测试额外要求管理权限。
+func (s *Service) allowed(ctx context.Context, uid uint64, trial bool) (bool, error) {
 	if uid == 0 || !s.models.ActiveUser(ctx, uid) {
 		return false, forbidden
 	}
 	codes, err := s.permissions(uid)
 	if err != nil {
 		return false, err
+	}
+	if trial && !slices.Contains(codes, "ai:skills") {
+		return false, forbidden
 	}
 	for _, code := range []string{"ai:seo", "ai:body", "pages:read", "pages:write"} {
 		if !slices.Contains(codes, code) {
@@ -153,6 +173,10 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 		if !settings.Enabled || len(settings.TokenCipher) == 0 || !ai.ValidTimeout(settings.TimeoutSeconds) {
 			return ai.ErrDisabled
 		}
+		skill, e := tx.LockSkill(skills.Correction, false)
+		if e != nil || skill.ActiveVersion == 0 {
+			return ai.ErrCorrectionSkill
+		}
 		n, e := tx.Active(uid, nil)
 		if e != nil {
 			return e
@@ -182,8 +206,18 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 				return e
 			}
 			pages[i] = p
-			inserts[i] = model.CorrectionTask{UserID: uid, PageID: id, RequestID: request, RequestHash: hash, BaseRevision: base,
-				RequiresProjects: linked, Title: p.Title, Status: "queued", Stage: "排队等待联网核查"}
+			inserts[i] = model.CorrectionTask{
+				CorrectionSkillVersion: &skill.ActiveVersion,
+				UserID:                 uid,
+				PageID:                 id,
+				RequestID:              request,
+				RequestHash:            hash,
+				BaseRevision:           base,
+				RequiresProjects:       linked,
+				Title:                  p.Title,
+				Status:                 "queued",
+				Stage:                  "排队等待联网核查",
+			}
 		}
 		if e := tx.Enqueue(inserts); e != nil {
 			return e

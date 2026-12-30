@@ -117,6 +117,10 @@ func TestCorrectionRequest(t *testing.T) {
 			t.Errorf("政策纠错参数 %s 应返回 400，实际 %d", body, w.Code)
 		}
 	}
+	// 纠错技能测试只接受引用，拒绝额外正文、建议、引文和发布凭证。
+	for _, field := range []string{"lines", "content", "findings", "sources", "test_ids"} {
+		reject(h.TestPolicySkill, `{"client_request_id":"test","active_version":1,"draft_revision":2,"mode":"draft","task_id":3,"`+field+`":[]}`)
+	}
 	reject(h.StartCorrection, `{"base_revision":"test"}`)
 	reject(h.StartCorrection, `{`+input+`,"title":"另一个标题"}`)
 	reject(h.StartCorrection, `{`+input+`,"content":"另一篇文章"}`)

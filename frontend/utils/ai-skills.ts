@@ -1,18 +1,15 @@
 import type { SeoInput, SeoResult } from '~/utils/seo-input';
 
-export const ruleFields = [
-  { key: 'steps', title: '内容判断步骤', required: true },
-  { key: 'requirements', title: '文案要求', required: true },
-  { key: 'positive_example', title: '正例', required: false },
-  { key: 'negative_example', title: '反例及原因', required: false },
-] as const;
-
-export type SkillRules = Record<typeof ruleFields[number]['key'], string>;
+// SkillRules 是所有编辑、展示和发布操作使用的单份文档。
+export interface SkillRules {
+  /** markdown 保存原始文本，标题不参与解析。 */
+  markdown: string;
+}
 
 export const writingSkillsPath = '/admin/ai-writing/skills';
-// 内置试跑场景对应的页面类型。
+// 内置测试场景对应的页面类型。
 const scenes: Record<string, string> = { 'seo-page': '普通页面', 'seo-news': '新闻资讯', 'seo-category': '项目类目' };
-// 返回技能试跑列表中展示的场景名称。
+// 返回技能测试列表中展示的场景名称。
 export function trialScope(item: { scene: string }) {
   return 'SEO · ' + scenes[item.scene];
 }
@@ -90,9 +87,11 @@ const names: Record<string, string> = {
   'writing-seo': 'SEO 优化',
 };
 export function describeVersions(value: Versions) {
+  if (value.suite_version === 0) return '核查与终审共用一个版本';
   const entries = Object.entries(value.dependencies || {}).sort(([a], [b]) => a.localeCompare(b));
   return [...entries.map(([key, v]) => (names[key] || key) + ' v' + v),
     '内置样例 v' + value.suite_version].join(' · ');
 }
 
-export const rulesMatch = (a: SkillRules, b: SkillRules) => ruleFields.every(({ key }) => a[key] === b[key]);
+// 比较文档原文，保留空行和缩进。
+export const rulesMatch = (a: SkillRules, b: SkillRules) => a.markdown === b.markdown;

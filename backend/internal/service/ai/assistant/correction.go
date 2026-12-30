@@ -14,7 +14,7 @@ import (
 
 // CorrectionCall 每轮读取当前模型连接，与 SEO 共享密钥、并发窗口与日额度。
 // reserve 绑定任务租约和请求预算，若任务已撤销则不再外发。
-func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, user string, web bool, reserve func() error) ([]byte, int, error) {
+func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, user string, web bool, reserve, charged func() error) ([]byte, int, error) {
 	repo := s.repo.ForRequest(ctx)
 	cfg, err := repo.Settings(false)
 	if err != nil {
@@ -60,6 +60,10 @@ func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, use
 	}
 	if !granted {
 		return nil, 0, ai.ErrRateLimited
+	}
+	// 日额度已登记，即使接下来超时也保留这次用量。
+	if err := charged(); err != nil {
+		return nil, 0, err
 	}
 	req := ai.Request(cfg, secret, system, user, true)
 	ctx, cancel := context.WithTimeout(ctx, req.Timeout)

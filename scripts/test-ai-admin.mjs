@@ -38,10 +38,11 @@ for (const code of siteCodes) catalog.push({
 })
 const role = { id: 1, name: '运营', code: 'ops', status: 1 }
 const user = { id: 1, username: 'sample', display_name: '测试', role: 'ops', status: 1 }
-const active = { steps: '核对材料。', requirements: '避免重复。', positive_example: '', negative_example: '' }
+const active = { markdown: '## 核对材料。\n\n> 避免重复。' }
 const skillNames = {
   'writing-common': '通用文案规范',
   'writing-seo': 'SEO 优化',
+  'policy-correction': '政策纠错',
 }
 const skillPath = 'ai-writing/skills'
 // 按技能与页面场景构造一条 SEO 必测样例。
@@ -57,7 +58,7 @@ function sample(key, scene) {
     },
   }
 }
-// 试跑套件覆盖的三种页面场景。
+// 测试套件覆盖的三种页面场景。
 const scenes = ['seo-page', 'seo-news', 'seo-category']
 // SEO 优化技能的必测样例。
 const seoSamples = scenes.map(scene => sample('writing-seo', scene))
@@ -66,8 +67,15 @@ function skill(key, name) {
     key, name, scope: '影响范围 ' + name, active_version: 2, draft_revision: 3, base_version: 2,
     suite_version: 4, dependencies: key === 'writing-common'
       ? { 'writing-seo': 2 } : { 'writing-common': 2 },
-    initial: { ...active, steps: '内置' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
+    initial: { markdown: '内置' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
     samples: scenes.map(scene => sample(key, scene)),
+    ...(key === 'policy-correction' ? {
+      suite_version: 0,
+      dependencies: {},
+      samples: [],
+      has_draft: true,
+      draft: { markdown: '旧草稿' },
+    } : {}),
   }
 }
 
@@ -75,7 +83,7 @@ async function scenario(path, permissions, options = {}) {
   const page = await browser.newPage({ viewport: { width: 1360, height: 960 } })
   page.setDefaultTimeout(devPort ? 20000 : 8500)
   page.on('pageerror', err => errors.push(err.message))
-  await page.addInitScript(() => localStorage.setItem('token', 'local-fixture'))
+  await page.addInitScript(() => localStorage.setItem('token', 'fixture.' + btoa(JSON.stringify({ user_id: 7 })) + '.local'))
   if (options.insecure) await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }))
   const calls = []
   const skills = Object.entries(skillNames).map(([key, name]) => skill(key, name))
@@ -99,6 +107,10 @@ async function scenario(path, permissions, options = {}) {
     if (api === 'me/permissions') return respond({ permissions })
     if (path === 'pages' && method === 'GET' && api === 'pages') return respond([])
     calls.push({ api, method, body, query: Object.fromEntries(searchParams) })
+    if (options.correction && (api.startsWith('ai-corrections/') || api === skillPath + '/policy-correction/test' ||
+        api.startsWith(skillPath + '/policy-correction/articles'))) {
+      return options.correction({ api, method, body, respond, fail, route })
+    }
     if (options.policy && api.startsWith('ai-policies')) return options.policy({ api, method, body, respond, fail })
     if (options.site && (api === 'site-config' || api === 'ai-writing/knowledge/settings')) {
       return options.site({ api, method, body, respond, fail })
@@ -147,7 +159,7 @@ async function scenario(path, permissions, options = {}) {
         version, key, edited_by: 2, published_by: 3, published_at: updated.updated_at, note: '版本 ' + version,
         dependencies: { 'writing-common': 1 }, suite_version: 1, rollback_from: 0, tests: {},
       }))
-      if (id) return respond({ ...rows.find(row => row.version === Number(id)), rules: { ...active, steps: id === '1' ? '旧版规则。' : active.steps } })
+      if (id) return respond({ ...rows.find(row => row.version === Number(id)), rules: { markdown: id === '1' ? '旧版规则。' : active.markdown } })
       return respond(rows, rows.length)
     }
     if (action === 'draft') {
@@ -157,7 +169,7 @@ async function scenario(path, permissions, options = {}) {
       item.has_draft = body.action === 'save'
       item.draft = body.rules || null
       if (options.conflict) {
-        item.draft = { ...active, steps: '其他用户的草稿。' }
+        item.draft = { markdown: '其他用户的草稿。' }
         options.conflict = false
         return fail(409)
       }
@@ -173,7 +185,7 @@ async function scenario(path, permissions, options = {}) {
         ...updated,
         test_id: 'trial-' + trials,
         passed: required && target === 'draft',
-        message: !required ? '试跑完成，仅供核对，不计入发布检查'
+        message: !required ? '测试完成，仅供核对，不计入发布检查'
           : target === 'draft' ? '通过本场景样例检查' : '应生成有依据、可同时采用的标题和描述',
       }
       if (required && target === 'draft') item.tests[body.sample_id] = summary
@@ -190,7 +202,7 @@ async function scenario(path, permissions, options = {}) {
     if (action === 'publish' || action === 'rollback') {
       item.draft_revision++
       item.active_version++
-      item.active = action === 'publish' ? item.draft : { ...active, steps: '旧版规则。' }
+      item.active = action === 'publish' ? item.draft : { markdown: '旧版规则。' }
       if (action === 'publish') {
         item.has_draft = false
         item.draft = null
@@ -499,17 +511,198 @@ async function confirmRelease(page, action) {
   await button.click()
 }
 
+// policyTrials 在模拟接口中检查历史原稿、当前稿、页面临时结果与独立发布。
+async function policyTrials() {
+  const path = skillPath + '/policy-correction'
+  const article = {
+    id: 1077,
+    title: '政策条件示例',
+    status: 'draft',
+    page_type: 'news',
+  }
+  const task = {
+    id: 60,
+    title: '历史标题',
+    page_id: 1077,
+    status: 'partial',
+    count: 1,
+    created_at: '2026-11-09T20:00:00Z',
+    stale: true,
+  }
+  const finding = {
+    quote: '包括 A',
+    fix: '包括 A 与 B',
+    line: 1,
+    problem: '历史报告补充了条件',
+    basis: '当时引用的依据',
+    priority: '补限定',
+    sources: [{
+      title: '主管机关原文',
+      url: 'https://example.gov/rule',
+      excerpt: '示例条件摘录',
+    }],
+    id: 171,
+    decision: 'ignored',
+  }
+  const side = {
+    status: 'completed',
+    calls: 2,
+    charged: 2,
+    tokens: 123,
+    result: {
+      findings: [],
+      limits: [],
+      reviews: [{
+        ...finding,
+        action: 'discard',
+        reason: '原文没有声称充分条件',
+      }],
+    },
+  }
+  let latest = null
+  let attempts = 0
+  let release
+  // correction 用分帧进度模拟正常完成、重启断流和手动停止。
+  async function correction({ api, body, respond, route }) {
+    if (api === path + '/articles') return respond([article], 1)
+    if (api === path + '/articles/1077/revision') return respond({ base_revision: 'saved-revision' })
+    if (api === 'ai-corrections/pages/1077/history') return respond({
+      items: [task],
+      total: 1,
+    })
+    if (api === 'ai-corrections/tasks/60') return respond({
+      ...task,
+      lines: ['历史标题', '条件包括 A'],
+      after: ['历史标题', '条件包括 A 与 B'],
+      limits: ['旧报告的链接限制'],
+      findings: [finding],
+    })
+    if (api === path + '/test') {
+      attempts++
+      latest = body
+      const header = {
+        ...body,
+        page_id: 1077,
+        check_date: '2026-11-10',
+        status: 'running',
+        model: '模拟模型',
+        draft: { status: 'queued' },
+      }
+      const frames = [{
+        ...header,
+        lines: ['标题', '条件包括 A'],
+        ...(body.mode === 'both' ? { active: { status: 'running' } } : {}),
+      }]
+      if (body.mode === 'both') frames.push({
+        ...header,
+        active: side,
+      })
+      if (attempts === 5) await new Promise(resolve => { release = resolve })
+      if (attempts !== 4) frames.push({
+        ...header,
+        status: 'completed',
+        draft: side,
+      })
+      return route.fulfill({
+        contentType: 'text/event-stream',
+        body: ': heartbeat\n\n' + frames.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join(''),
+      })
+    }
+    throw Error(api)
+  }
+  const { page, button, tab, visible, manage, calls } = await scenario('ai-skills',
+    ['ai:skills', 'ai:publish', 'pages:read', 'pages:write', 'ai:seo', 'ai:body'], { correction })
+  await manage('政策纠错')
+  await visible('人工确认发布')
+  assert.equal(await page.locator('.editor textarea').count(), 1)
+  assert.equal(await button('发布草稿').isEnabled(), true)
+  await tab('测试技能')
+  await page.getByRole('combobox', { name: '选择纠错文章' }).fill('1077')
+  await page.getByRole('option', { name: /政策条件示例/ }).click()
+  await button('#60 原稿').waitFor()
+  assert.equal(calls.some(row => row.api.endsWith('/revision') || row.api.endsWith('/tasks/60')), false)
+  assert(calls.some(row => row.api === path + '/articles' && row.query.per_page === '20' && row.query.id === '1077'))
+  await button('#60 原稿').click()
+  await visible('使用 #60 当时的原稿')
+  assert.equal(attempts, 0)
+  await button('测试草稿 · 1 次审核').click()
+  await visible('历史报告补充了条件')
+  await visible('已忽略')
+  await visible('接入前固定规则')
+  await visible('无最终修改建议')
+  await page.getByText('进入终审的候选（1）').click()
+  await visible('原文没有声称充分条件')
+  assert.equal(attempts, 1)
+  assert.equal(latest.task_id, 60)
+  const first = calls.find(row => row.api === path + '/test').body
+  assert.deepEqual(Object.keys(first).sort(), ['active_version', 'client_request_id', 'draft_revision', 'mode', 'task_id'])
+  assert.equal(await page.evaluate(() => sessionStorage.getItem('policy-trial:pending:7')), null)
+  await tab('编辑技能')
+  await page.getByLabel('Markdown 规则').fill('无标题新草稿')
+  await button('保存草稿').click()
+  await visible('草稿修订 4')
+  await tab('测试技能')
+  await visible('使用 #60 当时的原稿')
+  await visible('与当前版本不同')
+  await button('对比生效版与草稿 · 2 次审核').click()
+  await page.getByText('原报告 #60 的范围与写回限制（1）').click()
+  await visible('旧报告的链接限制')
+  assert.equal(latest.task_id, 60)
+  assert.equal(latest.mode, 'both')
+  assert.equal(await page.getByText('核查范围与限制（0）').count(), 2)
+  await button('当前已保存稿').click()
+  await visible('使用当前已保存稿')
+  await button('对比生效版与草稿 · 2 次审核').click()
+  await visible('测试结果 · 文章 1077 · 当前已保存稿')
+  await visible('2 次新审核')
+  assert.equal(latest.base_revision, 'saved-revision')
+  assert.equal(latest.draft_revision, 4)
+  assert.equal(latest.mode, 'both')
+  assert.equal(attempts, 3)
+  await button('测试草稿 · 1 次审核').click()
+  await visible('测试连接中断，请重新测试')
+  assert.equal(attempts, 4)
+  const sent = page.waitForRequest(req => req.url().endsWith('/policy-correction/test'))
+  await button('测试草稿 · 1 次审核').click()
+  await sent
+  await button('停止测试').waitFor()
+  assert.equal(attempts, 5)
+  assert(await button('测试草稿 · 1 次审核').isDisabled())
+  await button('停止测试').click()
+  release()
+  await button('测试草稿 · 1 次审核').click()
+  await visible('测试结果 · 文章 1077 · 当前已保存稿')
+  await visible('无最终修改建议')
+  assert.equal(attempts, 6)
+  // 刷新只恢复已保存的技能与团队草稿，不重发测试，不取回上一次内容。
+  await page.reload()
+  await manage('政策纠错')
+  await tab('测试技能')
+  await page.getByRole('combobox', { name: '选择纠错文章' }).waitFor()
+  assert.equal(await page.locator('.policy-trials .result').count(), 0)
+  assert.equal(await page.getByText('最近一次测试').count(), 0)
+  assert.equal(attempts, 6)
+  assert(!calls.some(row => row.api.includes('/trials')))
+  await button('发布草稿').click()
+  await confirmRelease(page, '确认发布')
+  await visible('生效版 v3')
+  const published = calls.find(row => row.api === path + '/publish')
+  assert.deepEqual(Object.keys(published.body).sort(), ['active_version', 'draft_revision', 'note', 'reviewed'])
+  await page.close()
+  console.log('纠错原稿按需加载、临时技能测试、断流与取消、候选与限制、版本隔离和人工发布通过')
+}
+
 async function publishing() {
   const flags = { conflict: true }
   const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills', 'ai:publish'], flags)
   await manage('SEO 优化')
-  const steps = page.getByLabel('内容判断步骤')
-  await page.getByText('查看 内置规则', { exact: true }).click()
-  await button('载入内置规则').click()
+  const steps = page.getByLabel('Markdown 规则')
+  await page.getByText('查看初始规则', { exact: true }).click()
+  await button('载入初始规则').click()
   assert.match(await steps.inputValue(), /内置SEO 优化/)
   assert.equal(calls.filter(row => row.method !== 'GET').length, 0)
   await button('放弃本地修改').click()
-  assert.equal(await steps.inputValue(), active.steps)
+  assert.equal(await steps.inputValue(), active.markdown)
   await steps.fill('本地修改。')
   await button('保存草稿').click()
   await visible('其他用户的草稿。')
@@ -517,8 +710,8 @@ async function publishing() {
   await button('保留本地文本，按最新版本继续编辑').click()
   await button('保存草稿').click()
   await visible('草稿修订 5')
-  assert.deepEqual(calls.at(-1).body, { action: 'save', active_version: 2, draft_revision: 4, rules: { ...active, steps: '本地修改。' } })
-  await tab('测试对比')
+  assert.deepEqual(calls.at(-1).body, { action: 'save', active_version: 2, draft_revision: 4, rules: { markdown: '本地修改。' } })
+  await tab('测试技能')
   assert(await button('发布草稿').isDisabled())
   await button('对比生效版与草稿 · 6 次').click()
   await visible('必测进度 · 3 / 3')
@@ -532,9 +725,9 @@ async function publishing() {
   await custom.waitFor()
   assert.equal(await page.getByRole('option').count(), seoSamples.length + 2)
   await custom.click()
-  await page.getByRole('combobox', { name: '试跑场景' }).press('Enter')
+  await page.getByRole('combobox', { name: '测试场景' }).press('Enter')
   await page.getByRole('option', { name: 'SEO · 新闻资讯', exact: true }).click()
-  // 临时试跑必须与文章优化使用相同正文，不得选段或按旧上限截取。
+  // 临时测试必须与文章优化使用相同正文，不得选段或按旧上限截取。
   const sample = {
     subject: '',
     title: '',
@@ -554,16 +747,16 @@ async function publishing() {
   await visible('生效版 v3')
   assert.deepEqual(calls.at(-1).body, { ...versions, note: '已核对差异与受影响范围', reviewed: true, test_ids: ['trial-2', 'trial-4', 'trial-6'] })
   await page.close()
-  console.log('内置规则本地导入、并发冲突保留、双版本对比、临时试跑保留必测凭证与审核发布通过')
+  console.log('初始规则本地导入、并发冲突保留、双版本对比、临时测试保留必测凭证与审核发布通过')
 }
 
 async function rollback() {
   const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills', 'ai:publish'], { offline: true })
   await manage('SEO 优化')
-  await page.getByLabel('内容判断步骤').fill('回滚前草稿。')
+  await page.getByLabel('Markdown 规则').fill('回滚前草稿。')
   await button('保存草稿').click()
   await visible('草稿修订 4')
-  await tab('测试对比')
+  await tab('测试技能')
   assert(await button('仅测草稿 · 3 次').isDisabled())
   await tab('版本历史')
   await button('回滚').click({ trial: true })
@@ -575,7 +768,7 @@ async function rollback() {
   await confirmRelease(page, '确认回滚')
   await visible('草稿基于旧版')
   assert.equal(calls.at(-1).body.target_version, 1)
-  assert.equal(await page.getByLabel('内容判断步骤').inputValue(), '回滚前草稿。')
+  assert.equal(await page.getByLabel('Markdown 规则').inputValue(), '回滚前草稿。')
   await button('保存草稿').click()
   await button('确定').click()
   await visible('草稿修订 6')
@@ -592,10 +785,10 @@ async function common() {
   const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills'], { throttleAt: 6 })
   for (const name of Object.values(skillNames)) await visible(name)
   await manage('通用文案规范')
-  await page.getByLabel('文案要求').fill('核对事实。')
+  await page.getByLabel('Markdown 规则').fill('核对事实。')
   await button('保存草稿').click()
   await visible('草稿修订 4')
-  await tab('测试对比')
+  await tab('测试技能')
   await button('对比生效版与草稿 · 6 次').click()
   await visible('继续剩余 1 次')
   const trials = () => calls.filter(row => row.api.endsWith('/test'))
@@ -607,7 +800,7 @@ async function common() {
   assert.equal(await button('发布草稿').count(), 0)
   await page.getByRole('combobox', { name: '选择材料' }).press('Enter')
   await page.getByRole('option', { name: '临时材料' }).click()
-  await page.getByRole('combobox', { name: '试跑场景' }).press('Enter')
+  await page.getByRole('combobox', { name: '测试场景' }).press('Enter')
   await page.getByRole('option', { name: 'SEO · 普通页面', exact: true }).click()
   await page.getByLabel('正文或类目介绍').fill('仅用公开信息。请联系 13812345678。')
   await button('仅测草稿 · 1 次').click()
@@ -624,7 +817,7 @@ async function common() {
   await visible('版本 1')
   assert.equal(await button('回滚').count(), 0)
   await page.close()
-  console.log('共用规范分场景试跑、限流后手动继续、临时材料脱敏及发布权限通过')
+  console.log('共用规范分场景测试、限流后手动继续、临时材料脱敏及发布权限通过')
 }
 
 try {
@@ -643,6 +836,7 @@ try {
   await settings()
   await modelRoutes()
   await publishing()
+  await policyTrials()
   await rollback()
   await common()
   assert.deepEqual(errors, [])

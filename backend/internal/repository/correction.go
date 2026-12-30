@@ -38,6 +38,18 @@ func (r *CorrectionRepo) ModelSettings() (model.AISettings, error) {
 	// 入队与切换连接串行，避免旧连接的任务在清理后才入队。
 	return (&AIRepo{db: r.db}).Settings(true)
 }
+
+// LockSkill 在模型设置锁之后读取本次纠错绑定的技能。正式任务不读取团队草稿。
+func (r *CorrectionRepo) LockSkill(key string, trial bool) (model.AISkill, error) {
+	var row model.AISkill
+	q := r.db.Clauses(clause.Locking{Strength: "UPDATE"})
+	if !trial {
+		q = q.Select("active_version")
+	}
+	err := q.Where("skill_key=?", key).Take(&row).Error
+	return row, err
+}
+
 func (r *CorrectionRepo) Active(uid uint64, ids []uint64) (int64, error) {
 	q := r.db.Model(&model.CorrectionTask{}).Where("user_id=? AND status IN ('queued','running')", uid)
 	if len(ids) > 0 {

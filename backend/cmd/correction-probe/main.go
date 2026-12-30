@@ -19,6 +19,7 @@ import (
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/ai/assistant"
+	"mygo-immigration/backend/internal/service/ai/skills"
 )
 
 func main() {
@@ -55,7 +56,23 @@ func probe(model string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 	day := time.Now().UTC().Add(8 * time.Hour).Format("2006-01-02")
-	input := ce.Input{Lines: []string{"香港入境政策问答", "香港高端人才通行证计划的 A 类申请人，紧接申请前一年的全年收入门槛是 25 万港元。"}, Date: day, Published: day}
+	versions, err := repo.AI.ForRequest(ctx).ActiveSkillRules([]string{skills.Correction})
+	if err != nil || len(versions) != 1 {
+		fmt.Println(ai.ErrCorrectionSkill)
+		return false
+	}
+	rules, err := ai.CorrectionRules(versions[0])
+	if err != nil {
+		fmt.Println(err)
+		return false
+	}
+	fmt.Printf("政策纠错 v%d\n", versions[0].Version)
+	input := ce.Input{
+		Rules:     rules,
+		Lines:     []string{"香港入境政策问答", "香港高端人才通行证计划的 A 类申请人，紧接申请前一年的全年收入门槛是 25 万港元。"},
+		Date:      day,
+		Published: day,
+	}
 	calls, tools, checks := 0, 0, 0
 	result, err := ce.Run(ctx, input, func(ctx context.Context, system, user string, web bool) ([]byte, error) {
 		raw, _, e := s.CorrectionCall(ctx, 0, system, user, web, func() error {
@@ -65,7 +82,7 @@ func probe(model string) bool {
 			}
 			calls++
 			return nil
-		})
+		}, func() error { return nil })
 		if e != nil {
 			return nil, e
 		}

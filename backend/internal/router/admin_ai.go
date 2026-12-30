@@ -15,6 +15,11 @@ func registerAdminAIRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 
 	skills := admin.Group("/ai-writing/skills", middleware.RBAC("ai:skills"))
 	skills.GET("", h.RequireActiveAIUser, h.AIWritingSkills)
+	policy := skills.Group("/policy-correction", middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), middleware.RBAC("pages:read"), middleware.RBAC("pages:write"), h.RequireActiveAIUser)
+	policy.GET("/articles", h.TrialArticles)
+	policy.GET("/articles/:id/revision", h.TrialRevision)
+	policy.POST("/test", h.TestPolicySkill)
+
 	skills.GET("/:key", h.RequireActiveAIUser, h.AISkill)
 	skills.PUT("/:key/draft", h.RequireActiveAIUser, h.AIDraft)
 	skills.POST("/:key/test", h.RequireActiveAIUser, h.AIWritingTrial)

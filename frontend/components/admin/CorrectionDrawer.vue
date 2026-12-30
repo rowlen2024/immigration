@@ -4,7 +4,7 @@
     <div class="correction-drawer">
       <div class="lead">
         <span>文章 #{{ target.pageId }}</span>
-        <span v-if="task">任务 #{{ task.id }}</span>
+        <span v-if="task">任务 #{{ task.id }} · {{ correctionVersion(task) }}</span>
         <el-button type="primary" link :disabled="writing || !!preview" @click="showHistory = !showHistory">
           {{ showHistory ? '返回纠错' : '历史记录' }}
         </el-button>
@@ -20,7 +20,7 @@
               <span v-if="item.id === records?.latest_id">最新任务</span>
               <span v-else-if="records?.latest_id">已有后续任务 #{{ records.latest_id }}</span>
             </div>
-            <div>{{ reviewTime.format(new Date(item.created_at)) }} · 任务预算已用 {{ item.calls }} 次</div>
+            <div>{{ reviewTime.format(new Date(item.created_at)) }} · {{ correctionVersion(item) }} · 任务预算已用 {{ item.calls }} 次</div>
           </div>
           <el-button :disabled="writing" @click="openTask(item.id)">查看记录</el-button>
         </div>
@@ -113,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { correctionError, compareCorrections, hasCorrectionReport, inProgress, isOutdated, selectCorrections,
+import { correctionVersion, correctionError, compareCorrections, hasCorrectionReport, inProgress, isOutdated, selectCorrections,
   type CorrectionFinding, type CorrectionTarget, type CorrectionReport, type CorrectionSelection, type CorrectionTask,
   type SavedCorrection } from '~/utils/ai-corrections';
 import { reviewTime } from '~/utils/seo-review';

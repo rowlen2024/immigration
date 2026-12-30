@@ -90,6 +90,7 @@ func migrationFiles() ([]string, error) {
 		"000059_deduplicate_indexes_and_foreign_keys.up.sql",
 		"000060_align_legacy_schema.up.sql",
 		"000061_remove_model_settings_version.up.sql",
+		"000062_policy_correction_skill.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -131,6 +132,7 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		{"page_policy_refs", "saved_digest"}, {"page_policy_refs", "body_digest"}, {"ai_policy_sources", "id"}, {"ai_policy_source_checks", "id"},
 		{"ai_correction_tasks", "checkpoint"}, {"ai_correction_tasks", "base_revision"},
 		{"ai_correction_tasks", "requires_projects"},
+		{"ai_correction_tasks", "correction_skill_version"},
 		{"ai_correction_reports", "body"}, {"ai_correction_findings", "decision"}, {"ai_correction_evidence", "excerpt"},
 		{"ai_policy_monitor_schedule", "next_at"}, {"ai_policy_sources", "confirmed_digest"}, {"ai_policy_source_links", "source_id"},
 		{"ai_policy_research", "fingerprint"},

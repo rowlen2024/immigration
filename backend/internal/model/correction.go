@@ -4,6 +4,8 @@ import "time"
 
 // CorrectionTask 绑定发起人和文章底稿。Checkpoint 只在运行中保存加密的响应。
 type CorrectionTask struct {
+	// CorrectionSkillVersion 为空表示接入技能前产生的历史任务。
+	CorrectionSkillVersion                *uint64
 	ID, UserID, PageID                    uint64
 	RequiresProjects                      bool
 	RequestID, RequestHash, BaseRevision  string

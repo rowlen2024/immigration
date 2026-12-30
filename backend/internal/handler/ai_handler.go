@@ -17,6 +17,7 @@ import (
 	"mygo-immigration/backend/internal/dto"
 
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/ai/skills"
 	pagesvc "mygo-immigration/backend/internal/service/page"
 )
 
@@ -186,6 +187,9 @@ func (h *Handler) AIDraft(c *gin.Context) {
 }
 
 func aiReadVersioned(c *gin.Context, out any) bool {
+	if c.Param("key") == skills.Correction {
+		return aiRead(c, out, "active_version", "draft_revision")
+	}
 	return aiRead(c, out, "active_version", "draft_revision", "dependencies", "suite_version")
 }
 

@@ -8,7 +8,7 @@
         </el-option-group>
         <el-option label="临时材料" value="custom" />
       </el-select>
-      <el-select v-if="custom" v-model="scene" aria-label="试跑场景" :disabled="running" class="scene">
+      <el-select v-if="custom" v-model="scene" aria-label="测试场景" :disabled="running" class="scene">
         <el-option v-for="item in detail.samples" :key="item.scene" :value="item.scene" :label="trialScope(item)" />
       </el-select>
       <span v-if="custom" class="admin-row-meta">仅限经授权的脱敏材料。临时结果不计入必测。</span>
@@ -30,7 +30,7 @@
         <div v-for="(label, key) in sources" :key="key">{{ label }} · {{ item.input[key] || '—' }}</div>
       </div>
     </details>
-    <p class="admin-row-meta">按次调用模型，可能产生费用。仅供核对，不写入页面。完整结果仅本次可见，重新试跑会再次计费。</p>
+    <p class="admin-row-meta">按次调用模型，可能产生费用。仅供核对，不写入页面。完整结果仅本次可见，重新测试会再次计费。</p>
     <div class="controls">
       <template v-if="!running">
         <el-button type="primary" :disabled="!canRun" @click="start(false)">仅测草稿 · {{ samples.length }} 次</el-button>
@@ -95,7 +95,7 @@ const emit = defineEmits<{
 }>();
 const api = useApi();
 const statuses = { suggested: '已生成建议', keep: '保留原稿', needs_input: '需补充', needs_review: '需核实' };
-/** 将模型返回的依据字段映射到对应的试跑材料。 */
+/** 将模型返回的依据字段映射到对应的测试材料。 */
 const sources = {
   subject: '主题',
   title: '标题',
@@ -104,7 +104,7 @@ const sources = {
 };
 const actions = { title: '仅标题', description: '仅描述', both: '同时采用' };
 const input = reactive({ subject: '', title: '', description: '', content: '' });
-// 两项技能都默认试跑普通页面、新闻和类目三个必测样例。
+// 两项技能都默认测试普通页面、新闻和类目三个必测样例。
 const selection = ref('all');
 // 临时材料直接按所选页面场景准备，默认使用套件中的首个场景。
 const scene = ref(props.detail.samples[0]!.scene);
@@ -178,7 +178,7 @@ async function run() {
       queue.value.shift();
     }
   } catch (e) {
-    if (!disposed) emit('error', e, aiTimeoutHint(e, '试跑未完成，请稍后手动继续'));
+    if (!disposed) emit('error', e, aiTimeoutHint(e, '测试未完成，请稍后手动继续'));
   } finally {
     running.value = false;
     if (!disposed) emit('busy', false);

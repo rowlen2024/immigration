@@ -27,6 +27,9 @@ import (
 
 // aiSamples 为两项技能提供相同的三类 SEO 材料，按技能键区分发布凭证。
 func aiSamples(key string) []dto.AISample {
+	if key == skills.Correction {
+		return []dto.AISample{}
+	}
 	return []dto.AISample{
 		{
 			ID:    key + "-seo-seo-page",
@@ -64,7 +67,7 @@ func aiSamples(key string) []dto.AISample {
 	}
 }
 
-// trialInput 区分自定义材料和内置样例，核对本次 SEO 试跑的技能、阶段与场景。
+// trialInput 区分自定义材料和内置样例，核对本次 SEO 测试的技能、阶段与场景。
 func trialInput(key string, in dto.AIWritingTrial) (seo.Input, error) {
 	var empty seo.Input
 	if (in.Sample == nil) == (in.SampleID == "") || (in.Target != "active" && in.Target != "draft") {
@@ -84,7 +87,7 @@ func trialInput(key string, in dto.AIWritingTrial) (seo.Input, error) {
 	return empty, ai.ErrBadRequest
 }
 
-// WritingTrial 使用指定生效版或草稿试跑，只为草稿必测样例记录发布凭证。
+// WritingTrial 使用指定生效版或草稿测试，只为草稿必测样例记录发布凭证。
 func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in dto.AIWritingTrial) (dto.AITrialResult, error) {
 	if !isWritingSkill(key) {
 		return dto.AITrialResult{}, ai.ErrNotFound
@@ -100,7 +103,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 	if seo.Empty(input) {
 		return empty, &ai.Error{
 			Code:    422,
-			Message: "请补充试跑材料",
+			Message: "请补充测试材料",
 		}
 	}
 	run := ai.Run{
@@ -151,7 +154,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 				TestID:        id,
 				UpdatedAt:     time.Now(),
 				UpdatedBy:     uid,
-				Message:       "尚未通过，请完成本次试跑",
+				Message:       "尚未通过，请完成本次测试",
 				ActiveVersion: in.ActiveVersion,
 				DraftRevision: in.DraftRevision,
 				Dependencies:  st.deps,
@@ -163,7 +166,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 	if err != nil {
 		return empty, err
 	}
-	// 试跑直接读取草稿和依赖版本，需在外发前检查规则。正式建议由 activeWritingSkills 检查。
+	// 测试直接读取草稿和依赖版本，需在外发前检查规则。正式建议由 activeWritingSkills 检查。
 	if ai.ValidateRules(run.Common.Rules) != nil || ai.ValidateRules(run.Skill.Rules) != nil {
 		return empty, ai.ErrDisabled
 	}
@@ -173,7 +176,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 	if err != nil {
 		return empty, err
 	}
-	passed, message := false, "试跑完成，仅供核对，不计入发布检查"
+	passed, message := false, "测试完成，仅供核对，不计入发布检查"
 	if kind == "required" {
 		passed, message = checkSEOTrial(in.Scene, result)
 	}
@@ -194,7 +197,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 	if err != nil {
 		return empty, err
 	}
-	slog.Info("AI 技能试跑", "test_id", id, "user", uid, "key", key, "target", in.Target, "sample_id", in.SampleID, "passed", passed)
+	slog.Info("AI 技能测试", "test_id", id, "user", uid, "key", key, "target", in.Target, "sample_id", in.SampleID, "passed", passed)
 	return dto.AITrialResult{
 		AIVersions: in.AIVersions,
 		Target:     in.Target,

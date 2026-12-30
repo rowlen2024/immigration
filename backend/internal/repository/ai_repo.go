@@ -46,7 +46,7 @@ func (r *AIRepo) UpdateSettings(m *model.AISettings) error {
 	return r.db.Model(m).Select("*").Updates(m).Error
 }
 
-// InvalidateModelWork 与连接变更在同一事务内执行。旧连接的试跑不能发布，
+// InvalidateModelWork 与连接变更在同一事务内执行。旧连接的 SEO 测试凭证失效，
 // 已领取的纠错任务失去租约，避免把同一篇文章继续发往新渠道。
 func (r *AIRepo) InvalidateModelWork() error {
 	if err := r.db.Model(&model.AISkill{}).Where("tests IS NOT NULL").UpdateColumn("tests", nil).Error; err != nil {
@@ -66,6 +66,23 @@ func (r *AIRepo) Reserve(user uint64, day string, limit int) (bool, error) {
 	}
 	result := r.db.Exec("UPDATE ai_daily_usage SET calls = calls + 1 WHERE user_id = ? AND usage_date = ? AND calls < ?", user, day, limit)
 	return result.RowsAffected == 1, result.Error
+}
+
+// SkillSummary 仅投影技能列表需要的版本和编辑信息。
+type SkillSummary struct {
+	// AISkill 只填充摘要列，不读取规则和测试凭证。
+	model.AISkill
+	// HasDraft 由数据库判断是否存在团队草稿。
+	HasDraft bool
+}
+
+// SkillSummaries 不加载草稿正文，避免某一项损坏导致整张列表无法打开。
+func (r *AIRepo) SkillSummaries(keys []string) ([]SkillSummary, error) {
+	var rows []SkillSummary
+	err := r.db.Model(&model.AISkill{}).
+		Select("skill_key,active_version,draft_revision,draft IS NOT NULL AS has_draft,updated_by,updated_at").
+		Where("skill_key IN ?", keys).Scan(&rows).Error
+	return rows, err
 }
 
 func (r *AIRepo) Skills(lock bool, keys []string) ([]model.AISkill, error) {

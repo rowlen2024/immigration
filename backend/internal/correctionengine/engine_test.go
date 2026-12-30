@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 	"sync/atomic"
@@ -19,6 +20,21 @@ const (
 	otherLink     = "https://www.info.gov.hk/notice-b.html"
 	officialQuote = "新办法规定只适用于参与登记的合格申请人。"
 )
+
+// policyFixture 从版本化迁移取得完整的初始文档，避免测试另写一套审核方法。
+func policyFixture(t *testing.T) string {
+	t.Helper()
+	raw, err := os.ReadFile("../../database/migrations/000062_policy_correction_skill.up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tail, found := strings.Cut(string(raw), "SET @policy_v1 = '")
+	doc, _, end := strings.Cut(tail, "';")
+	if !found || !end || !strings.Contains(doc, "政策纠错终审") || !strings.Contains(doc, "政策事实核查") {
+		t.Fatal("缺失完整首版规则")
+	}
+	return doc
+}
 
 func toolRecord(text string, urls ...string) []byte {
 	sources := make([]map[string]string, 0, len(urls))
@@ -46,6 +62,8 @@ func readFixture(context.Context, string) (policyfetch.Document, error) {
 // TestFullDraftAndUniqueSourceRead 验证带有观点、服务语境及不同标点的建议经原文复取后交给终审逐条决定。
 func TestFullDraftAndUniqueSourceRead(t *testing.T) {
 	in := Input{
+		Trial: true,
+		Rules: policyFixture(t),
 		Lines: []string{
 			"活动回顾：新趋势",
 			"我们为客户提供方案，所有人均可参加，登记不限。",
@@ -58,7 +76,10 @@ func TestFullDraftAndUniqueSourceRead(t *testing.T) {
 	var reads atomic.Int32
 	callCount := 0
 	// call 先模拟联网调查，再检查终审材料并按乱序编号返回决定。
-	call := func(_ context.Context, _, user string, web bool) ([]byte, error) {
+	call := func(_ context.Context, system, user string, web bool) ([]byte, error) {
+		if !strings.Contains(system, in.Rules) || web != strings.Contains(system, "当前阶段为政策事实核查") {
+			t.Fatal("核查和终审未绑定完整文档或阶段错误")
+		}
 		callCount++
 		if !strings.Contains(user, in.Lines[3]) {
 			t.Fatal("没有发送完整的脱敏文章")
@@ -108,6 +129,9 @@ func TestFullDraftAndUniqueSourceRead(t *testing.T) {
 	})
 	if err != nil || reads.Load() != 1 || callCount != 2 || !result.Partial || len(result.Findings) != 2 || len(result.Limits) != 2 {
 		t.Fatalf("结果 %#v / %v", result, err)
+	}
+	if len(result.Reviews) != 5 || result.Reviews[2].Action != "discard" || result.Reviews[3].Action != "uncertain" || result.Reviews[0].Action != "keep" {
+		t.Fatal("未按原顺序返回实际进入终审的安全候选")
 	}
 	if !reflect.DeepEqual(before, in.Lines) || result.Findings[0].Line != 0 || result.Findings[0].Fix != "登记范围" ||
 		result.Findings[1].Line != 1 || result.Findings[1].Fix != "符合条件的人" || result.Findings[0].Sources[0].Title != "办法公告" {
@@ -250,7 +274,14 @@ func TestResearchNarrowRetryKeepsTheLimitation(t *testing.T) {
 	for _, first := range []error{aigateway.ErrTimeout, nil} {
 		calls := 0
 		var initialFocus string
-		res, err := Run(t.Context(), Input{Lines: []string{"问答", "资格条件"}}, func(_ context.Context, _, data string, web bool) ([]byte, error) {
+		doc := policyFixture(t)
+		res, err := Run(t.Context(), Input{
+			Rules: doc,
+			Lines: []string{"问答", "资格条件"},
+		}, func(_ context.Context, system, data string, web bool) ([]byte, error) {
+			if !strings.Contains(system, doc) {
+				t.Fatal("调查重试改变了规则")
+			}
 			calls++
 			var request struct {
 				// Focus 是本次调查的重点，重试须调整调查范围。
@@ -289,7 +320,14 @@ func TestLongArticleCoversAllLinesWithinBudget(t *testing.T) {
 		}
 	}
 	calls := 0
-	result, err := run(t.Context(), Input{Lines: lines}, func(_ context.Context, _, user string, web bool) ([]byte, error) {
+	doc := policyFixture(t)
+	result, err := run(t.Context(), Input{
+		Rules: doc,
+		Lines: lines,
+	}, func(_ context.Context, system, user string, web bool) ([]byte, error) {
+		if !strings.Contains(system, doc) {
+			t.Fatal("分段、补查或终审丢失了完整规则")
+		}
 		calls++
 		if calls <= 4 {
 			if !web || !strings.Contains(user, spans[calls-1].instruction()) {
@@ -328,7 +366,14 @@ func TestIncompleteProofreadNeverDeliversUncheckedDraft(t *testing.T) {
 
 func TestRetryOnlyMalformedFinalReview(t *testing.T) {
 	webCalls, reviews := 0, 0
-	res, err := run(t.Context(), Input{Lines: []string{"办理条件", "所有人"}}, func(_ context.Context, _, _ string, web bool) ([]byte, error) {
+	doc := policyFixture(t)
+	res, err := run(t.Context(), Input{
+		Rules: doc,
+		Lines: []string{"办理条件", "所有人"},
+	}, func(_ context.Context, system, _ string, web bool) ([]byte, error) {
+		if !strings.Contains(system, doc) {
+			t.Fatal("终审重试丢失了规则")
+		}
 		if web {
 			webCalls++
 			return toolRecord(report(claim(1, "所有人", "合格申请人", testLink)), testLink), nil

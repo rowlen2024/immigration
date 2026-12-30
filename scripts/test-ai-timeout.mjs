@@ -47,10 +47,10 @@ export async function testAIRequestTimeouts(scenario) {
 
   const skill = await scenario('ai-skills', ['ai:skills'])
   await skill.manage('SEO 优化')
-  await skill.page.getByLabel('文案要求').fill('核对公开资料。')
+  await skill.page.getByLabel('Markdown 规则').fill('核对公开资料。')
   await skill.button('保存草稿').click()
   await skill.visible('草稿修订 4')
-  await skill.tab('测试对比')
+  await skill.tab('测试技能')
   await checkTimeout(skill, 'ai-writing/skills/writing-seo/test', '仅测草稿 · 3 次', '继续剩余 3 次')
 
   const writing = await scenario('pages', ['pages:read', 'pages:write', 'ai:seo'])

@@ -424,7 +424,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatal("empty or sensitive input was sent")
 	}
 	list, err := s.ListWritingSkills(ctx)
-	if err != nil || len(list) != 2 {
+	if err != nil || len(list) != 3 || list[2].Key != skills.Correction || !list[2].HasDraft {
 		t.Fatalf("list: %v %v", list, err)
 	}
 	snapshot, err := s.activeWritingSkills(ctx, writingSkillOrder)
@@ -451,7 +451,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 			t.Fatal(err)
 		}
 		r := d.Active
-		r.Steps += "待发布标记"
+		r.Markdown += "待发布标记"
 		req := dto.AIDraftRequest{
 			Action:        "save",
 			ActiveVersion: d.ActiveVersion,
@@ -542,6 +542,31 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if len(preview.Tests) != 1 || preview.Tests[sample.ID].TestID != pageTrial.TestID {
 		t.Fatal("custom trial changed release receipts")
 	}
+	policy, err := s.Skill(ctx, skills.Correction)
+	if err != nil || len(policy.Dependencies) != 0 || len(policy.Samples) != 0 || policy.Draft == nil || policy.Active != policy.Initial {
+		t.Fatal("纠错初始化错误", err)
+	}
+	policy, err = s.Publish(ctx, uid, skills.Correction, dto.AISkillPublish{
+		AIVersions: aiVersionSet(policy),
+		Reviewed:   true,
+		Note:       "人工核对首份优化",
+	})
+	if err != nil || policy.ActiveVersion != 2 {
+		t.Fatal("完全独立发布失败", err)
+	}
+	policy, err = s.Rollback(ctx, uid, skills.Correction, dto.AISkillRollback{
+		AIVersions:    aiVersionSet(policy),
+		Reviewed:      true,
+		Note:          "恢复原始文档",
+		TargetVersion: 1,
+	})
+	if err != nil || policy.ActiveVersion != 3 || policy.Active != policy.Initial {
+		t.Fatal("纠错回滚失败", err)
+	}
+	checkPage, err := s.Skill(ctx, skills.Optimization)
+	if err != nil || checkPage.Tests[sample.ID].TestID != pageTrial.TestID {
+		t.Fatal("纠错变更使 SEO 凭证失效")
+	}
 	_, err = s.Publish(ctx, uid, "writing-seo", dto.AISkillPublish{
 		AIVersions: aiVersionSet(page),
 		TestIDs:    []string{preview.TestID, "other", "more"},
@@ -591,10 +616,14 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		Reviewed:      true,
 		TargetVersion: 1,
 	})
-	if err != nil || back.ActiveVersion != 3 || back.BaseVersion != 2 || back.Draft == nil || len(g.calls) != calls || strings.Contains(back.Active.Steps, "待发布标记") {
+	if err != nil || back.ActiveVersion != 3 || back.BaseVersion != 2 || back.Draft == nil || len(g.calls) != calls || strings.Contains(back.Active.Markdown, "待发布标记") {
 		t.Fatalf("rollback: %+v %v", back, err)
 	}
 	history, total, err := s.History(ctx, skills.Common, 1, 2)
+	var restored model.AISkillVersion
+	if e := tx.Where("skill_key=? AND version=?", skills.Common, 3).Take(&restored).Error; e != nil || restored.Rules != writingTemplates[skills.Common].rules {
+		t.Fatal("回滚没有按原格式恢复旧规则", e)
+	}
 	if err != nil || total != 3 || len(history) != 2 || history[0].RollbackFrom != 1 || history[0].Rules != nil {
 		t.Fatalf("history %+v %v", history, err)
 	}

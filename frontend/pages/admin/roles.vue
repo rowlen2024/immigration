@@ -73,7 +73,7 @@
           <section v-for="group in permissionGroups" :key="group.module" class="permission-group">
             <h3>{{ moduleLabel(group.module) }}</h3>
             <p v-if="group.module === 'ai'" class="admin-row-meta">
-              文案生成还需对应内容的写权限。发布和回滚须同时授予「编辑与试跑 AI 技能」。模型测试、生成与试跑可能计费。
+              文案生成还需对应内容的写权限。发布和回滚须同时授予「编辑与测试 AI 技能」。测试模型、生成文案和测试技能可能计费。
             </p>
             <p v-if="group.module === 'settings'" class="admin-row-meta">
               网站各分组独立授权。在线编辑需要同时具备对应分组的查看和维护权限。
