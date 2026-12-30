@@ -87,7 +87,7 @@ export function checkFixture(test, query, keys) {
   const keyword = query.get('q')?.toLowerCase()
   const rows = records(test).map(row => row.item)
   const filter = query.get('correction')
-  const progress = { today: 0, active: 0, recheck: 0 }
+  const progress = { today: 0, active: 0, recheck: 0, active_tasks: [] }
   if (filter) {
     assert.ok(['pages:read', 'pages:write', 'ai:seo', 'ai:body'].every(code => test.permissions.includes(code)))
     for (const row of rows) {
@@ -100,6 +100,7 @@ export function checkFixture(test, query, keys) {
       row.correction = { state, id: task?.id || 0, status: task?.status || '', stale: !!task?.stale, count: task?.count || 0 }
       if (records.some(ready)) progress.today++
       if (state === 'active' || state === 'recheck') progress[state]++
+      if (state === 'active') progress.active_tasks.push({ id: task.id, page_id: row.id, status: task.status })
     }
   }
   const summary = {

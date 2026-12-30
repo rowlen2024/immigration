@@ -1,6 +1,6 @@
 import { aiRequestId } from '~/utils/ai-request-id';
 import { correctionError, inProgress, type CorrectionTask, type CorrectionList, type CorrectionSelection,
-  type CorrectionReport, type SavedCorrection, type CorrectionFinding } from '~/utils/ai-corrections';
+  type CorrectionReport, type SavedCorrection, type CorrectionFinding, type ActiveCorrection } from '~/utils/ai-corrections';
 
 const root = '/admin/ai-corrections';
 const taskPath = (id: number) => '/tasks/' + id;
@@ -21,8 +21,9 @@ export function useCorrections() {
   onScopeDispose(() => controller.abort());
 
   // 注销、权限变更或路由卸载后，不把上一个会话的结果交给表单。
-  async function request<T>(path: string, options: { method?: 'POST'; body?: object; query?: object } = {}) {
-    const { signal } = controller;
+  async function request<T>(path: string, options: { method?: 'POST'; body?: object; query?: object; signal?: AbortSignal } = {}) {
+    const signal = options.signal && typeof AbortSignal.any === 'function'
+      ? AbortSignal.any([controller.signal, options.signal]) : options.signal ?? controller.signal;
     if (!active()) throw new Error('会话已失效');
     try {
       const data = await api<T>(root + path, { ...options, signal, timeout: 18000, retry: 0, cache: 'no-store' });
@@ -36,6 +37,7 @@ export function useCorrections() {
   const post = <T>(path: string, body?: object) => request<T>(path, { method: 'POST', body });
   return {
     active, allowed,
+    activeTasks: (signal: AbortSignal) => request<{ items: ActiveCorrection[] }>('/active', { signal }),
     create: (pageId: number, expected: number, base?: string) => post<CorrectionTask>('/pages/' + pageId, {
       client_request_id: aiRequestId(), expected_task_id: expected, ...(base ? { base_revision: base } : {}),
     }),

@@ -9,7 +9,6 @@
 package ai
 
 import (
-	"bytes"
 	"regexp"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"mygo-immigration/backend/internal/aigateway"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/seo"
+	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 // MaxTimeoutSeconds 为单次模型请求允许的最长等待秒数。
@@ -31,10 +31,17 @@ func ValidTimeout(seconds int) bool {
 // Target 返回用于加解密和校验凭据绑定关系的渠道标识。
 func Target(m model.AISettings) string { return m.Provider + "|" + m.Protocol + "|" + m.BaseURL }
 
-// SameConnection 比较实际的连接和凭据，调整限额或超时不改变连接。
+// ConnectionIdentity 供试连凭证、执行中的任务和设置变更共用。限额和超时不改变连接。
+func ConnectionIdentity(m model.AISettings) [32]byte {
+	if len(m.TokenCipher) == 0 {
+		m.TokenCipher = nil
+	}
+	return snapshot.Digest([]any{m.Enabled, Target(m), m.UseProxy, m.Model, m.TokenCipher})
+}
+
+// SameConnection 比较实际的连接和凭据。
 func SameConnection(a, b model.AISettings) bool {
-	return a.Enabled == b.Enabled && Target(a) == Target(b) && a.UseProxy == b.UseProxy &&
-		a.Model == b.Model && bytes.Equal(a.TokenCipher, b.TokenCipher)
+	return ConnectionIdentity(a) == ConnectionIdentity(b)
 }
 
 // Request 将试连和正式调用使用的连接信息组装成网关请求。

@@ -51,6 +51,12 @@ func (h *Handler) BatchCorrections(c *gin.Context) {
 	tasks, err := h.svc.Corrections.Start(c.Request.Context(), c.GetUint64("user_id"), in.Pages, in.Request, "", in.Expected)
 	aiReply(c, gin.H{"items": tasks}, err)
 }
+
+func (h *Handler) CorrectionActive(c *gin.Context) {
+	items, err := h.svc.Corrections.ActiveTasks(c.Request.Context(), c.GetUint64("user_id"))
+	aiReply(c, gin.H{"items": items}, err)
+}
+
 func (h *Handler) CorrectionStatuses(c *gin.Context) {
 	var in struct {
 		Pages []uint64 `json:"page_ids"`

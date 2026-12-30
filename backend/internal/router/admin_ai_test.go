@@ -22,6 +22,7 @@ func TestAdminAIRoutePermissions(t *testing.T) {
 		{"GET", "/ai-writing/pages/3/revision", []string{"pages:read", "pages:write", "ai:seo"}},
 		{"POST", "/ai-corrections/batches", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/ai-corrections/statuses", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
+		{"GET", "/ai-corrections/active", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/ai-corrections/pages/3", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/ai-corrections/tasks/3/cancel", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},
 		{"POST", "/ai-corrections/tasks/3/retry", []string{"pages:read", "pages:write", "ai:seo", "ai:body"}},

@@ -153,6 +153,26 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 	}
 	t.Run("纠错按本人最新可见任务筛选且不污染全站索引", func(t *testing.T) {
 		get(reader, "correction=unchecked", 403)
+		// 轻量轮询与完整检查的跨页基准一致，响应只允许三个任务字段。
+		checkActive := func(token string, want ...dto.ActiveCorrection) {
+			t.Helper()
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest("GET", "/api/v1/admin/ai-corrections/active", nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			engine.ServeHTTP(rec, req)
+			var reply struct{ Data json.RawMessage }
+			must(json.Unmarshal(rec.Body.Bytes(), &reply))
+			want = append([]dto.ActiveCorrection{}, want...)
+			expected, err := json.Marshal(gin.H{"items": want})
+			must(err)
+			if rec.Code != 200 || rec.Header().Get("Cache-Control") != "no-store" || !bytes.Equal(reply.Data, expected) {
+				t.Fatalf("活动任务不符，得到 %d %s，期望 %s", rec.Code, rec.Body, expected)
+			}
+			progress := get(token, "correction=all&kind=page&per_page=1", 200).Progress
+			if progress == nil || progress.Active != len(want) || !reflect.DeepEqual(progress.ActiveTasks, want) {
+				t.Fatalf("完整检查与活动任务不一致: %+v", progress)
+			}
+		}
 		perms := []string{"pages:read", "pages:write", "ai:seo", "ai:body"}
 		editor, owner := account("wb-correction", perms...)
 		other, otherID := account("wb-other", perms...)
@@ -177,7 +197,10 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 		add(owner, news.ID, "completed", base, false)
 		current := add(owner, news.ID, "partial", base, false)
 		add(owner, news.ID, "running", base, true)
-		add(otherID, news.ID, "queued", base, false)
+		queued := add(otherID, news.ID, "queued", base, false)
+		checkActive(editor)
+		newsTask := dto.ActiveCorrection{ID: queued, PageID: news.ID, Status: "queued"}
+		checkActive(other, newsTask)
 		got := get(editor, "correction=partial&kind=news", 200)
 		if got.Total != 1 || got.Summary.All != 3 || got.Items[0].Correction.ID != current ||
 			got.Progress.Today != 1 || got.Progress.Active != 0 || got.Progress.Recheck != 1 {
@@ -193,10 +216,17 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 		// 关联项目后丧失纠错资格，原有 SEO 行仍可见，不得误显示为「未检查」。
 		link := model.ProjectNews{ProjectID: fixture.Project.ID, PageID: news.ID}
 		must(tx.Create(&link).Error)
+		checkActive(other)
 		if got = get(editor, "correction=all&kind=news", 200); got.Total != 1 || got.Items[0].Correction != nil || got.Progress.Today != 0 {
 			t.Fatal("关联项目可见性不符", got)
 		}
 		must(tx.Where("project_id=? AND page_id=?", link.ProjectID, link.PageID).Delete(&model.ProjectNews{}).Error)
+		running := add(otherID, fixture.Page.ID, "running", "", false)
+		pageTask := dto.ActiveCorrection{ID: running, PageID: fixture.Page.ID, Status: "running"}
+		add(otherID, news.ID, "completed", base, true)
+		checkActive(other, pageTask, newsTask)
+		add(otherID, news.ID, "failed", base, false)
+		checkActive(other, pageTask)
 		if got = get(reader, "", 200); got.Progress != nil || slices.ContainsFunc(got.Items, func(i dto.WorkbenchItem) bool { return i.Correction != nil }) {
 			t.Fatal("账号状态进入共享索引", got)
 		}
@@ -204,6 +234,7 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 		var role model.Role
 		must(tx.Where("code=?", "wb-correction").First(&role).Error)
 		must(repo.RBAC.ReplaceRolePermissions(role.ID, append(perms, "projects:read")))
+		checkActive(editor)
 		if got = get(editor, "correction=recheck&kind=news", 200); got.Total != 1 || !got.Items[0].Correction.Stale {
 			t.Fatal("旧稿未进入待重查", got)
 		}

@@ -22,10 +22,17 @@ export const correctionFilters = {
   unchecked: '未检查', active: '检查中', recheck: '待重查', partial: '核查受限', completed: '核查完成',
 } as const;
 export type CorrectionFilter = keyof typeof correctionFilters;
+export interface ActiveCorrection {
+  id: number;
+  page_id: number;
+  status: 'queued' | 'running';
+}
 export interface CorrectionProgress {
   today: number;
   active: number;
   recheck: number;
+  /** 旧服务端未提供时仍按原方式完整刷新。 */
+  active_tasks?: ActiveCorrection[];
 }
 export interface ArticleCorrection {
   id: number;

@@ -17,6 +17,7 @@ func registerWritingRoutes(admin *gin.RouterGroup, h *handler.Handler) {
 	corrections := admin.Group("/ai-corrections", middleware.RBAC("ai:seo"), middleware.RBAC("ai:body"), middleware.RBAC("pages:read"), middleware.RBAC("pages:write"), h.RequireActiveAIUser)
 	corrections.POST("/batches", h.BatchCorrections)
 	corrections.POST("/statuses", h.CorrectionStatuses)
+	corrections.GET("/active", h.CorrectionActive)
 	corrections.GET("/tasks", h.CorrectionTasks)
 	corrections.GET("/tasks/:id", h.CorrectionDetail)
 	corrections.GET("/tasks/:id/page", h.CorrectionPage)

@@ -3,12 +3,17 @@ name: Verify
 on:
   push:
   pull_request:
+  workflow_dispatch:
+  schedule:
+    # 北京时间每周日 03:17，在独立容器演练备份恢复。
+    - cron: '17 19 * * 6'
 
 permissions:
   contents: read
 
 jobs:
   check:
+    if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -42,4 +47,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '24.15.0'
-      - run: node scripts/test-mysql.mjs 8.4
+      - if: github.event_name == 'push' || github.event_name == 'pull_request'
+        run: node scripts/test-mysql.mjs 8.4
+      - if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: node scripts/test-mysql.mjs restore

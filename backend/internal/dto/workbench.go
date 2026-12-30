@@ -8,11 +8,8 @@ type WorkbenchSummary struct {
 
 // WorkbenchCheckFilter 约束全站检查入口，筛选条件不改变查重范围。
 type WorkbenchCheckFilter struct {
-	// Correction 为空时沿用纯 SEO 查询。个人状态只由服务端填充，不参与共享缓存。
-	Correction  string                         `form:"correction" binding:"omitempty,oneof=all unchecked active recheck partial completed"`
-	Corrections map[uint64]WorkbenchCorrection `form:"-" json:"-"`
-	// Scope 仅在从搜索表现跳回时按类型和编号限制匹配范围。
-	Scope map[WorkbenchKey]bool `form:"-" json:"-"`
+	// Correction 为空时沿用纯 SEO 查询。
+	Correction string `form:"correction" binding:"omitempty,oneof=all unchecked active recheck partial completed"`
 	// Page 为请求页码，从 1 开始。
 	Page int `form:"page,default=1" binding:"min=1,max=10000000"`
 	// PerPage 是每页条数。
@@ -40,10 +37,18 @@ type WorkbenchCorrection struct {
 	State  string `json:"state"`
 }
 
+// ActiveCorrection 供工作台跨页跟踪任务，不返回原稿、建议或运行断点。
+type ActiveCorrection struct {
+	ID     uint64 `json:"id"`
+	PageID uint64 `json:"page_id"`
+	Status string `json:"status"`
+}
+
 type WorkbenchProgress struct {
-	Today   int64 `json:"today"`
-	Active  int   `json:"active"`
-	Recheck int   `json:"recheck"`
+	Today       int64              `json:"today"`
+	Active      int                `json:"active"`
+	Recheck     int                `json:"recheck"`
+	ActiveTasks []ActiveCorrection `json:"active_tasks"`
 }
 
 // WorkbenchKey 用类型和编号共同定位一条记录。

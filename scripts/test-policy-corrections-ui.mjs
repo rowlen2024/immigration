@@ -43,6 +43,15 @@ export function correctionFixture(test) {
     const path = api.slice('admin/ai-corrections/'.length)
     const request = route.request()
     const input = request.postData() ? request.postDataJSON() : null
+    if (path === 'active') {
+      assert.equal(request.method(), 'GET')
+      assert.equal(query.size, 0)
+      const items = test.pages.filter(page => page.status === 'published' && page.slug !== 'about')
+        .map(page => rows.find(t => t.page_id === page.id))
+        .filter(task => ['queued', 'running'].includes(task?.status))
+        .map(({ id, page_id, status }) => ({ id, page_id, status }))
+      return ok({ items })
+    }
     if (path === 'statuses') {
       assert.deepEqual(Object.keys(input), ['page_ids'])
       const ids = input.page_ids
@@ -391,6 +400,7 @@ async function latestArticleWorkflow(open) {
   await button('批量政策纠错').click()
   await p.locator('.el-message-box').getByText(/本次核查 1 篇文章。已跳过 1 篇/).waitFor()
   await confirm(p)
+  await p.getByText(/已提交 1 篇文章/).waitFor()
   await button('检查中 1 篇').click()
   await p.getByText('共匹配 1 条 · 第 1 页').waitFor()
   assert.equal(t.corrections.length, 4)
@@ -432,6 +442,32 @@ async function correctionPaging(open, articles) {
   assert.equal(t.corrections.length, 2)
   assert.equal(await button('批量政策纠错').count(), 0)
   await p.close()
+}
+
+/** 活动集合未变时不能反复请求全站检查，任务等量替换也不能漏掉。 */
+async function activeProgress(open) {
+  const t = await open(perms)
+  const { p, button } = t
+  t.initialState = 'queued'
+  const first = t.createTask(1)
+  await button('全站检查').click()
+  const rows = p.locator('.audit-row')
+  await rows.first().getByText('排队中').waitFor()
+  const checks = t.checkRequests.length
+  await p.waitForResponse(r => r.url().endsWith('/ai-corrections/active'))
+  first.status = 'running'
+  await rows.first().getByText('核查中').waitFor()
+  assert.equal(t.checkRequests.length, checks)
+  first.status = 'completed'
+  const second = t.createTask(2)
+  await rows.nth(1).getByText('排队中').waitFor()
+  assert.equal(t.checkRequests.length, checks + 1)
+  second.status = 'failed'
+  await rows.nth(1).getByText('待重查', { exact: true }).waitFor()
+  assert.equal(t.checkRequests.length, checks + 2)
+  assert.equal(t.draftRequests.length, 0)
+  await p.close()
+  console.log('纠错轻量轮询、状态更新、等量替换和失败后重查通过')
 }
 
 async function pollingAndGuards(open) {
@@ -496,6 +532,7 @@ export async function testCorrectionWorkflow(open, articles) {
   await batchWorkflow(open)
   await latestArticleWorkflow(open)
   await correctionPaging(open, articles)
+  await activeProgress(open)
   await pollingAndGuards(open)
   const t = await open(['pages:read', 'ai:seo', 'ai:body'])
   assert.equal(await t.button('AI 政策纠错').count(), 0)

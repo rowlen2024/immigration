@@ -133,7 +133,7 @@ async function editor(options = {}) {
       task.state = 'failed'
       return ok(task)
     }
-    task.seo = seo
+    task.seo = options.result || seo
     task.state = 'done'
     return ok(task)
   })
@@ -187,6 +187,29 @@ async function newPageSeo() {
   assert.equal(writes[0].base_revision, undefined)
   await page.close()
   console.log('新建页面手工正文、SEO 字段采用与草稿保存通过')
+}
+
+/** 全部采用也只为真正改过的字段申请凭证，不用脱敏预览覆盖原稿。 */
+async function unchangedDescription() {
+  const row = { ...story, meta_description: story.meta_description + ' https://example.org/guide' }
+  const result = {
+    ...seo, suggestion: { ...seo.suggestion, description: story.meta_description },
+    apply: { ...seo.apply, description: { allowed: false, reason: '该字段没有变化。' } },
+  }
+  const { page, button, panel, edit, calls, writes, btn } = await editor({ row, result })
+  await edit()
+  await button('生成 SEO 文案').click()
+  await button('全部采用').click()
+  await button('撤销采用').waitFor()
+  assert.equal(calls[0].input.seo.description, story.meta_description)
+  assert.equal(await button('再采用描述').count(), 0)
+  await btn('保存').click()
+  await panel.waitFor({ state: 'detached' })
+  assert.deepEqual(writes[0].ai_adoption.fields, ['title'])
+  assert.equal(writes[0].meta_title, seo.suggestion.title)
+  assert.equal(writes[0].meta_description, row.meta_description)
+  await page.close()
+  console.log('独立编辑器全部采用只核验改动字段，保留原稿网址通过')
 }
 
 /** 普通页与新闻的 SEO 均发送完整脱敏正文。 */
@@ -490,6 +513,7 @@ try {
   await adoptionExpiry()
   await adoptionGuards()
   await newPageSeo()
+  await unchangedDescription()
   await articleSeo()
   await independentSeo()
   await guards()

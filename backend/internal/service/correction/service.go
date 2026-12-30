@@ -207,6 +207,15 @@ func todayStart() time.Time {
 	return time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, zone)
 }
 
+// ActiveTasks 与站内检查使用相同权限范围，轮询时无需重新读取底稿和 SEO。
+func (s *Service) ActiveTasks(ctx context.Context, uid uint64) ([]dto.ActiveCorrection, error) {
+	projects, err := s.access(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	return s.repo.Corrections(ctx).ActiveCorrections(uid, projects)
+}
+
 // Workbench 仅为有纠错权限的本人计算已发布文章的状态，和编辑器复用同一底稿版本。
 func (s *Service) Workbench(ctx context.Context, uid uint64) (map[uint64]dto.WorkbenchCorrection, *dto.WorkbenchProgress, error) {
 	projects, err := s.access(ctx, uid)
@@ -262,16 +271,23 @@ func (s *Service) load(ctx context.Context, uid, id uint64) (model.CorrectionTas
 	p, err = taskArticle(r, t, project, false)
 	return t, p, project, err
 }
+
+// Page 兼容旧编辑器取稿。历史报告仍可查看，但不能再据此领取当前底稿。
 func (s *Service) Page(ctx context.Context, uid, id uint64) (dto.AdminPage, error) {
-	t, p, _, err := s.load(ctx, uid, id)
+	t, p, projects, err := s.load(ctx, uid, id)
 	if err != nil {
 		return dto.AdminPage{}, err
 	}
-	if snapshot.Page(p) != t.BaseRevision {
+	latest, err := s.repo.Corrections(ctx).LatestIDs(uid, []uint64{p.ID}, projects)
+	if err != nil {
+		return dto.AdminPage{}, err
+	}
+	if latest[p.ID] != t.ID || snapshot.Page(p) != t.BaseRevision {
 		return dto.AdminPage{}, ai.ErrConflict
 	}
 	return page.AdminPageItem(p), nil
 }
+
 func (s *Service) Cancel(ctx context.Context, uid, id uint64) (Task, error) {
 	t, p, _, err := s.load(ctx, uid, id)
 	if err != nil {

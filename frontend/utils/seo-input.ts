@@ -31,6 +31,16 @@ export interface SeoResult {
   apply?: Record<SeoAction, { allowed: boolean; reason: string }>;
 }
 
+/** 展示与回填时恢复原样返回的脱敏字段，保持请求材料和服务端原始结果不变。 */
+export function restoreSeoFields(result: SeoResult, sent: SeoFields, original: SeoFields): SeoResult {
+  if (!result.suggestion) return result;
+  const suggestion = { ...result.suggestion };
+  for (const field of ['title', 'description'] as const) {
+    if (suggestion[field] === sent[field]) suggestion[field] = original[field];
+  }
+  return { ...result, suggestion };
+}
+
 const lengthOf = (value: string) => Array.from(value).length;
 const clean = (text: string) => text.replace(/\p{Cf}/gu, '').replace(/\s+/g, ' ').trim();
 const secret = /(?:sk|rk|pk|api|ghp|gho|glpat)[_-][\w-]{8,}|(?:token|api[_-]?key|密码|密钥|授权码)[:=]\S|bearer[\w.+-]{5,}|eyJ[\w-]+\.[\w-]+\.[\w-]+|-----BEGIN[A-Z]*PRIVATEKEY-----/i;

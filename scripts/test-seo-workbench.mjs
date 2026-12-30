@@ -854,6 +854,96 @@ async function singleChoices() {
   console.log('单篇分字段采用、保留手改、跳过、放弃确认及保存后继续通过')
 }
 
+/** 纠错保存后只恢复未保存的字段，旧建议不可再采用，保存时绑定最新底稿。 */
+async function recoverSeoEdits() {
+  const t = await open(['pages:read', 'pages:write', 'ai:seo', 'ai:body'])
+  const { p, button } = t
+  const title = p.getByRole('textbox', { name: 'SEO 标题', exact: true })
+  const description = p.getByRole('textbox', { name: 'SEO 描述', exact: true })
+  const edit = () => button('优化 SEO').first().click()
+  await edit()
+  await button('生成 SEO 建议').click()
+  await button('采用标题').click()
+  await title.fill('暂存的手写标题')
+  await button('返回列表').click()
+  await button('AI 政策纠错').first().click()
+  await button('开始联网纠错').click()
+  await button('选用').nth(1).click()
+  await button('保存已选（1）').click()
+  await button('保存并更新官网').click()
+  const panel = p.getByRole('dialog', { name: 'AI 政策纠错', exact: true })
+  await panel.getByText('已保存 1 处修改。已更新官网。').waitFor()
+  await p.locator('.audit-row').first().getByText('待重查', { exact: true }).waitFor()
+  await panel.getByRole('button', { name: '关闭', exact: true }).click()
+  await edit()
+  await button('恢复上次修改').waitFor()
+  await p.keyboard.press('Escape')
+  await button('恢复上次修改').waitFor({ state: 'hidden' })
+  assert.equal(await title.count(), 0)
+  Object.assign(t.pages[0], { meta_description: '另一位编辑的新描述', base_revision: 'updated' })
+  await button('全站检查').click()
+  await edit()
+  await button('恢复上次修改').click()
+  assert.equal(await title.inputValue(), '暂存的手写标题')
+  assert.equal(await description.inputValue(), '另一位编辑的新描述')
+  assert.equal(await button('采用标题').count(), 0)
+  assert.equal(t.writes.length, 0)
+  await button('保存并复查').click()
+  await button('确定').click()
+  await p.getByText(/已保存并复查/).waitFor()
+  assert.deepEqual(t.writes[0].body, {
+    base_revision: 'updated', meta_title: '暂存的手写标题', meta_description: '另一位编辑的新描述',
+  })
+  await button('返回列表').click()
+  await edit()
+  await description.fill('')
+  await button('返回列表').click()
+  t.pages[0].base_revision = 'third'
+  await button('全站检查').click()
+  await edit()
+  await button('恢复上次修改').click()
+  assert.equal(await description.inputValue(), '')
+  await button('返回列表').click()
+  t.pages[0].base_revision = 'fourth'
+  await button('全站检查').click()
+  await edit()
+  await button('使用最新原文').click()
+  assert.equal(await description.inputValue(), '另一位编辑的新描述')
+  assert.equal(t.calls.length, 1)
+  assert.equal(t.writes.length, 1)
+  await p.close()
+  console.log('纠错保存后手改恢复、关闭保稿、旧建议失效、主动清空与使用最新原文通过')
+}
+
+async function regenerateWithUrl() {
+  const original = '准备申请材料。详情 https://example.org/guide'
+  const t = await open(perms, 1370, [{ ...pages[0], meta_description: original }])
+  const { p, button } = t
+  t.seoResult = {
+    ...result, suggestion: { ...suggestion, description: '准备申请材料。详情' },
+    apply: { ...result.apply, description: { allowed: false, reason: '该字段没有变化。' } },
+  }
+  await p.locator('.audit-row .el-checkbox').first().click()
+  await button('批量优化 SEO').click()
+  await button('确认生成 1 条').click()
+  await button('核对 SEO').click()
+  t.seoResult.suggestion.title = '新标题再生成'
+  await button('生成 SEO 建议').click()
+  await p.locator('.review-panel').getByText('新标题再生成', { exact: true }).waitFor()
+  await button('返回列表').click()
+  assert.equal(t.calls[1].seo.description, '准备申请材料。详情')
+  await button('到编辑器核对').click()
+  await button('填入建议').click()
+  await button('撤销填入').waitFor()
+  assert.equal(await p.locator('.seo-editor textarea').inputValue(), original)
+  await button('保存').click()
+  await p.getByText('更新成功').waitFor()
+  assert.equal(t.writes[0].body.meta_description, original)
+  assert.equal(t.writes[0].body.meta_title, '新标题再生成')
+  await p.close()
+  console.log('批量重新生成并转交编辑器后保留未修改的原始网址通过')
+}
+
 /** 混合批次在失败时停留，完成时跳过已处理项，类目单项交接保留空字段。 */
 async function batchChoices() {
   const t = await open()
@@ -1135,6 +1225,8 @@ try {
     await sleep(100)
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
+  await recoverSeoEdits()
+  await regenerateWithUrl()
   await paging()
   await articleFilter()
   await sameID()

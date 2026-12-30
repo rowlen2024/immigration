@@ -10,8 +10,6 @@ package assistant
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
 	"log/slog"
 	"regexp"
 	"strings"
@@ -24,6 +22,7 @@ import (
 	"mygo-immigration/backend/internal/repository"
 	"mygo-immigration/backend/internal/seo"
 	"mygo-immigration/backend/internal/service/ai"
+	"mygo-immigration/backend/internal/service/snapshot"
 )
 
 func (s *Service) aiSettingsView(m model.AISettings) dto.AISettings {
@@ -108,8 +107,7 @@ type aiTicket struct {
 
 // 只保留短时有效的连接指纹，不保存候选令牌。额度和超时不参与连接身份判定。
 func candidateHash(m model.AISettings, c dto.AIConnection) [32]byte {
-	b, _ := json.Marshal([]any{m.Enabled, m.TokenCipher, ai.Target(m), m.UseProxy, m.Model, c.TokenAction, c.Token})
-	return sha256.Sum256(b)
+	return snapshot.Digest([]any{ai.ConnectionIdentity(m), c.TokenAction, c.Token})
 }
 
 func (s *Service) issueTicket(uid uint64, hash [32]byte) (string, time.Time) {
@@ -199,7 +197,7 @@ func (s *Service) applySettings(uid uint64, old model.AISettings, in dto.AISetti
 		in.PerDay > 2147483647 || in.PerMinute > in.PerDay {
 		return old, ai.ErrBadRequest
 	}
-	if in.TokenAction == "replace" || old.Model != m.Model || old.UseProxy != m.UseProxy || (!old.Enabled && *in.Enabled) {
+	if in.TokenAction == "replace" || !ai.SameConnection(old, m) || (!old.Enabled && *in.Enabled) {
 		if !s.consumeTicket(uid, in.TestTicket, candidateHash(m, in.AIConnection)) {
 			return old, &ai.Error{
 				Code:    422,

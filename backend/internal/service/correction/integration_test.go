@@ -512,6 +512,12 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if _, e = s.Draft(ctx, uid, done.ID, done.BaseRevision, []uint64{1}); !errors.Is(e, ai.ErrConflict) {
 		t.Fatal("历史报告只能查看", e)
 	}
+	if _, e = s.Page(ctx, uid, done.ID); !errors.Is(e, ai.ErrConflict) {
+		t.Fatal("底稿未变也不能从已被替代的任务取稿", e)
+	}
+	if page, e := s.Page(ctx, uid, started[0].ID); e != nil || page.ID != q.ID {
+		t.Fatal("最新任务仍可取稿", e)
+	}
 	latest, e = s.Latest(ctx, uid, q.ID)
 	must(e)
 	if latest == nil || latest.ID != started[0].ID || latest.Status != "queued" || len(latest.Lines) != 0 {

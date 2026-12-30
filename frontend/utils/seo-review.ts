@@ -45,6 +45,8 @@ export interface WorkbenchSummary {
 
 /** 当前会话内按底稿版本保留的搜索文案编辑状态。 */
 export interface ReviewNote extends SeoFields {
+  /** 比较手改时只需要两个原始字段，不留存正文。 */
+  original: SeoFields;
   /** 打开时的站内检查版本。 */
   revision: string;
   /** 打开时按需取得的完整底稿版本。 */

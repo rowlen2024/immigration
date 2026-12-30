@@ -143,7 +143,7 @@
                 <el-button v-if="e.phase === 'done'" :disabled="!!busy" @click="retainReview(e.row)">保留原文</el-button>
                 <el-button v-if="canOpenResult(e)" type="primary" :disabled="!!busy" @click="openEditor(e.row,e)">到编辑器核对</el-button>
                 <el-button v-if="e.phase === 'error'" :disabled="!!busy" @click="requeue(e)">重新排队</el-button>
-                <el-button v-if="['done','ready','error'].includes(e.phase)" :disabled="!!busy" title="从本批待办中移除，保留手改，不计入已保留原文" @click="e.phase = 'ignored'">忽略此条</el-button>
+                <el-button v-if="['done','ready','error'].includes(e.phase)" :disabled="!!busy" title="从本批待办中移除，保留手改，不计入已保留原文" @click="ignoreEntry(e)">忽略此条</el-button>
                 <el-button v-if="e.phase === 'ignored'" :disabled="!!busy" @click="restoreEntry(e)">撤销忽略</el-button>
                 <el-button v-if="e.phase === 'kept'" :disabled="!!busy" @click="restoreEntry(e)">撤销保留</el-button>
                 <el-button v-if="e.phase === 'opened'" :disabled="!!busy" @click="restoreEntry(e)">重新核对</el-button>
@@ -154,7 +154,7 @@
         </el-tab-pane>
       </el-tabs>
       <CorrectionDrawer v-if="correction && correctionAllowed" :target="correction"
-        @close="correction = undefined" @changed="onCorrectionChange" @saved="onCorrectionSaved" />
+        @close="correction = undefined" @changed="refreshProgress()" @saved="onCorrectionSaved" />
       <SeoReviewPanel v-if="panel" :key="panel.row.key" v-bind="panel" :related="panel.row.related"
         :busy="busy" :saved="saved" :message="message" :has-next="!!nextRow"
         @close="panel = undefined" @next="nextReview" @retain="keepAndContinue" @save="saveAndCheck" @stop="stop" @suggest="suggest" />
@@ -163,22 +163,22 @@
 </template>
 
 <script setup lang="ts">
-import { ElMessage, ElMessageBox } from 'element-plus';
+import { ElMessageBox } from 'element-plus';
 import SeoSearchData from '~/components/admin/SeoSearchData.vue';
 import { emptyFilters, type WorkbenchFilters } from '~/utils/seo-review';
 import SeoWorkbenchFilters from '~/components/admin/SeoWorkbenchFilters.vue';
 import SeoReviewPanel from '~/components/admin/SeoReviewPanel.vue';
 import CorrectionDrawer from '~/components/admin/CorrectionDrawer.vue';
 import CorrectionSummary from '~/components/admin/CorrectionSummary.vue';
-import { correctionAction, correctionError, hasCorrectionReport, inProgress, type SavedCorrection, type CorrectionTarget } from '~/utils/ai-corrections';
-import { LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
+import { correctionAction } from '~/utils/ai-corrections';
 import type { AuditKey, AuditRow } from '~/utils/seo-audit';
 
 definePageMeta({ layout: 'admin', middleware: 'auth' });
-const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, paths, readPaths, correctionRevision, busy, message,
-  corrections, progress, refreshProgress, stopPolling, correctionProblem,
-  siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, restoreEntry, requeue, openEditor, reset,
-  panel, inspect, suggest, saveReview, retainReview, saved, kinds, scope, page, total, filters, summary, planned } = useSeoWorkbench();
+const workbench = useSeoWorkbench();
+const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, paths, readPaths, busy, message,
+  progress, correctionProblem,
+  siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, ignoreEntry, restoreEntry, requeue, openEditor, reset,
+  panel, inspect, suggest, saveReview, retainReview, saved, kinds, scope, page, total, filters, summary, planned } = workbench;
 /** 通过链接定位文章时，只接受正整数编号。 */
 const route = useRoute();
 const router = useRouter();
@@ -220,81 +220,9 @@ const chosen = computed(() => selection.value.map(row => row.key));
 const byKey = computed(() => new Map(rows.value.map(r => [r.key, r])));
 const badge = (s: string) => /缺失/.test(s) ? 'danger' : /相似|重复|待核实/.test(s) ? 'warning' : 'info';
 const notify = useNotify();
-const correctionAllowed = corrections.allowed;
-const correction = shallowRef<CorrectionTarget>();
-const correcting = ref(false);
-const canCorrect = (row: AuditRow) => correctionAllowed.value && !!row.correction && ['page', 'news'].includes(row.kind)
-  && row.path !== LEGACY_ABOUT_PATH && row.id > 0;
+const { correctionAllowed, correction, correcting, canCorrect, canBatchCorrect, openCorrection,
+  startCorrections, onCorrectionSaved, refreshProgress } = useSeoCorrections(workbench, tab, selection);
 const pickable = (row: AuditRow) => canGenerate(row) || canCorrect(row);
-// 统计覆盖全部已发布文章，即使检查中的记录因筛选或翻页离开当前页也要继续更新。
-watch([tab, progress, busy, scanned, correctionAllowed, correctionProblem], (_, __, cleanup) => {
-  if (tab.value !== 'audit' || !scanned.value || !correctionAllowed.value || busy.value) {
-    stopPolling();
-    return;
-  }
-  if (!progress.value?.active || correctionProblem.value) return;
-  const timer = setTimeout(refreshProgress, 5500);
-  cleanup(() => clearTimeout(timer));
-});
-const canBatchCorrect = computed(() => selection.value.length > 0 && selection.value.every(canCorrect));
-/** 打开纠错前读取完整版本，供提交时核对。 */
-async function openCorrection(row: AuditRow) {
-  if (busy.value || !canCorrect(row)) return;
-  panel.value = undefined;
-  const revision = await correctionRevision(row);
-  if (revision && canCorrect(row)) correction.value = {
-    pageId: row.id,
-    title: row.subject,
-    revision,
-  };
-}
-function onCorrectionChange() {
-  void refreshProgress();
-}
-watch(correctionAllowed, value => { if (!value) correction.value = undefined; });
-function onCorrectionSaved(article: SavedCorrection) {
-  if (correction.value?.pageId !== article.page_id) return;
-  correction.value = { ...correction.value, revision: article.base_revision, title: article.title };
-  selection.value = selection.value.filter(row => !canCorrect(row) || row.id !== article.page_id);
-  void scan(page.value, true);
-}
-async function startCorrections() {
-  if (!canBatchCorrect.value || correcting.value || busy.value) return;
-  const targets = selection.value;
-  correcting.value = true;
-  try {
-    // 跨页勾选期间可能已有其他窗口完成检查。确认前先排除运行中、已有当前报告和已被替代的任务。
-    const status = await corrections.statuses(targets.map(row => row.id));
-    if (!corrections.active() || selection.value !== targets || busy.value) return;
-    const latest = new Map(status.items.map(task => [task.page_id, task]));
-    const pending = targets.filter(row => {
-      const current = latest.get(row.id);
-      return (current?.id || 0) === row.correction?.id && !inProgress(current)
-        && !(hasCorrectionReport(current) && !current?.stale);
-    });
-    const skipped = targets.length - pending.length;
-    if (!pending.length) {
-      ElMessage.info('所选文章已有当前报告、正在检查或已有更新任务，本次未提交。需要再次核查时请打开单篇报告。');
-      void refreshProgress();
-      return;
-    }
-    const text = '本次核查 ' + pending.length + ' 篇文章。' + (skipped ? '已跳过 ' + skipped + ' 篇已有报告、检查中或任务已更新的文章。' : '')
-      + '最新保存稿的脱敏标题和正文会发送给联网模型，可能产生费用。任务在后台运行，结果不会自动写入文章。';
-    if (!await notify.confirm(text, '批量政策纠错').then(() => true, () => false)) return;
-    if (!corrections.active() || selection.value !== targets || busy.value) return;
-    const data = await corrections.batch(pending.map(row => row.id), pending.map(row => row.correction!.id));
-    const queued = new Set(data.items.map(task => task.page_id));
-    selection.value = selection.value.filter(row => !targets.includes(row) || (pending.includes(row) && !queued.has(row.id)));
-    if (pending.some(row => !queued.has(row.id))) notify.error(null, '部分文章未加入队列，已保留勾选。请刷新进度。');
-    else notify.success('已提交 ' + targets.length + ' 篇文章，任务在后台进行。');
-    void refreshProgress();
-  } catch (error) {
-    if (corrections.active()) {
-      notify.error(null, correctionError(error));
-      void refreshProgress();
-    }
-  } finally { correcting.value = false; }
-}
 const selectable = computed(() => rows.value.filter(pickable));
 const pageSelected = computed(() => !!selectable.value.length && selectable.value.every(row => chosen.value.includes(row.key)));
 const remaining = shallowRef<string[]>([]);

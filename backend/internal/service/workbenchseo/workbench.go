@@ -14,7 +14,9 @@ import (
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/repository"
+	"mygo-immigration/backend/internal/service/correction"
 	"mygo-immigration/backend/internal/service/project"
+	"mygo-immigration/backend/internal/service/site"
 )
 
 // Service 负责工作台的站内检查和编辑底稿版本。
@@ -22,16 +24,20 @@ type Service struct {
 	// repo 提供全站检查来源和按编号读取的编辑底稿。
 	repo *repository.Repository
 	// projects 补全项目编辑器需要的类目和地区关联。
-	projects *project.Service
+	projects    *project.Service
+	site        *site.Service
+	corrections *correction.Service
 	// cache 仅复用相同权限范围、站点配置和检查输入对应的结果。
 	cache Cache
 }
 
 // New 为当前站点建立独立的 SEO 检查缓存。
-func New(repo *repository.Repository, projects *project.Service) *Service {
+func New(repo *repository.Repository, projects *project.Service, settings *site.Service, corrections *correction.Service) *Service {
 	return &Service{
-		repo:     repo,
-		projects: projects,
+		repo:        repo,
+		projects:    projects,
+		site:        settings,
+		corrections: corrections,
 	}
 }
 
@@ -45,17 +51,41 @@ func displaySite(cfg dto.PublicSiteConfig) Site {
 }
 
 // Check 先按有效权限读取所有可见来源，再按完整检查结果筛选分页。
-func (s *Service) Check(ctx context.Context, filter dto.WorkbenchCheckFilter, permissions []string, cfg dto.PublicSiteConfig) (dto.WorkbenchCheckResult, error) {
-	index, err := s.index(ctx, permissions, cfg, filter.Refresh)
+func (s *Service) Check(ctx context.Context, uid uint64, permissions []string, filter dto.WorkbenchCheckFilter, keys []dto.WorkbenchKey) (dto.WorkbenchCheckResult, error) {
+	cfg, _, err := s.site.GetPublicSiteConfig()
 	if err != nil {
 		return dto.WorkbenchCheckResult{}, err
 	}
-	return index.Select(filter), nil
+	query := repository.WorkbenchQuery{WorkbenchCheckFilter: filter}
+	if keys != nil {
+		query.Scope = make(map[dto.WorkbenchKey]bool, len(keys))
+		for _, key := range keys {
+			query.Scope[key] = true
+		}
+	}
+	var progress *dto.WorkbenchProgress
+	if filter.Correction != "" {
+		query.Corrections, progress, err = s.corrections.Workbench(ctx, uid)
+		if err != nil {
+			return dto.WorkbenchCheckResult{}, err
+		}
+	}
+	index, err := s.index(ctx, permissions, *cfg, filter.Refresh)
+	if err != nil {
+		return dto.WorkbenchCheckResult{}, err
+	}
+	result := index.Select(query)
+	result.Progress = progress
+	return result, nil
 }
 
 // Paths 复用完整检查的权限范围和公开路径，只交付搜索表现需要的字段。
-func (s *Service) Paths(ctx context.Context, permissions []string, cfg dto.PublicSiteConfig) (dto.WorkbenchPaths, error) {
-	index, err := s.index(ctx, permissions, cfg, false)
+func (s *Service) Paths(ctx context.Context, permissions []string) (dto.WorkbenchPaths, error) {
+	cfg, _, err := s.site.GetPublicSiteConfig()
+	if err != nil {
+		return dto.WorkbenchPaths{}, err
+	}
+	index, err := s.index(ctx, permissions, *cfg, false)
 	if err != nil {
 		return dto.WorkbenchPaths{}, err
 	}

@@ -167,7 +167,9 @@ watch(api.allowed, value => { if (!value) emit('close'); });
 function show(data: CorrectionReport, expected?: number) {
   if (!data?.id || data.page_id !== props.target.pageId || (expected && data.id !== expected)) throw new Error();
   if (saved.value?.taskId !== data.id) saved.value = undefined;
-  const changed = task.value?.status !== data.status || task.value?.id !== data.id;
+  // 同一任务从排队转到执行时，工作台会通过轻量轮询更新行状态。
+  const changed = task.value?.id !== data.id ||
+    (task.value.status !== data.status && !(inProgress(task.value) && inProgress(data)));
   task.value = data;
   report.value = { ...data, findings: data.findings || [], limits: data.limits || [], lines: data.lines || [], after: data.after || [] };
   if (changed && expected !== undefined) emit('changed');

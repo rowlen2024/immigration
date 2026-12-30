@@ -159,7 +159,7 @@ func (s *Service) bindWritingRun(ctx context.Context, t *seoTask) (ai.Run, error
 	if err != nil {
 		return run, err
 	}
-	stamp := snapshot.Digest([]any{ai.Target(settings), settings.Model, settings.UseProxy, settings.TokenCipher, versions, projects})
+	stamp := snapshot.Digest([]any{ai.ConnectionIdentity(settings), versions, projects})
 	if t.stamp != [32]byte{} && stamp != t.stamp {
 		return run, ai.ErrConflict
 	}

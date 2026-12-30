@@ -128,7 +128,6 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		AI:              assistant.New(repo.AI, cfg),
 		Policies:        policy.New(repo.Policies),
 	}
-	svc.Workbench = workbenchseo.New(repo, svc.Project)
 	svc.PublicVersion = publicversion.New(
 		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,
 		svc.Lawyer, svc.HomeConfig, svc.Site, svc.Nav, svc.Testimonial,
@@ -136,6 +135,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 	svc.PolicyDrafts = extraction.New(svc.AI, svc.RBAC.HasPermission, svc.Policies.DraftSource)
 	svc.Writing = writing.New(assistant.WritingDependencies(repo, svc.AI, svc.RBAC.EffectivePermissions, time.Now))
 	svc.Corrections = correction.New(repo, svc.AI, svc.RBAC.EffectivePermissions)
+	svc.Workbench = workbenchseo.New(repo, svc.Project, svc.Site, svc.Corrections)
 	return svc
 }
 

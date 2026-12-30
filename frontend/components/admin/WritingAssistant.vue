@@ -68,7 +68,7 @@
         <template v-if="!applied || canCompleteSeo">
           <p v-for="action in actions.filter(item => item.reason)" :key="action.label" class="muted">{{ action.label }}不可用，{{ action.reason }}</p>
         </template>
-        <WritingPreview v-if="task?.seo" :seo="task.seo" :subject="attempt.subject" />
+        <WritingPreview v-if="preview" :seo="preview" :subject="attempt.subject" />
       </template>
     </div>
     <p v-if="!attempt && notice" role="status" class="note" :class="{ warning: stale || invalidated }">{{ notice }}</p>
@@ -87,7 +87,7 @@
 import { MagicStick } from '@element-plus/icons-vue';
 import { useWritingTask, retryHint, type WritingAdoption, type WritingField } from '~/composables/useWritingTask';
 import { useWritingMaterials, type WritingProps } from '~/composables/useWritingMaterials';
-import type { SeoAction } from '~/utils/seo-input';
+import { restoreSeoFields, type SeoAction } from '~/utils/seo-input';
 import WritingPreview from './WritingPreview.vue';
 
 const props = defineProps<WritingProps & {
@@ -130,12 +130,18 @@ const snapshot = () => ({
   subject: props.subject,
   // 项目权限撤销后预览会被清空，已附带项目资料的任务须随之失效。
   includeProjects: includeProjects.value,
+  sent: { title: input.value.seo.title, description: input.value.seo.description },
   fields: {
     title: title.value,
     description: description.value,
   },
 });
 const attempt = shallowRef<ReturnType<typeof snapshot>>();
+const preview = computed(() => {
+  const original = attempt.value;
+  const seo = task.value?.seo;
+  return original && seo && restoreSeoFields(seo, original.sent, original.fields);
+});
 /** 已写入表单的搜索文案及其采用证明。 */
 interface Applied {
   /** 填入时的材料与字段快照。 */
@@ -215,7 +221,7 @@ const actions = computed<Action[]>(() => {
   const state = task.value;
   const original = attempt.value;
   if (state?.state !== 'done' || !original) return [];
-  const result = state.seo;
+  const result = preview.value;
   const candidate = result?.suggestion;
   const reason = (key: SeoAction) => {
     if (key !== 'description' && original.fields.title?.includes('{site_name}') && !candidate?.title?.includes('{site_name}')) {
@@ -236,7 +242,11 @@ const actions = computed<Action[]>(() => {
     }];
   }
   return (['title', 'description', 'both'] as const).map(action => {
-    const fields: ('title' | 'description')[] = action === 'both' ? ['title', 'description'] : [action];
+    // 采用凭证只绑定真正替换的字段，未改动的联系方式仍随原稿保存。
+    const fields: WritingField[] = action === 'both'
+      ? (['title', 'description'] as const).filter(key => candidate[key] !== original.fields[key])
+      : [action];
+    const check = action === 'both' && fields.length === 1 ? fields[0]! : action;
     return {
       fields,
       label: {
@@ -245,7 +255,7 @@ const actions = computed<Action[]>(() => {
         both: '全部采用',
       }[action],
       primary: action === 'both',
-      reason: fields.every(key => candidate[key] === original.fields[key]) ? '与当前文案一致。' : reason(action),
+      reason: fields.every(key => candidate[key] === original.fields[key]) ? '与当前文案一致。' : reason(action) || reason(check),
     };
   });
 });

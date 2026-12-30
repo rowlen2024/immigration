@@ -154,7 +154,14 @@ func NewWorkbenchIndex(rows []WorkbenchRow, sources []WorkbenchSource) *Workbenc
 	return index
 }
 
-func correctionFor(item *dto.WorkbenchItem, f dto.WorkbenchCheckFilter) (dto.WorkbenchCorrection, bool) {
+// WorkbenchQuery 只在本次筛选中附带选中范围和本人可见的纠错状态，不进入共享索引。
+type WorkbenchQuery struct {
+	dto.WorkbenchCheckFilter
+	Scope       map[dto.WorkbenchKey]bool
+	Corrections map[uint64]dto.WorkbenchCorrection
+}
+
+func correctionFor(item *dto.WorkbenchItem, f WorkbenchQuery) (dto.WorkbenchCorrection, bool) {
 	if item.Kind != "page" && item.Kind != "news" {
 		return dto.WorkbenchCorrection{}, false
 	}
@@ -163,7 +170,7 @@ func correctionFor(item *dto.WorkbenchItem, f dto.WorkbenchCheckFilter) (dto.Wor
 }
 
 // Select 在授权快照中按原顺序筛选、计数并截取当前页，仅展开本页对照。
-func (idx *WorkbenchIndex) Select(f dto.WorkbenchCheckFilter) dto.WorkbenchCheckResult {
+func (idx *WorkbenchIndex) Select(f WorkbenchQuery) dto.WorkbenchCheckResult {
 	query := strings.ToLower(f.Query)
 	id, err := strconv.ParseUint(strings.TrimPrefix(query, "#"), 10, 64)
 	exact := err == nil && strings.HasPrefix(query, "#")

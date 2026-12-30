@@ -51,14 +51,14 @@ func TestCheckScopeAndRelations(t *testing.T) {
 	if cache.check(site, scope, sources, false) != index || cache.check(site, scope, sources, true) == index {
 		t.Fatal("筛选应复用检查，强制刷新应替换检查")
 	}
-	filter := dto.WorkbenchCheckFilter{
+	filter := repository.WorkbenchQuery{WorkbenchCheckFilter: dto.WorkbenchCheckFilter{
 		Page:    9,
 		PerPage: 1,
 		FocusID: 1,
 		Kinds:   []string{"page", "news"},
 		Query:   "/pages/路径/a+b",
 		Issues:  []string{"标题缺失", "标题重复"},
-	}
+	}}
 	result := index.Select(filter)
 	if result.Total != 1 || result.Page != 1 || result.Summary.All != 3 ||
 		result.Summary.Issues["标题重复"] != 2 || result.Summary.Issues["标题相似"] != 3 || result.Summary.Issues["描述重复"] != 2 {

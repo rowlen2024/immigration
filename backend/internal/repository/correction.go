@@ -92,13 +92,17 @@ func (r *CorrectionRepo) visiblePages(projects bool) *gorm.DB {
 	return pages
 }
 
-// visibleTasks 按本人、发起时的项目权限要求和文章当前关联限定可见任务。
-func (r *CorrectionRepo) visibleTasks(uid uint64, projects bool) *gorm.DB {
+// accountTasks 限定本人和发起时的项目权限，文章当前关联由 visiblePages 核对。
+func (r *CorrectionRepo) accountTasks(uid uint64, projects bool) *gorm.DB {
 	q := r.db.Model(&model.CorrectionTask{}).Where("user_id=?", uid)
 	if !projects {
 		q = q.Where("requires_projects=0")
 	}
-	return q.Where("page_id IN (?)", r.visiblePages(projects).Select("pages.id"))
+	return q
+}
+
+func (r *CorrectionRepo) visibleTasks(uid uint64, projects bool) *gorm.DB {
+	return r.accountTasks(uid, projects).Where("page_id IN (?)", r.visiblePages(projects).Select("pages.id"))
 }
 
 // Latest 按编号取该文章最新的可见任务，保留排队、失败和取消等状态。

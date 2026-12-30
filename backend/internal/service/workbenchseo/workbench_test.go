@@ -19,6 +19,7 @@ import (
 	"mygo-immigration/backend/internal/service/ai"
 	"mygo-immigration/backend/internal/service/homepage"
 	"mygo-immigration/backend/internal/service/project"
+	"mygo-immigration/backend/internal/service/site"
 	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/servicetest"
 )
@@ -29,7 +30,7 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 	defer tx.Rollback()
 	repo := repository.New(tx)
 	home := homepage.New(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion)
-	workbench := New(repo, project.New(project.NewDependencies(repo, home)))
+	workbench := New(repo, project.New(project.NewDependencies(repo, home)), site.New(repo.HomeConfig, repo.PublicVersion), nil)
 	perms := []string{"pages:read", "pages:write", "ai:seo"}
 	prefix := fmt.Sprintf("wb%d", time.Now().UnixNano())
 	var rows []model.Page
@@ -84,7 +85,7 @@ func TestWorkbenchGlobalMySQL(t *testing.T) {
 		if f.Query == "" {
 			f.Query = prefix
 		}
-		r, err := workbench.Check(t.Context(), f, perms, dto.PublicSiteConfig{SiteName: "官网示例"})
+		r, err := workbench.Check(t.Context(), 1, perms, f, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

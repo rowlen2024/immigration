@@ -1,7 +1,7 @@
 import { useSeoReviewSession, type Entry } from './useSeoReviewSession';
 import { useWritingTask } from './useWritingTask';
 import { loadAuditPaths, loadAuditSource, loadAuditSources, scanSeoAudit, type AuditKey, type AuditPath, type AuditRow } from '~/utils/seo-audit';
-import { prepareSeoInput, type SeoDraft, type SeoInput, type SeoResult } from '~/utils/seo-input';
+import { prepareSeoInput, restoreSeoFields, type SeoDraft, type SeoInput, type SeoResult } from '~/utils/seo-input';
 import { emptyFilters, type ReviewNote, type WorkbenchSummary } from '~/utils/seo-review';
 import { homeSeoEditPermissions } from '~/utils/admin-settings';
 import { canonicalOrigin, LEGACY_ABOUT_PATH } from '~/utils/seo-indexing';
@@ -76,7 +76,8 @@ export function useSeoWorkbench() {
   /** 关闭面板后释放本次读取的原始 HTML。 */
   const panel = shallowRef<ReviewPanel>();
   /** 同一登录会话内保留未保存的搜索文案。 */
-  const { cache, notes, markSaved } = useSeoReviewSession();
+  const review = useSeoReviewSession();
+  const { cache, notes, openNote, invalidateNote, markStale, ignoreEntry, restoreEntry, requeue, markSaved } = review;
   /** 区分本次单篇保存与批量生成。 */
   const saved = ref('');
   const budget = ref(1);
@@ -107,10 +108,7 @@ export function useSeoWorkbench() {
     if (busy.value === 'suggest') message.value = '已停止生成，已发出的请求仍可能计费。';
     if (busy.value === 'generate') {
       const item = queue.value?.entries.find(e => e.phase === 'sending');
-      if (item) {
-        item.phase = 'error';
-        item.message = '已停止等待，本次调用可能已计费。';
-      }
+      if (item) review.failEntry(item, '已停止等待，本次调用可能已计费。');
     }
     busy.value = '';
   }
@@ -162,7 +160,7 @@ export function useSeoWorkbench() {
       } else {
         message.value = phase === 'paths' ? '未能获取站内路径，请重新读取。'
           : phase === 'scan' ? '站内检查未完成，请核对网络与读取权限后重试。'
-          : phase === 'save' && code === 409 ? '页面已被修改，未保存。请先复制编辑内容，重新检查最新稿。'
+          : phase === 'save' && code === 409 ? '页面已被修改，未保存。请重新检查并打开最新稿，核对上次修改。'
           : phase === 'save' ? '无法确认保存结果，请重新检查页面后核对。' : '未能重新核对内容，请刷新站内检查。';
       }
     } finally {
@@ -200,45 +198,31 @@ export function useSeoWorkbench() {
       const row = latest.get(key);
       // 本页之外的记录仍可继续处理，进入编辑器前另行复验底稿。
       if (!row) continue;
-      if (row.revision !== note.revision || !canGenerate(row)) delete notes.value[key];
+      if (!canGenerate(row)) delete notes.value[key];
+      else if (row.revision !== note.revision) invalidateNote(key, panel.value?.note === note);
     }
     for (const e of queue.value?.entries || []) {
       const current = latest.get(e.row.key);
       if (e.phase === 'saved' || !current) continue;
       if (current.revision !== e.row.revision || !canGenerate(current)) {
-        e.phase = 'stale';
-        e.message = '内容已更改或不可用，请重新选择。';
-        e.input = undefined;
-        e.result = undefined;
+        markStale(e, '内容已更改或不可用，请重新选择。');
       } else e.row = current;
     }
   }
 
-  // 静默刷新仍由服务端重算匹配数和页码。主动操作、切换页签和卸载都使旧响应失效。
-  let polling: AbortController | undefined;
-  function stopPolling() {
-    polling?.abort();
-    polling = undefined;
+  /** 保存纠错后，原文章可能已不符合当前筛选条件，不能只靠本页刷新清理旧建议。 */
+  function invalidateArticle(key: string) {
+    invalidateNote(key, false);
+    const entry = queue.value?.entries.find(e => e.row.key === key);
+    if (entry) markStale(entry, '内容已更改或不可用，请重新选择。');
   }
-  watch(busy, stopPolling, { flush: 'sync' });
-  onScopeDispose(stopPolling);
-  async function refreshProgress() {
-    if (!corrections.active() || !scanned.value || busy.value) return;
-    stopPolling();
-    const current = new AbortController();
-    polling = current;
-    try {
-      const data = await scanSeoAudit(api, current.signal, page.value, filters.value, false, scope.value, true);
-      if (current !== polling || !corrections.active() || !scanned.value) return;
-      correctionProblem.value = '';
-      applyPage(data);
-    } catch (error: any) {
-      if (polling !== current) return;
-      if ([401, 403].includes(error?.response?.status)) await accessDenied();
-      else correctionProblem.value = correctionError(error);
-    } finally {
-      if (current === polling) polling = undefined;
-    }
+
+  /** 静默更新保留当前列表，响应仍按当前筛选、选中范围和页码复查。 */
+  async function refreshAudit(signal: AbortSignal) {
+    const data = await scanSeoAudit(api, signal, page.value, filters.value, false, scope.value, true);
+    if (signal.aborted || !corrections.active() || !scanned.value) return;
+    correctionProblem.value = '';
+    applyPage(data);
   }
 
   /** 每次进入搜索表现都刷新目录，保留浏览器内已授权导入的文件。 */
@@ -272,21 +256,10 @@ export function useSeoWorkbench() {
       if (!canGenerate(row)) return;
       const draft = await loadAuditSource(api, row, signal, baseRevision);
       if (signal.aborted || !valid(owner)) return;
-      if (notes.value[row.key]?.baseRevision !== draft.baseRevision) {
-        notes.value[row.key] = {
-          revision: row.revision,
-          baseRevision: draft.baseRevision,
-          title: draft.title,
-          description: draft.description,
-          result,
-        };
-      }
+      const note = await openNote(row, draft, signal, result);
+      if (!note || signal.aborted || !valid(owner)) return;
       saved.value = '';
-      panel.value = {
-        row,
-        draft,
-        note: notes.value[row.key]!,
-      };
+      panel.value = { row, draft, note };
     });
   }
 
@@ -308,6 +281,7 @@ export function useSeoWorkbench() {
   /** 重新生成时保留编辑框中的手写稿。 */
   function suggest(input: SeoInput) {
     const { row, note } = panel.value!;
+    const original = { title: note.title, description: note.description };
     return perform('suggest', async signal => {
       await loadAuditSource(api, row, signal, note.baseRevision);
       if (signal.aborted || !valid(owner)) return;
@@ -319,15 +293,13 @@ export function useSeoWorkbench() {
         return;
       }
       // 再生成后批次和面板共用新结果，避免从“到编辑器核对”继续转交旧建议。
+      const result = restoreSeoFields(task.seo, input, original);
       const batch = queue.value;
       const entry = batch?.entries.find(e => e.row.key === row.key && e.baseRevision === note.baseRevision && (e.phase === 'done' || e.phase === 'kept'));
       if (entry && batch) {
-        entry.phase = 'done';
         batch.sent += task.calls;
-        entry.input = input;
-        entry.result = task.seo;
-      }
-      note.result = task.seo;
+        review.completeEntry(entry, input, result);
+      } else note.result = result;
     });
   }
 
@@ -347,7 +319,7 @@ export function useSeoWorkbench() {
       note.title = original.title;
       note.description = original.description;
     }
-    if (entry && entry.baseRevision === revision) entry.phase = 'kept';
+    if (entry && entry.baseRevision === revision) review.markKept(entry);
     if (current) panel.value = undefined;
     notify.success('《' + row.subject + '》已保留原文');
     return true;
@@ -361,7 +333,7 @@ export function useSeoWorkbench() {
       const drafts = await loadAuditSources(api, [row], signal, note.baseRevision);
       if (signal.aborted || !valid(owner)) return;
       if (drafts.get(row.key)?.baseRevision !== note.baseRevision) {
-        message.value = '原稿已变更或不可用，未保存。请先复制编辑内容，重新检查最新稿。';
+        message.value = '原稿已变更或不可用，未保存。请重新检查并打开最新稿，核对上次修改。';
         return;
       }
       if (row.kind === 'category') {
@@ -370,7 +342,7 @@ export function useSeoWorkbench() {
           title: note.title,
           description: note.description,
         }, note.baseRevision);
-        if (opened && entry && valid(owner)) entry.phase = 'opened';
+        if (opened && entry && valid(owner)) review.markOpened(entry);
         return;
       }
       await api('/admin/pages/' + row.id + '/seo', {
@@ -421,14 +393,12 @@ export function useSeoWorkbench() {
         entries.push(e);
         const draft = drafts.get(row.key);
         if (!draft) {
-          e.phase = 'stale';
-          e.message = '记录已变更或暂时无法读取，未加入生成。';
+          markStale(e, '记录已变更或暂时无法读取，未加入生成。');
           continue;
         }
         const input = prepareSeoInput(draft);
         if (input.error) {
-          e.phase = 'stale';
-          e.message = input.error;
+          markStale(e, input.error);
         } else {
           e.input = input.payload;
           e.baseRevision = draft.baseRevision;
@@ -458,55 +428,39 @@ export function useSeoWorkbench() {
           // 顺序发送时后续条目可能已发生变化，只重读当前条目的已确认版本。
           const draft = (await loadAuditSources(api, [e.row], signal, e.baseRevision)).get(e.row.key);
           if (!draft) {
-            e.phase = 'stale';
-            e.message = '无法核对当前记录，本条未发送。';
+            markStale(e, '无法核对当前记录，本条未发送。');
             continue;
           }
           const current = prepareSeoInput(draft);
           if (signal.aborted || !valid(owner)) break;
           if (current.error || JSON.stringify(current.payload) !== JSON.stringify(e.input)) {
-            e.phase = 'stale';
-            e.message = '预览材料已变化，本条未发送。';
+            markStale(e, '预览材料已变化，本条未发送。');
             continue;
           }
-          e.phase = 'sending';
+          if (!review.startEntry(e)) continue;
           await requestSeo(e.row, current.payload);
           if (signal.aborted || !valid(owner) || !queue.value) break;
           const task = writer.task.value;
           queue.value.sent += task?.calls ?? 0;
           if (task?.state !== 'done' || !task.seo) {
-            e.phase = 'error';
-            e.message = writer.error.value || task?.reason || '没有收到完整结果，已停止本批。';
+            review.failEntry(e, writer.error.value || task?.reason || '没有收到完整结果，已停止本批。');
             break;
           }
-          const result = task.seo;
-          if (!validSuggestion(result)) {
-            e.phase = 'error';
-            e.message = failure[502]!;
+          if (!validSuggestion(task.seo)) {
+            review.failEntry(e, failure[502]!);
             continue;
           }
-          // 脱敏后未改的字段沿用编辑原值，防止回填时覆盖联系方式或站点模板。
-          if (result.suggestion) {
-            for (const key of ['title', 'description'] as const) {
-              if (result.suggestion[key] === current.payload[key]) result.suggestion[key] = e.original[key];
-            }
-          }
-          e.result = result;
-          // 只同步相同版本的建议，保留编辑器内手改的字段。
-          const note = notes.value[e.row.key];
-          if (note && note.baseRevision === e.baseRevision) note.result = result;
-          e.phase = 'done';
+          const result = restoreSeoFields(task.seo, current.payload, e.original);
+          review.completeEntry(e, current.payload, result);
         } catch (err: any) {
           if (signal.aborted || !valid(owner)) return;
           const code = err?.response?.status;
           if (code === 401 || code === 403) throw err;
           if (e.phase === 'sending') {
-            e.phase = 'error';
-            e.message = err?.name === 'TimeoutError' ? '等待模型响应超时，本次调用可能已计费。'
-              : failure[code] || '请求失败，可能已计费。请检查后手动重试。';
+            review.failEntry(e, err?.name === 'TimeoutError' ? '等待模型响应超时，本次调用可能已计费。'
+              : failure[code] || '请求失败，可能已计费。请检查后手动重试。');
           } else {
-            e.phase = 'stale';
-            e.message = '无法核对当前记录，本条未发送。';
+            markStale(e, '无法核对当前记录，本条未发送。');
           }
           if (code === 429 || code === 503 || !code) break;
         }
@@ -517,17 +471,6 @@ export function useSeoWorkbench() {
   /** 只有确认可用的标题和描述才可直接送往编辑器。 */
   function canOpenResult(entry: Entry) {
     return entry.phase === 'done' && !!entry.result?.suggestion && entry.result.apply?.both?.allowed === true;
-  }
-
-  /** 撤销忽略或从编辑器返回时，保留失败状态和重新排队入口。 */
-  function restoreEntry(entry: Entry) {
-    entry.phase = entry.result ? 'done' : entry.message ? 'error' : 'ready';
-  }
-
-  function requeue(entry: Entry) {
-    entry.result = undefined;
-    entry.message = '';
-    entry.phase = 'ready';
   }
 
   /** 清空批次及其未采用建议，保留用户编辑的标题、描述和独立生成的结果。 */
@@ -552,7 +495,7 @@ export function useSeoWorkbench() {
         if (signal.aborted || !valid(owner)) return;
       }
       const opened = await handoff.open(row, entry?.result?.suggestion, entry?.baseRevision);
-      if (opened && entry && valid(owner)) entry.phase = 'opened';
+      if (opened && entry && valid(owner)) review.markOpened(entry);
     });
   }
 
@@ -568,10 +511,11 @@ export function useSeoWorkbench() {
     paths,
     readPaths,
     correctionRevision,
+    invalidateArticle,
     corrections,
     progress,
-    refreshProgress,
-    stopPolling,
+    refreshAudit,
+    accessDenied,
     correctionProblem,
     busy,
     message,
@@ -596,6 +540,7 @@ export function useSeoWorkbench() {
     prepare,
     generate,
     canOpenResult,
+    ignoreEntry,
     restoreEntry,
     requeue,
     openEditor,
