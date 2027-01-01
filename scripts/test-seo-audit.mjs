@@ -17,7 +17,7 @@ function loadModule(name) {
 const { scanSeoAudit, loadAuditSource, loadAuditSources, loadAuditPaths, loadEditorRecord } = await import(loadModule('seo-audit'))
 const { compareCorrections, selectCorrections, officialLink, correctionSummary } = await import(loadModule('ai-corrections'))
 
-/** 建议总数与核查状态独立，未生成报告和过期底稿不能显示为零条建议。 */
+/** 建议总数与核查状态独立，后续改稿不覆盖核查结果。 */
 test('政策纠错分别展示修改建议与核查状态', () => {
   for (const [status, label] of [['completed', '核查完成'], ['partial', '核查受限']]) {
     for (const count of [0, 4]) {
@@ -26,7 +26,7 @@ test('政策纠错分别展示修改建议与核查状态', () => {
         count,
       })
       assert.equal(result.label, label)
-      assert.equal(result.suggestions, count ? '4 处修改建议' : '暂无修改建议')
+      assert.equal(result.suggestions, count ? '4 处修改建议' : status === 'partial' ? '暂无修改建议' : '无需修改')
     }
   }
   for (const status of ['queued', 'running', 'failed', 'cancelled', 'expired']) {
@@ -40,8 +40,16 @@ test('政策纠错分别展示修改建议与核查状态', () => {
     count: 4,
     stale: true,
   })
-  assert.equal(outdated.label, '底稿已更新')
-  assert.equal(outdated.suggestions, '')
+  assert.equal(outdated.label, '核查受限')
+  assert.equal(outdated.suggestions, '4 处修改建议')
+  for (const [handling, saved_count, label] of [
+    ['handled', 6, '已处理 · 已采纳 6/6'], ['handled', 0, '已处理 · 已采纳 0/6'],
+    ['pending', 0, '待处理 · 6 处修改建议'], ['unknown', 0, '保存情况未知 · 6 处修改建议'],
+  ]) {
+    const res = correctionSummary({ status: 'partial', stale: true, count: 6, handling, saved_count })
+    assert.equal(res.label, '核查受限')
+    assert.equal(res.suggestions, label)
+  }
   assert.equal(correctionSummary({ status: 'expired', stale: false }).label, '任务已过期')
 })
 
@@ -68,7 +76,18 @@ test('政策纠错按底稿定位，保留空白、引号和非 BMP 字符，采
   assert.equal(officialLink(sources[0]), 'https://example.gov/item.pdf#page=4')
 })
 
-test('政策纠错拒绝歧义位置、重叠、证据缺失和变更的优化稿，并提示旧版底稿', () => {
+test('政策纠错可预览并全选超过 60 条的整篇建议', () => {
+  const count = 72
+  const findings = Array.from({ length: count }, (_, line) => ({
+    id: line + 1, line, quote: '七天', fix: '十天', decision: 'pending', sources: [{ url: 'https://example.gov' }],
+  }))
+  const report = { count, lines: Array(count).fill('需七天。'), after: Array(count).fill('需十天。'), findings }
+  const { ids } = selectCorrections(report, 'all')
+  assert.deepEqual(ids, findings.map(f => f.id))
+  assert.equal(compareCorrections(report, true, ids)?.length, count)
+})
+
+test('政策纠错拒绝歧义位置、重叠、证据缺失和变更的优化稿，旧报告保留核查结果', () => {
   const finding = { id: 1, line: 0, quote: '十万', fix: '六万', sources: [{ url: 'https://example.gov' }] }
   const report = { count: 1, lines: ['十万元'], after: ['六万元'], findings: [finding] }
   assert.equal(compareCorrections({ ...report, lines: ['十万十万元'] }), undefined)
@@ -80,8 +99,8 @@ test('政策纠错拒绝歧义位置、重叠、证据缺失和变更的优化�
     base_revision: 'A',
     count: 1,
   }, 'B')
-  assert.equal(outdated.label, '底稿已更新')
-  assert.equal(outdated.suggestions, '')
+  assert.equal(outdated.label, '核查完成')
+  assert.equal(outdated.suggestions, '1 处修改建议')
   for (const url of ['javascript:alert(1)', 'https://name@example.gov/', 'https://example.gov:123/']) {
     assert.equal(officialLink({ url }), undefined)
   }
@@ -124,6 +143,7 @@ test('工作台自动检查、组合筛选和强制复查不请求后台列表',
       indexable: 'true',
       focus_id: 7,
       correction: undefined,
+      handling: undefined,
       refresh: true,
     })
     return {

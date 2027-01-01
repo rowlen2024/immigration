@@ -87,7 +87,7 @@ const names: Record<string, string> = {
   'writing-seo': 'SEO 优化',
 };
 export function describeVersions(value: Versions) {
-  if (value.suite_version === 0) return '核查与终审共用一个版本';
+  if (value.suite_version === 0) return '全文核查与自校使用同一版本';
   const entries = Object.entries(value.dependencies || {}).sort(([a], [b]) => a.localeCompare(b));
   return [...entries.map(([key, v]) => (names[key] || key) + ' v' + v),
     '内置样例 v' + value.suite_version].join(' · ');

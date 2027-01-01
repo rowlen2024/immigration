@@ -6,13 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 
 	"mygo-immigration/backend/internal/aigateway"
-	"mygo-immigration/backend/internal/policyfetch"
 )
 
 const (
@@ -55,138 +53,28 @@ func claim(line int, from, to, link string) string {
 func report(claims ...string) string {
 	return `{"items":[` + strings.Join(claims, ",") + `],"limits":[]}`
 }
-func readFixture(context.Context, string) (policyfetch.Document, error) {
-	return policyfetch.Document{Text: "主管机关公告。" + officialQuote + "如有调整，另行通知。", Title: "办法公告"}, nil
-}
-
-// TestFullDraftAndUniqueSourceRead 验证带有观点、服务语境及不同标点的建议经原文复取后交给终审逐条决定。
-func TestFullDraftAndUniqueSourceRead(t *testing.T) {
-	in := Input{
-		Trial: true,
-		Rules: policyFixture(t),
-		Lines: []string{
-			"活动回顾：新趋势",
-			"我们为客户提供方案，所有人均可参加，登记不限。",
-			"如有疑问，请参阅公告！",
-			"欢迎咨询【联系方式已隐藏】",
-		},
-		Date: "2026-12-27",
+func TestManyFindingsAcrossParagraphs(t *testing.T) {
+	const count = 72
+	in := Input{Lines: []string{"申请须知"}}
+	var claims []string
+	for line := 1; line <= count; line++ {
+		in.Lines = append(in.Lines, fmt.Sprintf("第%d项适用于所有人。", line))
+		claims = append(claims, claim(line, "所有人", "参与登记的合格申请人", testLink))
 	}
-	before := append([]string(nil), in.Lines...)
-	var reads atomic.Int32
-	callCount := 0
-	// call 先模拟联网调查，再检查终审材料并按乱序编号返回决定。
-	call := func(_ context.Context, system, user string, web bool) ([]byte, error) {
-		if !strings.Contains(system, in.Rules) || web != strings.Contains(system, "当前阶段为政策事实核查") {
-			t.Fatal("核查和终审未绑定完整文档或阶段错误")
-		}
-		callCount++
-		if !strings.Contains(user, in.Lines[3]) {
-			t.Fatal("没有发送完整的脱敏文章")
-		}
-		if web {
-			return toolRecord(report(
-				claim(1, "登记不限", "须先登记。", testLink),
-				claim(0, "新趋势", "登记范围", testLink),
-				claim(1, "所有人", "符合条件的人", testLink),
-				claim(1, "所有人均", "登记后均", testLink),
-				claim(2, "如有疑问", "如有需要", testLink),
-				claim(2, "请参阅公告！", "请参阅公告!", testLink),
-			), testLink), nil
-		}
-		var review struct {
-			// Draft 是终审看到的完整改后稿。
-			Draft []passage `json:"draft"`
-			// Edits 包含原句、逐字改句和后端复取的证据。
-			Edits []edit `json:"edits"`
-		}
-		if err := json.Unmarshal([]byte(user), &review); err != nil {
-			t.Fatal(err)
-		}
-		// 相交的建议不能重复采用。句末重复标点与全半角变化均原样交给终审。
-		if len(review.Edits) != 5 || len(review.Draft) != len(before) ||
-			review.Draft[1].Text != "我们为客户提供方案，符合条件的人均可参加，须先登记。。" ||
-			review.Draft[2].Text != "如有需要，请参阅公告!" {
-			t.Fatal("终审前筛除了候选或改写了标点", review)
-		}
-		for i, fix := range []string{"登记范围", "符合条件的人", "须先登记。", "如有需要", "请参阅公告!"} {
-			item := review.Edits[i]
-			if item.ID != i+1 || item.Fix != fix || len(item.Sources) != 1 || !strings.Contains(item.Sources[0].Excerpt, "主管机关公告") {
-				t.Fatalf("第 %d 项改句或实取证据不符 %+v", i+1, item)
-			}
-		}
-		return []byte(`{"items":[
-			{"id":4,"action":"uncertain","reason":"上下文无法确定"},
-			{"id":5,"action":"discard"},
-			{"id":3,"action":"discard"},
-			{"id":1,"action":"keep","proof":[1]},
-			{"id":2,"action":"keep","proof":[1]}
-		],"limits":["其余事项未查清"]}`), nil
-	}
-	result, err := run(t.Context(), in, call, func(ctx context.Context, url string) (policyfetch.Document, error) {
-		reads.Add(1)
-		return readFixture(ctx, url)
+	res, err := Run(t.Context(), in, func(context.Context, string, string) ([]byte, error) {
+		return toolRecord(report(claims...), testLink), nil
 	})
-	if err != nil || reads.Load() != 1 || callCount != 2 || !result.Partial || len(result.Findings) != 2 || len(result.Limits) != 2 {
-		t.Fatalf("结果 %#v / %v", result, err)
+	if err != nil || res.Partial || res.Proposed != count || len(res.Findings) != count || len(res.Limits) != 0 {
+		t.Fatalf("候选 %d，可用 %d，限制 %v，错误 %v", res.Proposed, len(res.Findings), res.Limits, err)
 	}
-	if len(result.Reviews) != 5 || result.Reviews[2].Action != "discard" || result.Reviews[3].Action != "uncertain" || result.Reviews[0].Action != "keep" {
-		t.Fatal("未按原顺序返回实际进入终审的安全候选")
-	}
-	if !reflect.DeepEqual(before, in.Lines) || result.Findings[0].Line != 0 || result.Findings[0].Fix != "登记范围" ||
-		result.Findings[1].Line != 1 || result.Findings[1].Fix != "符合条件的人" || result.Findings[0].Sources[0].Title != "办法公告" {
-		t.Fatal("改动顺序、保留结果或标题来源错误", result)
-	}
-	limits := strings.Join(result.Limits, "\n")
-	if !strings.Contains(limits, "其余事项未查清") || !strings.Contains(limits, "上下文无法确定") || !strings.Contains(limits, "如有疑问") {
-		t.Fatal("未保留终审范围说明或未决项的位置及原因", result.Limits)
-	}
-}
-
-func TestMissingEvidenceRequiresSecondLiveLookup(t *testing.T) {
-	for _, ok := range []bool{false, true} {
-		calls := 0
-		call := func(_ context.Context, _, user string, web bool) ([]byte, error) {
-			calls++
-			if calls == 1 {
-				return toolRecord(report(claim(1, "所有人", "合格申请人", otherLink)), testLink), nil
-			}
-			if calls == 2 {
-				if !web || !strings.Contains(user, `"recheck":[{"line":1,"text":"所有人"}]`) {
-					t.Fatal("补查位置有误")
-				}
-				if ok {
-					return toolRecord(report(claim(1, "所有人", "合格申请人", otherLink)), otherLink), nil
-				}
-				return toolRecord(report(), testLink), nil
-			}
-			if web {
-				t.Fatal("终审不应继承联网会话")
-			}
-			return []byte(report(`{"id":1,"action":"keep","proof":[1]}`)), nil
-		}
-		var reads atomic.Int32
-		res, err := run(t.Context(), Input{Lines: []string{"办理", "所有人均可申请。"}}, call, func(ctx context.Context, url string) (policyfetch.Document, error) {
-			reads.Add(1)
-			if url != otherLink {
-				return policyfetch.Document{}, errors.New("错误的取证地址")
-			}
-			return readFixture(ctx, url)
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if ok {
-			if reads.Load() != 1 || calls != 3 || res.Partial || len(res.Findings) != 1 {
-				t.Fatalf("补证失败 %#v", res)
-			}
-		} else if reads.Load() != 0 || calls != 2 || !res.Partial || len(res.Findings) != 0 || !strings.Contains(res.Limits[0], "所有人") {
-			t.Fatalf("缺少工具轨迹不能读页或采纳 %#v", res)
+	for i, f := range res.Findings {
+		if f.Line != i+1 || len(f.Sources) != 1 {
+			t.Fatalf("第 %d 条定位或引用错误 %+v", i+1, f)
 		}
 	}
 }
 
-// TestUnsafeOrUnlocatableProposal 验证定位错误、占位符、非纯文本及拼接凭据不会进入取证或终审。
+// TestUnsafeOrUnlocatableProposal 验证定位错误、占位符、非纯文本及拼接凭据不会进入建议。
 func TestUnsafeOrUnlocatableProposal(t *testing.T) {
 	in := Input{
 		Lines: []string{"标题", "政策与政策变化。详情见【网址已隐藏】。", "编号sk-abc甲"},
@@ -203,16 +91,10 @@ func TestUnsafeOrUnlocatableProposal(t *testing.T) {
 		claim(2, "甲", "defgh", testLink),
 	} {
 		// call 每次只返回一项无效建议，避免其他项的限制提示掩盖漏检。
-		call := func(_ context.Context, _, _ string, web bool) ([]byte, error) {
-			if !web {
-				t.Fatal("无效建议进入终审", item)
-			}
+		call := func(_ context.Context, _, _ string) ([]byte, error) {
 			return toolRecord(report(item), testLink), nil
 		}
-		res, err := run(t.Context(), in, call, func(context.Context, string) (policyfetch.Document, error) {
-			t.Error("无效建议触发取证", item)
-			return policyfetch.Document{}, errors.New("未预期的取证")
-		})
+		res, err := Run(t.Context(), in, call)
 		if err != nil || len(res.Findings) != 0 || !res.Partial || len(res.Limits) != 1 {
 			t.Fatalf("无效建议未被单独标记 %s %+v %v", item, res, err)
 		}
@@ -227,12 +109,13 @@ func TestNoIssueAndUntrustedResult(t *testing.T) {
 		{[]byte(`{"status":"completed","output":[]}`), ErrWeb},
 		{[]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"{\"items\":[]}","annotations":[{"url":"https://www.info.gov.hk/"}]}]}]}`), ErrWeb},
 		{toolRecord(report()), ErrWeb},
+		{[]byte(`{"status":"incomplete","output":[]}`), ErrFormat},
 		{toolRecord(`{"items":null}`, testLink), ErrFormat},
 		{toolRecord(`{"items":[`, testLink), ErrFormat},
 		{toolRecord("```json\n"+report()+"\n```", testLink), nil},
 	}
 	for i, c := range cases {
-		res, err := Run(t.Context(), Input{Lines: []string{"公司活动回顾"}}, func(context.Context, string, string, bool) ([]byte, error) { return c.raw, nil })
+		res, err := Run(t.Context(), Input{Lines: []string{"公司活动回顾"}}, func(context.Context, string, string) ([]byte, error) { return c.raw, nil })
 		if !errors.Is(err, c.want) || len(res.Findings) > 0 {
 			t.Fatalf("%d 生成了错误的结果 %#v %v", i, res, err)
 		}
@@ -241,7 +124,7 @@ func TestNoIssueAndUntrustedResult(t *testing.T) {
 
 func TestFailureAndCancellation(t *testing.T) {
 	errSentinel := errors.New("渠道中断")
-	call := func(context.Context, string, string, bool) ([]byte, error) { return nil, errSentinel }
+	call := func(context.Context, string, string) ([]byte, error) { return nil, errSentinel }
 	for _, input := range []Input{{}, {Lines: []string{"sk-xxxxxxxxxxxxx"}}, {Lines: []string{strings.Repeat("文", 25000)}}} {
 		if _, err := Run(t.Context(), input, call); !errors.Is(err, ErrInput) {
 			t.Fatalf("材料边界错误 %v", err)
@@ -258,182 +141,135 @@ func TestFailureAndCancellation(t *testing.T) {
 	}
 	ctx, cancel = context.WithCancel(t.Context())
 	defer cancel()
-	_, err := run(ctx, Input{Lines: []string{"所有人"}}, func(context.Context, string, string, bool) ([]byte, error) {
-		return toolRecord(report(claim(0, "所有人", "合格申请人", testLink)), testLink), nil
-	}, func(ctx context.Context, s string) (policyfetch.Document, error) {
+	_, err := Run(ctx, Input{Lines: []string{"所有人"}}, func(context.Context, string, string) ([]byte, error) {
 		cancel()
-		return readFixture(ctx, s)
+		return toolRecord(report(claim(0, "所有人", "合格申请人", testLink)), testLink), nil
 	})
 	if !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }
 
-// TestResearchNarrowRetryKeepsTheLimitation 验证重试调整调查重点并保留首次失败的限制说明。
-func TestResearchNarrowRetryKeepsTheLimitation(t *testing.T) {
-	for _, first := range []error{aigateway.ErrTimeout, nil} {
+func TestOneFullArticleAndObservedSources(t *testing.T) {
+	in := Input{Rules: policyFixture(t), Lines: []string{"所有人", strings.Repeat("甲", 21000), "需登记"}}
+	var calls atomic.Int32
+	target := "https://www.immd.gov.hk/pdforms/id(c)982.pdf"
+	link := "https://www.immd.gov.hk/pdforms/id%28c%29982.pdf#page=21"
+	a := strings.Replace(claim(0, "所有人", "合格申请人", link), `"priority":"优先改",`, "", 1)
+	b := claim(2, "需登记", "仅需登记一次", target)
+	res, err := Run(t.Context(), in, func(_ context.Context, sys, user string) ([]byte, error) {
+		calls.Add(1)
+		if !strings.Contains(sys, in.Rules) || !strings.Contains(user, in.Lines[1]) || !strings.Contains(user, `"line":2`) || strings.Contains(user, "focus") || strings.Contains(user, "recheck") {
+			t.Fatal("必须提交整篇原稿和完整技能")
+		}
+		return toolRecord(report(b, a, a), target), nil
+	})
+	if err != nil || calls.Load() != 1 || res.Proposed != 3 || len(res.Findings) != 2 || res.Partial || res.Findings[0].Priority != "" || res.Findings[0].Line != 0 {
+		t.Fatalf("%v %+v", err, res)
+	}
+	if got := res.Findings[0].Sources[0]; got.URL != target || got.Title != "www.immd.gov.hk" || got.Page != 0 || got.Excerpt != officialQuote {
+		t.Fatal("应使用工具原始地址及模型短引，不推断标题或页码", got)
+	}
+	for _, different := range []string{"id(c)983.pdf", "id%2528c%2529982.pdf", "id%2Fc%29982.pdf", "id(c)982.pdf/"} {
+		if referenceKey(approved(target)) == referenceKey(approved(strings.Replace(target, "id(c)982.pdf", different, 1))) {
+			t.Fatal(different)
+		}
+	}
+}
+
+func TestConflictsAndMissingEvidenceAreLocal(t *testing.T) {
+	in := Input{Lines: []string{"甲乙丙丁", "所有人", "有效期"}}
+	a, b, c := claim(0, "甲乙", "一", testLink), claim(0, "乙丙", "二", testLink), claim(0, "丙丁", "三", testLink)
+	missing := strings.Replace(claim(1, "所有人", "合格申请人", testLink), `]}`, `,{"url":"`+otherLink+`","quote":""}]}`, 1)
+	for _, set := range [][]string{{a, b, c}, {c, b, a}, {a, claim(0, "甲乙", "不同替换", testLink)}} {
 		calls := 0
-		var initialFocus string
-		doc := policyFixture(t)
-		res, err := Run(t.Context(), Input{
-			Rules: doc,
-			Lines: []string{"问答", "资格条件"},
-		}, func(_ context.Context, system, data string, web bool) ([]byte, error) {
-			if !strings.Contains(system, doc) {
-				t.Fatal("调查重试改变了规则")
-			}
+		res, err := Run(t.Context(), in, func(context.Context, string, string) ([]byte, error) {
 			calls++
-			var request struct {
-				// Focus 是本次调查的重点，重试须调整调查范围。
-				Focus string `json:"focus"`
-			}
-			if err := json.Unmarshal([]byte(data), &request); err != nil || !web || !strings.Contains(data, "资格条件") {
-				t.Fatal("调查须保留全文并联网", err)
-			}
-			if calls == 1 {
-				initialFocus = request.Focus
-				return toolRecord(`{"items":null}`, testLink), first
-			}
-			if request.Focus == "" || request.Focus == initialFocus {
-				t.Fatal("重试未调整调查重点")
-			}
-			return toolRecord(report(), testLink), nil
+			return toolRecord(report(append(set, missing, claim(2, "有效期", "申请期", testLink))...), testLink, otherLink), nil
 		})
-		if err != nil || calls != 2 || !res.Partial || len(res.Limits) != 1 {
-			t.Fatal(err, calls, res)
+		if err != nil || calls != 1 || !res.Partial || len(res.Limits) != 2 || len(res.Findings) != 1 || res.Findings[0].Line != 2 {
+			t.Fatalf("%v %+v", err, res)
 		}
 	}
 }
 
-func TestLongArticleCoversAllLinesWithinBudget(t *testing.T) {
-	lines := make([]string, 400)
-	for i := range lines {
-		lines[i] = strings.Repeat("文", 48) + "所有人"
+func TestOnlyExplicitNoPolicyMaySkipTools(t *testing.T) {
+	empty := `{"has_policy":false,"items":[],"limits":[]}`
+	noTools := func(answer string) []byte {
+		return []byte(fmt.Sprintf(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":%q}]}]}`, answer))
 	}
-	spans := plan(lines, 20400)
-	if len(spans) != 4 || spans[0].start != 0 || spans[3].end != 399 {
-		t.Fatal(spans)
-	}
-	for i := 1; i < len(spans); i++ {
-		if spans[i].start != spans[i-1].end+1 {
-			t.Fatal(spans)
-		}
-	}
-	calls := 0
-	doc := policyFixture(t)
-	result, err := run(t.Context(), Input{
-		Rules: doc,
-		Lines: lines,
-	}, func(_ context.Context, system, user string, web bool) ([]byte, error) {
-		if !strings.Contains(system, doc) {
-			t.Fatal("分段、补查或终审丢失了完整规则")
-		}
-		calls++
-		if calls <= 4 {
-			if !web || !strings.Contains(user, spans[calls-1].instruction()) {
-				t.Fatal("缺少重点范围")
-			}
-			return toolRecord(report(claim(0, "所有人", "合格申请人", testLink), claim(399, "所有人", "合格申请人", otherLink)), testLink), nil
-		}
-		if web {
-			return toolRecord(report(), otherLink), nil
-		}
-		return []byte(report(`{"id":1,"action":"keep","proof":[1]}`)), nil
-	}, readFixture)
-	if err != nil || calls != 6 || len(result.Findings) != 1 || !result.Partial {
-		t.Fatalf("%v %d %#v", err, calls, result)
-	}
-}
-
-func TestIncompleteProofreadNeverDeliversUncheckedDraft(t *testing.T) {
-	for _, v := range []string{
-		report(),
-		report(`{"id":1,"action":"keep","proof":[1]}`, `{"id":1,"action":"keep","proof":[1]}`),
-		report(`{"id":1,"action":"keep","proof":[2]}`, `{"id":2,"action":"discard"}`),
-		report(`{"id":1,"action":"invalid"}`, `{"id":2,"action":"discard"}`),
+	for _, c := range []struct {
+		raw  []byte
+		want error
+	}{
+		{noTools(empty), nil},
+		{noTools(report()), ErrWeb},
+		{noTools(strings.Replace(empty, "false", "true", 1)), ErrWeb},
+		{noTools(`{"has_policy":false,"items":[]}`), ErrFormat},
+		{noTools(`{"has_policy":false,"items":[],"limits":["缺少依据"]}`), ErrFormat},
+		{toolRecord(empty), ErrWeb},
+		{[]byte(strings.ReplaceAll(string(toolRecord(empty, testLink)), `"status":"completed","type":"web_search_call"`, `"status":"failed","type":"web_search_call"`)), ErrWeb},
 	} {
-		res, err := run(t.Context(), Input{Lines: []string{"所有人", "所有人"}}, func(_ context.Context, _, _ string, web bool) ([]byte, error) {
-			if web {
-				return toolRecord(report(claim(0, "所有人", "合格申请人", testLink), claim(1, "所有人", "合格申请人", testLink)), testLink), nil
-			}
-			return []byte(v), nil
-		}, readFixture)
-		if !errors.Is(err, ErrFormat) || len(res.Findings) > 0 {
-			t.Fatalf("%v %#v", err, res)
+		res, err := Run(t.Context(), Input{Lines: []string{"个人经历"}}, func(context.Context, string, string) ([]byte, error) { return c.raw, nil })
+		if !errors.Is(err, c.want) || res.Partial || len(res.Findings) != 0 {
+			t.Fatalf("%v %s", err, c.raw)
 		}
 	}
 }
 
-func TestRetryOnlyMalformedFinalReview(t *testing.T) {
-	webCalls, reviews := 0, 0
-	doc := policyFixture(t)
-	res, err := run(t.Context(), Input{
-		Rules: doc,
-		Lines: []string{"办理条件", "所有人"},
-	}, func(_ context.Context, system, _ string, web bool) ([]byte, error) {
-		if !strings.Contains(system, doc) {
-			t.Fatal("终审重试丢失了规则")
+func TestTimeoutAndInvalidOutputDoNotNarrowCoverage(t *testing.T) {
+	for _, want := range []error{aigateway.ErrTimeout, ErrFormat} {
+		calls := 0
+		_, err := Run(t.Context(), Input{Lines: []string{"标题"}}, func(context.Context, string, string) ([]byte, error) {
+			calls++
+			if want == ErrFormat {
+				return toolRecord(`{"items":[`, testLink), nil
+			}
+			return nil, want
+		})
+		if !errors.Is(err, want) || calls != 1 {
+			t.Fatal(calls, err)
 		}
-		if web {
-			webCalls++
-			return toolRecord(report(claim(1, "所有人", "合格申请人", testLink)), testLink), nil
-		}
-		reviews++
-		if reviews == 1 {
-			return []byte(report(`{"id":1,"action":"keep","proof":[2]}`)), nil
-		}
-		return []byte(report(`{"id":1,"action":"keep","proof":[1]}`)), nil
-	}, readFixture)
-	if err != nil || webCalls != 1 || reviews != 2 || len(res.Findings) != 1 {
-		t.Fatalf("终审重试次数或结果不符 %v %d %d %+v", err, webCalls, reviews, res)
 	}
 }
 
 func TestMergedSensitiveProposalDoesNotBlockOtherParagraph(t *testing.T) {
-	input := Input{Lines: []string{"标题", "所有人", "编号138甲"}}
-	checked := false
-	res, err := run(t.Context(), input, func(_ context.Context, _, data string, web bool) ([]byte, error) {
-		if web {
-			return toolRecord(report(claim(1, "所有人", "合格申请人", testLink), claim(2, "甲", "12345678", testLink)), testLink), nil
-		}
-		if strings.Contains(data, "12345678") || !strings.Contains(data, "合格申请人") {
-			t.Fatal("终审不应收到有风险的建议")
-		}
-		checked = true
-		return []byte(report(`{"id":1,"action":"keep","proof":[1]}`)), nil
-	}, readFixture)
-	if err != nil || !checked || !res.Partial || len(res.Findings) != 1 || res.Findings[0].Line != 1 {
-		t.Fatal(err, checked, res)
+	input := Input{Lines: []string{"标题", "所有人", "编号138甲乙"}}
+	res, err := Run(t.Context(), input, func(context.Context, string, string) ([]byte, error) {
+		return toolRecord(report(claim(1, "所有人", "合格申请人", testLink), claim(2, "甲", "1234", testLink), claim(2, "乙", "5678", testLink)), testLink), nil
+	})
+	if err != nil || !res.Partial || len(res.Findings) != 1 || res.Findings[0].Line != 1 {
+		t.Fatal(err, res)
 	}
 }
 
-// TestDiscardRechecksMergedPrivacy 验证终审撤回中间改句后，拼接出号码的修改整段撤回。
-func TestDiscardRechecksMergedPrivacy(t *testing.T) {
-	input := Input{
-		Lines: []string{"登记说明", "所有人", "编号138甲5乙"},
+func TestOfficialCoverageAndRequiredReferences(t *testing.T) {
+	runReport := func(body string, urls ...string) Result {
+		t.Helper()
+		r, err := Run(t.Context(), Input{Lines: []string{"所有人"}}, func(context.Context, string, string) ([]byte, error) {
+			return toolRecord(body, urls...), nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
 	}
-	res, err := run(t.Context(), input, func(_ context.Context, _, data string, web bool) ([]byte, error) {
-		if web {
-			return toolRecord(report(
-				claim(1, "所有人", "合格申请人", testLink),
-				claim(2, "甲", "1234", testLink),
-				claim(2, "5", "及", testLink),
-				claim(2, "乙", "678", testLink),
-			), testLink), nil
-		}
-		// 所有建议同时应用时两组数字有分隔，撤回第三项才会拼成完整号码。
-		if !strings.Contains(data, "编号1381234及678") {
-			t.Fatal("终审未收到完整的安全候选")
-		}
-		return []byte(report(
-			`{"id":1,"action":"keep","proof":[1]}`,
-			`{"id":2,"action":"keep","proof":[1]}`,
-			`{"id":3,"action":"discard"}`,
-			`{"id":4,"action":"keep","proof":[1]}`,
-		)), nil
-	}, readFixture)
-	if err != nil || !res.Partial || len(res.Limits) != 1 || len(res.Findings) != 1 ||
-		res.Findings[0].Line != 1 || res.Findings[0].Fix != "合格申请人" {
-		t.Fatalf("终审后的拼接风险未按段隔离 %+v %v", res, err)
+	if r := runReport(report(), "https://example.org/login"); !r.Partial || len(r.Limits) != 1 {
+		t.Fatal("无安全的来源链接不能报完成", r)
+	}
+	base := claim(0, "所有人", "部分人", testLink)
+	var urls []string
+	var citations []string
+	for i := range 4 {
+		url := fmt.Sprintf("https://www.info.gov.hk/file-%d.html", i)
+		urls = append(urls, url)
+		citations = append(citations, fmt.Sprintf(`{"url":%q,"quote":%q}`, url, officialQuote))
+	}
+	item := strings.Split(base, `"sources":`)[0] + `"sources":[` + strings.Join(citations, ",") + `]}`
+	if r := runReport(report(item), urls...); r.Partial || len(r.Findings) != 1 || len(r.Findings[0].Sources) != 4 {
+		t.Fatal("应校验并保留全部必要来源", r)
+	}
+	if r := runReport(report(item), urls[:3]...); !r.Partial || len(r.Findings) != 0 || !strings.Contains(r.Limits[0], "检索记录") {
+		t.Fatal("不能跳过未匹配的必要来源", r)
 	}
 }

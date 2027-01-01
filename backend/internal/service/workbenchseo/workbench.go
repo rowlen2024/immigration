@@ -64,7 +64,7 @@ func (s *Service) Check(ctx context.Context, uid uint64, permissions []string, f
 		}
 	}
 	var progress *dto.WorkbenchProgress
-	if filter.Correction != "" {
+	if filter.Correction != "" || filter.Handling != "" {
 		query.Corrections, progress, err = s.corrections.Workbench(ctx, uid)
 		if err != nil {
 			return dto.WorkbenchCheckResult{}, err

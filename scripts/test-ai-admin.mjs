@@ -601,7 +601,7 @@ async function policyTrials() {
       if (attempts !== 4) frames.push({
         ...header,
         status: 'completed',
-        draft: side,
+        draft: attempts === 1 ? side : { ...side, calls: 1, charged: 1, result: { proposed: 2, findings: [], limits: [] } },
       })
       return route.fulfill({
         contentType: 'text/event-stream',
@@ -614,6 +614,12 @@ async function policyTrials() {
     ['ai:skills', 'ai:publish', 'pages:read', 'pages:write', 'ai:seo', 'ai:body'], { correction })
   await manage('政策纠错')
   await visible('人工确认发布')
+  assert.equal(await page.getByText('查看全文核查模板', { exact: true }).count(), 0)
+  await page.getByText('查看初始规则', { exact: true }).click()
+  await button('载入初始规则').click()
+  assert.equal(await page.getByLabel('Markdown 规则').inputValue(), '内置政策纠错')
+  await button('放弃本地修改').click()
+  assert.equal(await page.getByLabel('Markdown 规则').inputValue(), '旧草稿')
   assert.equal(await page.locator('.editor textarea').count(), 1)
   assert.equal(await button('发布草稿').isEnabled(), true)
   await tab('测试技能')
@@ -647,6 +653,7 @@ async function policyTrials() {
   await button('对比生效版与草稿 · 2 次审核').click()
   await page.getByText('原报告 #60 的范围与写回限制（1）').click()
   await visible('旧报告的链接限制')
+  await visible('模型提出 2 条 · 最终可用 0 条')
   assert.equal(latest.task_id, 60)
   assert.equal(latest.mode, 'both')
   assert.equal(await page.getByText('核查范围与限制（0）').count(), 2)

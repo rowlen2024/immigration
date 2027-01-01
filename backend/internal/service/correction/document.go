@@ -1,4 +1,4 @@
-// Package correction 协调已保存文章的联网纠错、独立复核与草稿生成。
+// Package correction 协调已保存文章的联网纠错、原文定位与草稿生成。
 package correction
 
 import (

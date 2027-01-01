@@ -74,7 +74,7 @@ type TrialResult struct {
 	Charged int `json:"charged"`
 	// Tokens 为已取得的上游用量。
 	Tokens int `json:"tokens"`
-	// Result 仅包含最终建议、核查限制及允许展示的终审候选。
+	// Result 仅包含候选数量、最终建议与核查限制。
 	Result *ce.Result `json:"result,omitempty"`
 }
 

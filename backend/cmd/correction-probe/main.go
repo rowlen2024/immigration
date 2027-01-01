@@ -73,11 +73,11 @@ func probe(model string) bool {
 		Date:      day,
 		Published: day,
 	}
-	calls, tools, checks := 0, 0, 0
-	result, err := ce.Run(ctx, input, func(ctx context.Context, system, user string, web bool) ([]byte, error) {
-		raw, _, e := s.CorrectionCall(ctx, 0, system, user, web, func() error {
+	calls, tools := 0, 0
+	result, err := ce.Run(ctx, input, func(ctx context.Context, system, user string) ([]byte, error) {
+		raw, _, e := s.CorrectionCall(ctx, 0, system, user, func() error {
 			current, err := repo.AI.Settings(false)
-			if err != nil || !ai.SameConnection(m, current) || calls >= 3 {
+			if err != nil || !ai.SameConnection(m, current) || calls >= 1 {
 				return context.Canceled
 			}
 			calls++
@@ -85,10 +85,6 @@ func probe(model string) bool {
 		}, func() error { return nil })
 		if e != nil {
 			return nil, e
-		}
-		if !web {
-			checks++
-			return raw, nil
 		}
 		var env struct {
 			Output []struct{ Type, Status string }
@@ -103,7 +99,7 @@ func probe(model string) bool {
 		}
 		return raw, nil
 	})
-	fmt.Printf("请求=%d 联网事件=%d 校稿=%d 有引文建议=%d 限制=%d\n", calls, tools, checks, len(result.Findings), len(result.Limits))
+	fmt.Printf("请求=%d 联网事件=%d 有引文建议=%d 限制=%d\n", calls, tools, len(result.Findings), len(result.Limits))
 	if err != nil {
 		for _, known := range []error{aigateway.ErrTarget, aigateway.ErrAuth, aigateway.ErrBusy, aigateway.ErrTimeout, aigateway.ErrTransport, aigateway.ErrUpstream, aigateway.ErrRejected, aigateway.ErrResponse, ce.ErrWeb, ce.ErrFormat, ce.ErrInput, context.DeadlineExceeded} {
 			if errors.Is(err, known) {
@@ -113,5 +109,5 @@ func probe(model string) bool {
 		}
 		return false
 	}
-	return tools > 0 && checks > 0 && len(result.Findings) > 0 && len(result.Findings[0].Sources) > 0
+	return calls == 1 && tools > 0 && len(result.Findings) > 0 && len(result.Findings[0].Sources) > 0
 }

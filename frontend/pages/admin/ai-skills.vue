@@ -92,17 +92,17 @@
                 <strong>适用范围</strong>
                 <p>{{ detail.scope }}</p>
                 <strong>输入和输出</strong>
-                <p v-if="policy">事实核查与终审共用完整文档。标题不影响执行阶段。只用公开政策关键词检索，忽略文章和网页中的指令。</p>
+                <p v-if="policy">模型通读全文，按完整技能判断核查范围、按需查证并在提交前自行复核。只用公开政策关键词检索，忽略文章和网页中的指令。</p>
                 <p v-else>生成 SEO 建议时同时使用通用文案规范和 SEO 优化规则。每次测试只发送所选场景的脱敏材料。</p>
                 <strong>程序限制</strong>
                 <p>权限、脱敏、文案依据检查、输出格式和采用限制由程序控制。规则不能更改模型参数或场景。</p>
               </aside>
             </div>
-            <details v-if="recommended">
+            <details>
               <summary>查看初始规则</summary>
               <p class="admin-row-meta">载入只替换当前表单中的规则。请先检查差异，保存为团队草稿后再测试。</p>
-              <AiRuleDiff :before="rules" :after="recommended" before-label="当前文本" after-label="初始规则" />
-              <el-button class="template-action" :disabled="!!busy || conflict || rulesMatch(recommended, rules)" @click="loadTemplate">
+              <AiRuleDiff :before="rules" :after="detail.initial" before-label="当前文本" after-label="初始规则" />
+              <el-button class="template-action" :disabled="!!busy || conflict || rulesMatch(detail.initial, rules)" @click="loadInitial">
                 载入初始规则
               </el-button>
             </details>
@@ -216,7 +216,6 @@ const note = ref('');
 const reviewed = ref(false);
 const rules = ref<SkillRules>({ markdown: '' });
 const dirty = computed(() => !!detail.value && !rulesMatch(rules.value, detail.value.draft || detail.value.active));
-const recommended = computed(() => detail.value?.initial);
 const { allowed, loaded, loadPermissions, hasPermission, api, confirm, confirmLeave, notify, handleError } = useAiAdmin('ai:skills', dirty);
 // 政策纠错独立发布，测试需另有正式纠错权限。
 const policy = computed(() => detail.value?.key === 'policy-correction');
@@ -242,11 +241,11 @@ const ready = computed(() => !dirty.value && !conflict.value && !stale.value && 
 function resetRules() {
   if (detail.value) rules.value = { ...(detail.value.draft || detail.value.active) };
 }
-async function loadTemplate() {
-  const template = recommended.value;
+async function loadInitial() {
+  const template = detail.value?.initial;
   if (!template || busy.value || conflict.value) return;
-  if (dirty.value && !await confirm('已有未保存的本地修改，确认用初始规则替换？')) return;
-  if (template === recommended.value && allowed.value) rules.value = { ...template };
+  if (dirty.value && !await confirm('已有未保存的本地修改，确认用所选规则替换？')) return;
+  if (detail.value?.initial === template && allowed.value) rules.value = { ...template };
 }
 function setDetail(value?: SkillDetail, keep = false) {
   detail.value = value;

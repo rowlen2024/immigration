@@ -106,9 +106,10 @@ export function useSeoCorrections(workbench: ReturnType<typeof useSeoWorkbench>,
     void scan(page.value, true);
   }
 
-  async function startCorrections() {
+  async function startCorrections(recheck = false) {
     if (!canBatchCorrect.value || correcting.value || busy.value) return;
     const targets = selection.value;
+    if (targets.length > 20) return;
     correcting.value = true;
     try {
       // 跨页勾选期间可能已有其他窗口完成检查。确认前先排除运行中、已有当前报告和已被替代的任务。
@@ -117,18 +118,18 @@ export function useSeoCorrections(workbench: ReturnType<typeof useSeoWorkbench>,
       const latest = new Map(status.items.map(task => [task.page_id, task]));
       const pending = targets.filter(row => {
         const current = latest.get(row.id);
-        return (current?.id || 0) === row.correction?.id && !inProgress(current)
-          && !(hasCorrectionReport(current) && !current?.stale);
+        if ((current?.id || 0) !== row.correction?.id || inProgress(current)) return false;
+        return recheck ? current?.status === 'partial' && row.correction?.state === 'partial' : !hasCorrectionReport(current);
       });
       const skipped = targets.length - pending.length;
       if (!pending.length) {
-        ElMessage.info('所选文章已有当前报告、正在检查或已有更新任务，本次未提交。需要再次核查时请打开单篇报告。');
+        ElMessage.info(recheck ? '所选受限报告已更新，本次未提交。' : '已跳过已有报告、正在检查或任务已更新的文章。可从报告或核查受限筛选中主动重查。');
         void refreshProgress();
         return;
       }
-      const text = '本次核查 ' + pending.length + ' 篇文章。' + (skipped ? '已跳过 ' + skipped + ' 篇已有报告、检查中或任务已更新的文章。' : '')
+      const text = (recheck ? '本次重新检查 ' : '本次核查 ') + pending.length + ' 篇文章。' + (skipped ? '已跳过 ' + skipped + ' 篇已有报告、检查中或任务已更新的文章。' : '')
         + '最新保存稿的脱敏标题和正文会发送给联网模型，可能产生费用。任务在后台运行，结果不会自动写入文章。';
-      if (!await notify.confirm(text, '批量政策纠错').then(() => true, () => false)) return;
+      if (!await notify.confirm(text, recheck ? '重查受限文章' : '批量政策纠错').then(() => true, () => false)) return;
       if (!corrections.active() || selection.value !== targets || busy.value) return;
       const data = await corrections.batch(pending.map(row => row.id), pending.map(row => row.correction!.id));
       const queued = new Set(data.items.map(task => task.page_id));

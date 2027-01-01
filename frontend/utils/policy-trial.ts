@@ -71,6 +71,8 @@ export interface TrialSide {
   tokens: number;
   /** 仅完成或受限的审核有结果。 */
   result?: {
+    /** 原始提案数。旧试跑不提供。 */
+    proposed?: number;
     /** 最终建议。 */
     findings: TrialFinding[];
     /** 本轮核查的范围和限制。 */

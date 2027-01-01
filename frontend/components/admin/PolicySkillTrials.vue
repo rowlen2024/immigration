@@ -42,7 +42,7 @@
         <el-button type="primary" :disabled="blocked" @click="start('draft')">测试草稿 · 1 次审核</el-button>
         <el-button :disabled="blocked" @click="start('both')">对比生效版与草稿 · 2 次审核</el-button>
       </div>
-      <p class="admin-row-meta">两版分别联网取证，每次审核最多 8 次模型请求，使用本人额度。测试不生成正式报告，不修改文章。</p>
+      <p class="admin-row-meta">两版独立核查、按需联网。每版通常请求一次，技术重试计入本人额度。测试不生成正式报告，不修改文章。</p>
     </div>
     <div v-if="sending" class="row" role="status">
       <span>{{ trial ? '正在测试技能…' : '正在核对测试材料…' }}</span>

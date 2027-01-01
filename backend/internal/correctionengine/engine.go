@@ -12,28 +12,13 @@ import (
 	"mygo-immigration/backend/internal/seo"
 )
 
-const maxFindings = 48
-
-// Run 只转交模型提出、可精确定位、官方正文能复取、经独立全文校稿同意的修改。
-// 正常 1 次联网和 1 次校稿。复杂文章最多 4 次分段调查、1 次定向补查、1 次校稿。
-func Run(ctx context.Context, in Input, call Call) (Result, error) {
-	return run(ctx, in, call, fetch)
-}
-
 type draft struct {
-	in      Input
-	pages   library
-	edits   []Finding
-	missing []gap
-	result  Result
+	in     Input
+	result Result
 }
 
-type gap struct {
-	excerpt passage
-	reason  string
-}
-
-func run(ctx context.Context, in Input, call Call, read readPage) (Result, error) {
+// Run 对完整原稿执行一次技能，校验检索记录、短引格式与可写回性。
+func Run(ctx context.Context, in Input, call Call) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -51,90 +36,37 @@ func run(ctx context.Context, in Input, call Call, read readPage) (Result, error
 	if chars == 0 {
 		return Result{}, ErrInput
 	}
-	d := draft{in: in, pages: make(library), result: Result{Findings: []Finding{}, Limits: []string{}}}
-	spans := plan(in.Lines, chars)
-	for _, span := range spans {
-		if err := ctx.Err(); err != nil {
-			return Result{}, err
-		}
-		answer, refs, err := d.investigate(ctx, call, span.instruction(), nil)
-		if err != nil {
-			return Result{}, err
-		}
-		d.collect(ctx, answer, refs, span, read)
-	}
-
-	if err := ctx.Err(); err != nil {
+	d := draft{in: in, result: Result{Findings: []Finding{}, Limits: []string{}}}
+	answer, refs, err := inquire(ctx, call, in)
+	if err != nil {
 		return Result{}, err
-	}
-	if len(d.missing) > 0 {
-		gaps := make([]passage, 0, len(d.missing))
-		for _, g := range d.missing {
-			if !d.covers(g.excerpt) && !slices.Contains(gaps, g.excerpt) {
-				gaps = append(gaps, g.excerpt)
-			}
-		}
-		if len(gaps) > 0 {
-			focus := "针对 recheck 指出的原句换用可回读的主管机关直接证据。尤其复查各语言版本中的权威原文、日期与适用人群。已证实的其他项不重复。"
-			second, refs, err := d.investigate(ctx, call, focus, gaps)
-			if err != nil {
-				return Result{}, err
-			}
-			d.collect(ctx, second, refs, interval{0, len(in.Lines) - 1}, read)
-		}
 	}
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
-	for _, g := range d.missing {
-		if !d.covers(g.excerpt) {
-			d.limit(where(g.excerpt.Line, g.excerpt.Text) + g.reason)
-		}
-	}
-	sort.SliceStable(d.edits, func(i, j int) bool {
-		a, b := d.edits[i], d.edits[j]
-		if a.Line != b.Line {
-			return a.Line < b.Line
-		}
-		return strings.Index(in.Lines[a.Line], a.Quote) < strings.Index(in.Lines[b.Line], b.Quote)
-	})
-	if len(d.edits) > 0 {
-		if err := d.proofread(ctx, call); err != nil {
-			return Result{}, err
-		}
-	}
+	d.result.Proposed = len(answer.Items)
+	d.collect(answer, refs)
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
+	d.removeConflicts()
+	d.checkMergedSafety()
 	return d.result, nil
 }
 
-// 按行权重划分重点区间。模型每轮仍获得完整上下文。单一长段不拆字串。
-func plan(lines []string, chars int) []interval {
-	n := min(4, len(lines), max(1, (chars+3399)/3400, (len(lines)+69)/70))
-	total := chars + len(lines)*14
-	var spans []interval
-	accumulated, start := 0, 0
-	for i, line := range lines {
-		accumulated += utf8.RuneCountInString(line) + 14
-		if len(spans) < n-1 && accumulated*n >= total*(len(spans)+1) && i < len(lines)-1 {
-			spans = append(spans, interval{start, i})
-			start = i + 1
-		}
+func location(line int) string {
+	if line == 0 {
+		return "标题"
 	}
-	return append(spans, interval{start, len(lines) - 1})
+	return fmt.Sprintf("第 %d 段", line)
 }
 
 func where(line int, text string) string {
-	label := "标题"
-	if line > 0 {
-		label = fmt.Sprintf("第 %d 段", line)
-	}
 	r := []rune(text)
 	if len(r) > 34 {
 		text = string(r[:34]) + "…"
 	}
-	return label + "「" + text + "」"
+	return location(line) + "「" + text + "」"
 }
 
 func (d *draft) limit(text string) {
@@ -144,112 +76,73 @@ func (d *draft) limit(text string) {
 	}
 }
 
-func (d *draft) covers(g passage) bool {
-	for _, e := range d.edits {
-		if e.Line == g.Line && (strings.Contains(g.Text, e.Quote) || strings.Contains(e.Quote, g.Text)) {
-			return true
+// removeConflicts 按原文位置合并完全相同的改句。相交的不同替换整组撤回，不能由返回顺序决定。
+func (d *draft) removeConflicts() {
+	rows := d.result.Findings
+	start := func(f Finding) int { return strings.Index(d.in.Lines[f.Line], f.Quote) }
+	sort.SliceStable(rows, func(i, j int) bool {
+		if rows[i].Line != rows[j].Line {
+			return rows[i].Line < rows[j].Line
+		}
+		return start(rows[i]) < start(rows[j])
+	})
+	d.result.Findings = rows[:0]
+	for len(rows) > 0 {
+		first := rows[0]
+		end := start(first) + len(first.Quote)
+		conflict := false
+		rows = rows[1:]
+		for len(rows) > 0 && rows[0].Line == first.Line && start(rows[0]) < end {
+			next := rows[0]
+			if first.Quote != next.Quote || first.Fix != next.Fix {
+				conflict = true
+			}
+			end = max(end, start(next)+len(next.Quote))
+			rows = rows[1:]
+		}
+		if conflict {
+			d.limit(where(first.Line, first.Quote) + "附近的修改范围重叠，无法同时替换，已保留原文。")
+		} else {
+			d.result.Findings = append(d.result.Findings, first)
 		}
 	}
-	return false
 }
 
-func (d *draft) overlaps(f Finding) bool {
-	line := d.in.Lines[f.Line]
-	b := strings.Index(line, f.Quote)
-	for _, a := range d.edits {
-		if a.Line != f.Line {
-			continue
-		}
-		x := strings.Index(line, a.Quote)
-		if x < b+len(f.Quote) && b < x+len(a.Quote) {
-			return true
-		}
-	}
-	return false
-}
-
-func (d *draft) collect(ctx context.Context, s survey, refs references, span interval, read readPage) {
+func (d *draft) collect(s survey, refs references) {
 	for _, v := range s.Limits {
-		if safe(v, 230) && strings.TrimSpace(v) != "无" {
+		if safe(v, 230) && !hidden.MatchString(v) {
 			d.limit(v)
+		} else {
+			d.limit("未核实事项的说明无法安全展示，请检查技能输出后重试。")
 		}
 	}
-	type request struct {
-		ref   trace
-		quote string
-	}
-	type candidate struct {
-		f    Finding
-		refs []request
-	}
-	var pending []candidate
-	var targets []string
 	for _, p := range s.Items {
 		if p.Line == nil || *p.Line < 0 || *p.Line >= len(d.in.Lines) {
 			d.limit("有建议缺少有效段落编号，已保留对应原文。")
 			continue
 		}
-		if *p.Line < span.start || *p.Line > span.end {
+		f, reason := prepare(d.in.Lines[*p.Line], p)
+		if reason != "" {
+			d.limit(location(*p.Line) + reason + "，已保留原文。")
 			continue
 		}
-		f, ok := prepare(d.in.Lines[*p.Line], p)
-		if !ok {
-			d.limit(fmt.Sprintf("第 %d 行的改句无法安全嵌入原文，已撤回。", *p.Line))
+		if len(p.Sources) == 0 {
+			d.limit(where(f.Line, f.Quote) + "缺少必要引文，保留原文。")
 			continue
 		}
-		item := candidate{f: f}
 		for _, src := range p.Sources {
-			if len(item.refs) >= 3 {
+			source, problem := citation(refs, src.URL, src.Quote)
+			if problem != "" {
+				d.limit(where(f.Line, f.Quote) + problem + "，保留原文。")
+				f.Sources = nil
 				break
-			}
-			ref, ok := refs[strings.TrimSuffix(approved(src.URL), "/")]
-			if !ok || !safe(src.Quote, 240) {
-				continue
-			}
-			item.refs = append(item.refs, request{ref, src.Quote})
-			targets = append(targets, ref.target)
-		}
-		pending = append(pending, item)
-	}
-
-	d.pages.load(ctx, targets, read)
-	for _, item := range pending {
-		f := item.f
-		if d.overlaps(f) {
-			continue
-		}
-		if len(d.edits) >= maxFindings {
-			d.limit("本篇修改较多，超出本次复核范围的段落保持原文。")
-			break
-		}
-		reason := "没有在本轮检索记录中找到可核实的官方依据，保留原文。"
-		for _, r := range item.refs {
-			doc := d.pages[r.ref.target]
-			source, ok := evidence(doc, r.ref.target, r.quote)
-			if !ok {
-				switch {
-				case doc.Text != "":
-					reason = "官网正文未匹配到对应引文"
-				case r.ref.opened:
-					reason = "有工具读页记录，但未能独立复取官方正文"
-				default:
-					reason = "检索到官方链接，但未能独立复取正文"
-				}
-				u, _, _ := strings.Cut(r.ref.target, "?")
-				if len(u) > 170 {
-					u = strings.Split(u, "/")[2]
-				}
-				reason += "，保留原文。来源线索 " + u
-				continue
 			}
 			if !slices.Contains(f.Sources, source) {
 				f.Sources = append(f.Sources, source)
 			}
 		}
 		if len(f.Sources) > 0 {
-			d.edits = append(d.edits, f)
-		} else {
-			d.missing = append(d.missing, gap{passage{f.Line, f.Quote}, reason})
+			d.result.Findings = append(d.result.Findings, f)
 		}
 	}
 }
@@ -258,19 +151,25 @@ func (d *draft) collect(ctx context.Context, s survey, refs references, span int
 var hidden = regexp.MustCompile(`【(?:网址已隐藏|联系方式已隐藏|字符损坏|该段已隐藏)】`)
 
 // prepare 校验候选格式、唯一替换位置和安全性，保留模型返回的原句和改句。
-func prepare(raw string, p proposal) (Finding, bool) {
+func prepare(raw string, p proposal) (Finding, string) {
 	var empty Finding
 	if !safe(p.Quote, 700) || !safe(p.Fix, 870) || !safe(p.Basis, 340) || !safe(p.Problem, 340) ||
 		strings.ContainsAny(p.Fix, "\r\n") || hidden.MatchString(p.Quote) || hidden.MatchString(p.Fix) ||
-		p.Priority != "优先改" && p.Priority != "时效更新" && p.Priority != "补限定" {
-		return empty, false
+		p.Priority != "" && p.Priority != "优先改" && p.Priority != "时效更新" && p.Priority != "补限定" {
+		return empty, "的改句、说明或标记未通过格式与隐私校验"
 	}
 	at := strings.Index(raw, p.Quote)
-	if at < 0 || at != strings.LastIndex(raw, p.Quote) || p.Quote == p.Fix {
-		return empty, false
+	if at < 0 {
+		return empty, "未找到逐字一致的原句"
+	}
+	if at != strings.LastIndex(raw, p.Quote) {
+		return empty, "有多处相同原句，无法确定替换位置"
+	}
+	if p.Quote == p.Fix {
+		return empty, "的改句与原文相同"
 	}
 	if seo.HasCredential(raw[:at] + p.Fix + raw[at+len(p.Quote):]) {
-		return empty, false
+		return empty, "的替换会产生疑似凭据"
 	}
 	return Finding{
 		Line:     *p.Line,
@@ -279,5 +178,5 @@ func prepare(raw string, p proposal) (Finding, bool) {
 		Basis:    p.Basis,
 		Priority: p.Priority,
 		Problem:  p.Problem,
-	}, true
+	}, ""
 }

@@ -59,8 +59,21 @@ func (s *Service) buildDetail(ctx context.Context, t model.CorrectionTask, p mod
 		return Detail{}, &ai.Error{Code: 500, Message: "无法读取该版本的纠错报告。"}
 	}
 	for _, f := range items {
-		out.Findings = append(out.Findings, Finding{ID: f.ID, Finding: readFinding(f), Decision: f.Decision})
+		decision := f.Decision
+		switch decision {
+		case "saved":
+			out.SavedCount++
+			decision = "accepted"
+		case "selected":
+			decision = "accepted"
+		case "accepted":
+			out.LegacyCount++
+		case "ignored":
+			out.IgnoredCount++
+		}
+		out.Findings = append(out.Findings, Finding{ID: f.ID, Finding: readFinding(f), Decision: decision})
 	}
+	out.HandlingState = out.Handling(t.Status, t.FindingCount)
 	return out, nil
 }
 
@@ -75,6 +88,7 @@ func storeFindings(t model.CorrectionTask, items []ce.Finding) []model.Correctio
 	result := make([]model.CorrectionFinding, 0, len(items))
 	for _, f := range items {
 		rec := model.CorrectionFinding{TaskID: t.ID, Line: f.Line, Quote: f.Quote, Fix: f.Fix, Problem: f.Problem, Basis: f.Basis, Priority: f.Priority, Decision: "pending"}
+		// RetrievedAt 记录取得本轮模型引用的时间，不表示后端下载过该网页。
 		for _, source := range f.Sources {
 			rec.Evidence = append(rec.Evidence, model.CorrectionEvidence{Title: source.Title, URL: source.URL, Excerpt: source.Excerpt, Page: source.Page, RetrievedAt: time.Now()})
 		}
@@ -146,6 +160,9 @@ func (s *Service) Decide(ctx context.Context, uid, fid uint64, decision string) 
 	if !slices.Contains([]string{"ignored", "accepted", "pending"}, decision) {
 		return Detail{}, ai.ErrBadRequest
 	}
+	if decision == "accepted" {
+		decision = "selected"
+	}
 	task, err := s.repo.Corrections(ctx).FindingTask(uid, fid)
 	if err != nil {
 		return Detail{}, safe(err)
@@ -171,12 +188,22 @@ func (s *Service) Save(ctx context.Context, uid, id uint64, revision string, ids
 
 func (s *Service) applySelection(ctx context.Context, uid, id uint64, revision string, ids []uint64, save bool) (SavedArticle, error) {
 	var out SavedArticle
-	if revision == "" || !unique(ids, 48) {
+	if revision == "" || len(ids) == 0 {
 		return out, ai.ErrBadRequest
 	}
 	err := s.edit(ctx, uid, id, func(tx *repository.CorrectionRepo, t model.CorrectionTask, p model.Page) error {
 		if revision != t.BaseRevision {
 			return ai.ErrConflict
+		}
+		if len(ids) > t.FindingCount {
+			return ai.ErrBadRequest
+		}
+		chosen := make(map[uint64]bool, len(ids))
+		for _, fid := range ids {
+			if fid == 0 || chosen[fid] {
+				return ai.ErrBadRequest
+			}
+			chosen[fid] = true
 		}
 		_, items, e := tx.Report(id)
 		if e != nil {
@@ -185,12 +212,12 @@ func (s *Service) applySelection(ctx context.Context, uid, id uint64, revision s
 		var reset []uint64
 		var selected []ce.Finding
 		for _, f := range items {
-			if slices.Contains(ids, f.ID) {
+			if chosen[f.ID] {
 				if save && f.Decision == "ignored" {
 					return &ai.Error{Code: 409, Message: "所选建议已被忽略，请刷新报告后重新选择。"}
 				}
 				selected = append(selected, readFinding(f))
-			} else if f.Decision == "accepted" {
+			} else if f.Decision == "accepted" || f.Decision == "selected" {
 				reset = append(reset, f.ID)
 			}
 		}
@@ -208,12 +235,9 @@ func (s *Service) applySelection(ctx context.Context, uid, id uint64, revision s
 		if e = tx.Decide(id, reset, "pending"); e != nil {
 			return e
 		}
-		if e = tx.Decide(id, ids, "accepted"); e != nil {
-			return e
-		}
 		out.Draft = Draft{PageID: p.ID, BaseRevision: t.BaseRevision, Title: after[0], Content: html}
 		if !save {
-			return nil
+			return tx.Decide(id, ids, "selected")
 		}
 		// apply 只替换并转义已定位的纯文本，保留存量标签、属性和媒体，不接收客户端 HTML。
 		next := p
@@ -223,6 +247,9 @@ func (s *Service) applySelection(ctx context.Context, uid, id uint64, revision s
 		}
 		saved, e := tx.SaveArticle(p, next)
 		if e != nil {
+			return e
+		}
+		if e = tx.Decide(id, ids, "saved"); e != nil {
 			return e
 		}
 		out.BaseRevision = snapshot.Page(saved)

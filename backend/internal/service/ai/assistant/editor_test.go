@@ -163,16 +163,20 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	}
 	// 纠错用同一账号占完余下的三次额度，后续 SEO 调用应先等待，再受日额度限制。
 	for range 3 {
-		if _, _, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", false, func() error { return nil }, func() error { return nil }); err != nil {
+		if _, _, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", func() error { return nil }, func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if len(g.calls) != 4 || !g.calls[3].PolicyOutput {
 		t.Fatal("纠错未使用对应的请求上限", len(g.calls))
 	}
-	for _, req := range g.calls {
-		if req.Timeout != 120*time.Second {
-			t.Fatal("模型时限错误")
+	for i, req := range g.calls {
+		want := 120 * time.Second
+		if i > 0 {
+			want = 5 * time.Minute
+		}
+		if req.Timeout != want {
+			t.Fatalf("第 %d 次请求时限为 %s，期望 %s", i+1, req.Timeout, want)
 		}
 	}
 	in.ClientRequestID = uuid.NewString()
@@ -197,7 +201,7 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	}
 	// 纠错先占任务预算，再申请共享日额度。日额度已满时网关不应收到请求。
 	reserved := 0
-	_, tokens, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", true, func() error {
+	_, tokens, err := models.CorrectionCall(ctx, uid, "纠错", "普通文本", func() error {
 		reserved++
 		return nil
 	}, func() error {
@@ -215,7 +219,7 @@ func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 	defer tx.Rollback()
 	models, gateway := seoTestGateway(t, repository.New(tx).AI)
 	ctx := t.Context()
-	// 使两项技能均无可用版本，两类纠错调用仍应使用纠错流程自己的提示词。
+	// 使两项技能均无可用版本，纠错调用仍应使用纠错流程自己的提示词。
 	if err := tx.Exec("UPDATE ai_skills SET active_version=0 WHERE skill_key IN ?", writingSkillOrder).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -225,13 +229,11 @@ func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 		reserved++
 		return nil
 	}
-	for _, web := range []bool{true, false} {
-		_, tokens, err := models.CorrectionCall(ctx, 72943, "政策核查", "材料", web, reserve, func() error { return nil })
-		if err != nil || web && tokens != 12 || !web && tokens != 0 {
-			t.Fatalf("纠错网关调用失败 web=%v tokens=%d err=%v", web, tokens, err)
-		}
+	_, tokens, err := models.CorrectionCall(ctx, 72943, "政策核查", "材料", reserve, func() error { return nil })
+	if err != nil || tokens != 12 {
+		t.Fatalf("纠错网关调用失败 tokens=%d err=%v", tokens, err)
 	}
-	if len(gateway.calls) != 2 || reserved != 2 {
+	if len(gateway.calls) != 1 || reserved != 1 {
 		t.Fatal("纠错模型调用和任务计量不符", len(gateway.calls), reserved)
 	}
 	for _, req := range gateway.calls {

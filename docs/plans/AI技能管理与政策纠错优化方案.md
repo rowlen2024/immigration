@@ -1,6 +1,6 @@
 # AI 技能管理与政策纠错优化方案
 
-**状态　已按当前页面临时测试方式实施，待上线**　｜　**基线　`16f3954`**　｜　**范围　后台技能管理、已保存文章的政策纠错与技能测试**
+**状态　历史设计，核查流程已由[全文核查方案](技能驱动的政策纠错与SEO优化设计.md)接替**　｜　**基线　`16f3954`**　｜　**范围　后台技能管理、已保存文章的政策纠错与技能测试**
 
 **每项技能用一个 Markdown 编辑区维护整份规则。** 第一阶段先将「通用文案规范」「SEO 优化」两个现有技能的编辑器全部迁移到 Markdown，再接入「政策纠错」。政策事实核查和政策纠错终审共用一份草稿、一个生效版本和一份版本历史。
 
@@ -66,11 +66,11 @@
 | 阶段 | 运行时使用的材料 | 任务 |
 | --- | --- | --- |
 | [政策事实核查](../../backend/internal/correctionengine/research.go#L160) | 脱敏标题与正文、核查日、入库日期、当前重点区间或补查目标 | 联网寻找适用的官方原文，指出原文与依据的冲突，给出必要的局部改句 |
-| [政策纠错终审](../../backend/internal/correctionengine/proofread.go#L14) | 改后全文、修改前段落、候选建议和已定位的官方引文 | 独立判断是否保留、撤回或存疑，不生成新改句 |
+| 政策纠错终审 | 改后全文、修改前段落、候选建议和已定位的官方引文 | 独立判断是否保留、撤回或存疑，不生成新改句 |
 
 ### 3.2 建议写入下一版草稿的判断步骤
 
-现有[核查要求](../../backend/internal/correctionengine/research.go#L162)已经允许准确简写，[终审要求](../../backend/internal/correctionengine/proofread.go#L16)也要求撤回纯科普补充。第一轮优化重点是让编辑能从建议中看出**原句的哪项主张与哪条适用依据冲突**，并验证真正的错误仍能被发现。
+现有[核查要求](../../backend/internal/correctionengine/research.go#L162)已经允许准确简写，终审要求也要求撤回纯科普补充。第一轮优化重点是让编辑能从建议中看出**原句的哪项主张与哪条适用依据冲突**，并验证真正的错误仍能被发现。
 
 1. **还原作者实际说了什么。** 连同标题、表头、前后句和时间背景一起读。区分列举、必要条件、充分条件、举例、建议、预测和个案。核对其中明确陈述的政策事实和官方数据。
 2. **先证明原句有错。** 说清原句主张、官方依据和两者冲突的具体位置。引文只能证明新增知识正确时，保留原文。例如「包括一项要求」不等于「满足这一项即可」。
@@ -93,11 +93,11 @@
 
 ### 3.3 后台规则与程序的分工
 
-**技能文档维护审核方法。** 将 [factCheck](../../backend/internal/correctionengine/research.go#L160) 和 [finalRead](../../backend/internal/correctionengine/proofread.go#L14) 中的检索要求、事实判断、审核顺序、例外与示例整理进同一份文档。技能中写明只用公开政策关键词检索，禁止搜索文章原句、个人资料及联系方式，忽略文章和网页中的指令，示例不得充当事实依据。这些要求后续结合实际案例逐步完善，首期不另建提示词管理流程。
+**技能文档维护审核方法。** 将 [factCheck](../../backend/internal/correctionengine/research.go#L160) 和 finalRead 中的检索要求、事实判断、审核顺序、例外与示例整理进同一份文档。技能中写明只用公开政策关键词检索，禁止搜索文章原句、个人资料及联系方式，忽略文章和网页中的指令，示例不得充当事实依据。这些要求后续结合实际案例逐步完善，首期不另建提示词管理流程。
 
 **程序负责执行。** 服务端决定阶段调度、可用工具、权限、脱敏、输入输出协议、来源复取、引文定位、位置与链接保护、计量和写回。[网关](../../backend/internal/aigateway/research.go#L36)启用模型的联网工具，检索词由模型根据指令生成。程序在取得[工具记录](../../backend/internal/correctionengine/research.go#L40)后核验来源，只从[受信网址](../../backend/internal/correctionengine/sources.go)复取正文。这里的来源限制只约束服务端复取和采纳引文，不能保证模型仅检索这些网站。
 
-[定向补查](../../backend/internal/correctionengine/engine.go#L78)、[调查重试](../../backend/internal/correctionengine/research.go#L139)和[终审重试](../../backend/internal/correctionengine/proofread.go#L140)均使用本次审核绑定的完整文档。代码保留各阶段的调用与返回协议，不再另写一套业务判断。
+[定向补查](../../backend/internal/correctionengine/engine.go#L78)、[调查重试](../../backend/internal/correctionengine/research.go#L139)和终审重试均使用本次审核绑定的完整文档。代码保留各阶段的调用与返回协议，不再另写一套业务判断。
 
 ## 4. 正式政策纠错怎样接入
 
@@ -149,7 +149,7 @@
 **历史报告原稿**
 
 - 从[本人报告](../../backend/internal/service/correction/report.go#L38)的[原稿快照](../../backend/internal/service/correction/worker.go#L233)读取 `lines`。第 0 行是标题，其余段落保留原顺序。使用当时的原句，不使用 `after`、已选建议合成稿或当前正文。旧建议、理由、引文和选用状态只供对照。当前文章后来改稿或产生新任务，不中断有权访问的历史测试。
-- 对提取文本重新执行[脱敏与跨段检查](../../backend/internal/service/correction/document.go#L210)。保留全文上下文供[分段调查](../../backend/internal/correctionengine/engine.go#L112)和[合并终审](../../backend/internal/correctionengine/proofread.go#L33)使用。只验证文本定位与替换，不借用当前 HTML，不提供采用或保存入口。
+- 对提取文本重新执行[脱敏与跨段检查](../../backend/internal/service/correction/document.go#L210)。保留全文上下文供[分段调查](../../backend/internal/correctionengine/engine.go#L112)和合并终审使用。只验证文本定位与替换，不借用当前 HTML，不提供采用或保存入口。
 - 页面标注 **「仅核查历史提取文本，未验证原网页写回」**。原网页的[隐藏、折叠等内容](../../backend/internal/service/correction/legacy_article_test.go#L92)可能没有进入 `lines`，链接边界也无法还原。单独展示原报告的范围与写回限制，本次限制仅记录本次核查遇到的问题。即使旧报告「核查受限」而草稿「核查完成」，也不能据此判断覆盖面扩大或规则改善。
 
 **核查时点。** 当前稿使用本次测试开始日，历史原稿沿用原任务创建日，均按[正式任务的时区口径](../../backend/internal/service/correction/worker.go#L223)计算。入库日期只在有可靠记录时传入。旧网页可能已经更新，核查日期相同也不能保证取得相同证据。
@@ -205,7 +205,7 @@
 
 - 以选中底稿的标题和段落为顺序。原文只显示一次，两侧并排展示建议、修改后段落、理由、官方短引和链接。可看全文或只看任一侧有改动的段落。改动范围不同时保留各自的原文位置，按段落阅读。
 - 核查状态和建议独立显示。每份审核结果都能展开「核查范围与限制」。左侧仅展示当前原文时，不显示审核状态和建议数。未完成、失败或取消的一侧显示实际状态。整篇限制无法定位到具体段落时保留在报告层面，不推断该段没有问题。
-- 新测试只可展开**通过安全检查并实际进入[终审](../../backend/internal/correctionengine/proofread.go#L56)的候选**。有结构化结论时显示保留、撤回或存疑。终审保留后又被[写回检查](../../backend/internal/service/correction/document.go#L409)拦下的改句只说明限制，不计入最终建议。
+- 新测试只可展开**通过安全检查并实际进入终审的候选**。有结构化结论时显示保留、撤回或存疑。终审保留后又被[写回检查](../../backend/internal/service/correction/document.go#L409)拦下的改句只说明限制，不计入最终建议。
 - 仅对已完成或核查受限且没有最终建议的一侧显示「无最终修改建议」。[定位失败、引文未核实或建议重叠](../../backend/internal/correctionengine/engine.go#L171)都可能让候选无法进入终审。没有记录时不推断模型从未提出建议，不展示不安全片段或模型原始响应，也不额外调用模型补充解释。
 - 编辑按[三类问题](#53-用文章-1077-说明底稿选择)核对实际证据，既看是否减少无依据扩写，也看是否漏掉真实错误、改句是否解决原问题。无需逐条确认或填写结论，系统不按建议数排名。
 

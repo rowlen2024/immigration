@@ -116,7 +116,7 @@
               />
             </el-form-item>
           </div>
-          <div class="admin-row-meta">请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒。每人额度由政策纠错、手动提取政策、SEO 优化和技能测试共享，每天北京时间零点重置。</div>
+          <div class="admin-row-meta">通用请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒。政策纠错及其技能试跑单独计时，每次模型请求最多等待 5 分钟。每人额度由政策纠错、手动提取政策、SEO 优化和技能测试共享，每天北京时间零点重置。</div>
         </section>
         <div class="admin-drawer-footer">
           <span class="hint" aria-live="polite">{{ help }}</span>

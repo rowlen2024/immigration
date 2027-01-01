@@ -12,9 +12,9 @@ import (
 	"mygo-immigration/backend/internal/service/ai"
 )
 
-// CorrectionCall 每轮读取当前模型连接，与 SEO 共享密钥、并发窗口与日额度。
+// CorrectionCall 按任务读取当前模型连接，与 SEO 共享密钥、并发窗口与日额度。
 // reserve 绑定任务租约和请求预算，若任务已撤销则不再外发。
-func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, user string, web bool, reserve, charged func() error) ([]byte, int, error) {
+func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, user string, reserve, charged func() error) ([]byte, int, error) {
 	repo := s.repo.ForRequest(ctx)
 	cfg, err := repo.Settings(false)
 	if err != nil {
@@ -65,37 +65,29 @@ func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, use
 	if err := charged(); err != nil {
 		return nil, 0, err
 	}
+	// 单次全文核查包含联网检索，正式任务和技能试跑共用独立时限，仍受上层取消控制。
 	req := ai.Request(cfg, secret, system, user, true)
+	req.Timeout = 5 * time.Minute
 	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
 	defer cancel()
 	started := time.Now()
-	var raw []byte
 	var tokens int
-	if web {
-		raw, err = s.gateway.ResearchResponse(ctx, req)
-		if err == nil {
-			var u struct {
-				Usage struct {
-					Total int `json:"total_tokens"`
-				} `json:"usage"`
-			}
-			if json.Unmarshal(raw, &u) != nil {
-				return nil, 0, aigateway.ErrResponse
-			}
-			tokens = u.Usage.Total
+	raw, err := s.gateway.ResearchResponse(ctx, req)
+	if err == nil {
+		var u struct {
+			Usage struct {
+				Total int `json:"total_tokens"`
+			} `json:"usage"`
 		}
-	} else {
-		var out aigateway.Response
-		out, err = s.gateway.Complete(ctx, req)
-		raw = []byte(out.Content)
-		if out.Tokens != nil {
-			tokens = *out.Tokens
+		if json.Unmarshal(raw, &u) != nil {
+			return nil, 0, aigateway.ErrResponse
 		}
+		tokens = u.Usage.Total
 	}
 	if err == nil && (len(raw) == 0 || len(raw) > 6<<20 || bytes.Contains(raw, []byte(secret)) || tokens < 0 || tokens > 10000000) {
 		err = aigateway.ErrResponse
 	}
-	slog.Info("政策纠错调用", "user", userID, "model", cfg.Model, "web", web, "ms", time.Since(started).Milliseconds(), "tokens", tokens, "ok", err == nil)
+	slog.Info("政策纠错调用", "user", userID, "model", cfg.Model, "ms", time.Since(started).Milliseconds(), "tokens", tokens, "ok", err == nil)
 	if err != nil {
 		return nil, 0, err
 	}

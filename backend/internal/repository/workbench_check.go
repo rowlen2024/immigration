@@ -174,6 +174,7 @@ func (idx *WorkbenchIndex) Select(f WorkbenchQuery) dto.WorkbenchCheckResult {
 	query := strings.ToLower(f.Query)
 	id, err := strconv.ParseUint(strings.TrimPrefix(query, "#"), 10, 64)
 	exact := err == nil && strings.HasPrefix(query, "#")
+	filterResult := f.Correction != "" && f.Correction != "all"
 	var matches []int
 	for i := range idx.Rows {
 		row := &idx.Rows[i]
@@ -181,8 +182,9 @@ func (idx *WorkbenchIndex) Select(f WorkbenchQuery) dto.WorkbenchCheckResult {
 		if f.Scope != nil && !f.Scope[item.WorkbenchKey] {
 			continue
 		}
-		if f.Correction != "" && f.Correction != "all" {
-			if state, ok := correctionFor(item, f); !ok || state.State != f.Correction {
+		if filterResult || f.Handling != "" {
+			state, ok := correctionFor(item, f)
+			if !ok || (filterResult && state.State != f.Correction) || (f.Handling != "" && state.HandlingState != f.Handling) {
 				continue
 			}
 		}

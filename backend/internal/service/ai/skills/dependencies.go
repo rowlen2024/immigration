@@ -14,7 +14,7 @@ const Common = "writing-common"
 // Optimization 是生成搜索标题和描述的专项技能。
 const Optimization = "writing-seo"
 
-// Correction 是政策事实核查和终审共同绑定的技能键。
+// Correction 是政策全文核查绑定的技能键。
 const Correction = "policy-correction"
 
 // SEO 返回生成与试跑共同依赖的技能，顺序与管理列表一致。

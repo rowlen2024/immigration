@@ -10,6 +10,8 @@ type WorkbenchSummary struct {
 type WorkbenchCheckFilter struct {
 	// Correction 为空时沿用纯 SEO 查询。
 	Correction string `form:"correction" binding:"omitempty,oneof=all unchecked active recheck partial completed"`
+	// Handling 可与核查结果组合筛选，使用相同的可见任务范围。
+	Handling string `form:"handling" binding:"omitempty,oneof=pending handled unchanged unavailable unknown"`
 	// Page 为请求页码，从 1 开始。
 	Page int `form:"page,default=1" binding:"min=1,max=10000000"`
 	// PerPage 是每页条数。
@@ -28,13 +30,40 @@ type WorkbenchCheckFilter struct {
 	Refresh bool `form:"refresh"`
 }
 
+// CorrectionDecisions 只统计实际操作。旧 accepted 同时用于预选与保存，无从确认是否写回。
+type CorrectionDecisions struct {
+	SavedCount   int `json:"saved_count"`
+	IgnoredCount int `json:"ignored_count"`
+	LegacyCount  int `json:"legacy_count"`
+}
+
+func (d CorrectionDecisions) Handling(status string, count int) string {
+	switch {
+	case status != "completed" && status != "partial":
+		return ""
+	case count == 0 && status == "completed":
+		return "unchanged"
+	case count == 0:
+		return "unavailable"
+	case d.LegacyCount > 0:
+		return "unknown"
+	case d.SavedCount+d.IgnoredCount == count:
+		return "handled"
+	default:
+		return "pending"
+	}
+}
+
 // WorkbenchCorrection 只表示本人在该文章上最新可见的一次检查，零编号表示尚未检查。
 type WorkbenchCorrection struct {
-	ID     uint64 `json:"id"`
-	Status string `json:"status"`
-	Count  int    `json:"count"`
-	Stale  bool   `json:"stale"`
-	State  string `json:"state"`
+	CorrectionDecisions
+	HandlingState string `json:"handling"`
+	Stage         string `json:"stage,omitempty"`
+	ID            uint64 `json:"id"`
+	Status        string `json:"status"`
+	Count         int    `json:"count"`
+	Stale         bool   `json:"stale"`
+	State         string `json:"state"`
 }
 
 // ActiveCorrection 供工作台跨页跟踪任务，不返回原稿、建议或运行断点。
@@ -45,6 +74,9 @@ type ActiveCorrection struct {
 }
 
 type WorkbenchProgress struct {
+	Handling    map[string]int     `json:"handling"`
+	Partial     int                `json:"partial"`
+	Completed   int                `json:"completed"`
 	Today       int64              `json:"today"`
 	Active      int                `json:"active"`
 	Recheck     int                `json:"recheck"`

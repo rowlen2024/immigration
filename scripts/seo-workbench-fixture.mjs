@@ -87,7 +87,7 @@ export function checkFixture(test, query, keys) {
   const keyword = query.get('q')?.toLowerCase()
   const rows = records(test).map(row => row.item)
   const filter = query.get('correction')
-  const progress = { today: 0, active: 0, recheck: 0, active_tasks: [] }
+  const progress = { today: 0, active: 0, partial: 0, completed: 0, handling: {}, recheck: 0, active_tasks: [] }
   if (filter) {
     assert.ok(['pages:read', 'pages:write', 'ai:seo', 'ai:body'].every(code => test.permissions.includes(code)))
     for (const row of rows) {
@@ -96,10 +96,15 @@ export function checkFixture(test, query, keys) {
       const task = records[0]
       const ready = item => ['partial', 'completed'].includes(item.status)
       const state = !task ? 'unchecked' : ['queued', 'running'].includes(task.status) ? 'active'
-        : ready(task) && !task.stale ? task.status : 'recheck'
-      row.correction = { state, id: task?.id || 0, status: task?.status || '', stale: !!task?.stale, count: task?.count || 0 }
+        : ready(task) ? task.status : 'recheck'
+      row.correction = {
+        state, handling: task?.handling, saved_count: task?.saved_count, ignored_count: task?.ignored_count,
+        id: task?.id || 0, status: task?.status || '', stale: !!task?.stale, count: task?.count || 0,
+        stage: state === 'partial' ? task.limits.length + ' 项未核实' : undefined,
+      }
       if (records.some(ready)) progress.today++
-      if (state === 'active' || state === 'recheck') progress[state]++
+      if (state !== 'unchecked') progress[state]++
+      if (task?.handling) progress.handling[task.handling] = (progress.handling[task.handling] || 0) + 1
       if (state === 'active') progress.active_tasks.push({ id: task.id, page_id: row.id, status: task.status })
     }
   }
@@ -128,6 +133,7 @@ export function checkFixture(test, query, keys) {
   }
   const matches = rows.filter(row =>
     (!focus || (['page', 'news'].includes(row.kind) && String(row.id) === focus))
+    && (!query.get('handling') || row.correction?.handling === query.get('handling'))
     && (!filter || filter === 'all' || row.correction?.state === filter)
     && (!keys || keys.some(key => key.kind === row.kind && key.id === row.id))
     && (!kinds || kinds.includes(row.kind))

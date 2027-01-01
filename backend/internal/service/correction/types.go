@@ -1,15 +1,19 @@
 package correction
 
 import (
+	"time"
+
 	ce "mygo-immigration/backend/internal/correctionengine"
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 	"mygo-immigration/backend/internal/service/snapshot"
-	"time"
 )
 
 var zone = time.FixedZone("UTC+8", 8*3600)
 
 type Task struct {
+	dto.CorrectionDecisions
+	HandlingState string `json:"handling,omitempty"`
 	// CorrectionSkillVersion 标明入队时绑定的版本，旧任务不返回该字段。
 	CorrectionSkillVersion *uint64   `json:"correction_skill_version,omitempty"`
 	ID                     uint64    `json:"id"`
@@ -29,7 +33,13 @@ type Task struct {
 }
 
 func summary(t model.CorrectionTask, p model.Page) Task {
+	return taskSummary(t, p, dto.CorrectionDecisions{})
+}
+
+func taskSummary(t model.CorrectionTask, p model.Page, decisions dto.CorrectionDecisions) Task {
 	return Task{
+		CorrectionDecisions:    decisions,
+		HandlingState:          decisions.Handling(t.Status, t.FindingCount),
 		CorrectionSkillVersion: t.CorrectionSkillVersion,
 		ID:                     t.ID,
 		PageID:                 t.PageID,

@@ -57,7 +57,7 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 		name := filepath.Base(file)
 		if name >= "000034_" && name != cleanup+".up.sql" && name != alignment+".up.sql" &&
 			!strings.HasPrefix(name, "000034_") && !strings.HasPrefix(name, "000035_") && !strings.HasPrefix(name, "000061_") &&
-			!strings.HasPrefix(name, "000037_") && !strings.HasPrefix(name, "000055_") && !strings.HasPrefix(name, "000062_") {
+			!strings.HasPrefix(name, "000037_") && !strings.HasPrefix(name, "000055_") && !strings.HasPrefix(name, "000062_") && !strings.HasPrefix(name, "000063_") {
 			continue
 		}
 		data, err := os.ReadFile(file)
@@ -133,6 +133,18 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 		count("SELECT COUNT(*) FROM permissions WHERE code='ai:skills' AND name='编辑与试跑 AI 技能'", 1)
 		count("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ai_correction_tasks' AND COLUMN_NAME='correction_skill_version'", 0)
 	}
+	const fullText = "000063_policy_full_text_draft"
+	draftRollback, err := os.ReadFile(filepath.Join(source, fullText+".down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rollbackDraft := func() {
+		t.Helper()
+		for _, stmt := range splitStatements(string(draftRollback)) {
+			run(stmt)
+		}
+	}
+	rollbackDraft()
 	rollbackPolicy()
 	run("DELETE FROM ai_skill_versions WHERE skill_key='policy-correction'")
 	run("DELETE FROM ai_skills WHERE skill_key='policy-correction'")
@@ -142,7 +154,12 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 	run("INSERT INTO ai_correction_reports(task_id,body) VALUES(7,X'FF0100')")
 	run("ALTER TABLE ai_correction_tasks ADD COLUMN correction_skill_version BIGINT UNSIGNED NULL")
 	startup()
-	count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='policy-correction' AND draft_revision=1 AND draft->>'$.markdown' LIKE '%充分条件%'", 1)
+	count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='policy-correction' AND draft_revision=2 AND active_version=1 AND draft->>'$.markdown' LIKE '%划定核查对象%'", 1)
+	rollbackDraft()
+	run("UPDATE ai_skills SET draft=JSON_OBJECT('markdown','手动导入稿'),draft_revision=1 WHERE skill_key='policy-correction'")
+	startup()
+	count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='policy-correction' AND draft_revision=1 AND draft->>'$.markdown'='手动导入稿'", 1)
+	rollbackDraft()
 	run("UPDATE ai_skills SET draft=JSON_OBJECT('markdown','自定义测试稿'),draft_revision=9 WHERE skill_key='policy-correction'")
 	count("SELECT COUNT(*) FROM permissions WHERE code='ai:skills' AND name='编辑与测试 AI 技能'", 1)
 	run("ALTER TABLE ai_correction_tasks MODIFY correction_skill_version BIGINT NULL")

@@ -15,7 +15,7 @@
     <p v-else-if="!report.findings.length" class="notice">本次没有可采用的修改建议，已保留原文。</p>
     <template v-if="!previewIds && view === 'changes'">
       <div class="filters">
-        <el-select v-model="priority" aria-label="修改类型" placeholder="全部类型" clearable>
+        <el-select v-if="report.findings.some(item => item.priority)" v-model="priority" aria-label="修改类型" placeholder="全部类型" clearable>
           <el-option v-for="item in priorities" :key="item" :value="item" :label="item" />
         </el-select>
         <el-select v-model="decision" aria-label="处理状态" placeholder="全部状态" clearable>
@@ -26,7 +26,7 @@
       <p v-if="!filtered.length" class="notice">没有符合筛选条件的修改。<el-button type="primary" link @click="resetFilters">清除筛选</el-button></p>
       <article v-for="item in filtered" :key="item.id" class="finding" tabindex="-1" :data-change="item.id">
         <div class="meta">
-          <span class="tag" :class="{ important: item.priority === '优先改' }">{{ item.priority }}</span>
+          <span v-if="item.priority" class="tag" :class="{ important: item.priority === '优先改' }">{{ item.priority }}</span>
           <button type="button" class="jump" @click="locate(item.line)">{{ correctionLocation(item.line) }} · 回到原文</button>
           <span class="state">{{ decisions[item.decision] }}</span>
         </div>
@@ -34,13 +34,13 @@
         <div class="quote"><b>原文</b><span>{{ item.quote }}</span></div>
         <div class="fix"><b>建议</b><span>{{ item.fix }}</span></div>
         <div class="basis">
-          <h5>官方依据</h5>
+          <h5>AI 引用依据</h5>
           <p>{{ item.basis }}</p>
           <div v-for="(source, n) in item.sources" :key="n" class="reference">
             <a v-if="officialLink(source)" :href="officialLink(source)" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
-              {{ source.title || source.url }}<template v-if="source.page"> · 第 {{ source.page }} 页</template> ↗
+              查看原文 · {{ source.title || source.url }}<template v-if="source.page"> · 第 {{ source.page }} 页</template> ↗
             </a>
-            <span v-else>{{ source.title || '官方资料' }}（链接不可用）</span>
+            <span v-else>{{ source.title || '来源资料' }}（链接不可用）</span>
             <blockquote v-if="source.excerpt">{{ source.excerpt }}</blockquote>
           </div>
         </div>
@@ -107,7 +107,9 @@ const emit = defineEmits<{
   decision: [item: CorrectionFinding, decision: CorrectionFinding['decision']];
 }>();
 const notify = useNotify();
-const decisions = { pending: '待处理', accepted: '已选用', ignored: '已忽略' };
+const decisions = computed(() => ({
+  pending: '待处理', accepted: props.report.saved_count ? '已采纳' : '已选用', ignored: '已忽略',
+}));
 const priorities = ['优先改', '时效更新', '补限定'] as const;
 const priority = ref('');
 const decision = ref('');

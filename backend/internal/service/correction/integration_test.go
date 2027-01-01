@@ -31,7 +31,7 @@ type fakeChannel struct {
 }
 
 func (f *fakeChannel) ActiveUser(context.Context, uint64) bool { return f.authorized }
-func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, system, user string, web bool, reserve, charged func() error) ([]byte, int, error) {
+func (f *fakeChannel) CorrectionCall(_ context.Context, _ uint64, system, user string, reserve, charged func() error) ([]byte, int, error) {
 	if err := reserve(); err != nil {
 		return nil, 0, err
 	}
@@ -285,8 +285,16 @@ func TestCorrectionSaveMySQL(t *testing.T) {
 				t.Fatal("保存失败未回滚选择")
 			}
 		}
+		if status == "draft" {
+			must(repo.Corrections(ctx).Decide(task.ID, []uint64{items[1].ID}, "ignored"))
+		}
 		out, err := save()
 		must(err)
+		history, err := s.List(ctx, repository.CorrectionFilter{UserID: uid, PageID: p.ID, Page: 1, Size: 10})
+		must(err)
+		if len(history.Items) != 1 || history.Items[0].HandlingState != "handled" || history.Items[0].SavedCount != len(ids) || history.Items[0].IgnoredCount != 2-len(ids) || !history.Items[0].Stale || history.Items[0].Status != "partial" {
+			t.Fatal("保存记录须与核查结果独立", history)
+		}
 		current, err := repo.Page.FindByID(p.ID)
 		must(err)
 		if out.BaseRevision == task.BaseRevision || out.BaseRevision != snapshot.Page(*current) || out.PageID != p.ID ||
@@ -308,11 +316,71 @@ func TestCorrectionSaveMySQL(t *testing.T) {
 		}
 		_, choices, err := repo.Corrections(ctx).Report(task.ID)
 		must(err)
-		if choices[0].Decision != "accepted" || (choices[1].Decision == "accepted") != (status == "published") {
+		if choices[0].Decision != "saved" || (choices[1].Decision == "saved") != (status == "published") {
 			t.Fatal("选用记录与保存内容不一致")
 		}
 		if _, err := save(); !errors.Is(err, ai.ErrConflict) {
 			t.Fatal("不能重复写入", err)
+		}
+	}
+}
+
+// 同一份报告可以整篇生成草稿并保存，校验依据是报告中的实际编号。
+func TestCorrectionManyFindingsMySQL(t *testing.T) {
+	ctx := t.Context()
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	user := model.User{Username: "many-" + uuid.NewString(), Role: "admin", Status: 1}
+	must(tx.Create(&user).Error)
+	repo := repository.New(tx)
+	s := New(repo, &fakeChannel{authorized: true}, func(uint64) ([]string, error) {
+		return []string{"pages:read", "pages:write", "ai:seo", "ai:body"}, nil
+	})
+	const count = 72
+	p := model.Page{Slug: uuid.NewString(), Title: "办理时间", PageType: "news", Status: "draft",
+		Content: strings.Repeat("<p>需七天。</p>", count)}
+	must(tx.Create(&p).Error)
+	prior, err := repo.Page.FindByID(p.ID)
+	must(err)
+	task := model.CorrectionTask{RequestID: uuid.NewString(), UserID: user.ID, PageID: p.ID,
+		Title: p.Title, Status: "completed", FindingCount: count, BaseRevision: snapshot.Page(*prior)}
+	must(tx.Create(&task).Error)
+	must(tx.Create(&model.CorrectionReport{TaskID: task.ID, Body: []byte("test")}).Error)
+	changes := make([]ce.Finding, count)
+	for i := range changes {
+		changes[i] = ce.Finding{Line: i + 1, Quote: "七天", Fix: "十天"}
+	}
+	items := storeFindings(task, changes)
+	must(tx.Create(&items).Error)
+	ids := make([]uint64, count)
+	for i := range items {
+		ids[i] = items[i].ID
+	}
+	draft, err := s.Draft(ctx, user.ID, task.ID, task.BaseRevision, ids)
+	must(err)
+	current, err := repo.Page.FindByID(p.ID)
+	must(err)
+	if draft.Content != strings.Repeat("<p>需十天。</p>", count) || current.Content != p.Content {
+		t.Fatal("草稿未完整应用全部修改，或提前写入了文章")
+	}
+	out, err := s.Save(ctx, user.ID, task.ID, task.BaseRevision, ids)
+	must(err)
+	current, err = repo.Page.FindByID(p.ID)
+	must(err)
+	_, saved, err := repo.Corrections(ctx).Report(task.ID)
+	must(err)
+	if out.Content != draft.Content || current.Content != draft.Content || len(saved) != count {
+		t.Fatal("保存后的文章与草稿或选择条数不符")
+	}
+	for _, f := range saved {
+		if f.Decision != "saved" {
+			t.Fatalf("第 %d 段的保存状态错误", f.Line)
 		}
 	}
 }
@@ -400,7 +468,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	must(e)
 	cancelled, e := s.Cancel(ctx, uid, claimed.ID)
 	must(e)
-	if _, e := s.caller(claimed, stepCache{})(ctx, "纠错", "取消后尝试调用", true); !errors.Is(e, repository.ErrCorrectionConflict) ||
+	if _, e := s.caller(claimed, stepCache{})(ctx, "纠错", "取消后尝试调用"); !errors.Is(e, repository.ErrCorrectionConflict) ||
 		cancelled.Status != "cancelled" || cancelled.Calls != 0 || c.calls != 0 {
 		t.Fatal("取消后不能预占预算或发送请求", cancelled, c.calls, e)
 	}
@@ -441,6 +509,9 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if _, e = s.Decide(ctx, uid+1, fid, "ignored"); !errors.Is(e, notFound) {
 		t.Fatal(e)
 	}
+	if _, e = s.Decide(ctx, uid, fid, "saved"); !errors.Is(e, ai.ErrBadRequest) {
+		t.Fatal("不允许伪造采纳凭据", e)
+	}
 	_, e = s.Decide(ctx, uid, fid, "ignored")
 	must(e)
 	selection := []uint64{fid, detail.Findings[1].ID}
@@ -459,7 +530,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	must(e)
 	latest, e := s.Latest(ctx, uid, p.ID)
 	must(e)
-	if latest == nil || latest.Findings[0].Decision != "pending" || latest.Findings[1].Decision != "accepted" {
+	if latest == nil || latest.SavedCount != 0 || latest.HandlingState != "pending" || latest.LegacyCount != 0 || latest.Findings[0].Decision != "pending" || latest.Findings[1].Decision != "accepted" {
 		t.Fatal(latest)
 	}
 	page, e := s.Page(ctx, uid, next.ID)
@@ -579,7 +650,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	}
 	job, e = r.Claim("cache", time.Now(), lease)
 	must(e)
-	_, e = s.caller(job, stepCache{})(ctx, "test", "input", true)
+	_, e = s.caller(job, stepCache{})(ctx, "test", "input")
 	must(e)
 	prev := c.calls
 	recovered, e := r.Claim("restore", time.Now().Add(time.Minute), lease)
@@ -588,7 +659,7 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	bytes, e := s.vault.Open(recovered.Checkpoint, binding(recovered, "checkpoint"))
 	must(e)
 	must(json.Unmarshal([]byte(bytes), &cache))
-	_, e = s.caller(recovered, cache)(ctx, "test", "input", true)
+	_, e = s.caller(recovered, cache)(ctx, "test", "input")
 	must(e)
 	if c.calls != prev {
 		t.Fatal("重复计费")

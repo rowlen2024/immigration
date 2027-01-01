@@ -19,7 +19,7 @@ export type CorrectionStatus = keyof typeof correctionStates;
 
 /** 筛选按文章汇总，详情仍保留每一次任务的执行状态。 */
 export const correctionFilters = {
-  unchecked: '未检查', active: '检查中', recheck: '待重查', partial: '核查受限', completed: '核查完成',
+  unchecked: '未检查', active: '检查中', recheck: '核查未完成', partial: '核查受限', completed: '核查完成',
 } as const;
 export type CorrectionFilter = keyof typeof correctionFilters;
 export interface ActiveCorrection {
@@ -27,14 +27,29 @@ export interface ActiveCorrection {
   page_id: number;
   status: 'queued' | 'running';
 }
+export const handlingFilters = {
+  pending: '待处理', handled: '已处理', unchanged: '无需修改', unavailable: '暂无修改建议', unknown: '保存情况未知',
+} as const;
+export type CorrectionHandling = keyof typeof handlingFilters;
+
+interface CorrectionDecisions {
+  handling?: CorrectionHandling;
+  saved_count?: number;
+  ignored_count?: number;
+  legacy_count?: number;
+}
 export interface CorrectionProgress {
+  partial?: number;
+  completed?: number;
+  handling?: Partial<Record<CorrectionHandling, number>>;
   today: number;
   active: number;
   recheck: number;
   /** 旧服务端未提供时仍按原方式完整刷新。 */
   active_tasks?: ActiveCorrection[];
 }
-export interface ArticleCorrection {
+export interface ArticleCorrection extends CorrectionDecisions {
+  stage?: string;
   id: number;
   status: CorrectionStatus | '';
   count: number;
@@ -49,7 +64,7 @@ export function correctionAction(item: ArticleCorrection) {
   return '查看报告';
 }
 
-export interface CorrectionTask {
+export interface CorrectionTask extends CorrectionDecisions {
   /** 旧报告未绑定技能版本。 */
   correction_skill_version?: number;
   id: number;
@@ -81,7 +96,7 @@ export interface CorrectionFinding {
   fix: string;
   problem: string;
   basis: string;
-  priority: '优先改' | '时效更新' | '补限定';
+  priority: '' | '优先改' | '时效更新' | '补限定';
   sources: CorrectionSource[];
   decision: 'pending' | 'accepted' | 'ignored';
 }
@@ -133,18 +148,23 @@ export function hasCorrectionReport(task?: CorrectionTask) {
   return task?.status === 'completed' || task?.status === 'partial';
 }
 
-/** 分别展示核查状态和本次全部修改建议，旧稿及未出报告的任务不显示建议数。 */
-export function correctionSummary(task: CorrectionTask, revision?: string) {
-  const outdated = isOutdated(task, revision);
-  const showCount = !outdated && hasCorrectionReport(task);
-  return {
-    /** 状态样式以底稿变更提示优先。 */
-    state: outdated ? 'outdated' : task.status,
-    /** 核查状态与建议数无关。 */
-    label: task.status === 'expired' ? '任务已过期' : outdated ? '底稿已更新' : correctionStates[task.status],
-    /** 零条建议也要与没有报告区分。 */
-    suggestions: showCount ? (task.count ? task.count + ' 处修改建议' : '暂无修改建议') : '',
-  };
+/** 报告记录当次核查，底稿版本只用于限制操作。兼容未提供保存凭据的旧服务。 */
+export function correctionSummary(task: CorrectionTask | ArticleCorrection) {
+  const state = task.status || 'unchecked';
+  const label = state === 'unchecked' ? correctionFilters.unchecked
+    : state === 'expired' ? '任务已过期' : correctionStates[state];
+  let suggestions = '';
+  if (state === 'completed' || state === 'partial') {
+    const handling = task.handling || (!task.count ? (state === 'partial' ? 'unavailable' : 'unchanged') : undefined);
+    if (handling === 'handled' || (handling === 'pending' && task.saved_count)) {
+      suggestions = handlingFilters[handling] + ' · 已采纳 ' + (task.saved_count || 0) + '/' + task.count;
+    } else if (handling && !task.count) {
+      suggestions = handlingFilters[handling];
+    } else {
+      suggestions = (handling ? handlingFilters[handling] + ' · ' : '') + task.count + ' 处修改建议';
+    }
+  }
+  return { state, label, suggestions };
 }
 
 export function officialLink(source: CorrectionSource) {

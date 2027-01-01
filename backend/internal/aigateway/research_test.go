@@ -33,9 +33,9 @@ func TestResearchResponseContract(t *testing.T) {
 			if req.Method != "POST" || req.URL.String() != in.BaseURL+"/responses" || req.Header.Get("Authorization") != "Bearer "+in.Token || json.NewDecoder(req.Body).Decode(&body) != nil {
 				t.Fatal("model request changed")
 			}
-			if body["store"] != false || body["stream"] != false || body["tool_choice"] != "required" || body["model"] != in.Model || body["input"] != in.User || body["instructions"] != in.System ||
+			if body["store"] != false || body["stream"] != false || body["tool_choice"] != "auto" || body["model"] != in.Model || body["input"] != in.User || body["instructions"] != in.System ||
 				fmt.Sprint(body["tools"]) != "[map[type:web_search]]" || fmt.Sprint(body["include"]) != "[web_search_call.action.sources]" {
-				t.Fatal("缺少强制联网或来源追溯")
+				t.Fatal("缺少按需联网或来源追溯")
 			}
 			return &http.Response{StatusCode: tc.code, Header: http.Header{"Location": []string{"https://untrusted.example/path"}}, Body: io.NopCloser(strings.NewReader(tc.body))}, nil
 		}))

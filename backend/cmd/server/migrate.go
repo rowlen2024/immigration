@@ -91,6 +91,7 @@ func migrationFiles() ([]string, error) {
 		"000060_align_legacy_schema.up.sql",
 		"000061_remove_model_settings_version.up.sql",
 		"000062_policy_correction_skill.up.sql",
+		"000063_policy_full_text_draft.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)

@@ -16,7 +16,7 @@
           <div>
             <div class="row">
               <strong>#{{ item.id }}</strong>
-              <CorrectionSummary :task="item" :revision="target.revision" />
+              <CorrectionSummary :task="item" />
               <span v-if="item.id === records?.latest_id">最新任务</span>
               <span v-else-if="records?.latest_id">已有后续任务 #{{ records.latest_id }}</span>
             </div>
@@ -39,13 +39,13 @@
         <div v-else-if="!task && !error" class="intro">
           <strong>查证文章中的政策与官方数据</strong>
           <p>核对已保存的标题和正文，查找金额、日期、资格、限制条件等具体问题。保留作者观点、服务介绍和正常联系方式。</p>
-          <p>通过当前模型渠道发送脱敏文字并联网查询官方资料，可能产生费用。关闭面板后任务仍会继续，不会自动修改文章。</p>
+          <p>通过当前模型渠道发送脱敏文字并按需查阅官方资料，可能产生费用。关闭面板后任务仍会继续，不会自动修改文章。</p>
           <p v-if="editing">未保存的编辑不会发送。需要核查改稿时，请先保存后再开始。</p>
         </div>
         <template v-if="task">
           <section class="summary" aria-live="polite">
             <div class="row">
-              <CorrectionSummary :task="task" :revision="target.revision" />
+              <CorrectionSummary :task="task" />
               <span>{{ reviewTime.format(new Date(task.updated_at)) }}</span>
               <el-button size="small" :loading="loading" :disabled="writing || !!preview" @click="refresh()">刷新</el-button>
             </div>
@@ -56,10 +56,10 @@
             <p v-else-if="task.status === 'expired'" class="error">任务已过期，未生成报告。可按最新保存稿重新核查。</p>
             <p v-else-if="task.error" class="error">{{ task.error }}</p>
             <p v-if="saved" role="status">已保存 {{ saved.ids.length }} 处修改。以下为保存前的核查报告，旧建议不能重复保存。</p>
-            <p v-else-if="!historical && stale && task.status !== 'expired'" class="error">原稿版本已变化。旧结果仅供对照，请用最新保存稿重新核查。</p>
-            <p v-else-if="!stale && task.status === 'partial'" class="error">部分内容未能核实或安全修改，已保留原文。</p>
+            <p v-else-if="!historical && stale && task.status !== 'expired'" role="status">文章已更新。本次报告仅供对照，无法覆盖新稿。</p>
             <details v-if="report?.limits.length" :key="report.id" :open="!report.findings.length">
-              <summary>核查范围与限制（{{ report.limits.length }}）</summary>
+              <summary>{{ report.limits.length }} 项未核实</summary>
+              <p>以下事项已保留原文，无需逐项处理。官方资料更新、来源恢复或技能调整后，可主动重新核查。</p>
               <ul><li v-for="(note, i) in report.limits" :key="i">{{ note }}</li></ul>
             </details>
           </section>
@@ -76,7 +76,8 @@
         </p>
         <p v-else-if="preview">
           <strong>{{ published ? '文章已发布，保存后将更新官网。' : '保存后仍为草稿。' }}</strong>
-          仅写入这 {{ preview.ids.length }} 处修改，保留原 SEO。保存后，其他建议需重新核查才能采用。
+          仅写入这 {{ preview.ids.length }} 处修改，保留原 SEO。
+          <span v-if="preview.ids.length < kept">其余未忽略的建议仍为待处理。若确定保留原文，请先返回选择并忽略相应建议。保存后需核查新稿才能继续采用。</span>
           <span v-if="seoActive">当前 SEO 建议基于旧稿，保存后请重新核对。</span>
         </p>
         <p v-else-if="canAdopt && kept && !showHistory">
@@ -99,7 +100,7 @@
               <el-button v-if="task && !stale && ['cancelled', 'failed'].includes(task.status)"
                 type="primary" :disabled="busy" @click="start(true)">重试任务</el-button>
               <el-button v-else-if="!loading || task" :disabled="busy" :type="!canAdopt ? 'primary' : 'default'"
-                @click="start(false)">{{ task ? '重新核查' : '开始联网纠错' }}</el-button>
+                @click="start(false)">{{ task ? '重新核查' : '开始核查' }}</el-button>
             </template>
             <el-button v-if="canAdopt && kept > accepted" :type="accepted ? 'default' : 'primary'" :disabled="busy"
               @click="review('all')">全部采用</el-button>
@@ -257,6 +258,7 @@ async function decide(item: CorrectionFinding, decision: CorrectionFinding['deci
   await perform(async () => {
     const next = await api.decide(item.id, decision);
     show(next, task.value?.id);
+    emit('changed');
   });
 }
 function review(scope: 'selected' | 'all') {
@@ -281,7 +283,8 @@ async function save() {
     saved.value = choice;
     // 旧报告保持在当前对照位置，不能重复写回。父页面同步下一次编辑或重新核查所用的版本。
     report.value = {
-      ...current, stale: true,
+      ...current, stale: true, saved_count: choice.ids.length, legacy_count: 0,
+      handling: choice.ids.length === kept.value ? 'handled' : 'pending',
       findings: current.findings.map(item => choice.ids.includes(item.id) ? { ...item, decision: 'accepted' } : item),
     };
     task.value = report.value;

@@ -25,21 +25,31 @@ func (r *CorrectionRepo) ActiveCorrections(uid uint64, projects bool) ([]dto.Act
 // 仅对有报告的文章分批比对完整底稿，不将正文、报告或任务历史留在工作台索引中。
 func (r *CorrectionRepo) WorkbenchCorrections(uid uint64, projects bool, since time.Time, revision func(model.Page) string) (map[uint64]dto.WorkbenchCorrection, *dto.WorkbenchProgress, error) {
 	states := make(map[uint64]dto.WorkbenchCorrection)
-	progress := &dto.WorkbenchProgress{ActiveTasks: []dto.ActiveCorrection{}}
+	progress := &dto.WorkbenchProgress{Handling: make(map[string]int), ActiveTasks: []dto.ActiveCorrection{}}
 	err := r.Tx(func(tx *CorrectionRepo) error {
 		latest := tx.visibleTasks(uid, projects).Select(`page_id, MAX(id) AS task_id,
 			MAX(CASE WHEN status IN ('completed','partial') AND updated_at >= ? THEN 1 ELSE 0 END) AS today`, since).Group("page_id")
 		var rows []struct {
-			PageID, TaskID       uint64
-			Status, BaseRevision string
-			FindingCount         int
-			Today                int64
+			PageID, TaskID              uint64
+			Status, BaseRevision, Stage string
+			FindingCount                int
+			Today                       int64
 		}
 		err := tx.visiblePages(projects).Where("pages.status='published'").
 			Joins("LEFT JOIN (?) AS latest ON latest.page_id=pages.id", latest).
 			Joins("LEFT JOIN ai_correction_tasks AS t ON t.id=latest.task_id").
-			Select("pages.id AS page_id, latest.task_id, latest.today, t.status, t.finding_count, t.base_revision").
+			Select("pages.id AS page_id, latest.task_id, latest.today, t.status, t.finding_count, t.base_revision, t.stage").
 			Order("pages.id ASC").Scan(&rows).Error
+		if err != nil {
+			return err
+		}
+		var reports []uint64
+		for _, row := range rows {
+			if row.FindingCount > 0 {
+				reports = append(reports, row.TaskID)
+			}
+		}
+		decisions, err := tx.DecisionCounts(reports)
 		if err != nil {
 			return err
 		}
@@ -58,6 +68,15 @@ func (r *CorrectionRepo) WorkbenchCorrections(uid uint64, projects bool, since t
 				})
 			case "completed", "partial":
 				item.State = row.Status
+				item.CorrectionDecisions = decisions[row.TaskID]
+				item.HandlingState = item.Handling(item.Status, item.Count)
+				progress.Handling[item.HandlingState]++
+				if row.Status == "partial" {
+					item.Stage = row.Stage
+					progress.Partial++
+				} else {
+					progress.Completed++
+				}
 				ready = append(ready, row.PageID)
 				bases[row.PageID] = row.BaseRevision
 			default:
@@ -75,9 +94,8 @@ func (r *CorrectionRepo) WorkbenchCorrections(uid uint64, projects bool, since t
 			for _, p := range pages {
 				if revision(p) != bases[p.ID] {
 					item := states[p.ID]
-					item.State, item.Stale = "recheck", true
+					item.Stale = true
 					states[p.ID] = item
-					progress.Recheck++
 				}
 			}
 		}

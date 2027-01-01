@@ -22,7 +22,7 @@ import (
 
 type Models interface {
 	ActiveUser(context.Context, uint64) bool
-	CorrectionCall(context.Context, uint64, string, string, bool, func() error, func() error) ([]byte, int, error)
+	CorrectionCall(context.Context, uint64, string, string, func() error, func() error) ([]byte, int, error)
 }
 type Service struct {
 	repo        *repository.Repository
@@ -145,12 +145,22 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 			if len(prev) != len(ids) || prev[0].RequestHash != hash {
 				return ai.ErrConflict
 			}
+			var reports []uint64
+			for _, t := range prev {
+				if t.FindingCount > 0 {
+					reports = append(reports, t.ID)
+				}
+			}
+			counts, e := tx.DecisionCounts(reports)
+			if e != nil {
+				return e
+			}
 			for _, t := range prev {
 				p, e := taskArticle(tx, t, project, false)
 				if e != nil {
 					return e
 				}
-				out = append(out, summary(t, p))
+				out = append(out, taskSummary(t, p, counts[t.ID]))
 			}
 			return nil
 		}
@@ -216,7 +226,7 @@ func (s *Service) Start(ctx context.Context, uid uint64, ids []uint64, request, 
 				RequiresProjects:       linked,
 				Title:                  p.Title,
 				Status:                 "queued",
-				Stage:                  "排队等待联网核查",
+				Stage:                  "排队等待政策核查",
 			}
 		}
 		if e := tx.Enqueue(inserts); e != nil {
@@ -284,7 +294,7 @@ func (s *Service) List(ctx context.Context, f repository.CorrectionFilter) (List
 	}
 	for _, t := range rows.Tasks {
 		if p, ok := rows.Pages[t.PageID]; ok {
-			out.Items = append(out.Items, summary(t, p))
+			out.Items = append(out.Items, taskSummary(t, p, rows.Decisions[t.ID]))
 		}
 	}
 	return out, nil

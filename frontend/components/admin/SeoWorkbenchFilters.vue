@@ -7,7 +7,7 @@
         <el-button v-for="key in quick" :key="key" size="small" :disabled="disabled"
           :type="filters.correction === key ? 'primary' : 'default'" :aria-pressed="filters.correction === key"
           @click="update({ correction: filters.correction === key ? undefined : key })">
-          {{ correctionFilters[key] }} {{ progress[key] }} 篇
+          {{ correctionFilters[key] }} {{ progress[key] ?? 0 }} 篇
         </el-button>
         <el-button link type="primary" :disabled="disabled" @click="emit('refresh')">刷新进度</el-button>
       </div>
@@ -38,10 +38,17 @@
           <el-option :value="value" :label="label" />
         </template>
       </el-select>
-      <el-select v-if="progress" :model-value="filters.correction" clearable aria-label="政策纠错状态" placeholder="政策纠错状态"
+      <el-select v-if="progress" :model-value="filters.correction" clearable aria-label="政策核查结果" placeholder="政策核查结果"
         :disabled="disabled" @change="update({ correction: $event || undefined })">
         <el-option v-for="(label, value) in correctionFilters" :key="value" :value="value" :label="label" />
         <template #footer><small>按本人最新任务筛选已发布文章</small></template>
+      </el-select>
+      <el-select v-if="progress" :model-value="filters.handling" clearable aria-label="建议处理状态" placeholder="建议处理状态"
+        :disabled="disabled" @change="update({ handling: $event || undefined })">
+        <el-option v-for="(label, value) in handlingFilters" :key="value" :value="value" :label="label">
+          {{ label }} <span class="quantity">{{ progress.handling?.[value] || 0 }}</span>
+        </el-option>
+        <template #footer><small>按本人最新报告统计，可与核查结果组合筛选</small></template>
       </el-select>
       <div class="results">
         <strong v-if="!loading" role="status">共匹配 {{ total }} 条 · 第 {{ page }} 页</strong>
@@ -52,7 +59,8 @@
       </div>
       <el-button :disabled="disabled" @click="emit('change', emptyFilters(), true)">重置</el-button>
     </form>
-    <p v-if="filters.correction === 'recheck'">待重查包含最新任务失败、取消、过期或底稿已更新的文章。已有新报告的文章会自动移出。</p>
+    <p v-if="filters.correction === 'recheck'">最新任务失败、已取消或已过期，未生成报告。</p>
+    <p v-if="filters.correction === 'partial'">勾选需要重查的受限文章，每批最多 20 篇。重查将使用最新保存稿和生效技能。</p>
     <p v-if="filters.issues.some(issue => issue.includes('回退'))">
       内容回退使用正文或名称补足字段。全站回退使用站点默认文案。
     </p>
@@ -61,7 +69,7 @@
 
 <script setup lang="ts">
 import { emptyFilters, type WorkbenchFilters, type WorkbenchSummary } from '~/utils/seo-review';
-import { correctionFilters, type CorrectionProgress } from '~/utils/ai-corrections';
+import { handlingFilters, correctionFilters, type CorrectionProgress } from '~/utils/ai-corrections';
 
 const props = defineProps<{
   names: Record<Exclude<WorkbenchFilters['kind'], ''>, string>;
@@ -77,7 +85,7 @@ const props = defineProps<{
 }>();
 /** 提交 SEO 筛选，并可同时取消搜索表现的范围限制。 */
 const emit = defineEmits<{ change: [filters: WorkbenchFilters, clearScope?: boolean]; refresh: [] }>();
-const quick = ['active', 'recheck'] as const;
+const quick = ['active', 'partial', 'recheck'] as const;
 
 const indexing = { true: '可收录', false: '不收录' };
 const checks = {
@@ -96,6 +104,7 @@ const tags = computed(() => {
   if (f.kind) items.push({ label: props.names[f.kind], clear: { kind: '' } });
   for (const issue of f.issues) items.push({ label: issue, clear: { issues: f.issues.filter(v => v !== issue) } });
   if (f.indexable) items.push({ label: indexing[f.indexable], clear: { indexable: '' } });
+  if (f.handling) items.push({ label: '建议 · ' + handlingFilters[f.handling], clear: { handling: undefined } });
   if (f.correction) items.push({ label: '纠错 · ' + correctionFilters[f.correction], clear: { correction: undefined } });
   return items;
 });

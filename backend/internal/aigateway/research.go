@@ -16,13 +16,13 @@ import (
 	"net/http"
 )
 
-// ResearchResponse 仅向现有设置核准的模型端点发送强制联网请求。
+// ResearchResponse 仅向现有设置核准的模型端点发送可按需联网的政策核查请求。
 // 调用方须检查完成状态和真实工具轨迹，不能只读取模型回答。
 func (c Client) ResearchResponse(ctx context.Context, in Request) ([]byte, error) {
 	return c.researchResponse(ctx, in, nil)
 }
 
-// researchResponse 发起强制联网请求，限制返回体大小并阻止凭据回显。
+// researchResponse 发起可按需联网的政策核查请求，限制返回体大小并阻止凭据回显。
 func (c Client) researchResponse(ctx context.Context, in Request, transport http.RoundTripper) ([]byte, error) {
 	base, err := c.NormalizeTarget(in.Provider, in.BaseURL, in.UseProxy)
 	if err != nil || base != in.BaseURL || in.Token == "" || in.Timeout <= 0 {
@@ -42,7 +42,7 @@ func (c Client) researchResponse(ctx context.Context, in Request, transport http
 		"max_output_tokens": 10000,
 		"reasoning":         map[string]string{"effort": "low"},
 		"tools":             []any{map[string]string{"type": "web_search"}},
-		"tool_choice":       "required",
+		"tool_choice":       "auto",
 		"include":           []string{"web_search_call.action.sources"},
 	}
 	buf, err := json.Marshal(data)

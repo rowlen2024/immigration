@@ -29,7 +29,9 @@
               <el-button v-if="chosen.length" link :disabled="!!busy" @click="selection = []">清空选择</el-button>
               <el-button v-if="queue" :disabled="!!busy" @click="tab = 'review'">继续当前批次</el-button>
               <template v-else-if="chosen.length">
-                <el-button v-if="canBatchCorrect" type="primary" :disabled="!!busy" :loading="correcting" @click="startCorrections">批量政策纠错</el-button>
+                <el-button v-if="canBatchCorrect" type="primary" :disabled="!!busy" :loading="correcting" @click="startCorrections(filters.correction === 'partial')">
+                  {{ filters.correction === 'partial' ? '重查所选受限文章' : '批量政策纠错' }}
+                </el-button>
                 <el-button type="primary" plain :disabled="!!busy || !selection.every(canGenerate)" :loading="busy === 'preview'" @click="preview()">批量优化 SEO</el-button>
               </template>
               <span v-else class="muted">一次最多选择 20 条。</span>

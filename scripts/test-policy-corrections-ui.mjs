@@ -13,6 +13,13 @@ export function correctionFixture(test) {
       id, page_id: pageId, page_status: page.status, base_revision: page.base_revision, title: page.title,
       ...(id > 1 ? { correction_skill_version: 3 } : {}),
       status: test.initialState || 'completed', count: 2, stage: '联网核对',
+      get handling() {
+        if (!['completed', 'partial'].includes(this.status)) return ''
+        if (!this.count) return this.status === 'completed' ? 'unchanged' : 'unavailable'
+        return this.saved_count + this.ignored_count === this.count ? 'handled' : 'pending'
+      },
+      saved_count: 0,
+      get ignored_count() { return this.findings.filter(f => f.decision === 'ignored').length },
       calls: test.initialState === 'queued' ? 0 : 2,
       tokens: test.initialState === 'queued' ? 0 : 1000,
       created_at: new Date().toISOString(), updated_at: new Date().toISOString(), stale: false,
@@ -104,6 +111,7 @@ export function correctionFixture(test) {
       assert.ok(input.finding_ids.length && input.finding_ids.every(id => task.findings.some(f => f.id === id && f.decision !== 'ignored')))
       if (test.saveConflict || page.base_revision !== input.base_revision) return route.fulfill({ status: 409 })
       saves.push(input.finding_ids)
+      task.saved_count = input.finding_ids.length
       for (const item of task.findings) {
         if (input.finding_ids.includes(item.id)) item.decision = 'accepted'
         else if (item.decision === 'accepted') item.decision = 'pending'
@@ -126,7 +134,7 @@ const drawer = p => p.getByRole('dialog', { name: 'AI 政策纠错', exact: true
 const click = (el, name) => el.getByRole('button', { name, exact: true }).click()
 const confirm = (p, approved = true) => click(p.locator('.el-message-box'), approved ? '确定' : '取消')
 
-/** 核查状态和建议数应分别显示，未出报告或已过期时不展示建议数。 */
+/** 核查状态和建议数应分别显示，已有报告不因底稿更新改变结论。 */
 async function checkSummary(container, state, suggestions) {
   const summary = container.locator('.correction-summary')
   await summary.getByText(state, { exact: true }).waitFor()
@@ -135,12 +143,12 @@ async function checkSummary(container, state, suggestions) {
 }
 
 async function checkPartialReport(panel) {
-  await checkSummary(panel, '核查受限', '2 处修改建议')
+  await checkSummary(panel, '核查受限', '待处理 · 2 处修改建议')
   await panel.getByText(/政策纠错 v3/).first().waitFor()
-  await panel.getByText('部分内容未能核实或安全修改，已保留原文。').waitFor()
-  const summary = panel.getByText('核查范围与限制（14）')
+  const summary = panel.getByText('14 项未核实')
   await summary.waitFor()
   assert.equal(await panel.locator('.summary details').evaluate(el => el.open), false)
+  await panel.getByText('AI 引用依据', { exact: true }).first().waitFor()
   const first = panel.getByText('标题缺少适用范围')
   await first.waitFor()
   const box = await first.boundingBox()
@@ -159,11 +167,11 @@ async function reportWorkflow(open) {
   const panel = drawer(p)
   await panel.getByText(/发送脱敏文字/).waitFor()
   assert.equal(t.corrections.length, 0)
-  await click(panel, '开始联网纠错')
+  await click(panel, '开始核查')
   const changes = panel.locator('.finding')
   await changes.nth(1).waitFor()
-  await checkSummary(panel, '核查完成', '2 处修改建议')
-  await checkSummary(p.locator('.audit-row').first(), '核查完成', '2 处修改建议')
+  await checkSummary(panel, '核查完成', '待处理 · 2 处修改建议')
+  await checkSummary(p.locator('.audit-row').first(), '核查完成', '待处理 · 2 处修改建议')
   assert.equal(await panel.locator('.summary details').count(), 0)
   assert.equal(t.corrections.length, 1)
   assert.equal(await changes.locator('a').count(), 1)
@@ -220,7 +228,7 @@ async function reportWorkflow(open) {
   assert.equal(await panel.locator('ins').innerText(), '须按清单')
   assert.equal(new URL(p.url()).pathname, '/admin/seo-workbench')
   assert.equal(await p.getByRole('dialog', { name: '编辑页面' }).count(), 0)
-  await checkSummary(p.locator('.audit-row').first(), '待重查')
+  await checkSummary(p.locator('.audit-row').first(), '核查完成', '已处理 · 已采纳 1/2')
   await click(panel, '查看报告')
   assert.equal(await button('保存并更新官网').count(), 0)
   assert.equal(await button('选用').count(), 0)
@@ -247,7 +255,7 @@ async function editorSave(open) {
   const original = t.pages[0].title
   await title.fill('手写标题')
   await click(editor, 'AI 政策纠错')
-  await click(panel, '开始联网纠错')
+  await click(panel, '开始核查')
   await click(panel, '全部采用')
   await panel.getByText(/编辑器中有未保存的标题或正文/).waitFor()
   assert.ok(await button('保存草稿').isDisabled())
@@ -307,13 +315,13 @@ async function batchWorkflow(open) {
   await click(panel, '重试任务')
   await confirm(p)
   await checkPartialReport(panel)
-  await checkSummary(region, '核查受限', '2 处修改建议')
+  await checkSummary(region, '核查受限', '待处理 · 2 处修改建议')
   await panel.getByText(/任务预算已用 2 次/).waitFor()
   assert.equal(await panel.locator('.finding').count(), 2)
   assert.equal(t.corrections.length, 3)
   await click(panel, '历史记录')
   await panel.locator('.record').nth(1).waitFor()
-  await checkSummary(panel.locator('.record').first(), '核查受限', '2 处修改建议')
+  await checkSummary(panel.locator('.record').first(), '核查受限', '待处理 · 2 处修改建议')
   await checkSummary(panel.locator('.record').nth(1), '已取消')
   await panel.locator('.record').first().getByText(/任务预算已用 2 次/).waitFor()
   await panel.locator('.record').nth(1).getByText(/任务预算已用 0 次/).waitFor()
@@ -328,16 +336,16 @@ async function batchWorkflow(open) {
   await click(panel, '历史记录')
   t.corrections[0].stale = true
   await panel.getByRole('button', { name: '查看记录' }).first().click()
-  await panel.getByText(/旧结果仅供对照/).waitFor()
-  await checkSummary(panel, '底稿已更新')
-  await panel.getByText('核查范围与限制（14）').waitFor()
+  await panel.getByText(/本次报告仅供对照/).waitFor()
+  await checkSummary(panel, '核查受限', '待处理 · 2 处修改建议')
+  await panel.getByText('14 项未核实').waitFor()
   assert.equal(await panel.locator('.summary details').evaluate(el => el.open), false)
   assert.equal(await panel.getByRole('button', { name: '选用', exact: true }).count(), 0)
   t.initialState = 'completed'
   await click(panel, '重新核查')
   await confirm(p)
   await panel.getByRole('button', { name: '全部采用' }).waitFor()
-  await checkSummary(panel, '核查完成', '2 处修改建议')
+  await checkSummary(panel, '核查完成', '待处理 · 2 处修改建议')
   assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1))
   assert.ok(await panel.locator('.el-drawer__body').evaluate(el => el.scrollWidth <= el.clientWidth + 1))
   const completed = t.corrections[0]
@@ -347,7 +355,7 @@ async function batchWorkflow(open) {
     after: [...completed.lines],
   })
   await click(panel, '刷新')
-  await checkSummary(panel, '核查完成', '暂无修改建议')
+  await checkSummary(panel, '核查完成', '无需修改')
   assert.doesNotMatch(await panel.innerText(), /未核实|未能核实|核查范围与限制/)
   assert.equal(t.writes.length + t.correctionSaves.length, 0)
   await click(panel, '重新核查')
@@ -361,7 +369,7 @@ async function batchWorkflow(open) {
   await click(panel, '保存并更新官网')
   await panel.getByText('已保存 1 处修改。已更新官网。').waitFor()
   assert.deepEqual(t.correctionSaves, [[t.corrections[0].findings[1].id]])
-  await checkSummary(region, '待重查')
+  await checkSummary(region, '核查完成', '已处理 · 已采纳 1/2')
   assert.equal(new URL(p.url()).pathname, '/admin/seo-workbench')
   await p.close()
 }
@@ -376,8 +384,9 @@ async function latestArticleWorkflow(open) {
   t.initialState = 'partial'
   t.createTask(1)
   await button('刷新进度').click()
-  await button('待重查 1 篇').waitFor()
-  await checkSummary(p.locator('.audit-row').first(), '核查受限', '2 处修改建议')
+  await button('核查未完成 1 篇').waitFor()
+  await p.locator('.audit-row').first().getByText(/1 项未核实/).waitFor()
+  await checkSummary(p.locator('.audit-row').first(), '核查受限', '待处理 · 2 处修改建议')
   await button('查看报告').click()
   const panel = drawer(p)
   await click(panel, '历史记录')
@@ -390,7 +399,7 @@ async function latestArticleWorkflow(open) {
   await click(panel, '查看最新任务')
   await panel.getByText('任务 #3 · 政策纠错 v3', { exact: true }).waitFor()
   await click(panel, '关闭')
-  await button('待重查 1 篇').click()
+  await button('核查未完成 1 篇').click()
   await p.getByText('共匹配 1 条 · 第 1 页').waitFor()
   await p.locator('.audit-row').getByText(/普通页面 #2/).waitFor()
   await button('重新检查').waitFor()
@@ -411,6 +420,23 @@ async function latestArticleWorkflow(open) {
   await p.getByText('没有符合条件的记录').waitFor()
   await button('检查中 0 篇').waitFor()
   assert.equal(t.checkRequests.at(-1).correction, 'active')
+  await button('核查受限 1 篇').click()
+  await p.locator('.audit-row').getByText(/新闻 #1/).waitFor()
+  await p.locator('.el-select').filter({ has: p.getByRole('combobox', { name: '建议处理状态' }) }).click()
+  await p.getByRole('option', { name: /待处理/ }).click()
+  await p.getByText('建议 · 待处理').waitFor()
+  await p.getByText('选择本页可生成项').click()
+  t.expectedBatch = [1]
+  await button('重查所选受限文章').click()
+  await p.locator('.el-message-box').getByText(/本次重新检查 1 篇文章/).waitFor()
+  await confirm(p, false)
+  assert.equal(t.corrections.length, 4)
+  await button('重查所选受限文章').click()
+  await confirm(p)
+  await p.getByText('没有符合条件的记录').waitFor()
+  assert.equal(t.corrections.length, 5)
+  assert.equal(t.corrections[0].page_id, 1)
+  assert.equal(t.checkRequests.at(-1).handling, 'pending')
   await p.close()
 }
 
@@ -424,7 +450,7 @@ async function correctionPaging(open, articles) {
   assert.equal(await button('AI 政策纠错').count(), 0)
   t.failProgress = false
   await button('重新查询').click()
-  await p.locator('.el-select').filter({ has: p.getByRole('combobox', { name: '政策纠错状态' }) }).click()
+  await p.locator('.el-select').filter({ has: p.getByRole('combobox', { name: '政策核查结果' }) }).click()
   await p.getByRole('option', { name: '未检查' }).click()
   await p.getByText('纠错 · 未检查', { exact: true }).waitFor()
   const rows = p.locator('.audit-row')
@@ -466,7 +492,7 @@ async function activeProgress(open) {
   await rows.nth(1).getByText('排队中').waitFor()
   assert.equal(t.checkRequests.length, checks + 1)
   second.status = 'failed'
-  await rows.nth(1).getByText('待重查', { exact: true }).waitFor()
+  await rows.nth(1).getByText('未完成', { exact: true }).waitFor()
   assert.equal(t.checkRequests.length, checks + 2)
   assert.equal(t.draftRequests.length, 0)
   await p.close()
@@ -479,7 +505,7 @@ async function pollingAndGuards(open) {
   t.initialState = 'running'
   const panel = drawer(p)
   await button('AI 政策纠错').first().press('Enter')
-  await click(panel, '开始联网纠错')
+  await click(panel, '开始核查')
   await panel.getByText(/任务在后台执行/).waitFor()
   const task = t.corrections[0]
   Object.assign(task, { status: 'failed', error: '调用过于频繁或已达今日上限，请稍后手动重试', calls: 1, tokens: 0 })
@@ -492,7 +518,7 @@ async function pollingAndGuards(open) {
   await click(panel, '重试任务')
   await confirm(p)
   await checkPartialReport(panel)
-  await checkSummary(p.locator('.audit-row').first(), '核查受限', '2 处修改建议')
+  await checkSummary(p.locator('.audit-row').first(), '核查受限', '待处理 · 2 处修改建议')
   await panel.locator('.summary summary').click()
   // 服务器改后整篇与局部替换不符时，仍可查看建议但不允许采用。
   const next = t.corrections[0]

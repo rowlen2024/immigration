@@ -32,7 +32,7 @@ func skillInfo(row model.AISkill, hasDraft bool) dto.AISkillInfo {
 	seed := writingTemplates[row.SkillKey]
 	if row.SkillKey == skills.Correction {
 		seed.name = "政策纠错"
-		seed.scope = "已保存普通页面和新闻的政策事实核查与终审"
+		seed.scope = "已保存普通页面和新闻的政策事实核查"
 	}
 	return dto.AISkillInfo{
 		Key:           row.SkillKey,

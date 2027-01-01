@@ -5,10 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
-
-	"mygo-immigration/backend/internal/aigateway"
 )
 
 // 调用失败或结构损坏不等同于“没发现错误”。错误文本只使用固定消息。
@@ -18,12 +15,7 @@ var (
 	ErrFormat = errors.New("模型返回的政策纠错结果不完整")
 )
 
-type trace struct {
-	target string
-	opened bool
-}
-
-type references map[string]trace
+type references map[string]string
 
 type response struct {
 	Status string
@@ -37,50 +29,67 @@ type response struct {
 	}
 }
 
-// 只认工具实际搜索或打开的来源；回答中的脚注、模型复述的网址均不产生访问权限。
+// 仅对路径中的括号做等价匹配，保留文号、斜杠、参数及其他编码。
+func referenceKey(target string) string {
+	path, query, _ := strings.Cut(target, "?")
+	path = strings.ReplaceAll(strings.ReplaceAll(path, "%28", "("), "%29", ")")
+	if query != "" {
+		return path + "?" + query
+	}
+	return path
+}
+
+// 只认工具实际搜索或打开的来源；回答中的脚注、模型复述的网址不能作为检索记录。
 func research(raw []byte) ([]byte, references, error) {
 	var res response
-	if len(raw) > 6<<20 || json.Unmarshal(raw, &res) != nil || res.Status != "completed" {
+	if len(raw) > 6<<20 || json.Unmarshal(raw, &res) != nil || res.Status == "incomplete" {
+		return nil, nil, ErrFormat
+	}
+	if res.Status != "completed" {
 		return nil, nil, ErrWeb
 	}
 	var text strings.Builder
 	refs := make(references)
-	connected := false
-	record := func(value string, opened bool) {
+	connected, attempted := false, false
+	record := func(value string) {
 		if strings.HasPrefix(value, "https://") && len(value) > len("https://") {
 			connected = true
 		}
 		if target := approved(value); target != "" {
-			key := strings.TrimSuffix(target, "/")
-			if prev, ok := refs[key]; !ok || !prev.opened && opened {
-				refs[key] = trace{target, opened}
-			}
+			refs[referenceKey(target)] = target
 		}
 	}
 	for _, x := range res.Output {
 		switch x.Type {
 		case "message":
+			if x.Status != "" && x.Status != "completed" {
+				return nil, nil, ErrFormat
+			}
 			for _, c := range x.Content {
 				if c.Type == "output_text" {
 					text.WriteString(c.Text)
 				}
 			}
 		case "web_search_call":
+			attempted = true
 			if x.Status != "completed" {
 				continue
 			}
 			switch x.Action.Type {
 			case "open_page", "find_in_page":
-				record(x.Action.URL, true)
+				record(x.Action.URL)
 			case "search":
 				for _, s := range x.Action.Sources {
-					record(s.URL, false)
+					record(s.URL)
 				}
 			}
 		}
 	}
-	if !connected {
+	if !connected && (attempted || text.Len() == 0) {
 		return nil, nil, ErrWeb
+	}
+	if !connected {
+		refs = nil
 	}
 	return []byte(text.String()), refs, nil
 }
@@ -104,8 +113,9 @@ type proposal struct {
 	Sources                              []struct{ URL, Quote string }
 }
 type survey struct {
-	Items  []proposal
-	Limits []string
+	HasPolicy *bool `json:"has_policy"`
+	Items     []proposal
+	Limits    []string
 }
 type passage struct {
 	Line int    `json:"line"`
@@ -120,29 +130,11 @@ func passages(lines []string) []passage {
 	return parts
 }
 
-// 超时或结果结构损坏时，重发完全相同的长查询通常仍会失败。
-// 仅缩小本轮调查目标，独立取证、全文校稿与总额度不变。
-func (d *draft) investigate(ctx context.Context, call Call, focus string, gaps []passage) (survey, references, error) {
-	answer, refs, err := inquire(ctx, call, d.in, focus, gaps)
-	if ctx.Err() != nil || (!errors.Is(err, aigateway.ErrTimeout) && !errors.Is(err, ErrFormat)) {
-		return answer, refs, err
-	}
-	area := "定向补查"
-	if len(gaps) == 0 {
-		area = strings.TrimPrefix(strings.SplitN(focus, "（", 2)[0], "本轮纠正")
-	}
-	cause := "超时"
-	if errors.Is(err, ErrFormat) {
-		cause = "返回格式不完整"
-	}
-	d.limit(area + "首次查询" + cause + "，重试只核查影响最大的几项，其他事项可能遗漏。")
-	return inquire(ctx, call, d.in, focus+"上轮未能完成。本轮只查最影响资格、金额或时点的一项规定，优先同一主管机构的一份正式文件，工具调用不超过三次。最多返回四处修正和三条范围说明。严格按照原 JSON 格式，不附加脚注。", gaps)
-}
-
-func inquire(ctx context.Context, call Call, in Input, focus string, gaps []passage) (survey, references, error) {
+// inquire 单次交付全文。仅明确声明全文无核查对象的空结果可以没有工具记录。
+func inquire(ctx context.Context, call Call, in Input) (survey, references, error) {
 	var answer survey
-	data, _ := json.Marshal(map[string]any{"today": in.Date, "published": in.Published, "article": passages(in.Lines), "focus": focus, "recheck": gaps})
-	raw, err := call(ctx, in.system(factCheck), string(data), true)
+	data, _ := json.Marshal(map[string]any{"today": in.Date, "published": in.Published, "article": passages(in.Lines)})
+	raw, err := call(ctx, in.system(factCheck), string(data))
 	if err != nil {
 		return answer, nil, err
 	}
@@ -150,19 +142,26 @@ func inquire(ctx context.Context, call Call, in Input, focus string, gaps []pass
 	if err != nil {
 		return answer, nil, err
 	}
-	if decode(text, &answer) != nil || answer.Items == nil || len(answer.Items) > 60 {
+	err = decode(text, &answer)
+	noPolicy := answer.HasPolicy != nil && !*answer.HasPolicy
+	if err != nil {
 		return answer, nil, ErrFormat
+	}
+	if refs == nil && !noPolicy {
+		return answer, nil, ErrWeb
+	}
+	if answer.Items == nil || answer.Limits == nil ||
+		noPolicy && (len(answer.Items) != 0 || len(answer.Limits) != 0) {
+		return answer, nil, ErrFormat
+	}
+	// 检索记录中没有安全可读的网址时，不能将两组空列表解释为已完成官方核查。
+	if !noPolicy && len(refs) == 0 && len(answer.Items) == 0 && len(answer.Limits) == 0 {
+		answer.Limits = []string{"本次检索未返回可安全复核的来源地址，请核对原文链接后重新检查。"}
 	}
 	return answer, refs, nil
 }
 
-// factCheck 固定联网阶段的输入与返回协议，审核标准由本次绑定的技能提供。
-const factCheck = `当前阶段为政策事实核查。使用联网工具取证，只核查 focus 或 recheck 指定的范围。article 是只读全文，published 是入库日期，today 是核查日期。
-只输出紧凑JSON，行号取 article.line，0 为标题。quote 必须是该行逐字连续且只出现一次的最小完整片段，不能重叠或含脱敏占位。fix 将逐字替换 quote，检查替换后的语法、标点和上下文衔接，不添加批注或免责声明。problem 与 basis 各用一句不超55字。每项引用本轮工具真实返回的1至2个最有力的官方 HTTPS 网址及其连续短引，保留原文语言、繁简、数字及标点，引用关键事实而非标题，外文每处8到16词。禁止Markdown和脚注。
-{"items":[{"line":0,"quote":"原句","fix":"替换文字","priority":"优先改或补限定或时效更新","problem":"具体错误和影响","basis":"官方依据和适用条件","sources":[{"url":"完整网址","quote":"原语连续短引"}]}],"limits":["仍未查清的具体政策事实，同类事实合并段号，每项只写未核实的条件和原因，不声称已经修改，无则空数组"]}`
-
-type interval struct{ start, end int }
-
-func (p interval) instruction() string {
-	return fmt.Sprintf("本轮纠正第%d至%d行（含两端）。其他行仅用于核对全文语境与一致性。", p.start, p.end)
-}
+const factCheck = `本次一次核查整篇 article，published 是入库日期，today 是核查日。技能中的旧阶段说明仅供自校，所有查证、补证、修订和复读都在本次回答内完成。服务端仅核对引用网址是否出现在工具记录中及短引格式，不会再次下载网页或核对原文。无需等待其他输入。
+按技能判断全文是否有核查对象。有则 has_policy 为 true，须使用联网工具，可多次查证。只用公开政策关键词、原语术语或公开文号检索。无则为 false，可不联网，items 和 limits 均为空数组。
+只输出一个完整 JSON 对象。line 取 article.line，0 为标题。quote 是同一行内只出现一次、不重叠且不含遮罩的连续原文，fix 将直接替换 quote。只返回纯文本。priority 可省略，如填写只用优先改、补限定或时效更新。sources 只列本次工具实际返回且支持改动必需的官方 HTTPS 网址及亲自读到的原语逐字连续短引。链接清单或搜索摘要不足以证明原文，若未看到支持改动的正文，须说明缺口，不可编造引文。保留繁简、数字和标点，不列延伸阅读。limits 每项不超过230字，无则空数组。
+{"has_policy":true,"items":[{"line":0,"quote":"原句","fix":"替换文字","problem":"问题和影响","basis":"依据及适用条件","sources":[{"url":"完整网址","quote":"原语连续短引"}]}],"limits":["位置、未核实的具体事实、缺少的证据和原因"]}`

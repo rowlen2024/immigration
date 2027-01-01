@@ -543,7 +543,8 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatal("custom trial changed release receipts")
 	}
 	policy, err := s.Skill(ctx, skills.Correction)
-	if err != nil || len(policy.Dependencies) != 0 || len(policy.Samples) != 0 || policy.Draft == nil || policy.Active != policy.Initial {
+	if err != nil || len(policy.Dependencies) != 0 || len(policy.Samples) != 0 || policy.Draft == nil || policy.Active != policy.Initial ||
+		policy.DraftRevision != 2 || ai.ValidateRules(*policy.Draft) != nil || !strings.Contains(policy.Draft.Markdown, "划定核查对象") {
 		t.Fatal("纠错初始化错误", err)
 	}
 	policy, err = s.Publish(ctx, uid, skills.Correction, dto.AISkillPublish{

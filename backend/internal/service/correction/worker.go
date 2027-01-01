@@ -185,15 +185,12 @@ type callSteps struct {
 
 // stepCaller 每次审核独立计数，系统指令和输入共同决定断点能否命中。
 func (s *Service) stepCaller(uid uint64, spent int, cache stepCache, steps callSteps) ce.Call {
-	return func(ctx context.Context, system, user string, web bool) ([]byte, error) {
-		key := fmt.Sprintf("%x", snapshot.Digest([]any{web, system, user}))
+	return func(ctx context.Context, system, user string) ([]byte, error) {
+		key := fmt.Sprintf("%x", snapshot.Digest([]any{"policy-full-text", system, user}))
 		if raw, ok := cache[key]; ok {
 			return raw, nil
 		}
-		stage := "校对优化稿与原文"
-		if web {
-			stage = "联网查阅官方材料"
-		}
+		stage := "通读全文并按需查证"
 		for attempt := 0; attempt < 2; attempt++ {
 			if spent >= maxCalls {
 				return nil, errBudget
@@ -201,7 +198,7 @@ func (s *Service) stepCaller(uid uint64, spent int, cache stepCache, steps callS
 			if err := steps.check(ctx); err != nil {
 				return nil, err
 			}
-			data, tokens, err := s.models.CorrectionCall(ctx, uid, system, user, web, func() error {
+			data, tokens, err := s.models.CorrectionCall(ctx, uid, system, user, func() error {
 				if e := steps.check(ctx); e != nil {
 					return e
 				}
@@ -210,7 +207,7 @@ func (s *Service) stepCaller(uid uint64, spent int, cache stepCache, steps callS
 				return steps.reserve(ctx, stage)
 			}, func() error { return steps.charged(ctx) })
 			if err != nil {
-				if !retryable(err) || attempt > 0 || web && errors.Is(err, aigateway.ErrTimeout) {
+				if !retryable(err) || attempt > 0 || errors.Is(err, aigateway.ErrTimeout) {
 					return nil, err
 				}
 				select {
@@ -221,10 +218,7 @@ func (s *Service) stepCaller(uid uint64, spent int, cache stepCache, steps callS
 				continue
 			}
 			cache[key] = data
-			next := "核对改后段落"
-			if web {
-				next = "复取官网正文并核对引文"
-			}
+			next := "校验原文位置与检索记录"
 			if e := steps.received(ctx, tokens, next); e != nil {
 				return nil, e
 			}
@@ -302,7 +296,7 @@ func (s *Service) process(ctx context.Context, t model.CorrectionTask) error {
 		stage = "已生成修改建议"
 	}
 	if res.Partial || len(body.Limits) > 0 {
-		status, stage = "partial", "部分内容未确认，已保留原文"
+		status, stage = "partial", fmt.Sprintf("%d 项未核实", len(body.Limits))
 	}
 	if _, err = s.check(ctx, t); err != nil {
 		return err

@@ -3,11 +3,13 @@ package repository
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 	"gorm.io/gorm/logger"
+	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
 )
 
@@ -90,6 +92,7 @@ type CorrectionFilter struct {
 	Page, Size     int
 }
 type CorrectionRows struct {
+	Decisions            map[uint64]dto.CorrectionDecisions
 	Tasks                []model.CorrectionTask
 	Pages                map[uint64]model.Page
 	Total, Active, Today int64
@@ -137,6 +140,27 @@ func (r *CorrectionRepo) LatestIDs(uid uint64, ids []uint64, projects bool) (map
 	return out, err
 }
 
+// DecisionCounts 只查询已通过权限检查的任务，分批汇总，不加载正文和引文。
+func (r *CorrectionRepo) DecisionCounts(ids []uint64) (map[uint64]dto.CorrectionDecisions, error) {
+	out := make(map[uint64]dto.CorrectionDecisions)
+	for chunk := range slices.Chunk(ids, 500) {
+		var rows []struct {
+			TaskID uint64
+			dto.CorrectionDecisions
+		}
+		err := r.db.Model(&model.CorrectionFinding{}).
+			Select("task_id, SUM(decision='saved') AS saved_count, SUM(decision='ignored') AS ignored_count, SUM(decision='accepted') AS legacy_count").
+			Where("task_id IN ?", chunk).Group("task_id").Scan(&rows).Error
+		if err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out[row.TaskID] = row.CorrectionDecisions
+		}
+	}
+	return out, nil
+}
+
 // List 权限过滤、按文章取最新记录、分页和今日统计使用同一账号范围。
 func (r *CorrectionRepo) List(f CorrectionFilter, since time.Time) (CorrectionRows, error) {
 	rows := CorrectionRows{Pages: make(map[uint64]model.Page)}
@@ -166,9 +190,18 @@ func (r *CorrectionRepo) List(f CorrectionFilter, since time.Time) (CorrectionRo
 		return rows, err
 	}
 	ids := make([]uint64, 0, len(rows.Tasks))
+	var reports []uint64
 	for _, t := range rows.Tasks {
 		ids = append(ids, t.PageID)
+		if t.FindingCount > 0 {
+			reports = append(reports, t.ID)
+		}
 	}
+	decisions, err := r.DecisionCounts(reports)
+	if err != nil {
+		return rows, err
+	}
+	rows.Decisions = decisions
 	if len(ids) > 0 {
 		var pages []model.Page
 		if err := r.db.Where("id IN ?", ids).Find(&pages).Error; err != nil {

@@ -148,11 +148,12 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 		}
 		return reply.Data
 	}
-	for _, invalid := range []string{"kind=other", "kind=news,%20page", "issues=unknown", "page=0", "per_page=21", "indexable=maybe", "correction=unknown"} {
+	for _, invalid := range []string{"kind=other", "kind=news,%20page", "issues=unknown", "page=0", "per_page=21", "indexable=maybe", "correction=unknown", "handling=unknown-state"} {
 		get(full, invalid, 400)
 	}
 	t.Run("纠错按本人最新可见任务筛选且不污染全站索引", func(t *testing.T) {
 		get(reader, "correction=unchecked", 403)
+		get(reader, "handling=pending", 403)
 		// 轻量轮询与完整检查的跨页基准一致，响应只允许三个任务字段。
 		checkActive := func(token string, want ...dto.ActiveCorrection) {
 			t.Helper()
@@ -230,13 +231,42 @@ func TestWorkbenchCheckMySQL(t *testing.T) {
 		if got = get(reader, "", 200); got.Progress != nil || slices.ContainsFunc(got.Items, func(i dto.WorkbenchItem) bool { return i.Correction != nil }) {
 			t.Fatal("账号状态进入共享索引", got)
 		}
-		add(owner, news.ID, "partial", "old", true)
+		staleID := add(owner, news.ID, "partial", "old", true)
 		var role model.Role
 		must(tx.Where("code=?", "wb-correction").First(&role).Error)
 		must(repo.RBAC.ReplaceRolePermissions(role.ID, append(perms, "projects:read")))
 		checkActive(editor)
-		if got = get(editor, "correction=recheck&kind=news", 200); got.Total != 1 || !got.Items[0].Correction.Stale {
-			t.Fatal("旧稿未进入待重查", got)
+		if got = get(editor, "correction=partial&kind=news", 200); got.Total != 1 || !got.Items[0].Correction.Stale || got.Progress.Recheck != 1 || got.Progress.Partial != 1 {
+			t.Fatal("后续编辑不应覆盖报告结果", got)
+		}
+		if got.Progress.Handling["unavailable"] != 1 {
+			t.Fatal("受限无建议应单列", got)
+		}
+		must(tx.Model(&model.CorrectionTask{}).Where("id=?", staleID).Update("finding_count", 2).Error)
+		must(tx.Create(&model.CorrectionReport{TaskID: staleID, Body: []byte("工作台不得读取密文")}).Error)
+		items := []model.CorrectionFinding{{TaskID: staleID, Decision: "accepted"}, {TaskID: staleID, Decision: "ignored"}}
+		must(tx.Create(&items).Error)
+		for _, c := range []struct {
+			decision, handling string
+			saved              int
+		}{
+			{"accepted", "unknown", 0}, {"selected", "pending", 0}, {"saved", "handled", 1}, {"ignored", "handled", 0},
+		} {
+			must(tx.Model(&items[0]).Update("decision", c.decision).Error)
+			got = get(editor, "correction=partial&handling="+c.handling, 200)
+			if got.Total != 1 || got.Progress.Handling[c.handling] != 1 || got.Progress.Partial != 1 || got.Progress.Recheck != 1 {
+				t.Fatal(c, got)
+			}
+			item := got.Items[0].Correction
+			if item.ID != staleID || !item.Stale || item.SavedCount != c.saved || item.Status != "partial" || item.HandlingState != c.handling || item.IgnoredCount < 1 {
+				t.Fatal(c, item)
+			}
+			if other := get(editor, "correction=completed&handling="+c.handling, 200); other.Total != 0 {
+				t.Fatal("两类筛选必须取交集", other)
+			}
+		}
+		if got = get(editor, "handling=handled", 200); got.Total != 1 || got.Items[0].Correction.IgnoredCount != 2 {
+			t.Fatal("仅筛选处理状态", got)
 		}
 	})
 	get(ai, "", 403)

@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  在当前请求内执行技能测试、独立取证并模拟写回
+//  在当前请求内执行技能测试、核对检索记录并模拟写回
 //
 //  Date: 2026-12-30
 //  Author: mixlinker
@@ -11,7 +11,6 @@ package correction
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	ce "mygo-immigration/backend/internal/correctionengine"
@@ -76,7 +75,6 @@ func (s *Service) runSkillTest(ctx context.Context, t *skillTest, p model.Page, 
 		return err
 	}
 	in := ce.Input{
-		Trial: true,
 		Lines: lines,
 		Date:  t.CheckDate,
 	}
@@ -108,7 +106,7 @@ func (s *Service) runSkillTest(ctx context.Context, t *skillTest, p model.Page, 
 	return s.runTrialSide(ctx, t, t.Draft, doc, in, limits, send)
 }
 
-// runTrialSide 两侧独立取证和计量。请求中断立即结束，单侧模型失败仍可测试另一侧。
+// runTrialSide 两侧独立检索和计量。请求中断立即结束，单侧模型失败仍可测试另一侧。
 func (s *Service) runTrialSide(parent context.Context, t *skillTest, side *TrialResult, doc *document, in ce.Input, limits []string, send func(TrialDetail) error) error {
 	ctx, cancel := context.WithTimeout(parent, 15*time.Minute)
 	defer cancel()
@@ -169,16 +167,11 @@ func (s *Service) runTrialSide(parent context.Context, t *skillTest, side *Trial
 	return send(t.TrialDetail)
 }
 
-// trialFindings 分离终审和最终建议，安全写回被拦截的内容只记录限制。
+// trialFindings 对试跑执行与正式报告相同的原稿检查，安全写回被拦截的内容只记录限制。
 func trialFindings(doc *document, result ce.Result, limits []string) ce.Result {
 	// apply 只在局部副本中模拟替换。历史提取稿跳过网页和链接验证。
 	result = doc.vetted(result)
 	result.Limits = append(append([]string{}, limits...), result.Limits...)
 	result.Partial = result.Partial || len(result.Limits) > 0
-	result.Reviews = slices.DeleteFunc(result.Reviews, func(review ce.Review) bool {
-		return review.Action == "keep" && !slices.ContainsFunc(result.Findings, func(f ce.Finding) bool {
-			return f.Line == review.Line && f.Quote == review.Quote && f.Fix == review.Fix
-		})
-	})
 	return result
 }

@@ -97,6 +97,7 @@ export async function scanSeoAudit(api: Api, signal: AbortSignal, page: number, 
       indexable: filters.indexable || undefined,
       focus_id: filters.focusId,
       correction: includeCorrections ? filters.correction || 'all' : undefined,
+      handling: includeCorrections ? filters.handling : undefined,
       refresh: refresh || undefined,
     },
     // 导入文件的内容、查询词和统计信息都不进入请求。

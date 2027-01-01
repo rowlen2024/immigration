@@ -174,11 +174,11 @@ export function useSeoWorkbench() {
     scanned.value = false;
     correctionProblem.value = '';
     const include = corrections.allowed.value;
-    if (!include && filters.value.correction) filters.value = { ...filters.value, correction: undefined };
+    if (!include && (filters.value.correction || filters.value.handling)) filters.value = { ...filters.value, correction: undefined, handling: undefined };
     const query = (withProgress: boolean) => scanSeoAudit(api, signal, requested, filters.value, refresh, scope.value, withProgress);
     const data = await query(include).catch((error) => {
       // 纠错读数异常时，普通 SEO 检查仍可使用。指定纠错条件时不能回退到未筛选列表。
-      if (signal.aborted || !include || filters.value.correction || !(error?.response?.status >= 500)) throw error;
+      if (signal.aborted || !include || filters.value.correction || filters.value.handling || !(error?.response?.status >= 500)) throw error;
       correctionProblem.value = correctionError(error);
       return query(false);
     });

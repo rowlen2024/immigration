@@ -7,13 +7,14 @@
       <p v-if="!reference.limits.length">原报告未记录限制。</p>
       <p v-for="(limit, index) in reference.limits" :key="index">{{ limit }}</p>
     </details>
-    <p class="admin-row-meta">{{ trial.mode === 'both' ? '两版独立联网取证，差异也可能来自取得的证据。' :
+    <p class="admin-row-meta">{{ trial.mode === 'both' ? '两版独立核查、按需联网，差异也可能来自取得的证据。' :
       trial.task_id ? '历史报告仅代表当时的审核。对照包含已忽略的建议，两次的范围与限制分别显示。' : '左侧为当前原文，本次仅测试草稿。' }}</p>
     <div class="pair">
       <section v-for="col in columns" :key="col.name" class="side">
         <strong>{{ col.name }}</strong>
         <template v-if="col.status">
           <p>{{ correctionStates[col.status] }}<span v-if="col.result"> · {{ col.result.findings.length }} 条建议</span></p>
+          <p v-if="col.side?.result?.proposed != null">模型提出 {{ col.side.result.proposed }} 条 · 最终可用 {{ col.side.result.findings.length }} 条</p>
           <p v-if="col.side" class="admin-row-meta">请求预算 {{ col.side.calls }} / 8 · 已登记 {{ col.side.charged }} 次 · {{ col.side.tokens }} tokens</p>
           <p v-if="col.side?.message">{{ col.side.message }}</p>
           <p v-if="col.history">{{ formatDateTime(col.history.created_at) }} · {{ correctionVersion(col.history) }}</p>
@@ -50,7 +51,7 @@
             <p v-else-if="!col.result">{{ col.status ? correctionStates[col.status] : '正在读取报告…' }}</p>
             <p v-else-if="!row.edits[index].length" class="admin-row-meta">此段无最终修改建议</p>
             <article v-for="(item, i) in row.edits[index]" :key="i">
-              <strong>{{ item.priority }}</strong>
+              <strong v-if="item.priority">{{ item.priority }}</strong>
               <span v-if="'decision' in item"> · #{{ item.id }} · {{ decisions[item.decision] }}</span>
               <p><del>{{ item.quote }}</del> → <ins>{{ item.fix }}</ins></p>
               <p>{{ item.problem }}</p>
@@ -86,7 +87,7 @@ interface Column {
   name: string;
   /** 原文列没有核查状态。 */
   status?: CorrectionStatus;
-  /** 仅新运行的审核含独立用量和终审信息。 */
+  /** 仅新运行的审核含独立用量和候选数量。 */
   side?: TrialSide;
   /** 仅复用的报告保留当时的版本与选择标记。 */
   history?: CorrectionReport;

@@ -38,8 +38,8 @@ type trialChannel struct {
 }
 
 // CorrectionCall 在计量后模拟外发与迟到响应。
-func (m *trialChannel) CorrectionCall(ctx context.Context, uid uint64, system, user string, web bool, reserve, charged func() error) ([]byte, int, error) {
-	raw, n, err := m.fakeChannel.CorrectionCall(ctx, uid, system, user, web, reserve, charged)
+func (m *trialChannel) CorrectionCall(ctx context.Context, uid uint64, system, user string, reserve, charged func() error) ([]byte, int, error) {
+	raw, n, err := m.fakeChannel.CorrectionCall(ctx, uid, system, user, reserve, charged)
 	if err == nil {
 		m.systems = append(m.systems, system)
 		m.inputs = append(m.inputs, user)
@@ -115,7 +115,7 @@ func TestCorrectionTrialsMySQL(t *testing.T) {
 		PageID:        &p.ID,
 		BaseRevision:  &rev,
 		ActiveVersion: 1,
-		DraftRevision: 1,
+		DraftRevision: 2,
 	}
 	// run 按浏览器接收事件的方式合并首帧原文与两侧进度，保留每侧已经收到的结果。
 	run := func(ctx context.Context, uid uint64, req TrialRequest) (TrialDetail, error) {
@@ -142,7 +142,7 @@ func TestCorrectionTrialsMySQL(t *testing.T) {
 			t.Fatal("并发重复请求未拦截", e)
 		}
 		must(tx.Exec("INSERT INTO ai_skill_versions(skill_key,version,rules,note,dependencies,suite_version) VALUES('policy-correction',2,JSON_OBJECT('markdown','第二次生效规则'),'更新',JSON_OBJECT(),0)").Error)
-		must(tx.Exec("UPDATE ai_skills SET draft=JSON_OBJECT('markdown','第二份规则'), draft_revision=2, active_version=2,base_version=2 WHERE skill_key='policy-correction'").Error)
+		must(tx.Exec("UPDATE ai_skills SET draft=JSON_OBJECT('markdown','第二份规则'), draft_revision=3, active_version=2,base_version=2 WHERE skill_key='policy-correction'").Error)
 	}
 	out, err := run(ctx, uid, req)
 	must(err)
@@ -167,7 +167,7 @@ func TestCorrectionTrialsMySQL(t *testing.T) {
 		t.Fatal("技能测试污染正式任务", latest)
 	}
 	req.Request = uuid.NewString()
-	req.ActiveVersion, req.DraftRevision = 2, 2
+	req.ActiveVersion, req.DraftRevision = 2, 3
 	must(tx.Model(&p).Update("sort_order", 8).Error)
 	if _, err = run(ctx, uid, req); !errors.Is(err, errTrialRevision) {
 		t.Fatal("放过陈旧版本", err)
@@ -323,25 +323,22 @@ func TestTrialWritebackBoundary(t *testing.T) {
 			URL: "https://www.gov.hk/",
 		}},
 	}
-	// sample 每次模拟一次独立取证和终审，避免共享候选切片。
+	// sample 每次生成一份独立结果，避免共享候选切片。
 	sample := func() ce.Result {
 		return ce.Result{
 			Findings: []ce.Finding{item},
-			Reviews: []ce.Review{{
-				Finding: item,
-				Action:  "keep",
-			}},
+			Proposed: 1,
 		}
 	}
 	web := trialFindings(doc, sample(), nil)
-	if len(web.Findings) != 0 || len(web.Reviews) != 0 || !web.Partial || !strings.Contains(web.Limits[0], "链接") {
+	if len(web.Findings) != 0 || web.Proposed != 1 || !web.Partial || !strings.Contains(web.Limits[0], "链接") {
 		t.Fatal("不应暴露跨链接候选", web)
 	}
 	old := trialFindings(&document{
 		lines:    doc.lines,
 		textOnly: true,
 	}, sample(), nil)
-	if old.Partial || len(old.Findings) != 1 || len(old.Reviews) != 1 || !strings.Contains(doc.lines[1], "十八岁") {
+	if old.Partial || len(old.Findings) != 1 || old.Proposed != 1 || !strings.Contains(doc.lines[1], "十八岁") {
 		t.Fatal("历史稿受到现有网页影响", old)
 	}
 }
