@@ -63,13 +63,53 @@ func TestResearchResponseContract(t *testing.T) {
 
 func TestResearchResponseTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Model: "sample", Token: "dummy-secret", Timeout: time.Second}
-		_, err := (Client{}).researchResponse(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
-			<-req.Context().Done()
-			return nil, req.Context().Err()
-		}))
-		if !errors.Is(err, ErrTimeout) {
-			t.Fatal(err)
+		for _, timeout := range []time.Duration{time.Second, 120 * time.Second, 300 * time.Second} {
+			in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Model: "sample", Token: "dummy-secret", Timeout: timeout}
+			start := time.Now()
+			_, err := (Client{}).researchResponse(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
+				<-req.Context().Done()
+				return nil, req.Context().Err()
+			}))
+			if !errors.Is(err, ErrTimeout) || time.Since(start) != timeout {
+				t.Fatalf("期望 %s 超时，实际 %s，错误 %v", timeout, time.Since(start), err)
+			}
 		}
 	})
+}
+
+func TestReasoningEffortProtocols(t *testing.T) {
+	for _, effort := range []string{"", "none", "minimal", "low", "medium", "high", "xhigh", "max", "unsupported"} {
+		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Model: "m", Token: "test-key", Timeout: time.Second, ReasoningEffort: effort}
+		calls := 0
+		transport := stubTransport(func(req *http.Request) (*http.Response, error) {
+			calls++
+			var body map[string]any
+			if err := json.NewDecoder(req.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			_, hasChat := body["reasoning_effort"]
+			_, hasResearch := body["reasoning"]
+			if strings.HasSuffix(req.URL.Path, "/responses") {
+				expected := effort
+				if expected == "" {
+					expected = "xhigh"
+				}
+				if hasChat || fmt.Sprint(body["reasoning"]) != "map[effort:"+expected+"]" {
+					t.Fatalf("Responses 推理设置错误 %q", effort)
+				}
+			} else if hasResearch || hasChat != (effort != "") || (hasChat && body["reasoning_effort"] != effort) {
+				t.Fatalf("Chat 推理设置错误 %q", effort)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}`))}, nil
+		})
+		_, chatErr := (Client{}).complete(t.Context(), in, transport)
+		_, researchErr := (Client{}).researchResponse(t.Context(), in, transport)
+		if effort == "unsupported" {
+			if calls != 0 || !errors.Is(chatErr, ErrTarget) || !errors.Is(researchErr, ErrTarget) {
+				t.Fatal("无效参数发到了模型")
+			}
+		} else if calls != 2 || chatErr != nil || researchErr != nil {
+			t.Fatalf("%q %d %v %v", effort, calls, chatErr, researchErr)
+		}
+	}
 }

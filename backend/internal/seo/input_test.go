@@ -202,3 +202,23 @@ func TestCompleteSEOBody(t *testing.T) {
 		t.Fatal("正文被截断、筛选或重排")
 	}
 }
+
+func TestSEOPromptLeavesEditorialDecisionsToSkills(t *testing.T) {
+	in := Input{Subject: "示例", Body: "第一段\n第二段"}
+	common := Rules{Markdown: "以页面为准。"}
+	before, material := Prompt(in, "seo-news", common, Rules{Markdown: "把读者问题写成问句。"})
+	after, other := Prompt(in, "seo-news", common, Rules{Markdown: "用陈述句说明读者能查到什么。"})
+	if material != other || strings.Replace(before, "把读者问题写成问句。", "用陈述句说明读者能查到什么。", 1) != after {
+		t.Fatal("编辑方法改变时不应改变材料或程序约束")
+	}
+	for _, text := range []string{"新闻也可能是问答", "类别数量", "统一门槛", "营销口号", "多列表格", "最低", "获批承诺", "只润色现有文案"} {
+		if strings.Contains(after, text) {
+			t.Errorf("程序仍然注入编辑判断 %s", text)
+		}
+	}
+	for _, text := range []string{"不使用网络", "{site_name}", "128字符", "512字符", "segment", "needs_input"} {
+		if !strings.Contains(after, text) {
+			t.Errorf("缺少程序约束 %s", text)
+		}
+	}
+}

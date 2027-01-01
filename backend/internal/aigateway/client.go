@@ -37,10 +37,20 @@ var (
 	ErrTruncated = fmt.Errorf("%w：输出达到长度上限", ErrResponse)
 )
 
+// ValidReasoningEffort 只检查协议值，具体模型是否支持由试连确认。
+func ValidReasoningEffort(value string) bool {
+	switch value {
+	case "", "none", "minimal", "low", "medium", "high", "xhigh", "max":
+		return true
+	}
+	return false
+}
+
 type Request struct {
 	Provider              string
 	UseProxy              bool
 	BaseURL, Model, Token string
+	ReasoningEffort       string
 	System, User          string
 	// PolicyOutput 为纠错、政策提取和自动复核使用较长的输出上限。
 	PolicyOutput bool
@@ -251,6 +261,9 @@ func responseStatusError(code int) error {
 
 func (c Client) complete(ctx context.Context, in Request, transport http.RoundTripper) (Response, error) {
 	var empty Response
+	if !ValidReasoningEffort(in.ReasoningEffort) {
+		return empty, ErrTarget
+	}
 	base, err := c.NormalizeTarget(in.Provider, in.BaseURL, in.UseProxy)
 	if err != nil {
 		return empty, err
@@ -266,10 +279,14 @@ func (c Client) complete(ctx context.Context, in Request, transport http.RoundTr
 	if in.Provider == "openai" {
 		limitField = "max_completion_tokens"
 	}
-	body, err := json.Marshal(map[string]any{
+	requestBody := map[string]any{
 		"model": in.Model, "stream": false, limitField: maxTokens,
 		"messages": []map[string]string{{"role": "system", "content": in.System}, {"role": "user", "content": in.User}},
-	})
+	}
+	if in.ReasoningEffort != "" {
+		requestBody["reasoning_effort"] = in.ReasoningEffort
+	}
+	body, err := json.Marshal(requestBody)
 	if err != nil {
 		return empty, ErrResponse
 	}

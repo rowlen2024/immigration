@@ -359,7 +359,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		Model:          "example-a",
 		TokenAction:    "replace",
 		Token:          "fake-only-token",
-		TimeoutSeconds: 120,
+		TimeoutSeconds: 300,
 	}
 	if provider == "openai" {
 		c.UseProxy = &useProxy
@@ -392,7 +392,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if err != nil || !saved.HasToken || !saved.Enabled || saved.BaseURL != baseURL {
 		t.Fatalf("save %+v %v", saved, err)
 	}
-	if stored, err := s.Settings(ctx); err != nil || stored.BaseURL != baseURL || stored.TimeoutSeconds != 120 ||
+	if stored, err := s.Settings(ctx); err != nil || stored.BaseURL != baseURL || stored.TimeoutSeconds != 300 ||
 		stored.Provider != provider || stored.UseProxy != useProxy || !stored.ProxyAvailable {
 		t.Fatalf("read back base URL %q timeout %d: %v", stored.BaseURL, stored.TimeoutSeconds, err)
 	}
@@ -434,8 +434,12 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	for i, key := range writingSkillOrder {
 		v := snapshot[key]
 		seed := writingTemplates[key]
-		if list[i].Key != key || list[i].Name != seed.name || v.Version != installedSkillVersions[key] || v.Rules != seed.rules {
+		if list[i].Key != key || list[i].Name != seed.name || v.Version != installedSkillVersions[key] || v.LegacyInstructions == nil || ai.ValidateRules(v.Rules) != nil {
 			t.Fatalf("数据库安装的 %s 技能与内置规则不一致", key)
+		}
+		detail, err := s.Skill(ctx, key)
+		if err != nil || detail.Initial != detail.Active || detail.Active != ai.ExecutionRules(v).Document() || !strings.Contains(detail.Active.Markdown, *v.LegacyInstructions) {
+			t.Fatalf("编辑器与执行规则不一致 %s %v", key, err)
 		}
 	}
 	for _, key := range []string{"seo-page", "writing-create", "writing-review", "writing-revise"} {
@@ -474,6 +478,9 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 			t.Fatalf("suggestion %+v %v", out, err)
 		}
 		last := g.calls[len(g.calls)-1]
+		if strings.Count(last.System, "## 事实和措辞") != 1 || strings.Count(last.System, "## 搜索意图与标题、描述") != 1 {
+			t.Fatal("生效技能的原编辑规则遗漏或重复")
+		}
 		if (strings.Contains(last.System, "待发布标记") != want) || strings.Contains(last.System, "seo-news") || last.Token != c.Token {
 			t.Fatal("invalid rule or connection snapshot")
 		}
@@ -496,6 +503,9 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		tr, err := s.WritingTrial(ctx, uid, skills.Common, trial(common, f))
 		if err != nil || !tr.Passed || tr.Stage != f.Stage || tr.Result.Status != "suggested" {
 			t.Fatalf("test %s: %+v %v", f.ID, tr, err)
+		}
+		if strings.Count(g.calls[len(g.calls)-1].System, "## 事实和措辞") != 1 {
+			t.Fatal("试跑对整份草稿重复附加了历史规则")
 		}
 		commonIDs = append(commonIDs, tr.TestID)
 		if i == 0 {
@@ -622,7 +632,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	}
 	history, total, err := s.History(ctx, skills.Common, 1, 2)
 	var restored model.AISkillVersion
-	if e := tx.Where("skill_key=? AND version=?", skills.Common, 3).Take(&restored).Error; e != nil || restored.Rules != writingTemplates[skills.Common].rules {
+	if e := tx.Where("skill_key=? AND version=?", skills.Common, 3).Take(&restored).Error; e != nil || restored.Rules != snapshot[skills.Common].Rules || ai.ExecutionRules(restored) != ai.ExecutionRules(snapshot[skills.Common]) {
 		t.Fatal("回滚没有按原格式恢复旧规则", e)
 	}
 	if err != nil || total != 3 || len(history) != 2 || history[0].RollbackFrom != 1 || history[0].Rules != nil {
@@ -648,11 +658,103 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatalf("daily=%d, calls=%d err=%v", n, calls, err)
 	}
 	for i, call := range g.calls {
-		if call.Timeout != 120*time.Second {
-			t.Errorf("gateway call %d: timeout %s, want 120s", i, call.Timeout)
+		if call.Timeout != 300*time.Second {
+			t.Errorf("gateway call %d: timeout %s, want 300s", i, call.Timeout)
 		}
 		if call.BaseURL != baseURL || call.Provider != provider || call.UseProxy != useProxy {
 			t.Errorf("gateway call %d: provider, URL or network differs from tested configuration", i)
+		}
+	}
+}
+
+func TestReasoningEffortMySQL(t *testing.T) {
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	ctx := t.Context()
+	s, g := seoTestGateway(t, repository.New(tx).AI)
+	const uid = 79020
+	on := true
+	value := "wrong"
+	change := dto.AISettingsChange{
+		Action: "apply", Enabled: &on, MaxConcurrent: 1, PerMinute: 5, PerDay: 8,
+		AIConnection: dto.AIConnection{Provider: "sub2api", Protocol: "chat_completions", Model: "fixture",
+			BaseURL: "https://gateway.example/v1", TokenAction: "keep", TimeoutSeconds: 120, ReasoningEffort: &value},
+	}
+	if _, err := s.TestSettings(ctx, uid, change.AIConnection); err == nil || len(g.calls) != 0 {
+		t.Fatal("无效推理档位不能发到模型")
+	}
+	value = "medium"
+	ticket, err := s.TestSettings(ctx, uid, change.AIConnection)
+	if err != nil || g.calls[0].ReasoningEffort != value {
+		t.Fatal("试连未使用指定档位", err)
+	}
+	change.TestTicket = ticket.TestTicket
+	value = "high"
+	if _, err := s.ChangeSettings(ctx, uid, change); err == nil {
+		t.Fatal("跨推理强度复用试连")
+	}
+	apply := func() {
+		t.Helper()
+		ticket, err := s.TestSettings(ctx, uid, change.AIConnection)
+		if err != nil {
+			t.Fatal(err)
+		}
+		change.TestTicket = ticket.TestTicket
+		saved, err := s.ChangeSettings(ctx, uid, change)
+		if err != nil || saved.ReasoningEffort != value {
+			t.Fatalf("保存推理配置 %q %v", saved.ReasoningEffort, err)
+		}
+		got, err := s.Settings(ctx)
+		if err != nil || got.ReasoningEffort != value {
+			t.Fatal("重新读取推理配置失败", err)
+		}
+	}
+	apply()
+	legacy := change
+	legacy.ReasoningEffort, legacy.TestTicket = nil, ""
+	legacy.TimeoutSeconds = 90
+	if got, err := s.ChangeSettings(ctx, uid, legacy); err != nil || got.ReasoningEffort != value {
+		t.Fatal("旧客户端覆盖了配置", err)
+	}
+	sample := aiSamples("writing-seo")[0]
+	g.trialReply = sampleWritingReply(t, sample)
+	if _, err := generateSkillSEO(ctx, s, uid, sample); err != nil || g.calls[len(g.calls)-1].ReasoningEffort != value {
+		t.Fatal("生成未使用保存的配置", err)
+	}
+	value = ""
+	apply()
+}
+
+// 修改技能即可替换编辑方法。试跑的新规则不会改变正式调用，也不会叠加已删的历史方法。
+func TestSEOTrialUsesOnlySelectedRulesMySQL(t *testing.T) {
+	tx := servicetest.Open(t).Begin()
+	defer tx.Rollback()
+	s, g := seoTestGateway(t, repository.New(tx).AI)
+	ctx := t.Context()
+	const uid = 72995
+	detail, err := s.Skill(ctx, skills.Optimization)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := seo.Rules{Markdown: strings.Repeat("先核对本页材料。", 3200) + "标题使用读者提问的语气，保留材料原意。"}
+	draft, err := s.ChangeDraft(ctx, uid, skills.Optimization, dto.AIDraftRequest{
+		Action: "save", ActiveVersion: detail.ActiveVersion, DraftRevision: &detail.DraftRevision, Rules: &rules,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sample := draft.Samples[1]
+	for _, target := range []string{"draft", "active"} {
+		g.trialReply = sampleWritingReply(t, sample)
+		_, err = s.WritingTrial(ctx, uid, skills.Optimization, dto.AIWritingTrial{
+			Stage: sample.Stage, AIVersions: aiVersionSet(draft), Scene: sample.Scene, SampleID: sample.ID, Target: target,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		system := g.calls[len(g.calls)-1].System
+		if strings.Contains(system, rules.Markdown) != (target == "draft") || strings.Contains(system, "## 搜索意图与标题、描述") != (target == "active") || strings.Count(system, "## 事实和措辞") != 1 {
+			t.Fatalf("%s 执行了错误的技能或依赖", target)
 		}
 	}
 }

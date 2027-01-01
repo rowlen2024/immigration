@@ -65,7 +65,7 @@ const seoSamples = scenes.map(scene => sample('writing-seo', scene))
 function skill(key, name) {
   return {
     key, name, scope: '影响范围 ' + name, active_version: 2, draft_revision: 3, base_version: 2,
-    suite_version: 4, dependencies: key === 'writing-common'
+    suite_version: 5, dependencies: key === 'writing-common'
       ? { 'writing-seo': 2 } : { 'writing-common': 2 },
     initial: { markdown: '内置' + name }, has_draft: false, active, draft: null, can_test: true, tests: {}, ...updated,
     samples: scenes.map(scene => sample(key, scene)),
@@ -141,7 +141,7 @@ async function scenario(path, permissions, options = {}) {
         if (settings.enabled) {
           settings.has_token = true
           settings.use_proxy = body.use_proxy ?? false
-          for (const key of ['provider', 'base_url', 'model', 'timeout_seconds', 'max_concurrent', 'per_minute', 'per_day']) settings[key] = body[key]
+          for (const key of ['provider', 'base_url', 'model', 'reasoning_effort', 'timeout_seconds', 'max_concurrent', 'per_minute', 'per_day']) settings[key] = body[key]
         }
       }
       return respond({ ...settings, proxy_available: !!options.proxyAvailable, sub2api_internal_base_url: options.internalBase || '' })
@@ -311,9 +311,47 @@ async function httpSettings() {
   console.log('HTTP 后台及网关风险提示、测试启用、协议和端口变更、非法地址保护通过')
 }
 
+async function reasoningSettings() {
+  const { page, visible, button, calls } = await scenario('ai-settings', ['ai:manage'])
+  await visible('原值不可查看')
+  const select = async label => {
+    await page.locator('.el-select').filter({ has: page.getByRole('combobox', { name: '推理强度' }) }).click()
+    await page.getByRole('option', { name: label, exact: true }).click()
+  }
+  const apply = button('保存并应用')
+  await select('中 (medium)')
+  await visible('保存新档位后')
+  assert(await apply.isDisabled())
+  await button('测试连接').click()
+  await visible('测试通过')
+  assert.equal(calls.at(-1).body.reasoning_effort, 'medium')
+  await select('高 (high)')
+  assert(await apply.isDisabled())
+  await button('测试连接').click()
+  await visible('测试通过')
+  await apply.click()
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
+  assert.equal(calls.at(-1).body.reasoning_effort, 'high')
+  assert.equal(calls.at(-1).body.token_action, 'keep')
+  await page.reload()
+  await page.locator('strong').filter({ hasText: '高 (high)' }).first().waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await select('按任务使用默认值')
+  await visible('政策纠错和纠错技能试跑使用极高（xhigh），SEO 等其他请求使用模型默认值。')
+  assert(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth))
+  await button('测试连接').click()
+  await visible('测试通过')
+  assert.equal(calls.at(-1).body.reasoning_effort, '')
+  await apply.click()
+  await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
+  assert.equal(calls.at(-1).body.reasoning_effort, '')
+  await page.close()
+  console.log('推理强度试连、更换档位使旧凭证失效、保存回显及恢复任务默认值通过')
+}
+
 async function timeoutSettings() {
   const { page, visible, button, calls } = await scenario('ai-settings', ['ai:manage'], { disabled: true })
-  await visible('请求超时可设为 1–120 秒')
+  await visible('请求超时可设为 1–300 秒')
   const timeout = page.getByRole('spinbutton', { name: '请求超时（秒）' })
   const enter = async seconds => {
     await timeout.fill(String(seconds))
@@ -323,16 +361,18 @@ async function timeoutSettings() {
   await enter(31)
   assert.equal(await timeout.inputValue(), '31')
   await enter(121)
-  assert.equal(await timeout.inputValue(), '120')
+  assert.equal(await timeout.inputValue(), '121')
+  await enter(301)
+  assert.equal(await timeout.inputValue(), '300')
   await button('测试连接').click()
   await visible('测试通过')
-  assert.equal(calls.at(-1).body.timeout_seconds, 120)
+  assert.equal(calls.at(-1).body.timeout_seconds, 300)
   await button('保存并启用').click()
   await visible('立即停用')
-  assert.equal(calls.at(-1).body.timeout_seconds, 120)
+  assert.equal(calls.at(-1).body.timeout_seconds, 300)
   await page.reload()
   await visible('立即停用')
-  assert.equal(await timeout.inputValue(), '120')
+  assert.equal(await timeout.inputValue(), '300')
 
   // 仅修改超时不改变已验证的连接，无需重新试连或提交测试凭证。
   await enter(0)
@@ -344,7 +384,7 @@ async function timeoutSettings() {
   assert(!Object.hasOwn(calls.at(-1).body, 'test_ticket'))
   assert.equal(calls.filter(row => row.api === 'ai-settings/test').length, 1)
   await page.close()
-  console.log('模型超时 1–120 秒边界、120 秒试连与保存回显、仅改超时免试连通过')
+  console.log('模型超时 1–300 秒边界、300 秒试连与保存回显、仅改超时免试连通过')
 }
 
 async function settings() {
@@ -371,7 +411,7 @@ async function settings() {
   await visible('测试通过')
   assert.deepEqual(calls.at(-1).body, {
     provider: 'sub2api', protocol: 'chat_completions', base_url: 'https://new.example.org/v1',
-    model: 'candidate', timeout_seconds: 10, token_action: 'replace', token: 'fixture-only-token',
+    model: 'candidate', reasoning_effort: '', timeout_seconds: 10, token_action: 'replace', token: 'fixture-only-token',
   })
   await apply.click()
   await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
@@ -416,7 +456,7 @@ async function modelRoutes() {
   await token.fill('fixture-gateway')
   await select('OpenAI（GPT）')
   await visible('单独申请的 OpenAI API Key')
-  assert.equal(await page.locator('input[readonly]').inputValue(), openAI)
+  assert.equal(await page.getByRole('textbox', { name: 'API 基址' }).inputValue(), openAI)
   assert.equal(await key.inputValue(), '')
   assert(await test.isDisabled())
   await page.getByPlaceholder('请输入 OpenAI 模型 ID').fill('gpt-sample')
@@ -425,7 +465,7 @@ async function modelRoutes() {
   await visible('测试通过')
   const direct = {
     provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
-    model: 'gpt-sample', timeout_seconds: 10, token_action: 'replace', token: 'fixture-api-key',
+    model: 'gpt-sample', reasoning_effort: '', timeout_seconds: 10, token_action: 'replace', token: 'fixture-api-key',
   }
   assert.deepEqual(calls.at(-1).body, direct)
   await select('服务器代理')
@@ -459,7 +499,7 @@ async function modelRoutes() {
   await visible('测试通过')
   assert.deepEqual(calls.at(-1).body, {
     provider: 'openai', protocol: 'chat_completions', base_url: openAI, use_proxy: false,
-    model: 'gpt-sample', timeout_seconds: 10, token_action: 'keep',
+    model: 'gpt-sample', reasoning_effort: '', timeout_seconds: 10, token_action: 'keep',
   })
   await apply.click()
   await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
@@ -480,7 +520,7 @@ async function modelRoutes() {
   await visible('测试通过')
   assert.deepEqual(calls.at(-1).body, {
     provider: 'sub2api', protocol: 'chat_completions', base_url: flags.internalBase,
-    model: 'gpt-sample', timeout_seconds: 10, token_action: 'replace', token: 'fixture-internal',
+    model: 'gpt-sample', reasoning_effort: '', timeout_seconds: 10, token_action: 'replace', token: 'fixture-internal',
   })
   await apply.click()
   await page.getByText('有未保存修改').waitFor({ state: 'hidden' })
@@ -699,6 +739,23 @@ async function policyTrials() {
   console.log('纠错原稿按需加载、临时技能测试、断流与取消、候选与限制、版本隔离和人工发布通过')
 }
 
+async function longSkillDraft() {
+  const { page, button, visible, manage, calls } = await scenario('ai-skills', ['ai:skills'])
+  await manage('SEO 优化')
+  const editor = page.getByLabel('Markdown 规则')
+  const markdown = '## 检查方法\n' + '根据本页内容核对表述。'.repeat(2300) + '\n完整保留最后一条要求。'
+  await editor.fill('   ')
+  assert(await button('保存草稿').isDisabled())
+  await editor.fill(markdown)
+  await visible(markdown.length + ' 字符')
+  await button('保存草稿').click()
+  await visible('草稿修订 4')
+  assert.equal(calls.at(-1).body.rules.markdown, markdown)
+  assert.equal(await editor.inputValue(), markdown)
+  await page.close()
+  console.log('长 Markdown 技能完整保存、回显与空白保护通过')
+}
+
 async function publishing() {
   const flags = { conflict: true }
   const { page, button, visible, tab, manage, calls } = await scenario('ai-skills', ['ai:skills', 'ai:publish'], flags)
@@ -724,7 +781,7 @@ async function publishing() {
   await visible('必测进度 · 3 / 3')
   await visible('标题 · 优化结果')
   assert.equal(await page.getByText('不可展示', { exact: false }).count(), 0)
-  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, suite_version: 4 }
+  const versions = { active_version: 2, draft_revision: 5, dependencies: { 'writing-common': 2 }, suite_version: 5 }
   assert.deepEqual(calls.filter(row => row.api.endsWith('/test')).map(row => row.body),
     seoSamples.flatMap(({ scene, id }) => ['active', 'draft'].map(target => ({ ...versions, target, stage: 'seo', scene, sample_id: id }))))
   await page.getByRole('combobox', { name: '选择材料' }).press('Enter')
@@ -839,9 +896,11 @@ try {
   await testAIRequestTimeouts(scenario)
   await testPolicies(scenario)
   await httpSettings()
+  await reasoningSettings()
   await timeoutSettings()
   await settings()
   await modelRoutes()
+  await longSkillDraft()
   await publishing()
   await policyTrials()
   await rollback()

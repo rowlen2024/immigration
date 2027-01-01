@@ -29,6 +29,10 @@ var installedSkillVersions = map[string]uint64{
 	skills.Optimization: 2,
 }
 
+func legacyFixture() seo.Rules {
+	return seo.Rules{Steps: "核对材料", Requirements: "紧扣本页", PositiveExample: "示例", NegativeExample: "反例"}
+}
+
 // TestWritingSkillSeeds 核对 SEO 技能清单及编辑器可恢复的内置规则。
 func TestWritingSkillSeeds(t *testing.T) {
 	if len(writingTemplates) != len(installedSkillVersions) {
@@ -39,31 +43,28 @@ func TestWritingSkillSeeds(t *testing.T) {
 		if s.name == "" || s.scope == "" || !isWritingSkill(key) {
 			t.Fatalf("技能 %s 缺少名称或适用范围", key)
 		}
-		if err := ai.ValidateRules(s.rules); err != nil {
-			t.Fatalf("%s rules: %v", key, err)
+		if s.initialVersion != installedSkillVersions[key] {
+			t.Fatalf("%s 初始版本不符", key)
 		}
-		for _, field := range []string{s.rules.Steps, s.rules.Requirements, s.rules.PositiveExample, s.rules.NegativeExample} {
-			if strings.TrimSpace(field) == "" {
-				t.Fatalf("%s has an empty rule field", key)
-			}
-		}
-		raw, err := json.Marshal(s.rules)
+		rules := legacyFixture()
+		raw, err := json.Marshal(rules)
 		var stored seo.Rules
-		if err != nil || json.Unmarshal(raw, &stored) != nil || stored != s.rules {
+		if err != nil || json.Unmarshal(raw, &stored) != nil || stored != rules {
 			t.Fatalf("%s rules failed JSON round trip", key)
 		}
 		// 修改详情返回的初始规则不能影响下一次查询。
 		state := skillState{
+			initial: rules,
 			row: model.AISkill{
 				SkillKey: key,
 			},
 		}
 		detail := state.detail()
-		if detail.Initial != s.rules.Document() {
+		if detail.Initial != rules.Document() {
 			t.Fatalf("%s 初始规则与内置模板不符", key)
 		}
 		detail.Initial.Markdown = "本地编辑"
-		if state.detail().Initial != s.rules.Document() {
+		if state.detail().Initial != rules.Document() {
 			t.Fatalf("%s 初始规则被编辑稿修改", key)
 		}
 	}
@@ -91,16 +92,20 @@ func TestWritingSkillChecks(t *testing.T) {
 }
 
 func TestWritingSkillRuleValidation(t *testing.T) {
-	rules := writingTemplates[skills.Common].rules
+	rules := legacyFixture()
 	for _, unsafe := range []string{"电话：１３８００１３８０００", "api_key=sample-key", "<img>"} {
 		rules.NegativeExample = unsafe
 		if ai.ValidateRules(rules) != ai.ErrBlocked {
 			t.Fatalf("unsafe example allowed")
 		}
 	}
-	rules.NegativeExample = strings.Repeat("字", 4000)
+	rules.NegativeExample = strings.Repeat("字", 9000)
+	if err := ai.ValidateRules(rules); err != nil {
+		t.Fatal("历史四字段规则被长度限制拒绝", err)
+	}
+	rules.Requirements = " "
 	if ai.ValidateRules(rules) == nil {
-		t.Fatal("oversized rules allowed")
+		t.Fatal("旧规则缺少文案要求")
 	}
 }
 
@@ -150,14 +155,14 @@ func TestWritingSkillTrialInputs(t *testing.T) {
 
 func TestWritingSkillReleaseReceipts(t *testing.T) {
 	for key, version := range installedSkillVersions {
-		seed := writingTemplates[key]
+		seed := legacyFixture()
 		st := skillState{
 			row: model.AISkill{
 				SkillKey:      key,
 				ActiveVersion: version,
 				BaseVersion:   version,
 				DraftRevision: 2,
-				Draft:         &seed.rules,
+				Draft:         &seed,
 				Tests:         map[string]model.AITest{},
 			},
 			settings: model.AISettings{
@@ -250,10 +255,10 @@ func TestWritingSkillModelSamples(t *testing.T) {
 	}
 }
 
-// TestMarkdownRules 检查满长旧稿转换、敏感信息、混合执行和新版本存储格式。
+// TestMarkdownRules 检查长篇旧稿转换、敏感信息、混合执行和新版本存储格式。
 func TestMarkdownRules(t *testing.T) {
 	old := seo.Rules{
-		Steps:           strings.Repeat("字", 3997),
+		Steps:           strings.Repeat("字", 12000),
 		Requirements:    "甲",
 		PositiveExample: "乙",
 		NegativeExample: "丙",
@@ -262,7 +267,7 @@ func TestMarkdownRules(t *testing.T) {
 	if err := ai.ValidateRules(doc); err != nil || !strings.Contains(doc.Markdown, old.Steps) || !strings.HasSuffix(doc.Markdown, "丙") {
 		t.Fatalf("旧稿转换丢失内容：%v", err)
 	}
-	for _, text := range []string{"# 示例\n> 引用", "  无标题\n", strings.Repeat("界", 8192)} {
+	for _, text := range []string{"# 示例\n> 引用", "  无标题\n", strings.Repeat("界", 8193), strings.Repeat("文", 30000)} {
 		doc.Markdown = text
 		raw, err := json.Marshal(doc)
 		var got seo.Rules
@@ -270,7 +275,7 @@ func TestMarkdownRules(t *testing.T) {
 			t.Fatal("文档未按原文保存")
 		}
 	}
-	for _, text := range []string{" \n", "api_key=sample-key", strings.Repeat("界", 8193)} {
+	for _, text := range []string{" \n", "api_key=sample-key", strings.Repeat("界", 8193) + "\x00"} {
 		doc.Markdown = text
 		if ai.ValidateRules(doc) == nil {
 			t.Fatal("接受了无效规则")

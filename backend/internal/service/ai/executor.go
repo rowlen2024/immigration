@@ -85,7 +85,7 @@ type Run struct {
 
 // Generate 为 SEO 建议和技能试跑组装材料、预占额度并解析一次模型调用。
 func (s Executor) Generate(ctx context.Context, run Run) (seo.Result, error) {
-	system, user := seo.Prompt(run.Input, run.Scene, run.Common.Rules, run.Skill.Rules)
+	system, user := seo.Prompt(run.Input, run.Scene, ExecutionRules(run.Common), ExecutionRules(run.Skill))
 	if !safePrompt(user) {
 		return seo.Result{}, ErrBlocked
 	}

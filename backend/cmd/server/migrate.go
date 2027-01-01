@@ -92,6 +92,8 @@ func migrationFiles() ([]string, error) {
 		"000061_remove_model_settings_version.up.sql",
 		"000062_policy_correction_skill.up.sql",
 		"000063_policy_full_text_draft.up.sql",
+		"000064_model_reasoning_effort.up.sql",
+		"000065_seo_skill_instructions.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -127,7 +129,8 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		{"ai_policy_settings", "revision"}, {"ai_policy_settings", "config_value"}, {"ai_policy_settings", "updated_at"},
 		{"site_settings", "revision"}, {"site_settings", "config_value"}, {"site_settings", "updated_at"},
 		{"media", "variants"}, {"project_categories", "guide_questions"},
-		{"ai_model_settings", "token_cipher"}, {"ai_model_settings", "use_proxy"}, {"ai_daily_usage", "calls"},
+		{"ai_model_settings", "token_cipher"}, {"ai_model_settings", "use_proxy"}, {"ai_model_settings", "reasoning_effort"},
+		{"ai_skill_versions", "legacy_instructions"}, {"ai_daily_usage", "calls"},
 		{"ai_skills", "active_version"}, {"ai_skill_versions", "rules"},
 		{"ai_policies", "id"}, {"ai_policy_versions", "version"}, {"ai_policy_events", "id"},
 		{"page_policy_refs", "saved_digest"}, {"page_policy_refs", "body_digest"}, {"ai_policy_sources", "id"}, {"ai_policy_source_checks", "id"},

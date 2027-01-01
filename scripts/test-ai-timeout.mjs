@@ -28,14 +28,14 @@ async function checkTimeout(view, endpoint, trigger, ready, message = '请求超
   }, '/api/v1/admin/' + endpoint)
   await button(trigger).press('Enter')
   await page.waitForFunction(() => window.slowCalls.length > 0)
-  await page.clock.fastForward(129999)
+  await page.clock.fastForward(309999)
   assert.deepEqual(await page.evaluate(() => window.slowCalls.map(signal => signal.aborted)), [false], endpoint)
   await page.clock.fastForward(1)
   await page.clock.resume()
   await visible(message)
   assert.ok(await button(ready).isEnabled(), endpoint + ' 等待状态未解除')
   assert.deepEqual(await page.evaluate(() => window.slowCalls.map(signal => signal.reason?.name)), ['TimeoutError'], endpoint)
-  console.log(endpoint, '在 129999 毫秒仍在等待，130000 毫秒中止，发送 1 次')
+  console.log(endpoint, '在 309999 毫秒仍在等待，310000 毫秒中止，发送 1 次')
   await page.close()
 }
 

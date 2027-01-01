@@ -111,7 +111,18 @@ func aiValueOK(raw json.RawMessage, depth int) bool {
 
 // 只接受单个 JSON 对象，拒绝重复键、空值和未知字段。版本号允许为零。
 func aiRead(c *gin.Context, out any, required ...string) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, 64<<10))
+	// 草稿携带整份技能文档。只放宽草稿请求的传输上限，其他 AI 接口保持原有约束。
+	limit := int64(64 << 10)
+	_, draft := out.(*dto.AIDraftRequest)
+	if draft {
+		limit = 1 << 20
+	}
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, limit))
+	var tooLarge *http.MaxBytesError
+	if draft && errors.As(err, &tooLarge) {
+		c.JSON(http.StatusRequestEntityTooLarge, dto.Error(http.StatusRequestEntityTooLarge, "技能草稿请求超过 1 MiB，未保存，请精简后重试"))
+		return false
+	}
 	if err != nil || !utf8.Valid(body) {
 		return invalidAIRequest(c)
 	}

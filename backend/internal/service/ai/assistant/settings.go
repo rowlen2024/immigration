@@ -35,6 +35,7 @@ func (s *Service) aiSettingsView(m model.AISettings) dto.AISettings {
 		Sub2APIInternalBaseURL: s.gateway.InternalBaseURL(),
 		BaseURL:                m.BaseURL,
 		Model:                  m.Model,
+		ReasoningEffort:        m.ReasoningEffort,
 		HasToken:               len(m.TokenCipher) > 0,
 		TimeoutSeconds:         m.TimeoutSeconds,
 		MaxConcurrent:          m.MaxConcurrent,
@@ -74,6 +75,9 @@ func (s *Service) candidate(old model.AISettings, c dto.AIConnection) (model.AIS
 	}
 	next := old
 	next.UseProxy = useProxy
+	if c.ReasoningEffort != nil {
+		next.ReasoningEffort = *c.ReasoningEffort
+	}
 	next.Provider, next.Protocol, next.BaseURL, next.Model, next.TimeoutSeconds = c.Provider, c.Protocol, base, c.Model, c.TimeoutSeconds
 	switch c.TokenAction {
 	case "keep":
@@ -272,17 +276,18 @@ func (s *Service) ChangeSettings(ctx context.Context, uid uint64, in dto.AISetti
 func aiChangedFields(a, b model.AISettings) []string {
 	var fields []string
 	for name, changed := range map[string]bool{
-		"enabled":         a.Enabled != b.Enabled,
-		"provider":        a.Provider != b.Provider,
-		"protocol":        a.Protocol != b.Protocol,
-		"base_url":        a.BaseURL != b.BaseURL,
-		"model":           a.Model != b.Model,
-		"use_proxy":       a.UseProxy != b.UseProxy,
-		"token":           string(a.TokenCipher) != string(b.TokenCipher),
-		"timeout_seconds": a.TimeoutSeconds != b.TimeoutSeconds,
-		"max_concurrent":  a.MaxConcurrent != b.MaxConcurrent,
-		"per_minute":      a.PerMinute != b.PerMinute,
-		"per_day":         a.PerDay != b.PerDay,
+		"enabled":          a.Enabled != b.Enabled,
+		"provider":         a.Provider != b.Provider,
+		"protocol":         a.Protocol != b.Protocol,
+		"base_url":         a.BaseURL != b.BaseURL,
+		"model":            a.Model != b.Model,
+		"reasoning_effort": a.ReasoningEffort != b.ReasoningEffort,
+		"use_proxy":        a.UseProxy != b.UseProxy,
+		"token":            string(a.TokenCipher) != string(b.TokenCipher),
+		"timeout_seconds":  a.TimeoutSeconds != b.TimeoutSeconds,
+		"max_concurrent":   a.MaxConcurrent != b.MaxConcurrent,
+		"per_minute":       a.PerMinute != b.PerMinute,
+		"per_day":          a.PerDay != b.PerDay,
 	} {
 		if changed {
 			fields = append(fields, name)

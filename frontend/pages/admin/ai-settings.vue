@@ -17,7 +17,7 @@
             <span :class="['status-pill', saved.enabled ? 'published' : 'draft']">
               {{ saved.enabled ? '已启用' : saved.has_token ? '已停用' : '未配置' }}
             </span>
-            <strong v-if="saved.model">{{ saved.provider === 'openai' ? 'OpenAI' : 'Sub2API' }} · {{ saved.model }}</strong>
+            <strong v-if="saved.model">{{ saved.provider === 'openai' ? 'OpenAI' : 'Sub2API' }} · {{ saved.model }} · 推理强度 {{ effortLabel(saved.reasoning_effort) }}</strong>
             <span v-if="saved.model" class="admin-row-meta">{{ savedRoute }}</span>
           </div>
           <div v-if="saved.updated_at" class="admin-row-meta">最近更新 · 用户 #{{ saved.updated_by }} · {{ formatDateTime(saved.updated_at) }}</div>
@@ -76,7 +76,19 @@
               <el-input v-model="form.model" :placeholder="openAI ? '请输入 OpenAI 模型 ID' : '请输入网关授权的模型 ID'" />
               <span class="help">区分大小写，修改后须重新测试</span>
             </el-form-item>
+            <el-form-item label="推理强度">
+              <el-select v-model="form.reasoning_effort" aria-label="推理强度">
+                <el-option v-for="option in efforts" :key="option.value" :label="option.label" :value="option.value" />
+              </el-select>
+              <span class="help">{{ form.reasoning_effort === 'auto'
+                ? '政策纠错和纠错技能试跑使用极高（xhigh），SEO 等其他请求使用模型默认值。'
+                : '所有任务共用此档位。支持范围因模型和渠道而异，试连只验证 Chat Completions。' }}</span>
+            </el-form-item>
           </div>
+          <el-alert
+            v-if="effortChanged && saved.enabled" type="warning" show-icon :closable="false"
+            title="保存新档位后，进行中的政策纠错任务会过期，SEO 技能草稿需要重新测试。"
+          />
           <el-alert
             v-if="gatewayHttp" type="warning" show-icon :closable="false"
             title="模型网关使用 HTTP。后台与网关之间传输的 Token 和文案内容可能被截获或篡改，建议使用 HTTPS 网关。"
@@ -116,7 +128,7 @@
               />
             </el-form-item>
           </div>
-          <div class="admin-row-meta">通用请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒。政策纠错及其技能试跑单独计时，每次模型请求最多等待 5 分钟。每人额度由政策纠错、手动提取政策、SEO 优化和技能测试共享，每天北京时间零点重置。</div>
+          <div class="admin-row-meta">单次模型请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒（最长 5 分钟），适用于政策纠错、SEO 优化、政策提取和技能测试。每人额度由政策纠错、手动提取政策、SEO 优化和技能测试共享，每天北京时间零点重置。</div>
         </section>
         <div class="admin-drawer-footer">
           <span class="hint" aria-live="polite">{{ help }}</span>
@@ -151,6 +163,7 @@ interface Settings extends Limits {
   sub2api_internal_base_url: string;
   base_url: string;
   model: string;
+  reasoning_effort: string;
   has_token: boolean;
   updated_by: number;
   updated_at: string | null;
@@ -162,7 +175,7 @@ const openAIBase = 'https://api.openai.com/v1';
 const adminHttp = import.meta.client && window.location.protocol === 'http:';
 const saved = ref<Settings>();
 const form = reactive({
-  provider: 'sub2api' as Settings['provider'], use_proxy: false, base_url: '', model: '',
+  provider: 'sub2api' as Settings['provider'], use_proxy: false, base_url: '', model: '', reasoning_effort: 'auto',
   timeout_seconds: 10, max_concurrent: 1, per_minute: 5, per_day: 30,
 });
 const token = ref('');
@@ -216,12 +229,25 @@ const targetChanged = computed(() => !!saved.value &&
   (form.provider !== saved.value.provider || base.value !== normalize(saved.value.base_url)));
 const newTarget = computed(() => saved.value?.has_token && targetChanged.value);
 const replaceToken = computed(() => !saved.value?.has_token || newTarget.value || replacing.value);
+const efforts = [
+  { value: 'auto', label: '按任务使用默认值' },
+  { value: 'none', label: '关闭 (none)' },
+  { value: 'minimal', label: '最低 (minimal)' },
+  { value: 'low', label: '低 (low)' },
+  { value: 'medium', label: '中 (medium)' },
+  { value: 'high', label: '高 (high)' },
+  { value: 'xhigh', label: '极高 (xhigh)' },
+  { value: 'max', label: '最高 (max)' },
+];
+const effortLabel = (value: string) => efforts.find(item => item.value === (value || 'auto'))?.label ?? value;
+const effortChanged = computed(() => form.reasoning_effort !== (saved.value?.reasoning_effort || 'auto'));
 const dirty = computed(() => !!saved.value && (replacing.value || !!token.value
-  || targetChanged.value || proxyChanged.value || form.model !== saved.value.model
+  || targetChanged.value || proxyChanged.value || effortChanged.value || form.model !== saved.value.model
   || (!openAI.value && form.base_url !== saved.value.base_url)
   || limits.some(({ key }) => form[key] !== saved.value![key])));
 const { allowed, loaded, loadPermissions, api, confirm, confirmLeave, notify, handleError } = useAiAdmin('ai:manage', dirty);
-const needsTest = computed(() => !saved.value?.enabled || replaceToken.value || proxyChanged.value || form.model.trim() !== saved.value.model);
+const needsTest = computed(() => !saved.value?.enabled || replaceToken.value || proxyChanged.value
+  || effortChanged.value || form.model.trim() !== saved.value.model);
 const validTimeout = computed(() => Number.isInteger(form.timeout_seconds) && form.timeout_seconds >= 1 && form.timeout_seconds <= AI_MAX_TIMEOUT_SECONDS);
 const ready = computed(() => !proxyMissing.value && !internalMissing.value && !!endpoint.value && !!form.model.trim()
   && (!replaceToken.value || !!token.value.trim()) && validTimeout.value);
@@ -242,7 +268,7 @@ function resetTest() {
   ticket.value = undefined;
   testError.value = '';
 }
-watch([() => form.provider, () => form.use_proxy, () => form.base_url, () => form.model, replacing, token], resetTest, { flush: 'sync' });
+watch([() => form.provider, () => form.use_proxy, () => form.base_url, () => form.model, () => form.reasoning_effort, replacing, token], resetTest, { flush: 'sync' });
 // 变更渠道或地址后不得把之前输入但未保存的凭据自动发向新目标。
 watch([() => form.provider, base], () => { token.value = ''; }, { flush: 'sync' });
 function changeToken() {
@@ -254,6 +280,7 @@ function restore(value: Settings) {
   form.provider = value.provider;
   form.use_proxy = value.provider === 'openai' && !!value.use_proxy;
   form.model = value.model;
+  form.reasoning_effort = value.reasoning_effort || 'auto';
   form.base_url = value.provider === 'sub2api' ? value.base_url : '';
   for (const { key } of limits) form[key] = value[key];
   replacing.value = false;
@@ -264,7 +291,9 @@ function connection() {
   return {
     provider: form.provider, protocol: 'chat_completions',
     ...(openAI.value ? { use_proxy: form.use_proxy } : {}),
-    base_url: base.value, model: form.model.trim(), timeout_seconds: form.timeout_seconds,
+    base_url: base.value, model: form.model.trim(),
+    reasoning_effort: form.reasoning_effort === 'auto' ? '' : form.reasoning_effort,
+    timeout_seconds: form.timeout_seconds,
     ...(replaceToken.value ? { token_action: 'replace', token: token.value.trim() } : { token_action: 'keep' }),
   };
 }

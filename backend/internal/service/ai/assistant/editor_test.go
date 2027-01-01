@@ -171,10 +171,8 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 		t.Fatal("纠错未使用对应的请求上限", len(g.calls))
 	}
 	for i, req := range g.calls {
+		// 该连接保存的是 120 秒，SEO 与政策纠错均应尊重这个值。
 		want := 120 * time.Second
-		if i > 0 {
-			want = 5 * time.Minute
-		}
 		if req.Timeout != want {
 			t.Fatalf("第 %d 次请求时限为 %s，期望 %s", i+1, req.Timeout, want)
 		}

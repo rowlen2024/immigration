@@ -67,7 +67,7 @@ func (s *Service) ListWritingSkills(ctx context.Context) ([]dto.AISkillInfo, err
 }
 
 type skillState struct {
-	// initial 是政策纠错的不可变首版，仅用于载入初始规则。
+	// initial 是该技能安装时的基准版本，仅用于载入初始规则。
 	initial  seo.Rules
 	row      model.AISkill
 	active   model.AISkillVersion
@@ -123,23 +123,19 @@ func testSummaries(tests map[string]model.AITest) map[string]dto.AITestSummary {
 }
 
 func (st *skillState) detail() dto.AISkillDetail {
-	seed := writingTemplates[st.row.SkillKey]
-	if st.row.SkillKey == skills.Correction {
-		seed.rules = st.initial
-	}
 	var draft *seo.Rules
 	if st.row.Draft != nil {
 		doc := st.row.Draft.Document()
 		draft = &doc
 	}
 	return dto.AISkillDetail{
-		Initial:      seed.rules.Document(),
+		Initial:      st.initial.Document(),
 		AISkillInfo:  skillInfo(st.row, st.row.Draft != nil),
 		BaseVersion:  st.row.BaseVersion,
 		Dependencies: st.deps,
 		SuiteVersion: st.suite(),
 		CanTest:      st.settings.Enabled && len(st.settings.TokenCipher) > 0,
-		Active:       st.active.Rules.Document(),
+		Active:       ai.ExecutionRules(st.active).Document(),
 		Draft:        draft,
 		Samples:      aiSamples(st.row.SkillKey),
 		Tests:        testSummaries(st.validTests()),
@@ -183,16 +179,18 @@ func (s *Service) withSkill(ctx context.Context, key string, write bool, fn func
 		if err != nil {
 			return err
 		}
-		if key == skills.Correction {
-			st.initial = st.active.Rules
-			if st.active.Version != 1 {
-				first, err := r.Version(key, 1)
-				if err != nil {
-					return err
-				}
-				st.initial = first.Rules
+		initialVersion := uint64(1)
+		if key != skills.Correction {
+			initialVersion = writingTemplates[key].initialVersion
+		}
+		initial := st.active
+		if st.active.Version != initialVersion {
+			initial, err = r.Version(key, initialVersion)
+			if err != nil {
+				return err
 			}
 		}
+		st.initial = ai.ExecutionRules(initial)
 		if fn != nil {
 			if err := fn(r, &st); err != nil {
 				return err
@@ -261,7 +259,7 @@ func (st *skillState) releaseTests(ids []string) (map[string]model.AITest, error
 	if st.row.SkillKey != skills.Correction && !st.settings.Enabled {
 		return nil, ai.ErrDisabled
 	}
-	if st.row.Draft == nil || st.row.Draft.Document() == st.active.Rules.Document() {
+	if st.row.Draft == nil || st.row.Draft.Document() == ai.ExecutionRules(st.active).Document() {
 		return nil, &ai.Error{
 			Code:    422,
 			Message: "请先保存与生效版不同的草稿",
@@ -350,6 +348,7 @@ func (s *Service) releaseSkill(ctx context.Context, uid uint64, key string, in d
 				return ai.ErrCorrectionSkill
 			}
 			next.Rules, next.EditedBy = old.Rules, old.EditedBy
+			next.LegacyInstructions = old.LegacyInstructions
 			// 保留其他编辑的草稿，原基线阻止发布，直至人工核对并基于恢复版本重新保存。
 			if row.Draft == nil {
 				row.BaseVersion = next.Version
@@ -405,7 +404,7 @@ func aiHistory(v model.AISkillVersion, detail bool) dto.AIHistory {
 		Tests:        testSummaries(v.Tests),
 	}
 	if detail {
-		doc := v.Rules.Document()
+		doc := ai.ExecutionRules(v).Document()
 		item.Rules = &doc
 	}
 	return item

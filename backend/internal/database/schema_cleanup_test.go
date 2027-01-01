@@ -57,7 +57,7 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 		name := filepath.Base(file)
 		if name >= "000034_" && name != cleanup+".up.sql" && name != alignment+".up.sql" &&
 			!strings.HasPrefix(name, "000034_") && !strings.HasPrefix(name, "000035_") && !strings.HasPrefix(name, "000061_") &&
-			!strings.HasPrefix(name, "000037_") && !strings.HasPrefix(name, "000055_") && !strings.HasPrefix(name, "000062_") && !strings.HasPrefix(name, "000063_") {
+			!strings.HasPrefix(name, "000037_") && !strings.HasPrefix(name, "000055_") && !strings.HasPrefix(name, "000062_") && !strings.HasPrefix(name, "000063_") && !strings.HasPrefix(name, "000064_") && !strings.HasPrefix(name, "000065_") {
 			continue
 		}
 		data, err := os.ReadFile(file)
@@ -118,7 +118,57 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 	run("UPDATE projects SET updated_at='2026-12-29 11:22:33.456' WHERE id=901")
 	run("INSERT INTO timeline_phases(project_id,phase_number) VALUES(901,4294967300)")
 	want := schema()
+	const effort = "000064_model_reasoning_effort"
+	rollbackEffort, err := os.ReadFile(filepath.Join(source, effort+".down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	run("UPDATE ai_model_settings SET model='custom',token_cipher=X'FF01',reasoning_effort='high' WHERE id=1")
+	run("DELETE FROM migrations WHERE name='" + effort + ".up.sql'")
+	startup()
+	count("SELECT COUNT(*) FROM ai_model_settings WHERE reasoning_effort='high'", 1)
+	run("UPDATE ai_model_settings SET reasoning_effort=''")
+	for _, stmt := range splitStatements(string(rollbackEffort)) {
+		run(stmt)
+	}
+	count("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='ai_model_settings' AND COLUMN_NAME='reasoning_effort'", 0)
+	startup()
+	run("ALTER TABLE ai_model_settings MODIFY reasoning_effort VARCHAR(17) NOT NULL DEFAULT ''")
+	run("DELETE FROM migrations WHERE name='" + effort + ".up.sql'")
+	if err := RunMigrations(db, dir); err == nil || !strings.Contains(err.Error(), "ck_000064_known_definition") {
+		t.Fatal("推理强度列定义不符时未中止", err)
+	}
+	run("ALTER TABLE ai_model_settings MODIFY reasoning_effort VARCHAR(16) NOT NULL DEFAULT ''")
+	startup()
+	count("SELECT COUNT(*) FROM ai_model_settings WHERE reasoning_effort='' AND model='custom' AND token_cipher=X'FF01'", 1)
+	if !slices.Equal(want, schema()) {
+		t.Fatal("推理强度配置回退与再升级后结构发生变化")
+	}
+
 	// 对照空库结构、接入前的报告及旧 SEO 自定义稿。模拟首次升级、DDL 中断、重试、回退和再升级。
+	const editorial = "000065_seo_skill_instructions"
+	undoEditorial, err := os.ReadFile(filepath.Join(source, editorial+".down.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range splitStatements(string(undoEditorial)) {
+		run(stmt)
+	}
+	run("INSERT INTO ai_skill_versions(skill_key,version,rules,note,dependencies,suite_version) VALUES('writing-common',11,JSON_OBJECT('markdown','团队的通用要求'),'自定义',JSON_OBJECT(),4)")
+	run("ALTER TABLE ai_skill_versions ADD COLUMN legacy_instructions VARCHAR(100) NULL")
+	if err := RunMigrations(db, dir); err == nil || !strings.Contains(err.Error(), "ck_000065_known_definition") {
+		t.Fatal("旧版编辑规则列错误时未中止", err)
+	}
+	run("ALTER TABLE ai_skill_versions MODIFY legacy_instructions TEXT NULL")
+	startup()
+	count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='writing-common' AND version=11 AND rules->>'$.markdown'='团队的通用要求' AND legacy_instructions LIKE '%事实和措辞%'", 1)
+	count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='policy-correction' AND legacy_instructions IS NOT NULL", 0)
+	if !slices.Equal(want, schema()) {
+		t.Fatal("SEO 规则升级与空库结构不符")
+	}
+	for _, stmt := range splitStatements(string(undoEditorial)) {
+		run(stmt)
+	}
 	const policy = "000062_policy_correction_skill"
 	downPolicy, err := os.ReadFile(filepath.Join(source, policy+".down.sql"))
 	if err != nil {
@@ -155,6 +205,11 @@ func TestSchemaCleanupMySQL(t *testing.T) {
 	run("ALTER TABLE ai_correction_tasks ADD COLUMN correction_skill_version BIGINT UNSIGNED NULL")
 	startup()
 	count("SELECT COUNT(*) FROM ai_skills WHERE skill_key='policy-correction' AND draft_revision=2 AND active_version=1 AND draft->>'$.markdown' LIKE '%划定核查对象%'", 1)
+	count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='writing-seo' AND legacy_instructions LIKE '%搜索意图%'", 1)
+	run("INSERT INTO ai_skill_versions(skill_key,version,rules,note,dependencies,suite_version) VALUES('writing-seo',2,JSON_OBJECT('markdown','新文档'),'新版本',JSON_OBJECT(),5)")
+	run("DELETE FROM migrations WHERE name='" + editorial + ".up.sql'")
+	startup()
+	count("SELECT COUNT(*) FROM ai_skill_versions WHERE skill_key='writing-seo' AND version=2 AND legacy_instructions IS NULL", 1)
 	rollbackDraft()
 	run("UPDATE ai_skills SET draft=JSON_OBJECT('markdown','手动导入稿'),draft_revision=1 WHERE skill_key='policy-correction'")
 	startup()

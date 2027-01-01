@@ -25,7 +25,7 @@ func (c Client) ResearchResponse(ctx context.Context, in Request) ([]byte, error
 // researchResponse 发起可按需联网的政策核查请求，限制返回体大小并阻止凭据回显。
 func (c Client) researchResponse(ctx context.Context, in Request, transport http.RoundTripper) ([]byte, error) {
 	base, err := c.NormalizeTarget(in.Provider, in.BaseURL, in.UseProxy)
-	if err != nil || base != in.BaseURL || in.Token == "" || in.Timeout <= 0 {
+	if err != nil || base != in.BaseURL || in.Token == "" || in.Timeout <= 0 || !ValidReasoningEffort(in.ReasoningEffort) {
 		return nil, ErrTarget
 	}
 	if transport == nil {
@@ -33,6 +33,11 @@ func (c Client) researchResponse(ctx context.Context, in Request, transport http
 	}
 	ctx, cancel := context.WithTimeout(ctx, in.Timeout)
 	defer cancel()
+	// 政策纠错和纠错技能试跑默认使用极高强度，显式配置优先。
+	effort := in.ReasoningEffort
+	if effort == "" {
+		effort = "xhigh"
+	}
 	data := map[string]any{
 		"model":             in.Model,
 		"input":             in.User,
@@ -40,7 +45,7 @@ func (c Client) researchResponse(ctx context.Context, in Request, transport http
 		"store":             false,
 		"stream":            false,
 		"max_output_tokens": 10000,
-		"reasoning":         map[string]string{"effort": "low"},
+		"reasoning":         map[string]string{"effort": effort},
 		"tools":             []any{map[string]string{"type": "web_search"}},
 		"tool_choice":       "auto",
 		"include":           []string{"web_search_call.action.sources"},

@@ -108,7 +108,7 @@ func (r *AIRepo) Version(key string, version uint64) (model.AISkillVersion, erro
 // Read a consistent snapshot in one statement, without drafts or test receipts.
 func (r *AIRepo) ActiveSkillRules(keys []string) ([]model.AISkillVersion, error) {
 	var rows []model.AISkillVersion
-	err := r.db.Table("ai_skill_versions v").Select("v.skill_key, v.version, v.rules").
+	err := r.db.Table("ai_skill_versions v").Select("v.skill_key, v.version, v.rules, v.legacy_instructions").
 		Joins("JOIN ai_skills s ON s.skill_key = v.skill_key AND s.active_version = v.version").
 		Where("v.skill_key IN ?", keys).Find(&rows).Error
 	return rows, err
@@ -121,6 +121,6 @@ func (r *AIRepo) Versions(key string, page, perPage int) ([]model.AISkillVersion
 	if err := q.Count(&count).Error; err != nil {
 		return nil, 0, err
 	}
-	err := q.Omit("rules").Order("version DESC").Offset((page - 1) * perPage).Limit(perPage).Find(&rows).Error
+	err := q.Omit("rules", "legacy_instructions").Order("version DESC").Offset((page - 1) * perPage).Limit(perPage).Find(&rows).Error
 	return rows, count, err
 }

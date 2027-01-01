@@ -83,7 +83,7 @@
                   <el-button type="primary" :disabled="!canSave" :loading="busy === 'save'" @click="draft('save')">保存草稿</el-button>
                   <el-button :disabled="!dirty" @click="resetRules">放弃本地修改</el-button>
                   <el-button v-if="detail.draft" type="danger" link :disabled="conflict" @click="draft('discard')">丢弃共享草稿</el-button>
-                  <span :class="count > 8192 ? 'warning' : 'admin-row-meta'">{{ count }} / 8192</span>
+                  <span class="admin-row-meta">{{ count }} 字符</span>
                 </div>
               </el-form>
               <aside>
@@ -224,8 +224,7 @@ const canTrial = computed(() => ['pages:read', 'pages:write', 'ai:seo', 'ai:body
 const canPublish = computed(() => allowed.value && hasPermission('ai:publish'));
 const count = computed(() => Array.from(rules.value.markdown).length);
 const stale = computed(() => !!detail.value?.draft && detail.value.base_version !== detail.value.active_version);
-const canSave = computed(() => !conflict.value && (dirty.value || stale.value) && count.value <= 8192
-  && !!rules.value.markdown.trim());
+const canSave = computed(() => !conflict.value && (dirty.value || stale.value) && !!rules.value.markdown.trim());
 const testBlock = computed(() => {
   if (conflict.value) return '请先处理版本冲突。';
   if (!detail.value?.can_test) return '请联系模型管理员检查连接设置。';

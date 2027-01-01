@@ -133,6 +133,7 @@ func TestCorrectionTrialsMySQL(t *testing.T) {
 		})
 		return out, err
 	}
+	longDraft := strings.Repeat("根据原文核查适用条件。", 2400) + "第二份规则"
 	// 首次外发时改动生效版和团队草稿，已提交的两侧和正式任务仍使用原版本。
 	c.sent = func() {
 		if c.calls != 1 {
@@ -142,7 +143,7 @@ func TestCorrectionTrialsMySQL(t *testing.T) {
 			t.Fatal("并发重复请求未拦截", e)
 		}
 		must(tx.Exec("INSERT INTO ai_skill_versions(skill_key,version,rules,note,dependencies,suite_version) VALUES('policy-correction',2,JSON_OBJECT('markdown','第二次生效规则'),'更新',JSON_OBJECT(),0)").Error)
-		must(tx.Exec("UPDATE ai_skills SET draft=JSON_OBJECT('markdown','第二份规则'), draft_revision=3, active_version=2,base_version=2 WHERE skill_key='policy-correction'").Error)
+		must(tx.Exec("UPDATE ai_skills SET draft=JSON_OBJECT('markdown',?), draft_revision=3, active_version=2,base_version=2 WHERE skill_key='policy-correction'", longDraft).Error)
 	}
 	out, err := run(ctx, uid, req)
 	must(err)
@@ -194,7 +195,7 @@ func TestCorrectionTrialsMySQL(t *testing.T) {
 	}
 	out, err = run(ctx, uid, req)
 	must(err)
-	if c.calls != 4 || out.Active != nil || out.Draft.Status != "completed" || len(out.Draft.Result.Limits) != 0 || !strings.Contains(c.inputs[3], "历史原文") || strings.Contains(c.inputs[3], "改后") || strings.Contains(c.inputs[3], "更新后") || !strings.Contains(c.systems[3], "第二份规则") {
+	if c.calls != 4 || out.Active != nil || out.Draft.Status != "completed" || len(out.Draft.Result.Limits) != 0 || !strings.Contains(c.inputs[3], "历史原文") || strings.Contains(c.inputs[3], "改后") || strings.Contains(c.inputs[3], "更新后") || !strings.Contains(c.systems[3], longDraft) {
 		t.Fatal("历史材料或重跑次数不符", out)
 	}
 	must(tx.Model(&job).Update("requires_projects", true).Error)

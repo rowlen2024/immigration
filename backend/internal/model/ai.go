@@ -8,20 +8,21 @@ import (
 
 // AISettings and the skill rows are migration-owned. Never use them as HTTP responses.
 type AISettings struct {
-	ID             uint8 `gorm:"primaryKey;autoIncrement:false"`
-	Enabled        bool
-	Provider       string
-	Protocol       string
-	BaseURL        string
-	UseProxy       bool
-	Model          string
-	TokenCipher    []byte `json:"-"`
-	TimeoutSeconds int
-	MaxConcurrent  int
-	PerMinute      int
-	PerDay         int
-	UpdatedBy      uint64
-	UpdatedAt      *time.Time `gorm:"autoUpdateTime:false"`
+	ID              uint8 `gorm:"primaryKey;autoIncrement:false"`
+	Enabled         bool
+	Provider        string
+	Protocol        string
+	BaseURL         string
+	UseProxy        bool
+	Model           string
+	ReasoningEffort string
+	TokenCipher     []byte `json:"-"`
+	TimeoutSeconds  int
+	MaxConcurrent   int
+	PerMinute       int
+	PerDay          int
+	UpdatedBy       uint64
+	UpdatedAt       *time.Time `gorm:"autoUpdateTime:false"`
 }
 
 func (AISettings) TableName() string { return "ai_model_settings" }
@@ -54,17 +55,19 @@ type AITest struct {
 }
 
 type AISkillVersion struct {
-	SkillKey     string    `gorm:"primaryKey"`
-	Version      uint64    `gorm:"primaryKey;autoIncrement:false"`
-	Rules        seo.Rules `gorm:"serializer:json"`
-	Note         string
-	EditedBy     uint64
-	PublishedBy  uint64
-	PublishedAt  time.Time
-	RollbackFrom uint64
-	Dependencies map[string]uint64 `gorm:"serializer:json"`
-	SuiteVersion int
-	Tests        map[string]AITest `gorm:"serializer:json"`
+	SkillKey string    `gorm:"primaryKey"`
+	Version  uint64    `gorm:"primaryKey;autoIncrement:false"`
+	Rules    seo.Rules `gorm:"serializer:json"`
+	// LegacyInstructions 是迁移前版本随执行器一起生效的编辑规则。新稿只使用 Rules。
+	LegacyInstructions *string
+	Note               string
+	EditedBy           uint64
+	PublishedBy        uint64
+	PublishedAt        time.Time
+	RollbackFrom       uint64
+	Dependencies       map[string]uint64 `gorm:"serializer:json"`
+	SuiteVersion       int
+	Tests              map[string]AITest `gorm:"serializer:json"`
 }
 
 func (AISkillVersion) TableName() string { return "ai_skill_versions" }

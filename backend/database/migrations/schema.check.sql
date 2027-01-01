@@ -32,6 +32,8 @@ WITH time_tables (tbl, soft_delete, tracks_updates) AS (
     UNION ALL SELECT 'cost_items', 'amount_currency', 'varchar(3)', 'NO', 'USD'
     UNION ALL SELECT 'cases', 'slug', 'varchar(36)', 'NO', NULL
     UNION ALL SELECT 'timeline_phases', 'phase_number', 'bigint', 'NO', NULL
+    UNION ALL SELECT 'ai_skill_versions','legacy_instructions','text','YES',NULL
+    UNION ALL SELECT 'ai_model_settings','reasoning_effort','varchar(16)','NO',''
     UNION ALL SELECT 'ai_correction_tasks','correction_skill_version','bigint unsigned','YES',NULL
 ), expected_indexes (tbl, col, idx, non_unique) AS (
     SELECT 'requirements', 'project_id', 'idx_requirements_project', 1 UNION ALL

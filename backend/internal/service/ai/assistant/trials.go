@@ -135,6 +135,7 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 				return ai.ErrConflict
 			}
 			current.Rules = *st.row.Draft
+			current.LegacyInstructions = nil
 			run.DraftRevision = st.row.DraftRevision
 		}
 		var err error

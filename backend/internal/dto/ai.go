@@ -7,14 +7,15 @@ import (
 )
 
 type AIConnection struct {
-	Provider       string `json:"provider"`
-	Protocol       string `json:"protocol"`
-	BaseURL        string `json:"base_url"`
-	UseProxy       *bool  `json:"use_proxy,omitempty"`
-	Model          string `json:"model"`
-	TimeoutSeconds int    `json:"timeout_seconds"`
-	TokenAction    string `json:"token_action"`
-	Token          string `json:"token,omitempty"`
+	Provider        string  `json:"provider"`
+	Protocol        string  `json:"protocol"`
+	BaseURL         string  `json:"base_url"`
+	UseProxy        *bool   `json:"use_proxy,omitempty"`
+	Model           string  `json:"model"`
+	ReasoningEffort *string `json:"reasoning_effort,omitempty"`
+	TimeoutSeconds  int     `json:"timeout_seconds"`
+	TokenAction     string  `json:"token_action"`
+	Token           string  `json:"token,omitempty"`
 }
 
 type AISettingsChange struct {
@@ -28,19 +29,20 @@ type AISettingsChange struct {
 }
 
 type AISettings struct {
-	Enabled        bool       `json:"enabled"`
-	Provider       string     `json:"provider"`
-	Protocol       string     `json:"protocol"`
-	BaseURL        string     `json:"base_url"`
-	UseProxy       bool       `json:"use_proxy"`
-	Model          string     `json:"model"`
-	HasToken       bool       `json:"has_token"`
-	TimeoutSeconds int        `json:"timeout_seconds"`
-	MaxConcurrent  int        `json:"max_concurrent"`
-	PerMinute      int        `json:"per_minute"`
-	PerDay         int        `json:"per_day"`
-	UpdatedBy      uint64     `json:"updated_by"`
-	UpdatedAt      *time.Time `json:"updated_at"`
+	Enabled         bool       `json:"enabled"`
+	Provider        string     `json:"provider"`
+	Protocol        string     `json:"protocol"`
+	BaseURL         string     `json:"base_url"`
+	UseProxy        bool       `json:"use_proxy"`
+	Model           string     `json:"model"`
+	ReasoningEffort string     `json:"reasoning_effort"`
+	HasToken        bool       `json:"has_token"`
+	TimeoutSeconds  int        `json:"timeout_seconds"`
+	MaxConcurrent   int        `json:"max_concurrent"`
+	PerMinute       int        `json:"per_minute"`
+	PerDay          int        `json:"per_day"`
+	UpdatedBy       uint64     `json:"updated_by"`
+	UpdatedAt       *time.Time `json:"updated_at"`
 
 	ProxyAvailable         bool   `json:"proxy_available"`
 	Sub2APIInternalBaseURL string `json:"sub2api_internal_base_url"`

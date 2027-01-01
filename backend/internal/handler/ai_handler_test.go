@@ -95,6 +95,29 @@ func TestAIBinding(t *testing.T) {
 	}
 }
 
+func TestAISkillDraftSize(t *testing.T) {
+	for _, tc := range []struct {
+		text   string
+		status int
+	}{
+		{strings.Repeat("核对本页材料。", 4000) + "末条要求", http.StatusOK},
+		{strings.Repeat("x", 1<<20), http.StatusRequestEntityTooLarge},
+	} {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		body := `{"action":"save","active_version":1,"draft_revision":0,"rules":{"markdown":"` + tc.text + `"}}`
+		c.Request = httptest.NewRequest("PUT", "/", strings.NewReader(body))
+		var req dto.AIDraftRequest
+		ok := aiRead(c, &req, "active_version", "draft_revision", "action")
+		if w.Code != tc.status || ok != (tc.status == http.StatusOK) {
+			t.Fatalf("技能草稿请求大小 %d，响应 %d", len(body), w.Code)
+		}
+		if ok && (req.Rules == nil || req.Rules.Markdown != tc.text) {
+			t.Fatal("长文档被截断")
+		}
+	}
+}
+
 // 政策纠错由服务端准备材料，客户端不能替换标题、正文或提交外部结果。
 func TestCorrectionRequest(t *testing.T) {
 	h := &Handler{}

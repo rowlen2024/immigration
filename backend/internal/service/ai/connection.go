@@ -12,7 +12,6 @@ import (
 	"regexp"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/aigateway"
 	"mygo-immigration/backend/internal/model"
@@ -21,7 +20,7 @@ import (
 )
 
 // MaxTimeoutSeconds 为单次模型请求允许的最长等待秒数。
-const MaxTimeoutSeconds = 120
+const MaxTimeoutSeconds = 300
 
 // ValidTimeout 判断配置的请求秒数是否在允许范围内。
 func ValidTimeout(seconds int) bool {
@@ -36,7 +35,12 @@ func ConnectionIdentity(m model.AISettings) [32]byte {
 	if len(m.TokenCipher) == 0 {
 		m.TokenCipher = nil
 	}
-	return snapshot.Digest([]any{m.Enabled, Target(m), m.UseProxy, m.Model, m.TokenCipher})
+	parts := []any{m.Enabled, Target(m), m.UseProxy, m.Model, m.TokenCipher}
+	// 未显式配置时保留升级前的连接指纹。
+	if m.ReasoningEffort != "" {
+		parts = append(parts, m.ReasoningEffort)
+	}
+	return snapshot.Digest(parts)
 }
 
 // SameConnection 比较实际的连接和凭据。
@@ -47,15 +51,16 @@ func SameConnection(a, b model.AISettings) bool {
 // Request 将试连和正式调用使用的连接信息组装成网关请求。
 func Request(m model.AISettings, token, system, user string, policyOutput bool) aigateway.Request {
 	return aigateway.Request{
-		Provider:     m.Provider,
-		BaseURL:      m.BaseURL,
-		UseProxy:     m.UseProxy,
-		Model:        m.Model,
-		Token:        token,
-		System:       system,
-		User:         user,
-		PolicyOutput: policyOutput,
-		Timeout:      time.Duration(m.TimeoutSeconds) * time.Second,
+		Provider:        m.Provider,
+		BaseURL:         m.BaseURL,
+		UseProxy:        m.UseProxy,
+		Model:           m.Model,
+		ReasoningEffort: m.ReasoningEffort,
+		Token:           token,
+		System:          system,
+		User:            user,
+		PolicyOutput:    policyOutput,
+		Timeout:         time.Duration(m.TimeoutSeconds) * time.Second,
 	}
 }
 
@@ -64,6 +69,9 @@ var aiCredentialPattern = regexp.MustCompile(`(?i)(?:^|[./:@])(?:(?:sk|rk|pk|ghp
 
 // CheckVisibleSettings 拒绝在可见的模型名称和地址中暴露凭据。
 func CheckVisibleSettings(m model.AISettings, token string) error {
+	if !aigateway.ValidReasoningEffort(m.ReasoningEffort) {
+		return ErrBadRequest
+	}
 	if aiCredentialPattern.MatchString(m.Model) || aiCredentialPattern.MatchString(m.BaseURL) ||
 		(token != "" && (strings.Contains(m.Model, token) || strings.Contains(m.BaseURL, token))) {
 		return &Error{
@@ -91,10 +99,10 @@ func CorrectionRules(v model.AISkillVersion) (string, error) {
 // ValidateRules 核对草稿及持久化技能版本的文本约束。
 func ValidateRules(r seo.Rules) error {
 	if r.Markdown != "" {
-		if strings.TrimSpace(r.Markdown) == "" || utf8.RuneCountInString(r.Markdown) > 8192 {
+		if strings.TrimSpace(r.Markdown) == "" {
 			return &Error{
 				Code:    400,
-				Message: "请填写不超过 8192 字符的 Markdown 规则",
+				Message: "请填写 Markdown 规则",
 			}
 		}
 		if seo.Sensitive(r.Markdown) || strings.ContainsRune(r.Markdown, '\x00') {
@@ -103,14 +111,24 @@ func ValidateRules(r seo.Rules) error {
 		return nil
 	}
 	text := strings.Join([]string{r.Steps, r.Requirements, r.PositiveExample, r.NegativeExample}, "\n")
-	if strings.TrimSpace(r.Steps) == "" || strings.TrimSpace(r.Requirements) == "" || utf8.RuneCountInString(text) > 4003 {
+	if strings.TrimSpace(r.Steps) == "" || strings.TrimSpace(r.Requirements) == "" {
 		return &Error{
 			Code:    400,
-			Message: "请填写判断步骤和文案要求，四项合计不超过 4000 字符",
+			Message: "请填写判断步骤和文案要求",
 		}
 	}
 	if seo.Sensitive(text) || strings.ContainsAny(text, "<>\x00") {
 		return ErrBlocked
 	}
 	return nil
+}
+
+// ExecutionRules 还原旧版本的完整指令。保留存储的四字段或 Markdown 原件，编辑器和模型看到相同的规则。
+func ExecutionRules(v model.AISkillVersion) seo.Rules {
+	if v.LegacyInstructions == nil {
+		return v.Rules
+	}
+	doc := v.Rules.Document()
+	doc.Markdown += "\n\n" + *v.LegacyInstructions
+	return doc
 }

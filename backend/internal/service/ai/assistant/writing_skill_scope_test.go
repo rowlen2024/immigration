@@ -110,7 +110,7 @@ func TestLegacyDraftReadMySQL(t *testing.T) {
 			DraftRevision: 5,
 			Tests:         map[string]model.AITest{},
 		}
-		old := writingTemplates[key].rules
+		old := legacyFixture()
 		old.Steps += "自定义内容"
 		row.Draft = &old
 		for _, sample := range d.Samples {

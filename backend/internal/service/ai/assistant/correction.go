@@ -65,11 +65,8 @@ func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, use
 	if err := charged(); err != nil {
 		return nil, 0, err
 	}
-	// 单次全文核查包含联网检索，正式任务和技能试跑共用独立时限，仍受上层取消控制。
+	// 正式任务和技能试跑都使用本次读取的配置，由网关为单次联网请求设置超时。
 	req := ai.Request(cfg, secret, system, user, true)
-	req.Timeout = 5 * time.Minute
-	ctx, cancel := context.WithTimeout(ctx, req.Timeout)
-	defer cancel()
 	started := time.Now()
 	var tokens int
 	raw, err := s.gateway.ResearchResponse(ctx, req)

@@ -146,7 +146,7 @@ func TestHandshakeReconnectBoundaries(t *testing.T) {
 
 func TestCompletionTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Timeout: 120 * time.Second}
+		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Timeout: 300 * time.Second}
 		start := time.Now()
 		_, err := (Client{}).complete(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
 			<-req.Context().Done()
@@ -160,12 +160,12 @@ func TestCompletionTimeout(t *testing.T) {
 
 func TestCompletionSlowResponse(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Timeout: 120 * time.Second}
+		in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Timeout: 300 * time.Second}
 		out, err := (Client{}).complete(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {
 			select {
 			case <-req.Context().Done():
 				return nil, req.Context().Err()
-			case <-time.After(119 * time.Second):
+			case <-time.After(in.Timeout - time.Second):
 				const body = `{"choices":[{"finish_reason":"stop","message":{"content":"sample"}}]}`
 				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
 			}
