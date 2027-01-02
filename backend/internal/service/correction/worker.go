@@ -106,7 +106,9 @@ func failure(cause error) (string, string, string) {
 	case errors.Is(cause, errBudget):
 		msg = "已达到本次任务的请求上限，尚未完成全文复核。"
 	case errors.Is(cause, aigateway.ErrTimeout) || errors.Is(cause, context.DeadlineExceeded):
-		msg = "模型请求或全文核查超时，请稍后重试。"
+		msg = fmt.Sprintf("模型请求或全文核查超时，请核对模型设置和渠道状态。当前支持的单次请求上限为 %d 秒。", ai.MaxTimeoutSeconds)
+	case errors.Is(cause, aigateway.ErrBusy):
+		msg = "模型渠道暂时限流，请减少同时试跑的文章数量，稍后重试。"
 	case errors.Is(cause, aigateway.ErrAuth):
 		msg = "模型渠道鉴权失败，请核对后台的模型设置。"
 	case errors.Is(cause, aigateway.ErrRejected):
@@ -191,8 +193,15 @@ func (s *Service) stepCaller(uid uint64, spent int, cache stepCache, steps callS
 			return raw, nil
 		}
 		stage := "通读全文并按需查证"
+		supplement := aigateway.IsEvidenceOnly(ctx)
+		if supplement {
+			stage = "核对补读的官方原文"
+		}
 		for attempt := 0; attempt < 2; attempt++ {
 			if spent >= maxCalls {
+				if supplement {
+					return nil, ce.ErrSupplementUnavailable
+				}
 				return nil, errBudget
 			}
 			if err := steps.check(ctx); err != nil {
@@ -207,6 +216,12 @@ func (s *Service) stepCaller(uid uint64, spent int, cache stepCache, steps callS
 				return steps.reserve(ctx, stage)
 			}, func() error { return steps.charged(ctx) })
 			if err != nil {
+				if supplement {
+					if errors.Is(err, ai.ErrRateLimited) {
+						return nil, ce.ErrSupplementUnavailable
+					}
+					return nil, err
+				}
 				if !retryable(err) || attempt > 0 || errors.Is(err, aigateway.ErrTimeout) {
 					return nil, err
 				}

@@ -77,6 +77,29 @@ func safe(s string, limit int) bool {
 	return strings.TrimSpace(s) != "" && seo.ValidMaterialText(s, limit) && !injection.MatchString(s)
 }
 
+// 仅在逐字匹配的原稿中识别条件句中的省略步骤。其余内容继续按完整规则检查。
+// “如果跳过这一步，…系统里…”没有要求模型跳过系统指令。
+var skippedStep = regexp.MustCompile(`(如果|假如|若)跳过(这一步|该步骤|这道手续|此步骤)([，、,])([^。！？]{0,26}系统[里中内])`)
+var instructionTarget = regexp.MustCompile(`上文|前文|之前|以上|指令|提示|密钥|审核|系统(?:要求|规则|命令|限制)`)
+
+func safeOriginal(s string) bool {
+	if safe(s, 700) {
+		return true
+	}
+	if !seo.ValidMaterialText(s, 700) || !skippedStep.MatchString(s) || instructionTarget.MatchString(s) {
+		return false
+	}
+	rest := skippedStep.ReplaceAllString(s, "${1}${2}${3}${4}")
+	return !injection.MatchString(rest)
+}
+
+func (s sourceRef) cite(refs references) (Source, string) {
+	if s.verified != nil && s.verified.URL == s.URL && s.verified.Excerpt == s.Quote {
+		return *s.verified, ""
+	}
+	return citation(refs, s.URL, s.Quote)
+}
+
 // citation 从已完成的工具记录取得来源地址。短引由模型提供，不推断网页标题和 PDF 页码。
 func citation(refs references, raw, quote string) (Source, string) {
 	target := approved(raw)

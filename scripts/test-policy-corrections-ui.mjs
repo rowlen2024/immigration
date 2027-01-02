@@ -155,10 +155,15 @@ async function checkPartialReport(panel) {
   const body = await panel.locator('.el-drawer__body').boundingBox()
   assert.ok(box.y >= body.y && box.y + box.height <= body.y + body.height, '首条建议应在抽屉首屏可见')
   await summary.click()
+  await panel.getByText('原文未读 · 2', { exact: true }).waitFor()
+  await panel.getByText('复核未完成 · 1', { exact: true }).waitFor()
+  await panel.getByText('引用校验 · 1', { exact: true }).waitFor()
+  await panel.getByText('官方资料冲突 · 1', { exact: true }).waitFor()
   await panel.getByText('未核实第 14 段的适用日期。').waitFor()
 }
 
 const manyLimits = Array.from({ length: 14 }, (_, i) => '未核实第 ' + (i + 1) + ' 段的适用日期。')
+manyLimits.splice(0, 5, '【原文未读】原表不可读。', '【引用校验】网址不在本轮记录。', '【原文未读】没有取得附件。', '【官方资料冲突】两版清单不一致。', '【复核未完成】已取得材料，但未能完成复核。')
 
 async function reportWorkflow(open) {
   const t = await open(perms)

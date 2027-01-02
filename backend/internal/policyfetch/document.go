@@ -79,6 +79,10 @@ func Parse(ctx context.Context, raw, kind string, body []byte) (Document, error)
 }
 
 func parseHTML(raw string, body []byte) (Document, error) {
+	return htmlDocument(raw, body, false)
+}
+
+func htmlDocument(raw string, body []byte, preserveTables bool) (Document, error) {
 	dom, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
 		return Document{}, badFormat
@@ -110,6 +114,9 @@ func parseHTML(raw string, body []byte) (Document, error) {
 	// 栏目仍需发现导航组件中的原文链接。正文只过滤结构明确的站点组件。
 	links := siteLinks(raw, roots)
 	removeDecorations(dom)
+	if preserveTables {
+		markTableCells(dom)
+	}
 	var b strings.Builder
 	roots.Each(func(_ int, s *goquery.Selection) {
 		if s.Parents().FilterSelection(roots).Length() == 0 {

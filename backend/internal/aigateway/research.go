@@ -16,6 +16,17 @@ import (
 	"net/http"
 )
 
+type evidenceOnlyKey struct{}
+
+// EvidenceOnly 用在补读后的局部核对。此时模型只能看已取回的内容，不能再自行联网。
+func EvidenceOnly(ctx context.Context) context.Context {
+	return context.WithValue(ctx, evidenceOnlyKey{}, true)
+}
+
+func IsEvidenceOnly(ctx context.Context) bool {
+	return ctx.Value(evidenceOnlyKey{}) == true
+}
+
 // ResearchResponse 仅向现有设置核准的模型端点发送可按需联网的政策核查请求。
 // 调用方须检查完成状态和真实工具轨迹，不能只读取模型回答。
 func (c Client) ResearchResponse(ctx context.Context, in Request) ([]byte, error) {
@@ -46,9 +57,11 @@ func (c Client) researchResponse(ctx context.Context, in Request, transport http
 		"stream":            false,
 		"max_output_tokens": 10000,
 		"reasoning":         map[string]string{"effort": effort},
-		"tools":             []any{map[string]string{"type": "web_search"}},
-		"tool_choice":       "auto",
-		"include":           []string{"web_search_call.action.sources"},
+	}
+	if !IsEvidenceOnly(ctx) {
+		data["tools"] = []any{map[string]string{"type": "web_search"}}
+		data["tool_choice"] = "auto"
+		data["include"] = []string{"web_search_call.action.sources"}
 	}
 	buf, err := json.Marshal(data)
 	if err != nil {

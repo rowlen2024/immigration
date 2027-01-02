@@ -29,6 +29,8 @@ type Service struct {
 	gateway ai.Gateway
 	// limits 在所有业务场景间共享速率和并发限制。
 	limits ai.Limits
+	// 正式纠错与各账号的试跑共用上游联网名额。
+	corrections correctionWindow
 	// ticketsMu 串行保护试连凭证的读取与消费。
 	ticketsMu sync.Mutex
 	// tickets 仅保存当前实例签发的试连凭证。

@@ -5,7 +5,7 @@
       <summary>原报告 #{{ reference.id }} 的范围与写回限制（{{ reference.limits.length }}）</summary>
       <p>{{ formatDateTime(reference.created_at) }} · {{ correctionVersion(reference) }} · {{ correctionStates[reference.status] }}</p>
       <p v-if="!reference.limits.length">原报告未记录限制。</p>
-      <p v-for="(limit, index) in reference.limits" :key="index">{{ limit }}</p>
+      <CorrectionLimits v-else :limits="reference.limits" />
     </details>
     <p class="admin-row-meta">{{ trial.mode === 'both' ? '两版独立核查、按需联网，差异也可能来自取得的证据。' :
       trial.task_id ? '历史报告仅代表当时的审核。对照包含已忽略的建议，两次的范围与限制分别显示。' : '左侧为当前原文，本次仅测试草稿。' }}</p>
@@ -24,7 +24,7 @@
           <details :open="!!col.result.limits.length && !col.result.findings.length">
             <summary>核查范围与限制（{{ col.result.limits.length }}）</summary>
             <p v-if="!col.result.limits.length">未记录限制。</p>
-            <p v-for="(limit, index) in col.result.limits" :key="index">{{ limit }}</p>
+            <CorrectionLimits v-else :limits="col.result.limits" />
           </details>
           <details v-if="col.side?.result?.reviews?.length">
             <summary>进入终审的候选（{{ col.side.result.reviews.length }}）</summary>
@@ -69,6 +69,7 @@
 </template>
 
 <script setup lang="ts">
+import CorrectionLimits from './CorrectionLimits.vue';
 import { correctionLocation, correctionStates, correctionVersion, officialLink,
   type CorrectionReport, type CorrectionFinding, type CorrectionStatus } from '~/utils/ai-corrections';
 import { formatDateTime } from '~/utils/date';

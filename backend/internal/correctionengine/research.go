@@ -107,15 +107,26 @@ func decode(text []byte, dest any) error {
 	return nil
 }
 
+type sourceRef struct {
+	URL, Quote string
+	Ref        *int
+	// 只有服务器自行读取并逐字匹配过的材料能设置此字段。首轮同网址的其他引文仍需工具记录。
+	verified *Source
+}
+
 type proposal struct {
 	Line                                 *int
 	Quote, Fix, Priority, Problem, Basis string
-	Sources                              []struct{ URL, Quote string }
+	Sources                              []sourceRef
 }
 type survey struct {
 	HasPolicy *bool `json:"has_policy"`
 	Items     []proposal
 	Limits    []string
+	URLs      []string `json:"source_urls"`
+	Reads     []readRequest
+	// 按首轮限制下标记录已取回原文的复核结果。空字符串表示已核实，可以移除该条。
+	reviewed map[int]string
 }
 type passage struct {
 	Line int    `json:"line"`
@@ -151,17 +162,34 @@ func inquire(ctx context.Context, call Call, in Input) (survey, references, erro
 		return answer, nil, ErrWeb
 	}
 	if answer.Items == nil || answer.Limits == nil ||
-		noPolicy && (len(answer.Items) != 0 || len(answer.Limits) != 0) {
+		noPolicy && (len(answer.Items) != 0 || len(answer.Limits) != 0 || len(answer.Reads) != 0) {
 		return answer, nil, ErrFormat
 	}
 	// 检索记录中没有安全可读的网址时，不能将两组空列表解释为已完成官方核查。
 	if !noPolicy && len(refs) == 0 && len(answer.Items) == 0 && len(answer.Limits) == 0 {
 		answer.Limits = []string{"本次检索未返回可安全复核的来源地址，请核对原文链接后重新检查。"}
 	}
+	// 引用编号只用于还原本轮所列地址。还原后仍须逐一匹配成功调用的工具记录。
+	for _, item := range answer.Items {
+		for i, src := range item.Sources {
+			if src.Ref != nil {
+				item.Sources[i].URL = answer.resolve(*src.Ref, src.URL)
+			}
+		}
+	}
 	return answer, refs, nil
 }
 
-const factCheck = `本次一次核查整篇 article，published 是入库日期，today 是核查日。技能中的旧阶段说明仅供自校，所有查证、补证、修订和复读都在本次回答内完成。服务端仅核对引用网址是否出现在工具记录中及短引格式，不会再次下载网页或核对原文。无需等待其他输入。
+func (s survey) resolve(id int, legacy string) string {
+	if id < 1 || id > len(s.URLs) || legacy != "" && legacy != s.URLs[id-1] {
+		return ""
+	}
+	return s.URLs[id-1]
+}
+
+const factCheck = `本次一次核查整篇 article，published 是入库日期，today 是核查日。技能中的旧阶段说明仅供自校。请完成全部可独立完成的查证、修订和复读。服务端校验工具记录和短引格式，仅对特定公开资料尝试补读，不保证成功。无需等待其他输入。
 按技能判断全文是否有核查对象。有则 has_policy 为 true，须使用联网工具，可多次查证。只用公开政策关键词、原语术语或公开文号检索。无则为 false，可不联网，items 和 limits 均为空数组。
 只输出一个完整 JSON 对象。line 取 article.line，0 为标题。quote 是同一行内只出现一次、不重叠且不含遮罩的连续原文，fix 将直接替换 quote。只返回纯文本。priority 可省略，如填写只用优先改、补限定或时效更新。sources 只列本次工具实际返回且支持改动必需的官方 HTTPS 网址及亲自读到的原语逐字连续短引。链接清单或搜索摘要不足以证明原文，若未看到支持改动的正文，须说明缺口，不可编造引文。保留繁简、数字和标点，不列延伸阅读。limits 每项不超过230字，无则空数组。
-{"has_policy":true,"items":[{"line":0,"quote":"原句","fix":"替换文字","problem":"问题和影响","basis":"依据及适用条件","sources":[{"url":"完整网址","quote":"原语连续短引"}]}],"limits":["位置、未核实的具体事实、缺少的证据和原因"]}`
+把本轮工具实际返回的公开原文完整 HTTPS 地址依次放在 source_urls，每个地址只抄一次，保持原语言路径和完整查询参数。sources 用从 1 起的 ref 引用它。没有有效依据时保留 limits，每项开头按原因用【原文未读】【官方资料冲突】【依据不足】之一。不同缺口分开写。
+已定位但读不到的具体政府办事页、表格或 XLSX 先尝试用完整原文地址打开。仍读不到，保留该条限制并可在 reads 申请补读，最多三条。limit 和 ref 分别为从 1 起的限制编号和来源编号，lines 是相关原文行号，terms 是便于定位的原语公开短词。不要填入口、猜测链接、个人资料或原稿原句。
+{"has_policy":true,"source_urls":["已读原文完整网址","未读到的原表完整网址"],"items":[{"line":0,"quote":"原句","fix":"替换文字","problem":"问题和影响","basis":"依据及适用条件","sources":[{"ref":1,"quote":"原语连续短引"}]}],"limits":["【原文未读】位置、未核实的具体事实、缺少的证据和原因"],"reads":[{"limit":1,"ref":2,"lines":[1],"terms":["原语术语"]}]}`

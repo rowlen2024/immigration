@@ -29,7 +29,7 @@ func (d *draft) checkMergedSafety() {
 			merged = merged[:pos] + f.Fix + merged[pos+len(f.Quote):]
 		}
 		if unsafeMerge(original, merged) {
-			d.limit(location(n) + "合并修改后出现疑似敏感内容，已保留原文。")
+			d.limit("【脱敏保护】" + location(n) + "合并修改后出现疑似敏感内容，已保留原文。")
 		} else {
 			d.result.Findings = append(d.result.Findings, rows[:count]...)
 		}

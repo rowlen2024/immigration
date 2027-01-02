@@ -213,7 +213,7 @@ func (d *document) masked() ([]string, []string, error) {
 	lines := make([]string, len(d.lines))
 	var limits []string
 	if d.omittedText {
-		limits = append(limits, "隐藏、折叠等区域含有可能属于正文的文字，未送模型核查，已保留原文。")
+		limits = append(limits, "【脱敏保护】隐藏、折叠等区域含有可能属于正文的文字，未送模型核查，已保留原文。")
 	}
 	visible := 0
 	joined := splitNumbers(d.lines)
@@ -221,7 +221,7 @@ func (d *document) masked() ([]string, []string, error) {
 		txt, ok := writing.MaskArticleText(raw)
 		if joined[i] || !ok || !ai.SafeText(txt) || strings.Contains(txt, hidden) {
 			lines[i] = hidden
-			limits = append(limits, fmt.Sprintf("第 %d 段含无法安全外发的内容，保留原文。", i))
+			limits = append(limits, fmt.Sprintf("【脱敏保护】第 %d 段含无法安全外发的内容，保留原文。", i))
 		} else {
 			lines[i] = txt
 			if i > 0 {
@@ -427,7 +427,7 @@ func (d *document) vetted(result ce.Result) ce.Result {
 			if err == errLink {
 				reason = errLink.Message
 			}
-			result.Limits = append(result.Limits, fmt.Sprintf("第 %d 段的%s", f.Line, reason))
+			result.Limits = append(result.Limits, fmt.Sprintf("【写回校验】第 %d 段的%s", f.Line, reason))
 			continue
 		}
 		accepted = tentative

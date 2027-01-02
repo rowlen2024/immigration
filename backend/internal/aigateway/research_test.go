@@ -12,6 +12,20 @@ import (
 	"time"
 )
 
+func TestEvidenceOnlyOmitsNetworkTools(t *testing.T) {
+	in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Model: "sample", Token: "dummy-secret", Timeout: time.Second}
+	_, err := (Client{}).researchResponse(EvidenceOnly(t.Context()), in, stubTransport(func(req *http.Request) (*http.Response, error) {
+		var body map[string]any
+		if json.NewDecoder(req.Body).Decode(&body) != nil || body["tools"] != nil || body["tool_choice"] != nil || body["include"] != nil || body["store"] != false {
+			t.Fatal("补读复核不能开启联网工具")
+		}
+		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"status":"completed"}`))}, nil
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestResearchResponseContract(t *testing.T) {
 	in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Model: "sample", Token: "dummy-secret", System: "research", User: "mock", Timeout: time.Second}
 	for _, tc := range []struct {

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/seo"
 )
 
@@ -17,8 +18,17 @@ type draft struct {
 	result Result
 }
 
-// Run 对完整原稿执行一次技能，校验检索记录、短引格式与可写回性。
+// Run 全文核查后只对定位到具体原文的缺口尝试一次补读。
 func Run(ctx context.Context, in Input, call Call) (Result, error) {
+	return run(ctx, in, call, policyfetch.ReadEvidence)
+}
+
+// Probe 只探测渠道本身的检索能力，不补读或追加请求。
+func Probe(ctx context.Context, in Input, call Call) (Result, error) {
+	return run(ctx, in, call, nil)
+}
+
+func run(ctx context.Context, in Input, call Call, read evidenceReader) (Result, error) {
 	if err := ctx.Err(); err != nil {
 		return Result{}, err
 	}
@@ -42,6 +52,9 @@ func Run(ctx context.Context, in Input, call Call) (Result, error) {
 		return Result{}, err
 	}
 	if err := ctx.Err(); err != nil {
+		return Result{}, err
+	}
+	if err := supplement(ctx, in, &answer, refs, call, read); err != nil {
 		return Result{}, err
 	}
 	d.result.Proposed = len(answer.Items)
@@ -101,7 +114,7 @@ func (d *draft) removeConflicts() {
 			rows = rows[1:]
 		}
 		if conflict {
-			d.limit(where(first.Line, first.Quote) + "附近的修改范围重叠，无法同时替换，已保留原文。")
+			d.limit("【改句校验】" + where(first.Line, first.Quote) + "附近的修改范围重叠，无法同时替换，已保留原文。")
 		} else {
 			d.result.Findings = append(d.result.Findings, first)
 		}
@@ -109,31 +122,37 @@ func (d *draft) removeConflicts() {
 }
 
 func (d *draft) collect(s survey, refs references) {
-	for _, v := range s.Limits {
+	for i, v := range s.Limits {
+		if note, ok := s.reviewed[i]; ok {
+			if note != "" {
+				d.limit(note)
+			}
+			continue
+		}
 		if safe(v, 230) && !hidden.MatchString(v) {
-			d.limit(v)
+			d.limit(policyLimit(v))
 		} else {
 			d.limit("未核实事项的说明无法安全展示，请检查技能输出后重试。")
 		}
 	}
 	for _, p := range s.Items {
 		if p.Line == nil || *p.Line < 0 || *p.Line >= len(d.in.Lines) {
-			d.limit("有建议缺少有效段落编号，已保留对应原文。")
+			d.limit("【改句校验】有建议缺少有效段落编号，已保留对应原文。")
 			continue
 		}
 		f, reason := prepare(d.in.Lines[*p.Line], p)
 		if reason != "" {
-			d.limit(location(*p.Line) + reason + "，已保留原文。")
+			d.limit("【改句校验】" + location(*p.Line) + reason + "，已保留原文。")
 			continue
 		}
 		if len(p.Sources) == 0 {
-			d.limit(where(f.Line, f.Quote) + "缺少必要引文，保留原文。")
+			d.limit("【引用校验】" + where(f.Line, f.Quote) + "缺少必要引文，保留原文。")
 			continue
 		}
 		for _, src := range p.Sources {
-			source, problem := citation(refs, src.URL, src.Quote)
+			source, problem := src.cite(refs)
 			if problem != "" {
-				d.limit(where(f.Line, f.Quote) + problem + "，保留原文。")
+				d.limit("【引用校验】" + where(f.Line, f.Quote) + problem + "，保留原文。")
 				f.Sources = nil
 				break
 			}
@@ -153,7 +172,7 @@ var hidden = regexp.MustCompile(`【(?:网址已隐藏|联系方式已隐藏|字
 // prepare 校验候选格式、唯一替换位置和安全性，保留模型返回的原句和改句。
 func prepare(raw string, p proposal) (Finding, string) {
 	var empty Finding
-	if !safe(p.Quote, 700) || !safe(p.Fix, 870) || !safe(p.Basis, 340) || !safe(p.Problem, 340) ||
+	if !safeOriginal(p.Quote) || !safe(p.Fix, 870) || !safe(p.Basis, 340) || !safe(p.Problem, 340) ||
 		strings.ContainsAny(p.Fix, "\r\n") || hidden.MatchString(p.Quote) || hidden.MatchString(p.Fix) ||
 		p.Priority != "" && p.Priority != "优先改" && p.Priority != "时效更新" && p.Priority != "补限定" {
 		return empty, "的改句、说明或标记未通过格式与隐私校验"

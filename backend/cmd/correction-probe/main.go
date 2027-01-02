@@ -74,7 +74,7 @@ func probe(model string) bool {
 		Published: day,
 	}
 	calls, tools := 0, 0
-	result, err := ce.Run(ctx, input, func(ctx context.Context, system, user string) ([]byte, error) {
+	result, err := ce.Probe(ctx, input, func(ctx context.Context, system, user string) ([]byte, error) {
 		raw, _, e := s.CorrectionCall(ctx, 0, system, user, func() error {
 			current, err := repo.AI.Settings(false)
 			if err != nil || !ai.SameConnection(m, current) || calls >= 1 {

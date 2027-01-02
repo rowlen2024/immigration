@@ -39,7 +39,7 @@
         <div v-else-if="!task && !error" class="intro">
           <strong>查证文章中的政策与官方数据</strong>
           <p>核对已保存的标题和正文，查找金额、日期、资格、限制条件等具体问题。保留作者观点、服务介绍和正常联系方式。</p>
-          <p>通过当前模型渠道发送脱敏文字并按需查阅官方资料，可能产生费用。关闭面板后任务仍会继续，不会自动修改文章。</p>
+          <p>通过当前模型渠道发送脱敏文字并按需查阅官方资料。每篇通常请求一次，补读后最多追加一次核对。补查和重试均计入额度，可能产生费用。关闭面板后任务仍会继续，不会自动修改文章。</p>
           <p v-if="editing">未保存的编辑不会发送。需要核查改稿时，请先保存后再开始。</p>
         </div>
         <template v-if="task">
@@ -59,8 +59,8 @@
             <p v-else-if="!historical && stale && task.status !== 'expired'" role="status">文章已更新。本次报告仅供对照，无法覆盖新稿。</p>
             <details v-if="report?.limits.length" :key="report.id" :open="!report.findings.length">
               <summary>{{ report.limits.length }} 项未核实</summary>
-              <p>以下事项已保留原文，无需逐项处理。官方资料更新、来源恢复或技能调整后，可主动重新核查。</p>
-              <ul><li v-for="(note, i) in report.limits" :key="i">{{ note }}</li></ul>
+              <p>以下事项仍需核实。引用或写回校验未通过的修改已保留原文。</p>
+              <CorrectionLimits :limits="report.limits" />
             </details>
           </section>
           <CorrectionReportView v-if="report && finished" :key="report.id" :report="report" :busy="busy"
@@ -120,6 +120,7 @@ import { correctionVersion, correctionError, compareCorrections, hasCorrectionRe
 import { reviewTime } from '~/utils/seo-review';
 import CorrectionReportView from './CorrectionReportView.vue';
 import CorrectionSummary from './CorrectionSummary.vue';
+import CorrectionLimits from './CorrectionLimits.vue';
 
 const props = defineProps<{
   target: CorrectionTarget;
