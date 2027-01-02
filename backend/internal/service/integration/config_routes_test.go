@@ -208,15 +208,13 @@ func TestConfigRoutesMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	request(owner, site, string(legacy), 200)
-	// 全量提交只改了站名，审计不能把未变更的敏感字段记为已修改。
+	// 仅记录操作元数据，表单原文、修订号和变更字段均不入日志。
 	var audit model.OperationLog
 	if err := tx.Where("operator_id = ? AND target = ?", userIDs["owner"], "site_settings").Last(&audit).Error; err != nil {
 		t.Fatal(err)
 	}
-	var details map[string]json.RawMessage
-	if json.Unmarshal(audit.Details, &details) != nil || len(details) != 2 ||
-		string(details["revision"]) != "7" || string(details["fields"]) != `["site_name"]` {
-		t.Fatal("审计应仅记录新版本及变更的站名字段")
+	if audit.Details.Operator != "test-owner" || audit.Details.Result != "success" || audit.Details.Object != "" {
+		t.Fatal(audit)
 	}
 	full["revision"] = json.RawMessage("7")
 	legacy, err = json.Marshal(full)
@@ -237,11 +235,11 @@ func TestConfigRoutesMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	readSite(owner, baseFields+" "+seoFields+" "+scriptFields+" canonical_base")
-	// snapshot 覆盖三份配置和审计明细，拒绝请求不能留下任何写入。
+	// 被拒绝的请求要记录失败，但三份业务配置均不得变化。
 	snapshot := func() string {
 		t.Helper()
 		var records []any
-		for _, table := range []string{"home_configs", "site_settings", "ai_policy_settings", "operation_logs"} {
+		for _, table := range []string{"home_configs", "site_settings", "ai_policy_settings"} {
 			var rows []map[string]any
 			if err := tx.Table(table).Order("id").Find(&rows).Error; err != nil {
 				t.Fatal(err)
@@ -283,7 +281,11 @@ func TestConfigRoutesMySQL(t *testing.T) {
 	request(web, site, website, 409)
 	request(seo, site, `{"revision":6,"seo_title":"旧标题"}`, 409)
 	if got := snapshot(); got != before {
-		t.Fatal("被拒绝的请求改变了配置或操作记录")
+		t.Fatal("被拒绝的请求改变了配置")
+	}
+	var failed model.OperationLog
+	if err := tx.Last(&failed).Error; err != nil || failed.Details.Result != "failed" || failed.Details.Operator != "test-seo" || failed.Target != "site_settings" {
+		t.Fatal(failed, err)
 	}
 	for _, path := range []string{"home-config", "site-config"} {
 		body := request("", path, "", 200)

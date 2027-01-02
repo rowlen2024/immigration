@@ -889,7 +889,7 @@ async function testPolicySources(scenario) {
     })
     await button('监测来源').click()
     await visible('官方材料样例')
-    await visible(manage ? '请在「系统设置 → AI 政策监测」中核准' : '如需调整采集范围或自动维护设置，请联系管理员')
+    await visible(manage ? '请在「AI 管理 → AI 政策监测」中核准' : '如需调整采集范围或自动维护设置，请联系管理员')
     assert.equal(await button('监测设置').count(), manage ? 1 : 0)
     await visible('此来源已启用，全局定时监测已关闭')
     assert.equal(requests[0].query.per_page, '20')

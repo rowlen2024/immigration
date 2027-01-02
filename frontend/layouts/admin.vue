@@ -235,18 +235,23 @@ const baseNavGroups: NavGroup[] = [
   { to: '/admin/lawyers', label: '律师团队', icon: getIconSvg('briefcase', 20) },
   { to: '/admin/leads', label: '咨询管理', icon: getIconSvg('message-circle', 20) },
   {
+    label: 'AI 管理',
+    icon: getIconSvg('brain', 20),
+    children: [
+      { to: '/admin/ai-settings', label: 'AI 模型设置' },
+      { to: '/admin/ai-skills', label: 'AI 技能管理' },
+      { to: '/admin/ai-policies', label: 'AI 政策知识库' },
+      { to: '/admin/ai-policy-settings', label: 'AI 政策监测' },
+    ],
+  },
+  {
     label: '系统设置',
     icon: getIconSvg('settings', 20),
     children: [
       { to: '/admin/users', label: '用户管理' },
+      { to: '/admin/roles', label: '角色权限' },
+      { to: '/admin/operation-logs', label: '操作日志' },
       { to: '/admin/settings', label: '网站设置' },
-      { to: '/admin/ai-settings', label: 'AI 模型设置' },
-      { to: '/admin/ai-skills', label: 'AI 技能管理' },
-      { to: '/admin/ai-policies', label: 'AI 政策知识库' },
-      {
-        to: '/admin/ai-policy-settings',
-        label: 'AI 政策监测',
-      },
     ],
   },
 ];
@@ -266,6 +271,7 @@ const routePermissions: Record<string, string[]> = {
   '/admin/leads': ['leads:read'],
   '/admin/users': ['users:read'],
   '/admin/roles': ['roles:read'],
+  '/admin/operation-logs': ['operation_logs:read'],
   '/admin/settings': siteReadPermissions,
   '/admin/ai-settings': ['ai:manage'],
   '/admin/ai-skills': ['ai:skills'],
@@ -284,13 +290,6 @@ const navGroups = computed<NavGroup[]>(() => {
     const group = withRoutePermissions(baseGroup);
     if (group.children) {
       const children = group.children.map(withRoutePermissions);
-      if (children.some((child) => child.to === '/admin/users') && !children.some((child) => child.to === '/admin/roles')) {
-        children.splice(children.findIndex((child) => child.to === '/admin/users') + 1, 0, {
-          to: '/admin/roles',
-          label: '角色权限',
-          permissions: routePermissions['/admin/roles'],
-        });
-      }
       const visibleChildren = children.filter((child) => child.to === '/admin/ai-policy-settings'
         ? canManagePolicySettings.value : hasAnyPermission(child.permissions));
       if (visibleChildren.length > 0) {

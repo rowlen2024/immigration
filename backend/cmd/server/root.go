@@ -62,6 +62,7 @@ func runServer(cmd *cobra.Command, args []string) {
 	defer stopMonitor()
 	go services.Policies.RunMonitor(monitor, services.AI.AssessOfficial)
 	go services.Corrections.Run(monitor)
+	go services.OperationLogs.RunCleanup(monitor)
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.ServerPort),

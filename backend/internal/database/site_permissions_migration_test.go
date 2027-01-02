@@ -131,4 +131,29 @@ func TestSitePermissionsMigration(t *testing.T) {
 	}
 	check(2, "settings:read", "settings:write", "seo:read")
 	check(5, "settings:read", "seo:read", "integration:read", "notification:read", "canonical:read", "notification:write")
+
+	t.Run("操作日志只默认授予管理员", func(t *testing.T) {
+		const file = "000066_operation_logs_permission.up.sql"
+		checkLog := func(installed bool) {
+			t.Helper()
+			for _, uid := range []uint64{1, 2, 3, 6, 7} {
+				codes, err := rbac.FindEffectivePermissionCodes(uid)
+				if err != nil || slices.Contains(codes, "operation_logs:read") != (installed && uid == 1) {
+					t.Fatal(uid, codes, err)
+				}
+			}
+		}
+		checkLog(false)
+		migrate(file)
+		run("DELETE FROM migrations WHERE name=?", file)
+		migrate()
+		checkLog(true)
+		for _, query := range splitStatements(string(read("000066_operation_logs_permission.down.sql"))) {
+			run(query)
+		}
+		checkLog(false)
+		run("DELETE FROM migrations WHERE name=?", file)
+		migrate()
+		checkLog(true)
+	})
 }

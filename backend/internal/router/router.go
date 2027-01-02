@@ -23,6 +23,7 @@ func SetupWithHandler(h *handler.Handler, cfg *config.Config) *gin.Engine {
 	api := r.Group("/api/v1")
 	{
 		registerPublicRoutes(api, h)
+		api.Use(middleware.OperationLog(h.OperationLogs().Record, cfg.TrustRealIP))
 		registerAuthRoutes(api, h)
 		registerAdminRoutes(api, h, cfg)
 	}

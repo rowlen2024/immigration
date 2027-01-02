@@ -69,6 +69,7 @@ type Config struct {
 	JWTAccessExpiry  time.Duration
 	JWTRefreshExpiry time.Duration
 	CORSOrigin       string
+	TrustRealIP      bool
 	Env              string
 	LogLevel         string
 
@@ -91,6 +92,7 @@ func Load() *Config {
 		JWTSecret:        getEnv("JWT_SECRET", "change-me-in-production"),
 		JWTAccessExpiry:  getDurationEnv("JWT_ACCESS_EXPIRY", 15*time.Minute),
 		JWTRefreshExpiry: getDurationEnv("JWT_REFRESH_EXPIRY", 168*time.Hour),
+		TrustRealIP:      getEnv("TRUST_REAL_IP", "false") == "true",
 		CORSOrigin:       getEnv("CORS_ORIGIN", "http://localhost:3000"),
 		Env:              getEnv("ENV", "development"),
 		LogLevel:         getEnv("LOG_LEVEL", "info"),

@@ -20,6 +20,7 @@ import (
 	"mygo-immigration/backend/internal/service/lead"
 	"mygo-immigration/backend/internal/service/media"
 	"mygo-immigration/backend/internal/service/navigation"
+	"mygo-immigration/backend/internal/service/operationlog"
 	"mygo-immigration/backend/internal/service/page"
 	"mygo-immigration/backend/internal/service/policy"
 	"mygo-immigration/backend/internal/service/policy/extraction"
@@ -35,6 +36,8 @@ import (
 
 // Service 提供应用各业务模块的统一访问入口。
 type Service struct {
+	// OperationLogs 负责后台操作记录、查询及过期清理。
+	OperationLogs *operationlog.Service
 	// Auth 负责账号认证。
 	Auth *identity.AuthService
 	// User 负责后台用户和权限覆盖。
@@ -102,6 +105,7 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 	home := homepage.New(repo.HomeConfig, repo.Project, repo.Case, repo.Testimonial, repo.PublicVersion)
 	settings := site.New(repo.HomeConfig, repo.PublicVersion)
 	svc := &Service{
+		OperationLogs:   operationlog.New(repo.OperationLogs),
 		Auth:            identity.NewAuthService(repo.User, cfg),
 		User:            identity.NewUserService(repo.User, repo.RBAC, repo.Tx),
 		RBAC:            identity.NewRBACService(repo.RBAC, repo.User),

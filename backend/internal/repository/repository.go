@@ -6,6 +6,7 @@ import (
 
 type Repository struct {
 	db               *gorm.DB
+	OperationLogs    *OperationLogRepo
 	AI               *AIRepo
 	Policies         *PolicyRepo
 	Project          *ProjectRepo
@@ -34,6 +35,7 @@ type Repository struct {
 func New(db *gorm.DB) *Repository {
 	return &Repository{
 		db:               db,
+		OperationLogs:    &OperationLogRepo{db: db},
 		AI:               &AIRepo{db: db},
 		Policies:         &PolicyRepo{db: db},
 		Project:          &ProjectRepo{db: db},

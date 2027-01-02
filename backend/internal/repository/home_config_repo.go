@@ -34,31 +34,23 @@ func (r *HomeConfigRepo) SiteSettings() (*model.SiteSettings, error) {
 }
 
 // ReplaceSite 以旧版本和原始 JSON 为条件，确保过期请求或外部变更不会被覆盖。
-func (r *HomeConfigRepo) ReplaceSite(previous *model.SiteSettings, value json.RawMessage, audit model.OperationLog) (bool, error) {
-	var saved bool
+func (r *HomeConfigRepo) ReplaceSite(previous *model.SiteSettings, value json.RawMessage) (bool, error) {
 	// JSON 参数按完整字符串绑定，避免 GORM 将 RawMessage 展开为逐字节的占位符。
 	snapshot := sql.NullString{
 		String: string(previous.ConfigValue),
 		Valid:  previous.ConfigValue != nil,
 	}
-	// SQL 包含邮箱和脚本原文，只允许操作日志记录变更字段名。
+	// SQL 包含邮箱和脚本原文，不输出参数。
 	db := r.db.Session(&gorm.Session{Logger: logger.Discard})
-	err := db.Transaction(func(tx *gorm.DB) error {
-		res := tx.Model(&model.SiteSettings{}).
-			Where("id = 1 AND revision = ? AND config_value <=> CAST(? AS JSON)", previous.Revision, snapshot).
-			Updates(map[string]any{
-				"config_value": value,
-				"revision":     previous.Revision + 1,
-				// 兼容仅执行 SQL 迁移且时间精度为秒的旧表，连续写入由版本区分。
-				"updated_at": tx.NowFunc().Truncate(time.Second),
-			})
-		if res.Error != nil || res.RowsAffected == 0 {
-			return res.Error
-		}
-		saved = true
-		return tx.Create(&audit).Error
-	})
-	return saved && err == nil, err
+	res := db.Model(&model.SiteSettings{}).
+		Where("id = 1 AND revision = ? AND config_value <=> CAST(? AS JSON)", previous.Revision, snapshot).
+		Updates(map[string]any{
+			"config_value": value,
+			"revision":     previous.Revision + 1,
+			// 兼容仅执行 SQL 迁移且时间精度为秒的旧表，连续写入由版本区分。
+			"updated_at": db.NowFunc().Truncate(time.Second),
+		})
+	return res.RowsAffected == 1, res.Error
 }
 
 func (r *PublicVersionRepo) FeaturedCasesVersion(ids []uint64) (PublicVersion, error) {

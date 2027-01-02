@@ -13,6 +13,7 @@ func registerAdminRoutes(api *gin.RouterGroup, h *handler.Handler, cfg *config.C
 	admin.Use(middleware.Auth(cfg))
 	admin.Use(middleware.LoadPermissions(h.PermissionResolver()))
 	{
+		admin.GET("/operation-logs", middleware.RBAC("operation_logs:read"), h.ListOperationLogs)
 		admin.GET("/dashboard/stats", middleware.RBAC("dashboard:read"), h.DashboardStats)
 
 		registerAdminAIRoutes(admin, h)

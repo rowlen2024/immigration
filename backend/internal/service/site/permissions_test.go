@@ -49,7 +49,7 @@ func TestSiteFieldRoundTrip(t *testing.T) {
 	before.SameAs = []string{"old"}
 	merged := patch.merged(before)
 	if before.SameAs[0] != "old" {
-		t.Fatal("合并改变了审计使用的原始快照")
+		t.Fatal("合并改变了原始快照")
 	}
 	data["revision"] = json.RawMessage("8")
 	if !reflect.DeepEqual(fields(merged), data) {

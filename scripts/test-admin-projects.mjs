@@ -128,6 +128,13 @@ async function scenario(permissions, target = path) {
       return respond(items.slice((page - 1) * per_page, page * per_page), { page, per_page, total: items.length })
     }
     if (api === 'me/permissions') return respond({ permissions })
+    if (api === 'operation-logs') {
+      const items = Array.from({ length: 21 }, (_, i) => ({
+        id: 21 - i, operator: 'editor', module: 'pages', action: 'update', object: '示例文章', target_id: 21 - i,
+        created_at: new Date().toISOString(), ip: '192.0.2.5', client: 'Windows / Chrome', result: i ? 'success' : 'failed',
+      }))
+      return paginate(searchParams.get('keyword') === '无结果' ? [] : items)
+    }
     if (api === 'home-config' && req.method() === 'GET') return respond(homeConfig())
     if (api === 'home-config' && req.method() === 'PUT') {
       if (rejectAdvantages && req.postDataJSON().advantage_items) {
@@ -241,6 +248,51 @@ async function checkActionIcon(action) {
   await shape.waitFor()
   const stroke = await shape.evaluate(el => getComputedStyle(el).stroke)
   assert.ok(!['none', 'rgb(255, 255, 255)', 'rgba(0, 0, 0, 0)'].includes(stroke), `操作图标不可见：${stroke}`)
+}
+
+async function checkOperationLogs() {
+  const target = '/admin/operation-logs'
+  const permissions = ['operation_logs:read', 'ai:manage', 'ai:skills', 'ai:policy', 'ai:policy-publish']
+  const { page, calls, visible, button } = await scenario(permissions, target)
+  const logs = () => calls.filter(c => c.api === 'operation-logs')
+  await visible('示例文章 #21')
+  assert.equal(logs()[0].query.per_page, '20')
+  const aiGroup = page.locator('.nav-group').filter({ hasText: 'AI 管理' })
+  await aiGroup.getByRole('button', { name: 'AI 管理' }).click()
+  assert.deepEqual(await aiGroup.locator('a').allTextContents(), ['AI 模型设置', 'AI 技能管理', 'AI 政策知识库', 'AI 政策监测'])
+  assert.deepEqual(await page.locator('.nav-group').filter({ hasText: '系统设置' }).locator('a').allTextContents(), ['操作日志'])
+  await page.locator('.btn-next').click()
+  await visible('示例文章 #1')
+  assert.equal(logs().at(-1).query.page, '2')
+  const date = page.getByPlaceholder('结束日期')
+  await date.fill('2026-12-31')
+  await date.press('Enter')
+  await page.getByPlaceholder('操作人账号或编号').fill('editor')
+  await page.locator('.log-filters .el-select').last().click()
+  await page.getByRole('option', { name: '失败', exact: true }).click()
+  await page.getByPlaceholder('操作对象、编号或 IP').fill('无结果')
+  await button('查询').click()
+  await visible('暂无匹配的操作记录')
+  const filter = logs().at(-1).query
+  assert.equal(filter.to, new Date(2027, 0, 1).toISOString())
+  assert.equal(filter.operator, 'editor')
+  assert.equal(filter.result, 'failed')
+  assert.equal(filter.page, '1')
+  await button('重置').click()
+  await visible('示例文章 #21')
+  assert.ok(!logs().at(-1).query.result)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForFunction(() => document.querySelector('.admin-sidebar')?.getBoundingClientRect().right <= 0)
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+  permissions.splice(0, permissions.length, 'ai:policy', 'ai:manage')
+  const count = logs().length
+  await page.reload()
+  await visible('无权查看操作日志')
+  assert.equal(logs().length, count)
+  assert.deepEqual(await aiGroup.locator('a').allTextContents(), ['AI 模型设置', 'AI 政策知识库'])
+  assert.equal(await page.locator('.nav-group').filter({ hasText: '系统设置' }).count(), 0)
+  await page.close()
+  console.log('操作日志分页、筛选、重置、直达权限和 AI 菜单分组通过')
 }
 
 async function checkStatusActions() {
@@ -674,6 +726,7 @@ try {
     await sleep(100)
   }
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
+  await checkOperationLogs()
   await checkLogin()
   await checkProjectSelectors()
   await checkHomepage()

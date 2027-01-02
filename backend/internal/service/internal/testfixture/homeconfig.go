@@ -115,7 +115,7 @@ func (m *HomeConfigRepo) SiteSettings() (*model.SiteSettings, error) {
 }
 
 // ReplaceSite 模拟原子替换，旧版本不得覆盖新写入。
-func (m *HomeConfigRepo) ReplaceSite(previous *model.SiteSettings, value json.RawMessage, _ model.OperationLog) (bool, error) {
+func (m *HomeConfigRepo) ReplaceSite(previous *model.SiteSettings, value json.RawMessage) (bool, error) {
 	if !slices.Equal(previous.ConfigValue, m.Configs["site"]) {
 		return false, nil
 	}

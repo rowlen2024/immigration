@@ -15,7 +15,9 @@ type loginResponse struct {
 
 func (h *Handler) Login(c *gin.Context) {
 	var req dto.LoginRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	err := c.ShouldBindJSON(&req)
+	c.Set("login_account", req.Username)
+	if err != nil {
 		c.JSON(http.StatusBadRequest, dto.Error(400, "invalid request"))
 		return
 	}
@@ -27,6 +29,8 @@ func (h *Handler) Login(c *gin.Context) {
 		return
 	}
 
+	c.Set("user_id", tokenPair.UserID)
+	c.Set("username", tokenPair.Username)
 	c.SetCookie(
 		"refresh_token", tokenPair.RefreshToken,
 		604800, // 7 days

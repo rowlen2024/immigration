@@ -40,6 +40,7 @@ services:
       JWT_REFRESH_EXPIRY: ${JWT_REFRESH_EXPIRY:-168h}
       SERVER_PORT: "8080"
       CORS_ORIGIN: ${CORS_ORIGIN:-https://your-domain.com}
+      TRUST_REAL_IP: "true" # Nginx 覆盖 X-Real-IP，后端仅在容器网络内提供服务
       ENV: production
       MIGRATION_MODE: ${MIGRATION_MODE:-auto}
       SMTP_HOST: ${SMTP_HOST:-smtp.exmail.qq.com}

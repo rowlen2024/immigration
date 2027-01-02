@@ -11,7 +11,6 @@ package integration
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 	"time"
 
@@ -81,7 +80,7 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 		t.Fatal("同秒第二次保存未更新官网版本")
 	}
 	// 在提交前已读过旧快照的请求，必须在数据库层拒绝。
-	if saved, err := repos.HomeConfig.ReplaceSite(old, old.ConfigValue, model.OperationLog{}); err != nil || saved {
+	if saved, err := repos.HomeConfig.ReplaceSite(old, old.ConfigValue); err != nil || saved {
 		t.Fatal("过期快照写入", err)
 	}
 	row, err := repos.HomeConfig.SiteSettings()
@@ -115,7 +114,7 @@ func TestPublicSiteConfigMySQL(t *testing.T) {
 	}
 }
 
-// TestSiteStorageBoundariesMySQL 验证新表中的图片、通知和审计事务不依赖旧配置。
+// TestSiteStorageBoundariesMySQL 验证新表中的图片和通知不依赖旧配置。
 func TestSiteStorageBoundariesMySQL(t *testing.T) {
 	tx := servicetest.Open(t).Begin()
 	if tx.Error != nil {
@@ -155,38 +154,6 @@ func TestSiteStorageBoundariesMySQL(t *testing.T) {
 	}))
 	if err := notifier.Notify(model.Lead{}); err != nil || recipient != settings.NotificationEmail {
 		t.Fatal("收件地址与网站当前设置不一致", err)
-	}
-	var log model.OperationLog
-	if err := tx.Where("target = ? AND operator_id = ?", "site_settings", 77).Last(&log).Error; err != nil {
-		t.Fatal(err)
-	}
-	var detail struct {
-		// Revision 是本次已提交版本。
-		Revision uint64 `json:"revision"`
-		// Fields 只列出实际变化的字段名。
-		Fields []string `json:"fields"`
-	}
-	if json.Unmarshal(log.Details, &detail) != nil || detail.Revision != settings.Revision ||
-		strings.Join(detail.Fields, ",") != "custom_head_code,notification_email,site_logo" ||
-		strings.Contains(string(log.Details), "private") || log.CreatedAt.IsZero() {
-		t.Fatal("审计范围或版本错误")
-	}
-	// 模拟审计插入失败，网站修订及其他设置也必须一起回滚。
-	if err := tx.Callback().Create().Before("gorm:create").Register("test:site_audit", func(q *gorm.DB) {
-		if q.Statement.Table == "operation_logs" {
-			q.AddError(errors.New("审计失败"))
-		}
-	}); err != nil {
-		t.Fatal(err)
-	}
-	defer tx.Callback().Create().Remove("test:site_audit")
-	settings.SiteName = "不应保存"
-	if err := svc.Site.UpdateSiteConfig(settings, 77); err == nil {
-		t.Fatal("审计失败仍返回成功")
-	}
-	saved, err := svc.Site.GetSiteConfig()
-	if err != nil || saved.SiteName == settings.SiteName || saved.Revision != detail.Revision {
-		t.Fatal("配置未随审计失败回滚", err)
 	}
 	if err := tx.Exec("DELETE FROM site_settings WHERE id = 1").Error; err != nil {
 		t.Fatal(err)

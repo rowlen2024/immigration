@@ -39,6 +39,9 @@ func NewAuthService(repo repository.UserRepository, cfg *config.Config) *AuthSer
 
 // TokenPair 包含登录或续期后返回的令牌信息。
 type TokenPair struct {
+	// 登录成功后用于请求上下文，不对客户端返回。
+	UserID   uint64 `json:"-"`
+	Username string `json:"-"`
 	// AccessToken 是请求使用的访问令牌。
 	AccessToken string `json:"access_token"`
 	// RefreshToken 在登录成功时签发，供续期使用。
@@ -77,6 +80,8 @@ func (s *AuthService) Login(username, password string) (*TokenPair, error) {
 	}
 
 	return &TokenPair{
+		UserID:       user.ID,
+		Username:     user.Username,
 		AccessToken:  accessToken,
 		RefreshToken: refreshToken,
 		ExpiresIn:    int64(s.cfg.JWTAccessExpiry.Seconds()),

@@ -138,7 +138,7 @@ func ParsePatch(fields map[string]json.RawMessage, permissions []string) (*Patch
 	return patch, nil
 }
 
-// merged 在当前配置的副本上替换提交字段，未提交字段与原始审计快照均保持不变。
+// merged 在当前配置的副本上替换提交字段，未提交字段与原始快照均保持不变。
 func (p *Patch) merged(current *Config) *Config {
 	input := *current
 	input.Revision = p.Values.Revision

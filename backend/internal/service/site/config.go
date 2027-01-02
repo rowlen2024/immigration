@@ -12,8 +12,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"reflect"
-	"slices"
 
 	"mygo-immigration/backend/internal/dto"
 	"mygo-immigration/backend/internal/model"
@@ -25,8 +23,8 @@ import (
 type Repository interface {
 	// SiteSettings 读取当前网站快照及修订号。
 	SiteSettings() (*model.SiteSettings, error)
-	// ReplaceSite 比对原始快照，同一事务写入新值和审计，快照过期时返回 false。
-	ReplaceSite(previous *model.SiteSettings, value json.RawMessage, audit model.OperationLog) (bool, error)
+	// ReplaceSite 比对原始快照，有条件地写入新值，快照过期时返回 false。
+	ReplaceSite(previous *model.SiteSettings, value json.RawMessage) (bool, error)
 }
 
 // VersionReader 读取网站设置单例对应的公开版本。
@@ -161,7 +159,7 @@ func (s *Service) UpdateSiteConfig(input *Config, actor uint64) error {
 	return s.saveSiteConfig(input, current, row, actor)
 }
 
-// saveSiteConfig 让完整保存和分权合并共用版本校验、条件更新及审计事务。
+// saveSiteConfig 让完整保存和分权合并共用版本校验和条件更新。
 func (s *Service) saveSiteConfig(input, current *Config, row *model.SiteSettings, actor uint64) error {
 	if current.Revision != input.Revision {
 		return ErrConflict
@@ -183,21 +181,7 @@ func (s *Service) saveSiteConfig(input, current *Config, row *model.SiteSettings
 	if err != nil {
 		return err
 	}
-	// 只记录实际变化的字段名，绝不把脚本、联系方式或通知收件地址写入日志。
-	details, err := json.Marshal(map[string]any{
-		"revision": next.Revision,
-		"fields":   changedSiteFields(current, input),
-	})
-	if err != nil {
-		return err
-	}
-	ok, err := s.repo.ReplaceSite(row, raw, model.OperationLog{
-		OperatorID: &actor,
-		Target:     "site_settings",
-		TargetID:   &row.ID,
-		Action:     "update",
-		Details:    details,
-	})
+	ok, err := s.repo.ReplaceSite(row, raw)
 	if err != nil {
 		return err
 	}
@@ -206,21 +190,6 @@ func (s *Service) saveSiteConfig(input, current *Config, row *model.SiteSettings
 	}
 	input.Revision = next.Revision
 	return nil
-}
-
-// changedSiteFields 沿用授权分组的 JSON 名称，确保审计不会包含原始值。
-func changedSiteFields(before, after *Config) []string {
-	previous := before.siteFields()
-	changed := make([]string, 0)
-	for module, fields := range after.siteFields() {
-		for name, value := range fields {
-			if !reflect.DeepEqual(previous[module][name], value) {
-				changed = append(changed, name)
-			}
-		}
-	}
-	slices.Sort(changed)
-	return changed
 }
 
 // NotificationEmail 仅向咨询通知器交付收件地址。

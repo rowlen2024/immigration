@@ -229,7 +229,7 @@ function resolve(item:Research){
 }
 function maintenance(item:PolicyCard){
   const {version,revision,paused}=item;
-  const prompt=paused?'恢复后按「系统设置 → AI 政策监测」中的设置排队核验。确认恢复自动维护？':'暂停后系统不会自动核验和更新该政策。已核依据到期后将暂停引用。确认暂停？';
+  const prompt=paused?'恢复后按「AI 管理 → AI 政策监测」中的设置排队核验。确认恢复自动维护？':'暂停后系统不会自动核验和更新该政策。已核依据到期后将暂停引用。确认暂停？';
   return post('/'+item.policy_id+'/maintenance',{version,revision,paused:!paused},'《'+item.title+'》v'+version+' · '+prompt);
 }
 onMounted(()=>refresh());

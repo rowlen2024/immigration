@@ -2,7 +2,7 @@
   <el-drawer :model-value="true" append-to-body size="min(740px, 100%)" :title="picker ? '选择已检查来源' : '政策来源监测'"
     :before-close="close" :close-on-click-modal="false">
     <p v-if="!picker" class="hint">
-      {{ manager ? '请在「系统设置 → AI 政策监测」中核准官方地址和栏目，设置定时监测与自动维护。' : '如需调整采集范围或自动维护设置，请联系管理员。' }}
+      {{ manager ? '请在「AI 管理 → AI 政策监测」中核准官方地址和栏目，设置定时监测与自动维护。' : '如需调整采集范围或自动维护设置，请联系管理员。' }}
       启用自动维护后，系统按事项更新和入库，可能调用模型。仅在需要补充遗漏事项时手动提取。
     </p>
     <p v-else class="hint">选择一份已检查的原文，下一步可按政策范围提取草稿。</p>

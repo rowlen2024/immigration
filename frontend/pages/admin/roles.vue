@@ -175,6 +175,7 @@ const moduleLabel = (module: string) => {
     ai: 'AI 文案助手',
     users: '用户',
     roles: '角色权限',
+    operation_logs: '操作日志',
   };
   return labels[module] || module;
 };
