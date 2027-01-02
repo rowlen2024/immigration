@@ -21,6 +21,26 @@ func binding(t model.CorrectionTask, kind string) string {
 	return fmt.Sprintf("correction/%s/%d/%d/%d/%s", kind, t.UserID, t.PageID, t.ID, t.BaseRevision)
 }
 
+// 保留原文的风险随报告加密。按原句和改句关联，不依赖数据库返回顺序，旧报告可直接读取。
+type storedReport struct {
+	Body
+	Boundaries map[string]string `json:"boundaries,omitempty"`
+}
+
+func findingKey(f ce.Finding) string {
+	return fmt.Sprintf("%x", snapshot.Digest([]any{f.Line, f.Quote, f.Fix}))
+}
+
+func encodeReport(body Body, items []ce.Finding) ([]byte, error) {
+	report := storedReport{Body: body, Boundaries: make(map[string]string)}
+	for _, f := range items {
+		if f.Boundary != "" {
+			report.Boundaries[findingKey(f)] = f.Boundary
+		}
+	}
+	return json.Marshal(report)
+}
+
 // Detail 按任务编号读取本人有权查看的历史报告。
 func (s *Service) Detail(ctx context.Context, uid, id uint64) (Detail, error) {
 	t, p, projects, err := s.load(ctx, uid, id)
@@ -55,9 +75,11 @@ func (s *Service) buildDetail(ctx context.Context, t model.CorrectionTask, p mod
 		return Detail{}, safe(err)
 	}
 	raw, err := s.vault.Open(report.Body, binding(t, "report"))
-	if err != nil || json.Unmarshal([]byte(raw), &out.Body) != nil || len(out.Lines) != len(out.After) || len(items) != t.FindingCount {
+	stored := storedReport{Body: out.Body}
+	if err != nil || json.Unmarshal([]byte(raw), &stored) != nil || len(stored.Lines) != len(stored.After) || len(items) != t.FindingCount {
 		return Detail{}, &ai.Error{Code: 500, Message: "无法读取该版本的纠错报告。"}
 	}
+	out.Body = stored.Body
 	for _, f := range items {
 		decision := f.Decision
 		switch decision {
@@ -71,7 +93,9 @@ func (s *Service) buildDetail(ctx context.Context, t model.CorrectionTask, p mod
 		case "ignored":
 			out.IgnoredCount++
 		}
-		out.Findings = append(out.Findings, Finding{ID: f.ID, Finding: readFinding(f), Decision: decision})
+		item := readFinding(f)
+		item.Boundary = stored.Boundaries[findingKey(item)]
+		out.Findings = append(out.Findings, Finding{ID: f.ID, Finding: item, Decision: decision})
 	}
 	out.HandlingState = out.Handling(t.Status, t.FindingCount)
 	return out, nil

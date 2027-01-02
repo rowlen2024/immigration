@@ -84,10 +84,10 @@ func TestCorrectionUnsafeLinkOnlyWithdrawsAffectedFinding(t *testing.T) {
 		}
 		proof := []ce.Source{{URL: "https://www.gov.hk/"}}
 		res := d.vetted(ce.Result{Findings: []ce.Finding{
-			{Line: 1, Quote: tc.quote, Fix: tc.fix, Sources: proof},
+			{Line: 1, Quote: tc.quote, Fix: tc.fix, Sources: proof, Boundary: "办理资格未确认"},
 			{Line: 2, Quote: "三年", Fix: "两年", Sources: proof},
 		}})
-		if !res.Partial || len(res.Limits) != 1 || !strings.Contains(res.Limits[0], "链接") || len(res.Findings) != 1 || res.Findings[0].Line != 2 {
+		if !res.Partial || len(res.Limits) != 2 || !strings.Contains(res.Limits[0], "链接") || !strings.Contains(res.Limits[1], "办理资格未确认") || len(res.Findings) != 1 || res.Findings[0].Line != 2 {
 			t.Errorf("%s → %s 未提示并撤回跨链接修改，%+v", tc.quote, tc.fix, res)
 			continue
 		}

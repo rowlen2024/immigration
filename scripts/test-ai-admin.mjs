@@ -570,6 +570,7 @@ async function policyTrials() {
     line: 1,
     problem: '历史报告补充了条件',
     basis: '当时引用的依据',
+    boundary: '保留原句仍可能遗漏条件',
     priority: '补限定',
     sources: [{
       title: '主管机关原文',
@@ -668,6 +669,7 @@ async function policyTrials() {
   assert.equal(attempts, 0)
   await button('测试草稿 · 1 次审核').click()
   await visible('历史报告补充了条件')
+  await visible(/保留原句仍可能遗漏条件/)
   await visible('已忽略')
   await visible('接入前固定规则')
   await visible('无最终修改建议')

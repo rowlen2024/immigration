@@ -96,6 +96,7 @@ export interface CorrectionFinding {
   fix: string;
   problem: string;
   basis: string;
+  boundary?: string;
   priority: '' | '优先改' | '时效更新' | '补限定';
   sources: CorrectionSource[];
   decision: 'pending' | 'accepted' | 'ignored';

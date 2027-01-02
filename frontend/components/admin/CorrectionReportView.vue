@@ -11,6 +11,10 @@
       </div>
       <el-button v-if="comparisons" size="small" @click="copyDraft">复制优化稿</el-button>
     </div>
+    <div v-if="retained.length" class="warning">
+      <strong>保留以下原句时，仍需核对</strong>
+      <p v-for="item in retained" :key="item.id">{{ correctionLocation(item.line) }} · {{ item.boundary }}</p>
+    </div>
     <p v-if="!comparisons" class="warning" role="alert">段落与修改位置无法完整对应。以下仅展示原文和建议，无法采用。请重新核查。</p>
     <p v-else-if="!report.findings.length" class="notice">本次没有可采用的修改建议，已保留原文。</p>
     <template v-if="!previewIds && view === 'changes'">
@@ -36,6 +40,7 @@
         <div class="basis">
           <h5>AI 引用依据</h5>
           <p>{{ item.basis }}</p>
+          <p v-if="item.boundary" class="warning"><b>保留原句的风险</b> {{ item.boundary }}</p>
           <div v-for="(source, n) in item.sources" :key="n" class="reference">
             <a v-if="officialLink(source)" :href="officialLink(source)" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">
               查看原文 · {{ source.title || source.url }}<template v-if="source.page"> · 第 {{ source.page }} 页</template> ↗
@@ -125,6 +130,12 @@ const views = computed(() => [
   { id: 'changes', label: '问题与依据 ' + props.report.findings.length },
 ] as const);
 const view = ref<'text' | 'changes'>(props.report.findings.length ? 'changes' : 'text');
+const retained = computed(() => {
+  const selected = props.previewIds && new Set(props.previewIds);
+  return props.report.findings.filter(item => item.boundary && (selected
+    ? !selected.has(item.id)
+    : view.value === 'text' && item.decision === 'ignored'));
+});
 const versions = { both: '对照', before: '原文', after: '优化稿' };
 const side = ref<keyof typeof versions>('both');
 const only = ref(false);

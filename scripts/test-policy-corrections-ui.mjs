@@ -28,7 +28,7 @@ export function correctionFixture(test) {
       limits: test.initialState === 'partial' ? (test.correctionLimits || ['未核实适用日期。']) : [],
       findings: [
         { id: id * 10 + 1, line: 0, quote: page.title, fix: page.title + '说明', priority: '补限定', decision: 'pending',
-          basis: '标题须说明材料用途。', problem: '标题缺少适用范围', sources: [guide] },
+          basis: '标题须说明材料用途。', boundary: '原标题的适用范围未证实。', problem: '标题缺少适用范围', sources: [guide] },
         { id: id * 10 + 2, line: 1, quote: '可按家庭情况', fix: '须按清单', priority: '优先改', decision: 'pending',
           basis: '需要按清单准备。', problem: '材料准备方式有误', sources: [{ ...guide, url: 'javascript:alert(1)' }] },
       ],
@@ -194,13 +194,16 @@ async function reportWorkflow(open) {
   assert.equal(await p.evaluate(() => window.clip), t.corrections[0].after.join('\n\n'))
   await click(panel, '查看修改 1 的依据 ↗')
   await click(changes.first(), '忽略')
+  await changes.first().getByText(/原标题的适用范围未证实/).waitFor()
   await click(panel, '全文对比')
+  await panel.getByText(/原标题的适用范围未证实/).waitFor()
   assert.equal(await panel.locator('ins').count(), 1)
   await click(panel, '问题与依据 2')
   await click(changes.first(), '撤销忽略')
   await click(changes.first(), '选用')
   await click(panel, '保存已选（1）')
   await panel.getByText('本次将保存 1 处修改').waitFor()
+  assert.equal(await panel.getByText(/原标题的适用范围未证实/).count(), 0)
   assert.equal(await panel.locator('ins').count(), 1)
   assert.equal(await panel.locator('ins').innerText(), t.corrections[0].after[0])
   await click(panel, '返回选择')
@@ -213,6 +216,7 @@ async function reportWorkflow(open) {
   await changes.first().getByText('已忽略').waitFor()
   await click(panel, '保存已选（1）')
   await panel.getByText(/文章已发布，保存后将更新官网/).waitFor()
+  await panel.getByText(/原标题的适用范围未证实/).waitFor()
   assert.equal(await panel.locator('ins').innerText(), '须按清单')
   assert.equal(t.correctionSaves.length, 0)
   t.saveConflict = true
@@ -225,6 +229,7 @@ async function reportWorkflow(open) {
   await click(panel, '保存已选（1）')
   await click(panel, '保存并更新官网')
   await panel.getByText('已保存 1 处修改。已更新官网。').waitFor()
+  await panel.getByText(/原标题的适用范围未证实/).waitFor()
   assert.deepEqual(t.correctionSaves, [[12]])
   assert.equal(t.writes.length, 0)
   assert.equal(t.pageRequests.length, 0)

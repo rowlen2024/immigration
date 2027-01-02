@@ -35,6 +35,7 @@ type Finding struct {
 	Fix      string   `json:"fix"`
 	Problem  string   `json:"problem"`
 	Basis    string   `json:"basis"`
+	Boundary string   `json:"boundary,omitempty"`
 	Priority string   `json:"priority"`
 	Sources  []Source `json:"sources"`
 }

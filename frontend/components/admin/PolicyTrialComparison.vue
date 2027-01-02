@@ -56,6 +56,7 @@
               <p><del>{{ item.quote }}</del> → <ins>{{ item.fix }}</ins></p>
               <p>{{ item.problem }}</p>
               <p>{{ item.basis }}</p>
+              <p v-if="item.boundary"><b>保留原句的风险</b> {{ item.boundary }}</p>
               <blockquote v-for="(source, n) in item.sources" :key="n">
                 {{ source.excerpt }}
                 <a v-if="officialLink(source)" :href="officialLink(source)" target="_blank" rel="noopener noreferrer">{{ source.title }}</a>

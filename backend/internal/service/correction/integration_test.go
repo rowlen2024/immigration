@@ -483,12 +483,12 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	must(e)
 	proof := []ce.Source{{Title: "主管机关", URL: "https://www.gov.hk/", Excerpt: "材料原句", Page: 2}}
 	findings := []ce.Finding{
-		{Line: 1, Quote: "七天", Fix: "十天", Problem: "期限", Basis: "规定", Priority: "优先改", Sources: proof},
+		{Line: 1, Quote: "七天", Fix: "十天", Problem: "期限", Basis: "规定", Priority: "优先改", Sources: proof, Boundary: "原期限未核实"},
 		{Line: 0, Quote: "须知", Fix: "说明", Problem: "标题", Basis: "规定", Priority: "补限定", Sources: proof},
 	}
 	after, _, e := doc.apply(findings)
 	must(e)
-	raw, e := json.Marshal(Body{Lines: doc.lines, After: after, Limits: []string{}})
+	raw, e := encodeReport(Body{Lines: doc.lines, After: after, Limits: []string{}}, findings)
 	must(e)
 	encrypted, e := s.vault.Seal(string(raw), binding(next, "report"), false)
 	must(e)
@@ -505,8 +505,11 @@ func TestCorrectionLifecycleMySQL(t *testing.T) {
 	if _, e = s.Decide(ctx, uid, fid, "saved"); !errors.Is(e, ai.ErrBadRequest) {
 		t.Fatal("不允许伪造采纳凭据", e)
 	}
-	_, e = s.Decide(ctx, uid, fid, "ignored")
+	ignored, e := s.Decide(ctx, uid, fid, "ignored")
 	must(e)
+	if ignored.Findings[0].Boundary != findings[0].Boundary || ignored.Findings[1].Boundary != "" || len(ignored.Limits) != 0 {
+		t.Fatal("忽略建议后需保留对应风险且不重复计入独立限制", ignored)
+	}
 	selection := []uint64{fid, detail.Findings[1].ID}
 	if _, e = s.Save(ctx, uid, next.ID, next.BaseRevision, selection); e == nil {
 		t.Fatal("不能写入已忽略的建议")

@@ -34,16 +34,56 @@ type document struct {
 }
 
 type question struct {
-	ID           int       `json:"id"`
-	Doc          int       `json:"doc"`
-	Lines        []passage `json:"lines"`
-	Issue        string    `json:"issue,omitempty"`
-	Quote        string    `json:"quote,omitempty"`
-	Fix          string    `json:"fix,omitempty"`
-	Basis        string    `json:"basis,omitempty"`
-	Missing      string    `json:"missing,omitempty"`
+	Prior        []priorEdit `json:"prior,omitempty"`
+	ID           int         `json:"id"`
+	Doc          int         `json:"doc"`
+	Lines        []passage   `json:"lines"`
+	Issue        string      `json:"issue,omitempty"`
+	Quote        string      `json:"quote,omitempty"`
+	Fix          string      `json:"fix,omitempty"`
+	Basis        string      `json:"basis,omitempty"`
+	Missing      string      `json:"missing,omitempty"`
 	limit        int
 	item, source int
+}
+
+type priorEdit struct {
+	ID       int      `json:"id"`
+	Line     int      `json:"line"`
+	Quote    string   `json:"quote"`
+	Fix      string   `json:"fix"`
+	Basis    string   `json:"basis"`
+	Boundary string   `json:"boundary,omitempty"`
+	Excerpts []string `json:"excerpts"`
+}
+
+// 只给出本题涉及的有效改句。编号固定对应首轮候选，下游不得指定其他位置。
+func (r *review) attachPrior(in Input, s survey, refs references) {
+	if len(r.Questions) == 0 {
+		return
+	}
+	d := draft{in: in}
+	d.collect(survey{Items: s.Items}, refs)
+	d.removeConflicts()
+	d.checkMergedSafety()
+	for _, f := range d.result.Findings {
+		pos := slices.IndexFunc(s.Items, func(p proposal) bool {
+			return p.Line != nil && *p.Line == f.Line && p.Quote == f.Quote && p.Fix == f.Fix && p.Basis == f.Basis && p.boundary() == f.Boundary
+		})
+		if pos < 0 {
+			continue
+		}
+		e := priorEdit{ID: pos + 1, Line: f.Line, Quote: f.Quote, Fix: f.Fix, Basis: f.Basis, Boundary: f.Boundary}
+		for _, src := range f.Sources {
+			e.Excerpts = append(e.Excerpts, src.Excerpt)
+		}
+		for i := range r.Questions {
+			q := &r.Questions[i]
+			if q.limit > 0 && slices.ContainsFunc(q.Lines, func(l passage) bool { return l.Line == f.Line }) {
+				q.Prior = append(q.Prior, e)
+			}
+		}
+	}
 }
 
 type review struct {
@@ -127,7 +167,7 @@ func planReview(in Input, s survey, refs references) review {
 		missing := -1
 		for j, src := range p.Sources {
 			raw := approved(src.URL)
-			if raw != "" && refs[referenceKey(raw)] == "" && missing < 0 && safe(src.Quote, 240) && !hidden.MatchString(src.Quote) {
+			if raw != "" && refs[referenceKey(raw)] == "" && missing < 0 && validExcerpt(src.Quote) {
 				missing = j
 			} else if _, why := citation(refs, src.URL, src.Quote); why != "" {
 				missing = -1
@@ -142,6 +182,7 @@ func planReview(in Input, s survey, refs references) review {
 			item: i, source: missing, Lines: []passage{{n, in.Lines[n]}}, Quote: p.Quote, Fix: p.Fix, Basis: p.Basis, Missing: src.Quote,
 		})
 	}
+	r.attachPrior(in, s, refs)
 	return r
 }
 
@@ -197,12 +238,12 @@ func alternative(raw string, refs references) string {
 	return ""
 }
 
-// 分行剔除链接、联系方式和指令，优先保留表头、检索词附近及脚注。缺口标记防止跨段拼引。
+// 分行筛选公开原件，优先保留表头、检索词附近及脚注。缺口标记防止跨段拼引。
 func excerpt(body string, terms []string) string {
 	lines := strings.Split(body, "\n")
 	var order []int
 	for i, line := range lines {
-		if !safe(line, 2000) || hidden.MatchString(line) {
+		if !evidenceText(line, 2000) {
 			lines[i] = ""
 			continue
 		}

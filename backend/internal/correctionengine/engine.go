@@ -64,7 +64,27 @@ func run(ctx context.Context, in Input, call Call, read evidenceReader) (Result,
 	}
 	d.removeConflicts()
 	d.checkMergedSafety()
+	d.restoreBoundaries(answer.Items)
 	return d.result, nil
+}
+
+// 只有最终保留的改句才能承载随附风险。被拒的候选不能使相应提示消失。
+func (d *draft) restoreBoundaries(items []proposal) {
+	for _, p := range items {
+		risk := p.boundary()
+		if risk == "" || p.Line == nil || *p.Line < 0 || *p.Line >= len(d.in.Lines) || !validBoundary(risk) {
+			continue
+		}
+		if !slices.ContainsFunc(d.result.Findings, func(f Finding) bool {
+			return f.Line == *p.Line && f.Quote == p.Quote && f.Fix == p.Fix && f.Boundary == risk
+		}) {
+			d.limit("【依据不足】" + location(*p.Line) + "保留原文时需核对：" + risk)
+		}
+	}
+}
+
+func validBoundary(s string) bool {
+	return s == "" || safe(s, 210) && !hidden.MatchString(s)
 }
 
 func location(line int) string {
@@ -172,7 +192,7 @@ var hidden = regexp.MustCompile(`【(?:网址已隐藏|联系方式已隐藏|字
 // prepare 校验候选格式、唯一替换位置和安全性，保留模型返回的原句和改句。
 func prepare(raw string, p proposal) (Finding, string) {
 	var empty Finding
-	if !safeOriginal(p.Quote) || !safe(p.Fix, 870) || !safe(p.Basis, 340) || !safe(p.Problem, 340) ||
+	if !safeOriginal(p.Quote) || !safe(p.Fix, 870) || !safe(p.Basis, 340) || !safe(p.Problem, 340) || !validBoundary(p.boundary()) ||
 		strings.ContainsAny(p.Fix, "\r\n") || hidden.MatchString(p.Quote) || hidden.MatchString(p.Fix) ||
 		p.Priority != "" && p.Priority != "优先改" && p.Priority != "时效更新" && p.Priority != "补限定" {
 		return empty, "的改句、说明或标记未通过格式与隐私校验"
@@ -195,6 +215,7 @@ func prepare(raw string, p proposal) (Finding, string) {
 		Quote:    p.Quote,
 		Fix:      p.Fix,
 		Basis:    p.Basis,
+		Boundary: p.boundary(),
 		Priority: p.Priority,
 		Problem:  p.Problem,
 	}, ""

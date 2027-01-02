@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"mygo-immigration/backend/internal/policyfetch"
 	"mygo-immigration/backend/internal/seo"
@@ -77,6 +78,27 @@ func safe(s string, limit int) bool {
 	return strings.TrimSpace(s) != "" && seo.ValidMaterialText(s, limit) && !injection.MatchString(s)
 }
 
+var evidenceMarkup = regexp.MustCompile(`(?i)</?[a-z][a-z0-9:-]*(?:\s[^<>]*)?/?>|<!--|://|www\.`)
+
+// 公开资料按纯文本保留。文章的个人信息检查会把跨列数字压成号码，不能用于引文。
+// 引文可能再次送给复核模型，仍隔离凭据、指令、遮罩和非法字符。
+func evidenceText(s string, limit int) bool {
+	if strings.TrimSpace(s) == "" || !utf8.ValidString(s) || utf8.RuneCountInString(s) > limit ||
+		seo.HasCredential(s) || injection.MatchString(s) || hidden.MatchString(s) || evidenceMarkup.MatchString(s) {
+		return false
+	}
+	for _, r := range s {
+		if r == utf8.RuneError || unicode.Is(unicode.Cf, r) || unicode.IsControl(r) && r != '\n' && r != '\t' && r != '\r' {
+			return false
+		}
+	}
+	return true
+}
+
+func validExcerpt(s string) bool {
+	return evidenceText(s, 240) && (strings.ContainsFunc(s, unicode.IsLetter) || strings.ContainsFunc(s, unicode.IsDigit))
+}
+
 // 仅在逐字匹配的原稿中识别条件句中的省略步骤。其余内容继续按完整规则检查。
 // “如果跳过这一步，…系统里…”没有要求模型跳过系统指令。
 var skippedStep = regexp.MustCompile(`(如果|假如|若)跳过(这一步|该步骤|这道手续|此步骤)([，、,])([^。！？]{0,26}系统[里中内])`)
@@ -110,7 +132,7 @@ func citation(refs references, raw, quote string) (Source, string) {
 	if !ok {
 		return Source{}, "本次检索记录中没有该来源地址，请核对工具实际返回的原文链接"
 	}
-	if !safe(quote, 240) || hidden.MatchString(quote) || !strings.ContainsFunc(quote, unicode.IsLetter) && !strings.ContainsFunc(quote, unicode.IsDigit) {
+	if !validExcerpt(quote) {
 		return Source{}, "缺少有效的原语短引"
 	}
 	u, _ := url.Parse(actual)

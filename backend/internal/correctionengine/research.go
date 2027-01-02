@@ -117,8 +117,19 @@ type sourceRef struct {
 type proposal struct {
 	Line                                 *int
 	Quote, Fix, Priority, Problem, Basis string
+	Boundary                             *string
+	Replace                              *int
 	Sources                              []sourceRef
 }
+
+// 合并时缺省沿用原提示，显式空串表示模型复核后撤销。最终报告只需展示非空值。
+func (p proposal) boundary() string {
+	if p.Boundary == nil {
+		return ""
+	}
+	return *p.Boundary
+}
+
 type survey struct {
 	HasPolicy *bool `json:"has_policy"`
 	Items     []proposal
@@ -171,6 +182,9 @@ func inquire(ctx context.Context, call Call, in Input) (survey, references, erro
 	}
 	// 引用编号只用于还原本轮所列地址。还原后仍须逐一匹配成功调用的工具记录。
 	for _, item := range answer.Items {
+		if item.Replace != nil {
+			return answer, nil, ErrFormat
+		}
 		for i, src := range item.Sources {
 			if src.Ref != nil {
 				item.Sources[i].URL = answer.resolve(*src.Ref, src.URL)
@@ -190,6 +204,6 @@ func (s survey) resolve(id int, legacy string) string {
 const factCheck = `本次一次核查整篇 article，published 是入库日期，today 是核查日。技能中的旧阶段说明仅供自校。请完成全部可独立完成的查证、修订和复读。服务端校验工具记录和短引格式，仅对特定公开资料尝试补读，不保证成功。无需等待其他输入。
 按技能判断全文是否有核查对象。有则 has_policy 为 true，须使用联网工具，可多次查证。只用公开政策关键词、原语术语或公开文号检索。无则为 false，可不联网，items 和 limits 均为空数组。
 只输出一个完整 JSON 对象。line 取 article.line，0 为标题。quote 是同一行内只出现一次、不重叠且不含遮罩的连续原文，fix 将直接替换 quote。只返回纯文本。priority 可省略，如填写只用优先改、补限定或时效更新。sources 只列本次工具实际返回且支持改动必需的官方 HTTPS 网址及亲自读到的原语逐字连续短引。链接清单或搜索摘要不足以证明原文，若未看到支持改动的正文，须说明缺口，不可编造引文。保留繁简、数字和标点，不列延伸阅读。limits 每项不超过230字，无则空数组。
-把本轮工具实际返回的公开原文完整 HTTPS 地址依次放在 source_urls，每个地址只抄一次，保持原语言路径和完整查询参数。sources 用从 1 起的 ref 引用它。没有有效依据时保留 limits，每项开头按原因用【原文未读】【官方资料冲突】【依据不足】之一。不同缺口分开写。
+把本轮工具实际返回的公开原文完整 HTTPS 地址依次放在 source_urls，每个地址只抄一次，保持原语言路径和完整查询参数。sources 用从 1 起的 ref 引用它。按技能决定是否需要在对应 item 的可选字段 boundary 中写保留原句的风险（纯文本，最多 210 字）。独立疑点写入 limits，每项开头按原因用【原文未读】【官方资料冲突】【依据不足】之一。不同缺口分开写。
 已定位但读不到的具体政府办事页、表格或 XLSX 先尝试用完整原文地址打开。仍读不到，保留该条限制并可在 reads 申请补读，最多三条。limit 和 ref 分别为从 1 起的限制编号和来源编号，lines 是相关原文行号，terms 是便于定位的原语公开短词。不要填入口、猜测链接、个人资料或原稿原句。
 {"has_policy":true,"source_urls":["已读原文完整网址","未读到的原表完整网址"],"items":[{"line":0,"quote":"原句","fix":"替换文字","problem":"问题和影响","basis":"依据及适用条件","sources":[{"ref":1,"quote":"原语连续短引"}]}],"limits":["【原文未读】位置、未核实的具体事实、缺少的证据和原因"],"reads":[{"limit":1,"ref":2,"lines":[1],"terms":["原语术语"]}]}`

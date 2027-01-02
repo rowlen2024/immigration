@@ -428,6 +428,9 @@ func (d *document) vetted(result ce.Result) ce.Result {
 				reason = errLink.Message
 			}
 			result.Limits = append(result.Limits, fmt.Sprintf("【写回校验】第 %d 段的%s", f.Line, reason))
+			if f.Boundary != "" {
+				result.Limits = append(result.Limits, fmt.Sprintf("【依据不足】第 %d 段保留原文时需核对：%s", f.Line, f.Boundary))
+			}
 			continue
 		}
 		accepted = tentative

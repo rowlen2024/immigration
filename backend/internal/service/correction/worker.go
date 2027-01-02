@@ -298,7 +298,7 @@ func (s *Service) process(ctx context.Context, t model.CorrectionTask) error {
 		return err
 	}
 	body := Body{Lines: doc.lines, After: after, Limits: append(append([]string{}, limits...), res.Limits...)}
-	raw, err := json.Marshal(body)
+	raw, err := encodeReport(body, res.Findings)
 	if err != nil {
 		return err
 	}
