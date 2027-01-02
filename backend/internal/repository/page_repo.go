@@ -2,7 +2,6 @@ package repository
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"gorm.io/gorm"
@@ -191,7 +190,6 @@ func (r *PageRepo) UpdateStatus(id uint64, status string, check func(model.Page)
 func (r *PageRepo) Edit(id uint64, change PageChange) (*model.Page, error) {
 	var saved *model.Page
 	err := r.withLockedPage(id, func(tx *gorm.DB, page *model.Page) error {
-		prior := *page
 		if err := change(page, &PageRepo{db: tx}, &NavRepo{db: tx}); err != nil {
 			return err
 		}
@@ -199,7 +197,7 @@ func (r *PageRepo) Edit(id uint64, change PageChange) (*model.Page, error) {
 			return err
 		}
 		saved = page
-		return updatePagePolicyRefs(tx, prior, *page)
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -207,26 +205,8 @@ func (r *PageRepo) Edit(id uint64, change PageChange) (*model.Page, error) {
 	return saved, nil
 }
 
-func updatePagePolicyRefs(tx *gorm.DB, prior, page model.Page) error {
-	sameBody := prior.Title == page.Title && prior.PageType == page.PageType && prior.Content == page.Content
-	if sameBody && prior.MetaTitle == page.MetaTitle && prior.MetaDescription == page.MetaDescription {
-		return nil
-	}
-	// 有效旧稿的第一次改动可能是正文或 SEO。仅在锁内确认原稿仍与审核记录精确一致时补录原正文摘要。
-	// 恢复已审原稿时清除变动标记。缺少正文依据的已失效旧记录及重建标记仍待复核。
-	return tx.Model(&model.PagePolicyRef{}).Where("page_id=?", page.ID).Updates(map[string]any{
-		"body_digest": gorm.Expr("CASE WHEN stale=0 AND body_digest='' AND CAST(saved_digest AS BINARY)=? THEN ? ELSE body_digest END", fmt.Sprintf("%x", prior.ReviewDigest()), fmt.Sprintf("%x", prior.BodyDigest())),
-		"stale":       gorm.Expr("CAST(saved_digest AS BINARY)<>? OR CAST(body_digest AS BINARY)<>?", fmt.Sprintf("%x", page.ReviewDigest()), fmt.Sprintf("%x", page.BodyDigest())),
-	}).Error
-}
-
 func (r *PageRepo) Delete(id uint64) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Unscoped().Delete(&model.Page{}, id).Error; err != nil {
-			return err
-		}
-		return tx.Where("page_id=?", id).Delete(&model.PagePolicyRef{}).Error
-	})
+	return r.db.Unscoped().Delete(&model.Page{}, id).Error
 }
 
 func (r *PageRepo) Count() (int64, error) {

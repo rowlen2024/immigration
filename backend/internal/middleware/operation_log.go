@@ -16,7 +16,7 @@ type operation struct {
 	module, action string
 }
 
-// 仅匹配注册过的业务路由模板。查询、预览、模型调用和政策知识库不采集。
+// 仅匹配注册过的业务路由模板。查询、预览和模型调用不采集。
 var specialOperations = map[string]operation{
 	"POST /api/v1/auth/login":                                      {"auth", "login"},
 	"PUT /api/v1/admin/me/password":                                {"users", "password"},

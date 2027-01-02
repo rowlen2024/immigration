@@ -52,9 +52,7 @@ type Request struct {
 	BaseURL, Model, Token string
 	ReasoningEffort       string
 	System, User          string
-	// PolicyOutput 为纠错、政策提取和自动复核使用较长的输出上限。
-	PolicyOutput bool
-	Timeout      time.Duration
+	Timeout               time.Duration
 }
 type Response struct {
 	Content string
@@ -271,10 +269,7 @@ func (c Client) complete(ctx context.Context, in Request, transport http.RoundTr
 	if transport == nil {
 		transport = c.transport(base, in.UseProxy)
 	}
-	maxTokens := 1800
-	if in.PolicyOutput {
-		maxTokens = 6000
-	}
+	const maxTokens = 1800
 	limitField := "max_tokens"
 	if in.Provider == "openai" {
 		limitField = "max_completion_tokens"

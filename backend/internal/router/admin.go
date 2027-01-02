@@ -18,7 +18,6 @@ func registerAdminRoutes(api *gin.RouterGroup, h *handler.Handler, cfg *config.C
 
 		registerAdminAIRoutes(admin, h)
 		registerWritingRoutes(admin, h)
-		registerAdminPolicyRoutes(admin, h)
 		registerAdminProjectRoutes(admin, h)
 
 		admin.GET("/faqs", middleware.RBAC("faqs:read"), h.AdminListFAQs)

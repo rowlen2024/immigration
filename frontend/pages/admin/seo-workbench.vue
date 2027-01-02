@@ -73,7 +73,6 @@
                 </div>
               </article>
             </AdminTableShell>
-            <AdminEmptyState v-else-if="filters.focusId && !total" title="未找到已发布的文章。" />
             <AdminEmptyState v-else title="没有符合条件的记录" />
             <div v-if="total > 20" class="admin-pagination-wrap">
               <el-pagination :current-page="page" :disabled="!!busy" :page-size="20" :total="total"
@@ -182,10 +181,6 @@ const { loaded, allowed, loadPermissions, canEdit, canGenerate, rows, scanned, p
   siteUrl, scan, stop, queue, budget, ready, prepare, generate, canOpenResult, ignoreEntry, restoreEntry, requeue, openEditor, reset,
   panel, inspect, suggest, saveReview, retainReview, saved, kinds, scope, page, total, filters, summary, planned } = workbench;
 /** 通过链接定位文章时，只接受正整数编号。 */
-const route = useRoute();
-const router = useRouter();
-const focusId = Number(route.query.review_page_id);
-const reviewID = Number.isSafeInteger(focusId) && focusId > 0 ? focusId : 0;
 const tab = ref('audit');
 /** 内部回跳会同时切换页签并发起查询，只在操作期间阻止用户切走。 */
 function canSwitchTab(next: string | number) {
@@ -288,18 +283,13 @@ onBeforeRouteLeave(to => {
   }
 });
 
-/** 链接指定的文章优先于上次编辑的筛选条件。只在获得对应权限后恢复上次条件。 */
+/** 只在获得对应权限后恢复上次条件。 */
 async function enterWorkbench() {
   await loadPermissions();
   const last = restore.value;
   restore.value = null;
   if (!allowed.value) return;
-  if (reviewID) {
-    filters.value = {
-      ...emptyFilters(),
-      focusId: reviewID,
-    };
-  } else if (last) {
+  if (last) {
     filters.value = last.filters;
     scope.value = last.scope;
     page.value = last.page;
@@ -321,16 +311,8 @@ function togglePage() {
   selection.value = pageSelected.value ? selection.value.filter(r => !selectable.value.some(row => row.key === r.key))
     : [...selection.value, ...selectable.value.filter(row => !chosen.value.includes(row.key))].slice(0, 20);
 }
-/** 清除文章定位时同步移除路由编号，避免从编辑器返回又锁定同一篇。 */
-function leaveFocus() {
-  if (route.query.review_page_id) {
-    const { review_page_id, ...query } = route.query;
-    void router.replace({ query });
-  }
-}
 async function applyFilters(next: WorkbenchFilters, clearScope = false) {
   if (busy.value) return;
-  if (!next.focusId) leaveFocus();
   filters.value = next;
   if (clearScope) scope.value = [];
   await scan(1);

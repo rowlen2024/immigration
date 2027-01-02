@@ -8,7 +8,6 @@ type Repository struct {
 	db               *gorm.DB
 	OperationLogs    *OperationLogRepo
 	AI               *AIRepo
-	Policies         *PolicyRepo
 	Project          *ProjectRepo
 	ProjectCategory  *ProjectCategoryRepo
 	User             *UserRepo
@@ -37,7 +36,6 @@ func New(db *gorm.DB) *Repository {
 		db:               db,
 		OperationLogs:    &OperationLogRepo{db: db},
 		AI:               &AIRepo{db: db},
-		Policies:         &PolicyRepo{db: db},
 		Project:          &ProjectRepo{db: db},
 		ProjectCategory:  &ProjectCategoryRepo{db: db},
 		User:             &UserRepo{db: db},

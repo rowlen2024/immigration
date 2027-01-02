@@ -33,7 +33,7 @@ type VersionReader interface {
 	SiteConfigVersion() (repository.PublicVersion, error)
 }
 
-// Service 负责网站配置，不持有首页区块、政策设置或邮件发送依赖。
+// Service 负责网站配置，不持有首页区块或邮件发送依赖。
 type Service struct {
 	// repo 提供网站设置单例的读写操作。
 	repo Repository

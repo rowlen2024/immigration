@@ -55,14 +55,13 @@ func runServer(cmd *cobra.Command, args []string) {
 		log.Fatalf("Failed to prepare database: %v", err)
 	}
 
-	// 后台试连、编辑器和政策自动核验共享模型网关与按用户隔离的计量。
+	// 后台试连、编辑器和政策纠错共享模型网关与按用户隔离的计量。
 	services := service.New(repository.New(db), cfg)
 	r := router.SetupWithHandler(handler.NewWithServices(services), cfg)
-	monitor, stopMonitor := context.WithCancel(context.Background())
-	defer stopMonitor()
-	go services.Policies.RunMonitor(monitor, services.AI.AssessOfficial)
-	go services.Corrections.Run(monitor)
-	go services.OperationLogs.RunCleanup(monitor)
+	workers, stopWorkers := context.WithCancel(context.Background())
+	defer stopWorkers()
+	go services.Corrections.Run(workers)
+	go services.OperationLogs.RunCleanup(workers)
 
 	srv := &http.Server{
 		Addr:         fmt.Sprintf(":%s", cfg.ServerPort),
@@ -82,7 +81,7 @@ func runServer(cmd *cobra.Command, args []string) {
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-	stopMonitor()
+	stopWorkers()
 
 	log.Println("Shutting down server...")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

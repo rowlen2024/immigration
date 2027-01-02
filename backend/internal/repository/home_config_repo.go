@@ -73,7 +73,7 @@ func (r *HomeConfigRepo) FindHomeSections(keys []string) ([]model.HomeConfig, er
 func (r *HomeConfigRepo) FindAll() ([]model.HomeConfig, error) {
 	var configs []model.HomeConfig
 	if err := r.db.Select("config_key", "config_value").
-		Where("config_key NOT IN ?", []string{"site", "ai_policy_settings"}).Find(&configs).Error; err != nil {
+		Where("config_key <> ?", "site").Find(&configs).Error; err != nil {
 		return nil, err
 	}
 	site, err := r.SiteSettings()

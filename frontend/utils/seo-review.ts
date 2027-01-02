@@ -22,7 +22,7 @@ export interface WorkbenchFilters {
   issues: string[];
   /** 官网收录状态。 */
   indexable: 'true' | 'false' | '';
-  /** 从政策影响清单跳转时定位的文章编号。 */
+  /** 保存后单篇复查的文章编号。 */
   focusId?: number;
 }
 

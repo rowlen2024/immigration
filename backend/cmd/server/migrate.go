@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"slices"
@@ -11,7 +10,7 @@ import (
 	"mygo-immigration/backend/internal/database"
 	"mygo-immigration/backend/internal/logging"
 	"mygo-immigration/backend/internal/repository"
-	"mygo-immigration/backend/internal/service"
+	"mygo-immigration/backend/internal/service/site"
 
 	"github.com/spf13/cobra"
 	"gorm.io/gorm"
@@ -95,6 +94,7 @@ func migrationFiles() ([]string, error) {
 		"000064_model_reasoning_effort.up.sql",
 		"000065_seo_skill_instructions.up.sql",
 		"000066_operation_logs_permission.up.sql",
+		"000067_remove_policy_library.up.sql",
 	} {
 		if !slices.Contains(files, required) {
 			return nil, fmt.Errorf("%s 缺少 %s，请在后端工作目录运行并检查迁移文件", migrationsDir, required)
@@ -127,27 +127,20 @@ func prepareDatabase(db *gorm.DB, files []string, checkOnly bool) error {
 		return err
 	}
 	for _, field := range []struct{ table, column string }{
-		{"ai_policy_settings", "revision"}, {"ai_policy_settings", "config_value"}, {"ai_policy_settings", "updated_at"},
 		{"site_settings", "revision"}, {"site_settings", "config_value"}, {"site_settings", "updated_at"},
 		{"media", "variants"}, {"project_categories", "guide_questions"},
 		{"ai_model_settings", "token_cipher"}, {"ai_model_settings", "use_proxy"}, {"ai_model_settings", "reasoning_effort"},
 		{"ai_skill_versions", "legacy_instructions"}, {"ai_daily_usage", "calls"},
 		{"ai_skills", "active_version"}, {"ai_skill_versions", "rules"},
-		{"ai_policies", "id"}, {"ai_policy_versions", "version"}, {"ai_policy_events", "id"},
-		{"page_policy_refs", "saved_digest"}, {"page_policy_refs", "body_digest"}, {"ai_policy_sources", "id"}, {"ai_policy_source_checks", "id"},
 		{"ai_correction_tasks", "checkpoint"}, {"ai_correction_tasks", "base_revision"},
 		{"ai_correction_tasks", "requires_projects"},
 		{"ai_correction_tasks", "correction_skill_version"},
 		{"ai_correction_reports", "body"}, {"ai_correction_findings", "decision"}, {"ai_correction_evidence", "excerpt"},
-		{"ai_policy_monitor_schedule", "next_at"}, {"ai_policy_sources", "confirmed_digest"}, {"ai_policy_source_links", "source_id"},
-		{"ai_policy_research", "fingerprint"},
-		{"ai_policies", "maintenance_paused"}, {"ai_policy_sources", "intake"}, {"ai_policy_maintenance", "system_verified"}, {"ai_policy_intakes", "source_id"},
-		{"ai_policy_intakes", "queued_revision"}, {"ai_policy_intakes", "discovery_queue"},
 	} {
 		if !db.Migrator().HasColumn(field.table, field.column) {
 			return fmt.Errorf("缺失或无法读取 %s.%s", field.table, field.column)
 		}
 	}
-	// 启动即执行监测。先按实际读取逻辑核对两份快照，禁止丢行或损坏配置随服务上线。
-	return service.CheckSettings(context.Background(), repository.New(db))
+	// 按网站设置的实际读取逻辑检查持久化配置。
+	return site.Check(repository.New(db).HomeConfig)
 }

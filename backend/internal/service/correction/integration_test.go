@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -246,8 +245,6 @@ func TestCorrectionSaveMySQL(t *testing.T) {
 			{Line: 0, Quote: "须知", Fix: "说明", Priority: "补限定"},
 		})
 		must(tx.Create(&items).Error)
-		ref := model.PagePolicyRef{PageID: p.ID, SavedDigest: fmt.Sprintf("%x", prior.ReviewDigest())}
-		must(tx.Create(&ref).Error)
 		ids := []uint64{items[0].ID}
 		save := func() (SavedArticle, error) { return s.Save(ctx, uid, task.ID, task.BaseRevision, ids) }
 		for _, bad := range [][]uint64{nil, {items[0].ID, items[0].ID}, {items[1].ID + 500}} {
@@ -268,16 +265,16 @@ func TestCorrectionSaveMySQL(t *testing.T) {
 		codes = codes[:4]
 		if status == "published" {
 			ids = append(ids, items[1].ID)
-			failure := errors.New("模拟政策引用写入失败")
-			must(tx.Callback().Update().Before("gorm:update").Register("test:correction_ref", func(db *gorm.DB) {
-				if db.Statement.Table == ref.TableName() {
+			failure := errors.New("模拟正文写入失败")
+			must(tx.Callback().Update().Before("gorm:update").Register("test:correction_page", func(db *gorm.DB) {
+				if db.Statement.Table == p.TableName() {
 					db.AddError(failure)
 				}
 			}))
 			_, err = save()
-			must(tx.Callback().Update().Remove("test:correction_ref"))
+			must(tx.Callback().Update().Remove("test:correction_page"))
 			if !errors.Is(err, failure) {
-				t.Fatal("未报告引用更新错误", err)
+				t.Fatal("未报告文章更新错误", err)
 			}
 			_, choices, err := repo.Corrections(ctx).Report(task.ID)
 			must(err)
@@ -309,10 +306,6 @@ func TestCorrectionSaveMySQL(t *testing.T) {
 		}
 		if snapshot.Page(want) != out.BaseRevision {
 			t.Fatal("修改范围不符", current)
-		}
-		must(tx.First(&ref, ref.ID).Error)
-		if !ref.Stale || ref.BodyDigest != fmt.Sprintf("%x", prior.BodyDigest()) {
-			t.Fatal("未同步原稿政策引用", ref)
 		}
 		_, choices, err := repo.Corrections(ctx).Report(task.ID)
 		must(err)

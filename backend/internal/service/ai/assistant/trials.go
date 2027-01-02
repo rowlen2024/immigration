@@ -107,11 +107,9 @@ func (s *Service) WritingTrial(ctx context.Context, uid uint64, key string, in d
 		}
 	}
 	run := ai.Run{
-		Call: ai.Call{
-			Kind:  "trial",
-			User:  uid,
-			Scene: in.Scene,
-		},
+		Kind:  "trial",
+		User:  uid,
+		Scene: in.Scene,
 		Input: input,
 	}
 	id := uuid.NewString()

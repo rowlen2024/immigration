@@ -240,8 +240,6 @@ const baseNavGroups: NavGroup[] = [
     children: [
       { to: '/admin/ai-settings', label: 'AI 模型设置' },
       { to: '/admin/ai-skills', label: 'AI 技能管理' },
-      { to: '/admin/ai-policies', label: 'AI 政策知识库' },
-      { to: '/admin/ai-policy-settings', label: 'AI 政策监测' },
     ],
   },
   {
@@ -275,10 +273,9 @@ const routePermissions: Record<string, string[]> = {
   '/admin/settings': siteReadPermissions,
   '/admin/ai-settings': ['ai:manage'],
   '/admin/ai-skills': ['ai:skills'],
-  '/admin/ai-policies': ['ai:policy'],
 };
 
-const { loadPermissions, hasAnyPermission, canManagePolicySettings } = usePermissions();
+const { loadPermissions, hasAnyPermission } = usePermissions();
 
 const withRoutePermissions = <T extends NavItem | NavGroup>(item: T): T => ({
   ...item,
@@ -290,8 +287,7 @@ const navGroups = computed<NavGroup[]>(() => {
     const group = withRoutePermissions(baseGroup);
     if (group.children) {
       const children = group.children.map(withRoutePermissions);
-      const visibleChildren = children.filter((child) => child.to === '/admin/ai-policy-settings'
-        ? canManagePolicySettings.value : hasAnyPermission(child.permissions));
+      const visibleChildren = children.filter((child) => hasAnyPermission(child.permissions));
       if (visibleChildren.length > 0) {
         groups.push({ ...group, children: visibleChildren });
       }

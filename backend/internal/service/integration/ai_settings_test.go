@@ -17,7 +17,7 @@ import (
 	"mygo-immigration/backend/internal/servicetest"
 )
 
-// TestApplicationAISettingsMySQL 验证网页和监测任务共用的服务读取本次启动配置，且重新组装不会沿用旧预设。
+// TestApplicationAISettingsMySQL 验证后台和编辑器共用的服务读取本次启动配置，且重新组装不会沿用旧预设。
 func TestApplicationAISettingsMySQL(t *testing.T) {
 	db := servicetest.Open(t)
 	repos := repository.New(db)

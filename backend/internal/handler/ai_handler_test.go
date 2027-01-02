@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -38,20 +37,6 @@ func TestAIWriteDeadline(t *testing.T) {
 	}
 }
 
-func TestPolicyKnowledgeMaintenanceFields(t *testing.T) {
-	body, err := json.Marshal(dto.PolicyKnowledgeItem{Paused: true})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var item map[string]any
-	if err := json.Unmarshal(body, &item); err != nil {
-		t.Fatal(err)
-	}
-	if _, exists := item["auto_until"]; exists || item["paused"] != true {
-		t.Fatalf("知识库维护字段不符合契约 %s", body)
-	}
-}
-
 func TestAIBinding(t *testing.T) {
 	for _, tc := range []struct {
 		body string
@@ -81,8 +66,6 @@ func TestAIBinding(t *testing.T) {
 		{`{"brief":"材料"}`, &dto.WritingInput{}, false},
 		{`{"sample":{"category_id":1}}`, &dto.AIWritingTrial{}, false},
 		{`{"rules":{"steps":"x","model":"override"}}`, &dto.AIDraftRequest{}, false},
-		{`{"reviewed":true,"items":[{"policy_id":1,"version":1,"revision":1,"token":"token"}]}`, &dto.PolicyVerifyInput{}, true},
-		{`{"reviewed":true,"items":[{"policy_id":1,"version":1,"revision":1,"token":"token"}],"allow_auto":true}`, &dto.PolicyVerifyInput{}, false},
 		{`{"subject":"hello"}{}`, &seo.Input{}, false},
 		{`{"subject":"` + strings.Repeat("x", 65536) + `"}`, &seo.Input{}, false},
 	} {

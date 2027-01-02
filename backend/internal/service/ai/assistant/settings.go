@@ -174,7 +174,7 @@ func (s *Service) TestSettings(ctx context.Context, uid uint64, c dto.AIConnecti
 	}
 	system, user := seo.Prompt(in, "seo-page", seo.Rules{Steps: "检查文案是否符合原稿。"}, seo.Rules{Requirements: "若原稿清晰，请保留。"})
 	start := time.Now()
-	out, err := s.gateway.Complete(ctx, ai.Request(m, token, system, user, false))
+	out, err := s.gateway.Complete(ctx, ai.Request(m, token, system, user))
 	if err == nil {
 		_, err = seo.Parse(in, out.Content)
 	}

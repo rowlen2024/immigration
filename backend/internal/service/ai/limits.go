@@ -1,7 +1,7 @@
 //  Copyright (c) 2014-2026 Mixlinker Networks Inc. All rights reserved.
 //  深圳市智物联网络有限公司 版权所有
 //
-//  统一管理试连、编辑器与自动核验的进程内额度
+//  统一管理试连、编辑器与纠错的进程内额度
 //
 //  Date: 2026-12-22
 //  Author: mixlinker
@@ -23,7 +23,7 @@ type window struct {
 
 // limitKey 将试连与实际生成的额度分开统计。
 type limitKey struct {
-	// user 为发起操作的账号编号，自动监测使用系统账号 0。
+	// user 为发起操作的账号编号，验收探测使用系统账号 0。
 	user uint64
 	// connectionTest 标记独立的试连额度。
 	connectionTest bool
@@ -37,7 +37,7 @@ type Limits struct {
 	windows map[limitKey]*window
 }
 
-// Acquire 为 SEO、技能试跑、政策纠错、政策提取和自动监测预留并发与分钟名额。
+// Acquire 为 SEO、技能试跑、政策纠错预留并发与分钟名额。
 func (l *Limits) Acquire(uid uint64, concurrent, perMinute int) (func(), error) {
 	return l.acquire(limitKey{user: uid}, concurrent, perMinute)
 }
@@ -88,14 +88,4 @@ func (l *Limits) RetryAt(uid uint64) time.Time {
 		return w.starts[0].Add(time.Minute + 250*time.Millisecond)
 	}
 	return time.Now().Add(time.Minute)
-}
-
-// SystemSlot 返回自动核验能再次发起请求的最早时间，零值表示无需等待。
-func (l *Limits) SystemSlot(perMinute int) time.Time {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if w := l.windows[limitKey{}]; w != nil && len(w.starts) >= perMinute {
-		return w.starts[len(w.starts)-perMinute].Add(time.Minute)
-	}
-	return time.Time{}
 }

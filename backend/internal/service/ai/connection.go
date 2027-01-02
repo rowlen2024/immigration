@@ -49,7 +49,7 @@ func SameConnection(a, b model.AISettings) bool {
 }
 
 // Request 将试连和正式调用使用的连接信息组装成网关请求。
-func Request(m model.AISettings, token, system, user string, policyOutput bool) aigateway.Request {
+func Request(m model.AISettings, token, system, user string) aigateway.Request {
 	return aigateway.Request{
 		Provider:        m.Provider,
 		BaseURL:         m.BaseURL,
@@ -59,7 +59,6 @@ func Request(m model.AISettings, token, system, user string, policyOutput bool) 
 		Token:           token,
 		System:          system,
 		User:            user,
-		PolicyOutput:    policyOutput,
 		Timeout:         time.Duration(m.TimeoutSeconds) * time.Second,
 	}
 }

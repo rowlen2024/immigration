@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,15 +32,17 @@ import (
 
 type fakeAI struct {
 	aigateway.Client
-	calls      []aigateway.Request
-	after      func()
-	err        error
-	trialReply string
+	calls         []aigateway.Request
+	researchCalls int
+	after         func()
+	err           error
+	trialReply    string
 }
 
 // ResearchResponse 拦截联网请求，使用固定用量验证纠错计量，避免测试访问真实站点。
 func (g *fakeAI) ResearchResponse(_ context.Context, in aigateway.Request) ([]byte, error) {
 	g.calls = append(g.calls, in)
+	g.researchCalls++
 	return []byte(`{"usage":{"total_tokens":12}}`), g.err
 }
 
@@ -184,15 +187,13 @@ func generateSkillSEO(ctx context.Context, s *Service, uid uint64, f dto.AISampl
 		return seo.Result{}, err
 	}
 	return s.generate(ctx, ai.Run{
-		Call: ai.Call{
-			User:     uid,
-			Kind:     "suggest",
-			Scene:    f.Scene,
-			Settings: settings,
-		},
-		Input:  f.Input,
-		Common: rules[skills.Common],
-		Skill:  rules["writing-seo"],
+		User:     uid,
+		Kind:     "suggest",
+		Scene:    f.Scene,
+		Settings: settings,
+		Input:    f.Input,
+		Common:   rules[skills.Common],
+		Skill:    rules["writing-seo"],
 	})
 }
 
@@ -305,14 +306,18 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		if err != nil {
 			t.Fatal(err)
 		}
-		count := 0
+		var got, want []string
 		for _, code := range codes {
 			if strings.HasPrefix(code, "ai:") {
-				count++
+				got = append(got, code)
 			}
 		}
-		if role == "admin" && count != 7 || role != "admin" && count != 0 {
-			t.Fatalf("%s: %d AI permissions", role, count)
+		if role == "admin" {
+			want = []string{"ai:body", "ai:manage", "ai:publish", "ai:seo", "ai:skills"}
+		}
+		slices.Sort(got)
+		if !slices.Equal(got, want) {
+			t.Fatalf("%s: AI permissions %v, want %v", role, got, want)
 		}
 	}
 	u := model.User{

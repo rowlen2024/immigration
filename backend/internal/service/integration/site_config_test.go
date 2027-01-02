@@ -137,7 +137,7 @@ func TestSiteStorageBoundariesMySQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 启动检查沿用服务层的快照读取逻辑。
-	if err := service.CheckSettings(t.Context(), repos); err != nil {
+	if err := websettings.Check(repos.HomeConfig); err != nil {
 		t.Fatal(err)
 	}
 	refs := map[string]bool{
@@ -158,7 +158,7 @@ func TestSiteStorageBoundariesMySQL(t *testing.T) {
 	if err := tx.Exec("DELETE FROM site_settings WHERE id = 1").Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := service.CheckSettings(t.Context(), repos); err == nil {
+	if err := websettings.Check(repos.HomeConfig); err == nil {
 		t.Fatal("单例丢失未阻断启动")
 	}
 	if _, err := svc.Site.GetSiteConfig(); err == nil {

@@ -168,14 +168,12 @@ func (s *Service) bindWritingRun(ctx context.Context, t *seoTask) (ai.Run, error
 	input.Extra.Projects = projects.Items
 	input.Extra.Partial = projects.Partial
 	return ai.Run{
-		Call: ai.Call{
-			User:     t.owner,
-			Kind:     "suggest",
-			Scene:    t.in.Scene,
-			Settings: settings,
-		},
-		Input:  input,
-		Common: versions[skills.Common],
-		Skill:  versions[skills.Optimization],
+		User:     t.owner,
+		Kind:     "suggest",
+		Scene:    t.in.Scene,
+		Settings: settings,
+		Input:    input,
+		Common:   versions[skills.Common],
+		Skill:    versions[skills.Optimization],
 	}, nil
 }

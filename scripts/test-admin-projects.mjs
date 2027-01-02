@@ -252,14 +252,14 @@ async function checkActionIcon(action) {
 
 async function checkOperationLogs() {
   const target = '/admin/operation-logs'
-  const permissions = ['operation_logs:read', 'ai:manage', 'ai:skills', 'ai:policy', 'ai:policy-publish']
+  const permissions = ['operation_logs:read', 'ai:manage', 'ai:skills']
   const { page, calls, visible, button } = await scenario(permissions, target)
   const logs = () => calls.filter(c => c.api === 'operation-logs')
   await visible('示例文章 #21')
   assert.equal(logs()[0].query.per_page, '20')
   const aiGroup = page.locator('.nav-group').filter({ hasText: 'AI 管理' })
   await aiGroup.getByRole('button', { name: 'AI 管理' }).click()
-  assert.deepEqual(await aiGroup.locator('a').allTextContents(), ['AI 模型设置', 'AI 技能管理', 'AI 政策知识库', 'AI 政策监测'])
+  assert.deepEqual(await aiGroup.locator('a').allTextContents(), ['AI 模型设置', 'AI 技能管理'])
   assert.deepEqual(await page.locator('.nav-group').filter({ hasText: '系统设置' }).locator('a').allTextContents(), ['操作日志'])
   await page.locator('.btn-next').click()
   await visible('示例文章 #1')
@@ -284,12 +284,12 @@ async function checkOperationLogs() {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.waitForFunction(() => document.querySelector('.admin-sidebar')?.getBoundingClientRect().right <= 0)
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
-  permissions.splice(0, permissions.length, 'ai:policy', 'ai:manage')
+  permissions.splice(0, permissions.length, 'ai:manage')
   const count = logs().length
   await page.reload()
   await visible('无权查看操作日志')
   assert.equal(logs().length, count)
-  assert.deepEqual(await aiGroup.locator('a').allTextContents(), ['AI 模型设置', 'AI 政策知识库'])
+  assert.deepEqual(await aiGroup.locator('a').allTextContents(), ['AI 模型设置'])
   assert.equal(await page.locator('.nav-group').filter({ hasText: '系统设置' }).count(), 0)
   await page.close()
   console.log('操作日志分页、筛选、重置、直达权限和 AI 菜单分组通过')
@@ -477,7 +477,7 @@ async function checkHomepage() {
     assert.deepEqual(response.request().postDataJSON(), expected)
   }
   await tab('轮播管理').waitFor()
-  assert.equal(await page.locator('a[href="/admin/settings"], a[href="/admin/ai-policies"], a[href="/admin/ai-policy-settings"]').count(), 0)
+  assert.equal(await page.locator('a[href="/admin/settings"]').count(), 0)
   await page.route('**/admin/home-config', route => route.fulfill({ status: 500, json: { code: 500 } }))
   await page.reload()
   await page.getByRole('button', { name: '重新加载首页配置' }).waitFor()

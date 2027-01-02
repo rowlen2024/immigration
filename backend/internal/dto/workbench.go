@@ -24,7 +24,7 @@ type WorkbenchCheckFilter struct {
 	Issues []string `form:"issues" collection_format:"csv" binding:"omitempty,max=10,dive,oneof=标题缺失 描述缺失 标题重复 标题相似 描述重复 内容回退 全站回退 不收录 待核实 无异常"`
 	// Indexable 沿用工作台收录筛选值。
 	Indexable string `form:"indexable" binding:"omitempty,oneof=true false unknown"`
-	// FocusID 仅用于从政策影响清单定位文章。
+	// FocusID 用于单篇复查时定位文章。
 	FocusID uint64 `form:"focus_id" binding:"omitempty,gt=0"`
 	// Refresh 要求跳过检查缓存并重新计算。
 	Refresh bool `form:"refresh"`

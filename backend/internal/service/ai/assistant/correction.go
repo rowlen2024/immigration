@@ -98,7 +98,7 @@ func (s *Service) CorrectionCall(ctx context.Context, userID uint64, system, use
 		return nil, 0, err
 	}
 	// 正式任务和技能试跑都使用本次读取的配置，由网关为单次联网请求设置超时。
-	req := ai.Request(cfg, secret, system, user, true)
+	req := ai.Request(cfg, secret, system, user)
 	started := time.Now()
 	var tokens int
 	raw, err := s.gateway.ResearchResponse(ctx, req)

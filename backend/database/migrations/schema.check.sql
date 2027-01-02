@@ -130,4 +130,12 @@ WHERE TABLE_SCHEMA = DATABASE() AND (TABLE_NAME, COLUMN_NAME) IN (
     ('ai_skill_versions', 'model_settings_version'),
     ('ai_correction_tasks', 'settings_version')
 )
+UNION ALL
+SELECT CONCAT('已退役的表 ', TABLE_NAME)
+FROM information_schema.TABLES
+WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (
+    'page_policy_refs', 'ai_policy_maintenance', 'ai_policy_events', 'ai_policy_versions', 'ai_policies',
+    'ai_policy_intakes', 'ai_policy_source_links', 'ai_policy_source_checks', 'ai_policy_sources',
+    'ai_policy_research', 'ai_policy_monitor_schedule', 'ai_policy_settings'
+)
 ORDER BY problem;

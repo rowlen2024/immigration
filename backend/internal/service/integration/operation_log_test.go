@@ -69,7 +69,6 @@ func TestOperationLogsMySQL(t *testing.T) {
 	request("PUT", "/admin/site-config", `{"revision":0,"notification_email":"private@example.com"}`, token, 200)
 	request("PUT", "/admin/site-config", `{"revision":0,"site_name":"冲突"}`, token, 409)
 	request("DELETE", "/admin/projects/27", "", "", 401)
-	request("PUT", "/admin/ai-policies/42/draft", "{}", "", 401)
 	request("POST", "/admin/seo-workbench/check", "{}", "", 401)
 	request("POST", "/admin/faqs", `{"question":"操作测试","answer":"private-answer","is_global":true}`, token, 201)
 	request("GET", path+"?per_page=0", "", "", 401)

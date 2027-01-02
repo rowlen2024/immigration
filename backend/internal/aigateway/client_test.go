@@ -178,23 +178,21 @@ func TestCompletionSlowResponse(t *testing.T) {
 
 func TestCompletionContract(t *testing.T) {
 	for _, base := range []string{"https://gateway.example/v1", "https://gateway.example:8443/v1", "http://gateway.example:8080/v1"} {
-		t.Run(base+"/seo", func(t *testing.T) { testCompletionContract(t, base, false, 1800) })
-		t.Run(base+"/policy", func(t *testing.T) { testCompletionContract(t, base, true, 6000) })
+		t.Run(base+"/seo", func(t *testing.T) { testCompletionContract(t, base) })
 	}
 }
 
-// testCompletionContract 验证政策与 SEO 请求的输出上限和网关响应处理。
-func testCompletionContract(t *testing.T, base string, policyOutput bool, expectedMax int) {
+// testCompletionContract 验证 SEO 请求的输出上限和网关响应处理。
+func testCompletionContract(t *testing.T, base string) {
 	const good = `{"choices":[{"finish_reason":"stop","message":{"content":"sample"}}],"usage":{"total_tokens":17}}`
 	in := Request{
-		Provider:     "sub2api",
-		BaseURL:      base,
-		Model:        "test",
-		Token:        "dummy-secret",
-		System:       "role",
-		User:         "fixture",
-		Timeout:      time.Second,
-		PolicyOutput: policyOutput,
+		Provider: "sub2api",
+		BaseURL:  base,
+		Model:    "test",
+		Token:    "dummy-secret",
+		System:   "role",
+		User:     "fixture",
+		Timeout:  time.Second,
 	}
 	for _, tc := range []struct {
 		code int
@@ -217,7 +215,7 @@ func testCompletionContract(t *testing.T, base string, policyOutput bool, expect
 				Stream    bool
 				MaxTokens int `json:"max_tokens"`
 			}
-			if json.NewDecoder(req.Body).Decode(&body) != nil || body.Model != in.Model || body.Stream || body.MaxTokens != expectedMax || len(body.Messages) != 2 || body.Messages[1]["content"] != in.User {
+			if json.NewDecoder(req.Body).Decode(&body) != nil || body.Model != in.Model || body.Stream || body.MaxTokens != 1800 || len(body.Messages) != 2 || body.Messages[1]["content"] != in.User {
 				t.Fatal("body mismatch")
 			}
 			return &http.Response{StatusCode: tc.code, Body: io.NopCloser(strings.NewReader(tc.body)), Header: http.Header{"Location": []string{"https://another.example/"}}}, nil

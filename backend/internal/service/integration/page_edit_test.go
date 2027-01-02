@@ -22,7 +22,6 @@ import (
 
 	"gorm.io/gorm"
 	"mygo-immigration/backend/internal/service"
-	"mygo-immigration/backend/internal/service/internal/policytest"
 	"mygo-immigration/backend/internal/service/page"
 	"mygo-immigration/backend/internal/service/snapshot"
 	"mygo-immigration/backend/internal/servicetest"
@@ -90,7 +89,7 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 			t.Fatalf("切换为 %s: %v，预期 %v", value, err, want)
 		}
 	}
-	// 两名编辑打开同一旧稿，第二名先保存新稿并建立核验引用和项目关联。
+	// 两名编辑打开同一旧稿，第二名先保存新稿并建立项目关联。
 	old := revision()
 	draft := dto.UpdatePageRequest{
 		BaseRevision:    old,
@@ -118,27 +117,10 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 	if !reflect.DeepEqual(current.Tags, []string{"公告", "分析"}) || current.ProjectID == nil || *current.ProjectID != project.ID {
 		t.Fatal("整稿更新丢失标签或关联", current)
 	}
-	ref := model.PagePolicyRef{
-		PageID:      row.ID,
-		PolicyID:    71008,
-		Version:     2,
-		Scope:       policytest.Example().Scope,
-		Quote:       "已核验的新稿",
-		SavedDigest: fmt.Sprintf("%x", current.ReviewDigest()),
-	}
-	if err := tx.Create(&ref).Error; err != nil {
-		t.Fatal(err)
-	}
-	check := func(want model.Page, stale bool) {
+	check := func(want model.Page) {
 		t.Helper()
 		if got := read(); !reflect.DeepEqual(got, want) {
 			t.Fatalf("页面被意外改写，实际 %+v，预期 %+v", got, want)
-		}
-		var saved []model.PagePolicyRef
-		expected := ref
-		expected.Stale = stale
-		if err := tx.Where("page_id=?", row.ID).Find(&saved).Error; err != nil || !reflect.DeepEqual(saved, []model.PagePolicyRef{expected}) {
-			t.Fatal("政策引用与预期不符", saved, err)
 		}
 		var links []model.ProjectNews
 		if err := tx.Where("page_id=?", row.ID).Find(&links).Error; err != nil || len(links) != 1 || links[0].ProjectID != project.ID {
@@ -159,7 +141,7 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 	status("draft", old, page.ErrPageConflict)
 	status("published", old, page.ErrPageConflict)
 	status("published", latest, nil)
-	check(current, false)
+	check(current)
 	public := func(visible bool) string {
 		t.Helper()
 		if p, err := svc.Page.GetBySlug(slug); visible {
@@ -179,7 +161,7 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 	published := public(true)
 	status("draft", latest, nil)
 	current.Status, current.UpdatedAt = "draft", read().UpdatedAt
-	check(current, false)
+	check(current)
 	hidden := public(false)
 	if hidden == published {
 		t.Fatal("下架未使公开版本失效")
@@ -187,19 +169,16 @@ func TestPageEditAndStatusMySQL(t *testing.T) {
 	status("published", latest, page.ErrPageConflict)
 	status("published", revision(), nil)
 	current.Status, current.UpdatedAt = "published", read().UpdatedAt
-	check(current, false)
+	check(current)
 	if public(true) == hidden {
 		t.Fatal("重新发布未刷新公开版本")
 	}
-	// 真正改变正文的整稿更新仍应标记引用待核验。
 	draft.BaseRevision, draft.Content = revision(), "<p>改写后的正文</p>"
 	if _, err := svc.Page.Update(row.ID, draft); err != nil {
 		t.Fatal(err)
 	}
-	// 首次改动有效旧稿时补录修改前的正文摘要，避免恢复原稿后仍被列为待复核。
-	ref.BodyDigest = fmt.Sprintf("%x", current.BodyDigest())
 	current.Content, current.UpdatedAt = draft.Content, read().UpdatedAt
-	check(current, true)
+	check(current)
 	last := revision()
 	if err := tx.Delete(&row).Error; err != nil {
 		t.Fatal(err)

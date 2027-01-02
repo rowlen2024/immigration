@@ -83,7 +83,7 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 	}
 	result := step(1)
 	if result.State != "done" || result.Calls != 1 || result.SEO == nil || result.SEO.Suggestion == nil ||
-		len(g.calls) != 1 || g.calls[0].PolicyOutput || !strings.Contains(g.calls[0].User, "申请费用另见其他专题") {
+		len(g.calls) != 1 || g.researchCalls != 0 || !strings.Contains(g.calls[0].User, "申请费用另见其他专题") {
 		t.Fatalf("生成 SEO 建议失败 %+v", result)
 	}
 	if _, err = writer.StepWriting(ctx, uid, start.TaskID, 1, "continue", 0); err != ai.ErrConflict {
@@ -167,8 +167,8 @@ func TestCorrectionAndSEOQuotaMySQL(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(g.calls) != 4 || !g.calls[3].PolicyOutput {
-		t.Fatal("纠错未使用对应的请求上限", len(g.calls))
+	if len(g.calls) != 4 || g.researchCalls != 3 {
+		t.Fatal("纠错未使用对应的联网通道", len(g.calls))
 	}
 	for i, req := range g.calls {
 		// 该连接保存的是 120 秒，SEO 与政策纠错均应尊重这个值。
@@ -235,7 +235,7 @@ func TestCorrectionWithoutSEOSkillsMySQL(t *testing.T) {
 		t.Fatal("纠错模型调用和任务计量不符", len(gateway.calls), reserved)
 	}
 	for _, req := range gateway.calls {
-		if !req.PolicyOutput || req.System != "政策核查" || req.User != "材料" {
+		if gateway.researchCalls != 1 || req.System != "政策核查" || req.User != "材料" {
 			t.Fatal("纠错请求混入了 SEO 技能")
 		}
 	}
@@ -366,14 +366,6 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		ref := model.PagePolicyRef{
-			PageID:      page.ID,
-			SavedDigest: fmt.Sprintf("%x", before.ReviewDigest()),
-			BodyDigest:  fmt.Sprintf("%x", before.BodyDigest()),
-		}
-		if err := tx.Create(&ref).Error; err != nil {
-			t.Fatal(err)
-		}
 		input := dto.WritingInput{
 			ClientRequestID: uuid.NewString(),
 			PageID:          page.ID,
@@ -437,7 +429,7 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 				t.Fatal("行锁读取故障未原样返回", err)
 			}
 			lockErr = nil
-			// 即使脱敏后相同，替换未采用的原始网址也应回滚页面和政策引用。
+			// 即使脱敏后相同，替换未采用的原始网址也应回滚页面。
 			changed := req
 			changed.MetaDescription += "-other"
 			if _, err := writer.SaveWritingPage(ctx, editor.ID, page.ID, changed); err != ai.ErrConflict {
@@ -447,23 +439,15 @@ func TestSEOAdoptionScopeMySQL(t *testing.T) {
 			if err != nil || snapshot.Page(*current) != input.BaseRevision {
 				t.Fatal("采用失败后未回滚页面", err)
 			}
-			var unchanged model.PagePolicyRef
-			if err := tx.First(&unchanged, ref.ID).Error; err != nil || unchanged.Stale {
-				t.Fatal("采用失败后政策引用被标记过期", err)
-			}
 		}
 		reads, locks = 0, 0
 		saved, err := writer.SaveWritingPage(ctx, editor.ID, page.ID, req)
-		if err != nil || saved.Title != before.Title || saved.Content != before.Content || saved.BodyDigest() != before.BodyDigest() ||
+		if err != nil || saved.Title != before.Title || saved.Content != before.Content || saved.PageType != before.PageType ||
 			saved.MetaTitle != req.MetaTitle || saved.MetaDescription != req.MetaDescription {
 			t.Fatal(fields, err, saved)
 		}
 		if reads != 1 || locks != 1 {
 			t.Fatalf("采用保存应只锁定读取一次页面，实际读取 %d 次，加锁 %d 次", reads, locks)
-		}
-		var current model.PagePolicyRef
-		if err := tx.First(&current, ref.ID).Error; err != nil || !current.Stale || current.SavedDigest != ref.SavedDigest || current.BodyDigest != ref.BodyDigest {
-			t.Fatal("采用 SEO 后应仅标记历史政策引用过期，保留原摘要", err, current)
 		}
 	}
 }

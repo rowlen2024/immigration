@@ -50,7 +50,7 @@ run('backend', 'go', 'build', './...')
 run('backend', 'go', 'test', '-count=1', './...')
 if (args.includes('--install')) run('frontend', 'npm', 'ci')
 run('frontend', 'npm', 'run', 'typecheck')
-run('.', process.execPath, '--test', 'scripts/test-policy-seeds.mjs', 'scripts/test-seo-input.mjs', 'scripts/test-seo-audit.mjs', 'scripts/test-seo-search-data.mjs', 'scripts/test-seo-comparison.mjs')
+run('.', process.execPath, '--test', 'scripts/test-seo-input.mjs', 'scripts/test-seo-audit.mjs', 'scripts/test-seo-search-data.mjs', 'scripts/test-seo-comparison.mjs')
 const browser = args.includes('--browser')
 if (args.includes('--build') || browser) {
   run('frontend', 'npm', 'run', 'build')

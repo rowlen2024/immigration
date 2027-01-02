@@ -325,7 +325,7 @@ func (s *Service) UpdateStatus(id uint64, req dto.UpdatePageStatusRequest) error
 	})
 }
 
-// UpdateSEO 只修改锁内最新页面的搜索文案，沿用编辑事务维护政策复查标记。
+// UpdateSEO 只修改锁内最新页面的搜索文案。
 func (s *Service) UpdateSEO(id uint64, revision, title, description string) error {
 	_, err := s.repo.Edit(id, func(page *model.Page, _ repository.PageRepository, _ repository.NavigationRepository) error {
 		if err := checkPageRevision(*page, revision); err != nil {

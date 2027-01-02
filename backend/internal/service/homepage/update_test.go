@@ -21,7 +21,7 @@ import (
 func TestStage1HomeBatch(t *testing.T) {
 	repo := &testfixture.HomeConfigRepo{Configs: map[string]json.RawMessage{}}
 	s := newHomeConfigForTest(repo)
-	for _, key := range []string{"site", "ai_policy_settings", "other", "Site", "hero_trust ", "HERO_SLIDES"} {
+	for _, key := range []string{"site", "other", "Site", "hero_trust ", "HERO_SLIDES"} {
 		err := s.Update(map[string]json.RawMessage{
 			"hero_slides": json.RawMessage("[]"),
 			key:           json.RawMessage("{}"),

@@ -237,15 +237,15 @@ func (r *CorrectionRepo) Decide(task uint64, ids []uint64, decision string) erro
 }
 
 // SaveArticle 只更新已锁定文章的标题和正文。重读数据库实际写入的时间精度，用于生成下一次编辑的底稿版本。
-func (r *CorrectionRepo) SaveArticle(prior, next model.Page) (model.Page, error) {
+func (r *CorrectionRepo) SaveArticle(next model.Page) (model.Page, error) {
 	var saved model.Page
 	if err := changed(r.db.Model(&next).Select("Title", "Content", "UpdatedAt").Updates(&next)); err != nil {
 		return saved, err
 	}
-	if err := r.db.First(&saved, prior.ID).Error; err != nil {
+	if err := r.db.First(&saved, next.ID).Error; err != nil {
 		return saved, err
 	}
-	return saved, updatePagePolicyRefs(r.db, prior, saved)
+	return saved, nil
 }
 
 func changed(result *gorm.DB) error {

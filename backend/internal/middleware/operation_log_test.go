@@ -29,8 +29,6 @@ func TestOperationLog(t *testing.T) {
 		{"PUT", "ai-settings", "ai-settings", 400, `{"message":"private"}`, "ai_settings", "update", "", 0, "failed"},
 		{"GET", "projects", "projects", 200, `{}`, "", "", "", 0, ""},
 		{"POST", "ai-writing/tasks", "ai-writing/tasks", 200, `{}`, "", "", "", 0, ""},
-		{"POST", "ai-writing/knowledge/verify", "ai-writing/knowledge/verify", 200, `{}`, "", "", "", 0, ""},
-		{"POST", "ai-policies/:id/publish", "ai-policies/1/publish", 200, `{}`, "", "", "", 0, ""},
 	} {
 		t.Run(tc.method+tc.route, func(t *testing.T) {
 			var entries []model.OperationLog

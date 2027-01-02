@@ -181,7 +181,7 @@ func (s *Service) Draft(ctx context.Context, uid, id uint64, revision string, id
 	return out.Draft, err
 }
 
-// Save 在同一个事务内记录选择、修改文章并更新历史政策引用。
+// Save 在同一个事务内记录选择并修改文章。
 func (s *Service) Save(ctx context.Context, uid, id uint64, revision string, ids []uint64) (SavedArticle, error) {
 	return s.applySelection(ctx, uid, id, revision, ids, true)
 }
@@ -245,7 +245,7 @@ func (s *Service) applySelection(ctx context.Context, uid, id uint64, revision s
 		if e = page.ValidatePublication(&next); e != nil {
 			return e
 		}
-		saved, e := tx.SaveArticle(p, next)
+		saved, e := tx.SaveArticle(next)
 		if e != nil {
 			return e
 		}

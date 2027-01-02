@@ -2,7 +2,6 @@
 // 在 frontend/ 构建后，从仓库根目录运行 node scripts/test-ai-admin.mjs。
 // 仅使用本地 Nitro 和浏览器模拟。AI_ADMIN_DEV_PORT 可指定已启动的本地 Nuxt 开发服务。
 import assert from 'node:assert/strict'
-import { testPolicies } from './test-ai-policies.mjs'
 import { testAIRequestTimeouts } from './test-ai-timeout.mjs'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -25,8 +24,8 @@ const server = devPort ? null : spawn(process.execPath, ['.output/server/index.m
 let browser
 const errors = []
 const updated = { updated_by: 7, updated_at: '2026-01-01T00:00:00Z' }
-// 后台模型配置、SEO 技能、政策纠错和政策知识库共用的权限目录。
-const ai = ['ai:manage', 'ai:seo', 'ai:skills', 'ai:publish', 'ai:body', 'ai:policy', 'ai:policy-publish']
+// 后台模型配置、SEO 技能和政策纠错共用的权限目录。
+const ai = ['ai:manage', 'ai:seo', 'ai:skills', 'ai:publish', 'ai:body']
 const catalog = ai.map(code => ({ module: 'ai', name: '权限 ' + code, code }))
 // 网站分权后，角色和个人权限编辑器必须展示八项新权限并保留旧授权。
 const siteCodes = ['settings', 'seo', 'integration', 'notification', 'canonical']
@@ -110,10 +109,6 @@ async function scenario(path, permissions, options = {}) {
     if (options.correction && (api.startsWith('ai-corrections/') || api === skillPath + '/policy-correction/test' ||
         api.startsWith(skillPath + '/policy-correction/articles'))) {
       return options.correction({ api, method, body, respond, fail, route })
-    }
-    if (options.policy && api.startsWith('ai-policies')) return options.policy({ api, method, body, respond, fail })
-    if (options.site && (api === 'site-config' || api === 'ai-writing/knowledge/settings')) {
-      return options.site({ api, method, body, respond, fail })
     }
     if (api === 'permissions') return respond(catalog)
     if (api === 'roles') return respond([role])
@@ -221,7 +216,7 @@ async function scenario(path, permissions, options = {}) {
 }
 
 async function access() {
-  for (const [path, title] of [['ai-settings', '无权管理 AI 模型设置'], ['ai-skills', '无权管理 AI 技能'], ['ai-policies', '无权管理 AI 政策知识库']]) {
+  for (const [path, title] of [['ai-settings', '无权管理 AI 模型设置'], ['ai-skills', '无权管理 AI 技能']]) {
     const { page, visible, calls } = await scenario(path, ['ai:seo', 'ai:publish', 'settings:write'])
     await visible(title)
     assert.deepEqual(calls, [])
@@ -894,7 +889,6 @@ try {
   browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' })
   await access()
   await testAIRequestTimeouts(scenario)
-  await testPolicies(scenario)
   await httpSettings()
   await reasoningSettings()
   await timeoutSettings()

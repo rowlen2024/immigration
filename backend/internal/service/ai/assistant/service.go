@@ -37,7 +37,7 @@ type Service struct {
 	tickets map[string]aiTicket
 }
 
-// New 绑定应用启动配置和模型仓储，供 SEO 优化、政策纠错、知识库提取和自动监测共用。
+// New 绑定应用启动配置和模型仓储，供 SEO 优化和政策纠错共用。
 func New(repo *repository.AIRepo, cfg *config.Config) *Service {
 	return &Service{
 		repo:    repo,

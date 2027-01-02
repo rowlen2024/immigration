@@ -16,7 +16,7 @@ import (
 	"mygo-immigration/backend/internal/aigateway"
 )
 
-// 补读与知识库的来源授权分开。只开放核对过的公开静态资料路径，不能用这个名单判断政策权威性。
+// 只开放核对过的公开静态资料路径，不能用这个名单判断政策权威性。
 func CanReadEvidence(raw string) bool {
 	if raw == "" || ResourceURL(raw) != raw || strings.Contains(raw, "#") {
 		return false
@@ -68,7 +68,7 @@ func readEvidence(ctx context.Context, raw string, tr http.RoundTripper) (string
 	}
 	req.Header.Set("Accept-Encoding", "identity")
 	req.Header.Set("Accept", "text/html, "+spreadsheetMIME)
-	req.Header.Set("User-Agent", "MyGo-PolicyMonitor/1.0")
+	req.Header.Set("User-Agent", "MyGo-Correction/1.0")
 	resp, err := tr.RoundTrip(req)
 	if err != nil {
 		return "", classify(err)
@@ -102,20 +102,17 @@ func readEvidence(ctx context.Context, raw string, tr http.RoundTripper) (string
 	if !utf8.Valid(data) || bytes.IndexByte(data, 0) >= 0 {
 		return "", badEncoding
 	}
-	doc, err := htmlDocument(raw, data, true)
+	text, err := htmlDocument(data)
 	if err != nil {
 		return "", err
 	}
-	if len(doc.Text) > TextBytes {
+	if len(text) > TextBytes {
 		return "", tooLarge
 	}
-	if doc.Text == "" {
-		return "", empty
-	}
-	return doc.Text, ctx.Err()
+	return text, ctx.Err()
 }
 
-// 保留空列、勾选图标和列顺序。仅在补读时使用，不改变知识库正文的摘要值。
+// 保留空列、勾选图标和列顺序。
 func markTableCells(dom *goquery.Document) {
 	dom.Find("td,th").Each(func(_ int, cell *goquery.Selection) {
 		cell.Find("img[alt]").Each(func(_ int, img *goquery.Selection) {

@@ -2,8 +2,6 @@
 package service
 
 import (
-	"context"
-	"fmt"
 	"time"
 
 	"mygo-immigration/backend/internal/config"
@@ -22,8 +20,6 @@ import (
 	"mygo-immigration/backend/internal/service/navigation"
 	"mygo-immigration/backend/internal/service/operationlog"
 	"mygo-immigration/backend/internal/service/page"
-	"mygo-immigration/backend/internal/service/policy"
-	"mygo-immigration/backend/internal/service/policy/extraction"
 	"mygo-immigration/backend/internal/service/project"
 	"mygo-immigration/backend/internal/service/publicversion"
 	"mygo-immigration/backend/internal/service/search"
@@ -88,10 +84,6 @@ type Service struct {
 	PublicVersion publicversion.Registry
 	// AI 负责模型设置、技能和调用计量。
 	AI *assistant.Service
-	// Policies 负责政策管理、知识库及自动维护。
-	Policies *policy.Service
-	// PolicyDrafts 负责人工发起的政策草稿提取。
-	PolicyDrafts *extraction.Service
 	// Workbench 负责授权来源的 SEO 检查、筛选和定位。
 	Workbench *workbenchseo.Service
 	// Writing 负责 SEO 建议任务与采用保存。
@@ -130,23 +122,13 @@ func New(repo *repository.Repository, cfg *config.Config) *Service {
 		Dashboard:       dashboard.New(repo.Project, repo.Page, repo.Lead, repo.Case),
 		Sitemap:         sitemap.New(repo.Project, repo.Page, repo.Case),
 		AI:              assistant.New(repo.AI, cfg),
-		Policies:        policy.New(repo.Policies),
 	}
 	svc.PublicVersion = publicversion.New(
 		svc.Project, svc.ProjectCategory, svc.FAQ, svc.Page, svc.Case,
 		svc.Lawyer, svc.HomeConfig, svc.Site, svc.Nav, svc.Testimonial,
 	)
-	svc.PolicyDrafts = extraction.New(svc.AI, svc.RBAC.HasPermission, svc.Policies.DraftSource)
 	svc.Writing = writing.New(assistant.WritingDependencies(repo, svc.AI, svc.RBAC.EffectivePermissions, time.Now))
 	svc.Corrections = correction.New(repo, svc.AI, svc.RBAC.EffectivePermissions)
 	svc.Workbench = workbenchseo.New(repo, svc.Project, svc.Site, svc.Corrections)
 	return svc
-}
-
-// CheckSettings 在启动和迁移时核对两个模块的持久化设置，不启动后台任务。
-func CheckSettings(ctx context.Context, repos *repository.Repository) error {
-	if err := policy.CheckSettings(ctx, repos.Policies); err != nil {
-		return fmt.Errorf("核对政策监测设置失败: %w", err)
-	}
-	return site.Check(repos.HomeConfig)
 }

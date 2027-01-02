@@ -1,6 +1,5 @@
-// 由 test-ai-admin.mjs 运行。只用浏览器模拟数据与虚拟时间，不调用真实模型和来源。
+// 由 test-ai-admin.mjs 运行。只用浏览器模拟数据与虚拟时间，不调用真实模型。
 import assert from 'node:assert/strict'
-import { policyFixture } from './test-ai-policies.mjs'
 
 // 返回响应头后挂起正文，以验证整个请求共用同一个上限。仅检查当前页面的目标请求。
 async function checkTimeout(view, endpoint, trigger, ready, message = '请求超时，未自动重试。') {
@@ -39,7 +38,7 @@ async function checkTimeout(view, endpoint, trigger, ready, message = '请求超
   await page.close()
 }
 
-// 通过五个实际操作入口核对超时、错误提示、按钮恢复和发送次数。
+// 通过三个实际操作入口核对超时、错误提示、按钮恢复和发送次数。
 export async function testAIRequestTimeouts(scenario) {
   const settings = await scenario('ai-settings', ['ai:manage'])
   await settings.visible('原值不可查看')
@@ -71,32 +70,4 @@ export async function testAIRequestTimeouts(scenario) {
   await writing.button('新建页面').first().click()
   await writing.page.locator('.el-drawer .el-form-item').first().locator('input').first().fill('公开材料核对')
   await checkTimeout(writing, 'ai-writing/tasks/slow/step', '生成 SEO 文案', '重试 SEO', '调用超时，未自动重试。')
-
-  const extract = await scenario('ai-policies', ['ai:policy'], { policy: policyFixture() })
-  await extract.button('查看').first().click()
-  await extract.button('从材料提取草稿').click()
-  await extract.page.getByLabel('脱敏原文').fill('申请人须核对材料。')
-  await checkTimeout(extract, 'ai-writing/policy-drafts/extract', '提取并预览（1 次）', '取消提取')
-
-  const source = await scenario('ai-policies', ['ai:policy', 'ai:policy-publish', 'ai:manage'], { policy: policyFixture() })
-  await source.page.route('**/api/v1/admin/ai-writing/sources?*', route => route.fulfill({
-    json: {
-      code: 200,
-      data: {
-        items: [{
-          id: 15,
-          title: '示例来源',
-          url: 'https://example.org/',
-          revision: 7,
-          status: 'baseline',
-          trusted: true,
-        }],
-        total: 1,
-      },
-    },
-  }))
-  await source.button('监测来源').click()
-  await source.button('检查一次').click()
-  await source.button('确定').waitFor()
-  await checkTimeout(source, 'ai-writing/sources/15/check', '确定', '检查一次')
 }

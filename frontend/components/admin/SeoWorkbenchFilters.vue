@@ -99,7 +99,6 @@ watch(() => props.filters, next => { keyword.value = next.keyword; });
 const tags = computed(() => {
   const f = props.filters;
   const items: { label: string; clear: Partial<WorkbenchFilters> }[] = [];
-  if (f.focusId) items.push({ label: '政策影响清单 · 文章 #' + f.focusId, clear: { focusId: undefined } });
   if (f.keyword) items.push({ label: '搜索「' + f.keyword + '」', clear: { keyword: '' } });
   if (f.kind) items.push({ label: props.names[f.kind], clear: { kind: '' } });
   for (const issue of f.issues) items.push({ label: issue, clear: { issues: f.issues.filter(v => v !== issue) } });

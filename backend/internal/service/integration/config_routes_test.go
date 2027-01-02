@@ -119,14 +119,12 @@ func TestConfigRoutesMySQL(t *testing.T) {
 		}
 		return w.Body.String()
 	}
-	const home, site, policy = "admin/home-config", "admin/site-config", "admin/ai-writing/knowledge/settings"
+	const home, site = "admin/home-config", "admin/site-config"
 	const legal = `{"hero_slides":[{"title":"old"}]}`
 	const website = `{"revision":0,"site_name":"first"}`
-	const monitor = `{"revision":0,"source_urls":[],"source_prefixes":[],"auto_review":false,"monitor_enabled":false,"model_daily_limit":0}`
 	editor := user("homepage", "homepage:write")
 	web := user("site", "settings:write")
-	manage := []string{"ai:manage", "ai:policy", "ai:policy-publish"}
-	ai := user("policy", manage...)
+	ai := user("ai", "ai:manage")
 	request("", home, legal, 401)
 	request("", site, "", 401)
 	request("", site, website, 401)
@@ -135,18 +133,9 @@ func TestConfigRoutesMySQL(t *testing.T) {
 	request(web, site, "", 403)
 	request(ai, home, legal, 403)
 	request(editor, site, website, 403)
-	request(editor, policy, monitor, 403)
-	request(web, policy, monitor, 403)
 	request(ai, site, website, 403)
-	for i, code := range []string{"manage", "policy", "publish"} {
-		partial := user("no-"+code, manage[(i+1)%3], manage[(i+2)%3])
-		request(partial, policy, "", 403)
-		request(partial, policy, monitor, 403)
-	}
 	request(editor, home, legal, 200)
 	request(web, site, website, 200)
-	request(ai, policy, monitor, 200)
-	request(ai, policy, "", 200)
 	// readSite 用响应键集合核对可见范围，空字符串同样视为已返回该字段。
 	readSite := func(token, expected string) map[string]json.RawMessage {
 		t.Helper()
@@ -239,7 +228,7 @@ func TestConfigRoutesMySQL(t *testing.T) {
 	snapshot := func() string {
 		t.Helper()
 		var records []any
-		for _, table := range []string{"home_configs", "site_settings", "ai_policy_settings"} {
+		for _, table := range []string{"home_configs", "site_settings"} {
 			var rows []map[string]any
 			if err := tx.Table(table).Order("id").Find(&rows).Error; err != nil {
 				t.Fatal(err)
@@ -254,8 +243,8 @@ func TestConfigRoutesMySQL(t *testing.T) {
 	}
 	before := snapshot()
 	for _, payload := range []string{
-		`{"site":{}}`, `{"SITE":{}}`, `{"ai_policy_settings":{}}`, `{"unknown":{}}`, `{"Hero_Slides":[]}`,
-		`{"hero_slides":[],"site":{}}`, `{"hero_slides":[],"ai_policy_settings":{}}`,
+		`{"site":{}}`, `{"SITE":{}}`, `{"invalid_config":{}}`, `{"unknown":{}}`, `{"Hero_Slides":[]}`,
+		`{"hero_slides":[],"site":{}}`, `{"hero_slides":[],"invalid_config":{}}`,
 		`{"hero_slides":[],"hero_slides":[]}`, `{"hero_slides":[]}{}`, `{"hero_slides":[],"advantage_items":[null]}`,
 	} {
 		request(editor, home, payload, 400)

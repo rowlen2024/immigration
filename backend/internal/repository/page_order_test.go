@@ -3,9 +3,6 @@ package repository
 import (
 	"strings"
 	"testing"
-
-	"mygo-immigration/backend/internal/dto"
-	"mygo-immigration/backend/internal/model"
 )
 
 // TestPublicPageQueries 固定公开文章与搜索卡片的选列，核对旧项目字段和多项目关联的可见范围。
@@ -68,40 +65,6 @@ func TestPageRepoFindAllOrdersPinnedPagesFirst(t *testing.T) {
 	if strings.Index(sql, expected) > strings.Index(sql, "limit 10") {
 		t.Fatalf("页面列表必须先排序再分页，实际 SQL: %s", sql)
 	}
-}
-
-// TestPageReviewQueryScope 政策影响的计数和查询都限定引用版本。
-func TestPageReviewQueryScope(t *testing.T) {
-	db, recorder := newDryRunDB(t)
-	repo := &PolicyRepo{
-		db: db,
-	}
-	query := PolicyReviewsQuery{
-		Page:     1,
-		Size:     20,
-		PolicyID: 5,
-		Version:  2,
-	}
-	// 空结果无需逐篇读取引用和分类。
-	classify := func([]model.Page, []model.PagePolicyRef, []VersionState) []dto.PolicyPageReview {
-		t.Fatal("无结果时意外触发分类")
-		return nil
-	}
-	if _, err := repo.ReviewPages(query, classify); err != nil {
-		t.Fatal(err)
-	}
-	if len(recorder.statements) != 2 {
-		t.Fatalf("期望一次查找和一次计数，收到 %v", recorder.statements)
-	}
-	for _, statement := range recorder.statements {
-		sql := normalizeSQL(statement)
-		for _, condition := range []string{"policy_id=5", "version=2", "pages.deleted_at is null"} {
-			if !strings.Contains(sql, condition) {
-				t.Fatalf("复查查询缺少 %s，实际 SQL 为 %s", condition, sql)
-			}
-		}
-	}
-
 }
 
 func TestPageRepoFindOptionsOrdersPinnedPagesFirst(t *testing.T) {

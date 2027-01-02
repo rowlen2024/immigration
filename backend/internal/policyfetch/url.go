@@ -1,4 +1,4 @@
-// Package policyfetch 只访问调用方已核准的单个资源。解析出的链接不会自动进入请求队列。
+// Package policyfetch 校验纠错来源链接，并补读允许的公开原件。
 package policyfetch
 
 import (

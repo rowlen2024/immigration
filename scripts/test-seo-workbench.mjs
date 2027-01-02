@@ -434,20 +434,9 @@ async function automaticAudit() {
   assert.equal(await button('优化 SEO').count(), 3)
   assert.equal(t.requests.filter(path => path === 'admin/pages').length, 0)
 
-  // 从政策影响清单直达时仅定位所需文章，切回站内检查才读第一页。
-  t.requests.length = 0
-  t.checkRequests.length = 0
-  await p.goto(base + '/admin/seo-workbench?review_page_id=1')
-  await button('优化 SEO').waitFor()
-  assert.equal(await p.locator('.audit-row').count(), 1)
-  assert.deepEqual(t.checkRequests.map(q => q.focus_id), ['1'])
-  assert.equal(t.requests.includes('admin/pages'), false)
-  await button('重置').click()
-  await p.locator('.audit-row').nth(1).waitFor()
-  assert.deepEqual(t.checkRequests.map(q => q.focus_id), ['1', undefined])
   assert.equal(t.calls.length + t.writes.length, 0)
   await p.close()
-  console.log('工作台自动检查、纠错入口、文章直达、检查进度、停止与手动重试通过')
+  console.log('工作台自动检查、纠错入口、检查进度、停止与手动重试通过')
 }
 
 // 首页只沿用基础读取权限。交接给网站编辑器时再检查 SEO 读写。
@@ -1060,7 +1049,6 @@ async function editSEO() {
   await button('全部采用').click()
   assert.equal(t.calls[1].seo.title, '青岚手写标题')
   assert.equal(t.calls[1].seo.body, '申请人可按家庭情况准备材料。')
-  assert.ok(!t.requests.some(path => path.startsWith('admin/ai-policies')))
   assert.equal(t.writes.length, 0)
   t.conflict = true
   await button('保存并复查').click()
