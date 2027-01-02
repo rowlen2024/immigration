@@ -20,7 +20,7 @@ import (
 )
 
 // MaxTimeoutSeconds 为单次模型请求允许的最长等待秒数。
-const MaxTimeoutSeconds = 300
+const MaxTimeoutSeconds = 480
 
 // ValidTimeout 判断配置的请求秒数是否在允许范围内。
 func ValidTimeout(seconds int) bool {

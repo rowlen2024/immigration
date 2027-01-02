@@ -128,7 +128,7 @@
               />
             </el-form-item>
           </div>
-          <div class="admin-row-meta">单次模型请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒（最长 5 分钟），适用于政策纠错、SEO 优化、政策提取和技能测试。每人额度由政策纠错、手动提取政策、SEO 优化和技能测试共享，每天北京时间零点重置。</div>
+          <div class="admin-row-meta">单次模型请求超时可设为 1–{{ AI_MAX_TIMEOUT_SECONDS }} 秒（最长 {{ AI_MAX_TIMEOUT_SECONDS / 60 }} 分钟），适用于政策纠错、SEO 优化、政策提取和技能测试。每人额度由政策纠错、手动提取政策、SEO 优化和技能测试共享，每天北京时间零点重置。</div>
         </section>
         <div class="admin-drawer-footer">
           <span class="hint" aria-live="polite">{{ help }}</span>

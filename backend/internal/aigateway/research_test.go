@@ -63,7 +63,7 @@ func TestResearchResponseContract(t *testing.T) {
 
 func TestResearchResponseTimeout(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		for _, timeout := range []time.Duration{time.Second, 120 * time.Second, 300 * time.Second} {
+		for _, timeout := range []time.Duration{time.Second, 120 * time.Second, 300 * time.Second, 480 * time.Second} {
 			in := Request{Provider: "sub2api", BaseURL: "https://gateway.example/v1", Model: "sample", Token: "dummy-secret", Timeout: timeout}
 			start := time.Now()
 			_, err := (Client{}).researchResponse(t.Context(), in, stubTransport(func(req *http.Request) (*http.Response, error) {

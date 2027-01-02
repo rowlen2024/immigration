@@ -351,7 +351,7 @@ async function reasoningSettings() {
 
 async function timeoutSettings() {
   const { page, visible, button, calls } = await scenario('ai-settings', ['ai:manage'], { disabled: true })
-  await visible('请求超时可设为 1–300 秒')
+  await visible('请求超时可设为 1–480 秒')
   const timeout = page.getByRole('spinbutton', { name: '请求超时（秒）' })
   const enter = async seconds => {
     await timeout.fill(String(seconds))
@@ -362,17 +362,17 @@ async function timeoutSettings() {
   assert.equal(await timeout.inputValue(), '31')
   await enter(121)
   assert.equal(await timeout.inputValue(), '121')
-  await enter(301)
-  assert.equal(await timeout.inputValue(), '300')
+  await enter(481)
+  assert.equal(await timeout.inputValue(), '480')
   await button('测试连接').click()
   await visible('测试通过')
-  assert.equal(calls.at(-1).body.timeout_seconds, 300)
+  assert.equal(calls.at(-1).body.timeout_seconds, 480)
   await button('保存并启用').click()
   await visible('立即停用')
-  assert.equal(calls.at(-1).body.timeout_seconds, 300)
+  assert.equal(calls.at(-1).body.timeout_seconds, 480)
   await page.reload()
   await visible('立即停用')
-  assert.equal(await timeout.inputValue(), '300')
+  assert.equal(await timeout.inputValue(), '480')
 
   // 仅修改超时不改变已验证的连接，无需重新试连或提交测试凭证。
   await enter(0)
@@ -384,7 +384,7 @@ async function timeoutSettings() {
   assert(!Object.hasOwn(calls.at(-1).body, 'test_ticket'))
   assert.equal(calls.filter(row => row.api === 'ai-settings/test').length, 1)
   await page.close()
-  console.log('模型超时 1–300 秒边界、300 秒试连与保存回显、仅改超时免试连通过')
+  console.log('模型超时 1–480 秒边界、480 秒试连与保存回显、仅改超时免试连通过')
 }
 
 async function settings() {

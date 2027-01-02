@@ -59,10 +59,10 @@ func TestAIConnectionTimeout(t *testing.T) {
 		Model:       old.Model,
 		TokenAction: "keep",
 	}
-	for _, seconds := range []int{-1, 0, 1, 10, 12, 30, 31, 105, 119, 120, 121, 299, 300, 301} {
+	for _, seconds := range []int{-1, 0, 1, 10, 12, 30, 31, 105, 119, 120, 121, 299, 300, 301, 479, 480, 481} {
 		c.TimeoutSeconds = seconds
 		next, err := s.candidate(old, c)
-		if seconds < 1 || seconds > 300 {
+		if seconds < 1 || seconds > 480 {
 			aitest.RequireCode(t, err, 400)
 		} else if err != nil || next.TimeoutSeconds != seconds {
 			t.Errorf("timeout %d: got %d, %v", seconds, next.TimeoutSeconds, err)

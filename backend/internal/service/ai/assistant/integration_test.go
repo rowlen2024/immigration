@@ -359,7 +359,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		Model:          "example-a",
 		TokenAction:    "replace",
 		Token:          "fake-only-token",
-		TimeoutSeconds: 300,
+		TimeoutSeconds: 480,
 	}
 	if provider == "openai" {
 		c.UseProxy = &useProxy
@@ -392,7 +392,7 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 	if err != nil || !saved.HasToken || !saved.Enabled || saved.BaseURL != baseURL {
 		t.Fatalf("save %+v %v", saved, err)
 	}
-	if stored, err := s.Settings(ctx); err != nil || stored.BaseURL != baseURL || stored.TimeoutSeconds != 300 ||
+	if stored, err := s.Settings(ctx); err != nil || stored.BaseURL != baseURL || stored.TimeoutSeconds != 480 ||
 		stored.Provider != provider || stored.UseProxy != useProxy || !stored.ProxyAvailable {
 		t.Fatalf("read back base URL %q timeout %d: %v", stored.BaseURL, stored.TimeoutSeconds, err)
 	}
@@ -658,8 +658,8 @@ func testAISettingsAndSkills(t *testing.T, provider, baseURL string, useProxy bo
 		t.Fatalf("daily=%d, calls=%d err=%v", n, calls, err)
 	}
 	for i, call := range g.calls {
-		if call.Timeout != 300*time.Second {
-			t.Errorf("gateway call %d: timeout %s, want 300s", i, call.Timeout)
+		if call.Timeout != 480*time.Second {
+			t.Errorf("gateway call %d: timeout %s, want 480s", i, call.Timeout)
 		}
 		if call.BaseURL != baseURL || call.Provider != provider || call.UseProxy != useProxy {
 			t.Errorf("gateway call %d: provider, URL or network differs from tested configuration", i)
