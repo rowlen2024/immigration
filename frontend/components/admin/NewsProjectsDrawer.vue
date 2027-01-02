@@ -69,6 +69,26 @@
             </span>
           </template>
         </el-table-column>
+        <el-table-column v-if="isLinked && canWrite" label="操作" width="80" fixed="right">
+          <template #default="{ row }">
+            <el-popconfirm
+              :title="`确定解除与「${row.name}」的关联？`"
+              width="240"
+              confirm-button-text="移除"
+              cancel-button-text="取消"
+              @confirm="removeProject(row.id)"
+            >
+              <template #reference>
+                <el-button
+                  link
+                  type="danger"
+                  :loading="removingId === row.id"
+                  :disabled="saving"
+                >移除</el-button>
+              </template>
+            </el-popconfirm>
+          </template>
+        </el-table-column>
       </el-table>
     </AdminTableShell>
     <template #footer>
@@ -89,7 +109,7 @@
       <div class="admin-drawer-footer">
         <span v-if="canWrite" class="selection-count" aria-live="polite">待关联 {{ selected.length }} 项</span>
         <el-button :disabled="saving" @click="visible = false">{{ selected.length ? '取消' : '关闭' }}</el-button>
-        <el-button v-if="canWrite" type="primary" :loading="saving" :disabled="!selected.length" @click="save">
+        <el-button v-if="canWrite" type="primary" :loading="linking" :disabled="saving || !selected.length" @click="save">
           确认关联
         </el-button>
       </div>
@@ -120,7 +140,9 @@ const endpoint = `/admin/pages/${props.news.id}/projects`;
 const visible = ref(true);
 const loading = ref(false);
 const loadFailed = ref(false);
-const saving = ref(false);
+const linking = ref(false);
+const removingId = ref<number | null>(null);
+const saving = computed(() => linking.value || removingId.value !== null);
 const tab = ref('linked');
 const isLinked = computed(() => tab.value === 'linked');
 const pageSize = 20;
@@ -180,7 +202,7 @@ const loadList = async (target: number) => {
 
 const save = async () => {
   if (!props.canWrite || saving.value || !selected.value.length) return;
-  saving.value = true;
+  linking.value = true;
   try {
     await api(endpoint, { method: 'POST', body: { project_ids: [...selected.value] } });
     if (!visible.value) return;
@@ -193,7 +215,25 @@ const save = async () => {
   } catch (err) {
     notify.error(err, '关联项目失败');
   } finally {
-    saving.value = false;
+    linking.value = false;
+  }
+};
+
+const removeProject = async (projectId: number) => {
+  if (!props.canWrite || !isLinked.value || saving.value) return;
+  removingId.value = projectId;
+  try {
+    await api(`/admin/projects/${projectId}/news/${props.news.id}`, { method: 'DELETE' });
+    if (!visible.value) return;
+    notify.success('已解除关联');
+    // 刷新候选项，保留尚未提交的跨页选择。
+    pickerVersion.value++;
+    const target = projects.value.length === 1 && page.value > 1 ? page.value - 1 : page.value;
+    await loadList(target);
+  } catch (err) {
+    notify.error(err, '解除关联失败');
+  } finally {
+    removingId.value = null;
   }
 };
 

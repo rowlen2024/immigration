@@ -112,6 +112,7 @@ async function scenario(permissions, target = path) {
   const linkedProjects = new Set(newsProjects.slice(501).map(item => item.id))
   const projects = [project(1), { ...project(2), status: 0 }]
   let rejectBatch = true
+  let rejectRemoval = true
   let rejectAdvantages = true
   let failOnce = true
   await page.route('**/*', async route => {
@@ -157,6 +158,14 @@ async function scenario(permissions, target = path) {
         return route.fulfill({ status: 400, json: { code: 400, message: '模拟整批关联失败' } })
       }
       for (const id of req.postDataJSON().project_ids) linkedProjects.add(id)
+      return respond()
+    }
+    if (api === 'projects/522/news/8' && req.method() === 'DELETE') {
+      if (rejectRemoval) {
+        rejectRemoval = false
+        return route.fulfill({ status: 400, json: { code: 400, message: '模拟解除关联失败' } })
+      }
+      linkedProjects.delete(522)
       return respond()
     }
     if (api === 'users/1' && req.method() === 'PUT') {
@@ -363,6 +372,7 @@ async function checkNewsProjects() {
       assert.equal(await tab('可关联项目').count(), 0)
       assert.equal(await select.count(), 0)
       assert.equal(await button('确认关联').count(), 0)
+      assert.equal(await button('移除').count(), 0)
       assert.ok(requests('GET').every(({ query }) => query.linked === 'true'))
       await page.close()
       continue
@@ -370,6 +380,7 @@ async function checkNewsProjects() {
 
     await tab('可关联项目').click()
     await status(1, '已发布')
+    assert.equal(await button('移除').count(), 0)
     const togglePage = drawer.getByRole('checkbox', { name: /全选本页/ })
     await togglePage.press('Space')
     await visible('待关联 20 项')
@@ -436,6 +447,51 @@ async function checkNewsProjects() {
     await page.close()
   }
   console.log('新闻关联权限、分页回显、跨页全选、整批重试与重开刷新通过')
+}
+
+async function checkNewsProjectRemoval() {
+  const { page, button, tab, calls, visible } = await scenario(['pages:read', 'projects:read', 'pages:write'], '/admin/pages')
+  const drawer = page.getByRole('dialog', { name: '关联项目' })
+  const picker = drawer.locator('.el-select__wrapper')
+  const option = id => page.getByRole('option', { name: '测试项目' + id, exact: true })
+  const lastPage = page.locator('.el-select-dropdown:visible .el-pager').getByText('26', { exact: true })
+  const remove = drawer.getByRole('button', { name: '移除', exact: true })
+  const confirm = name => page.locator('.el-popconfirm:visible').getByRole('button', { name, exact: true }).click()
+  const deletes = () => calls.filter(({ req }) => req.method() === 'DELETE')
+
+  await button('关联项目').click()
+  await visible('测试项目502')
+  await picker.click()
+  await option(1).click()
+  await lastPage.click()
+  await option(501).waitFor()
+  assert.equal(await option(522).count(), 0)
+  await drawer.getByRole('combobox').press('Escape')
+  await drawer.locator('.el-pager').getByText('2', { exact: true }).click()
+  await visible('测试项目522')
+  await remove.click()
+  await confirm('取消')
+  assert.equal(deletes().length, 0)
+  await remove.press('Enter')
+  await confirm('移除')
+  await visible('模拟解除关联失败')
+  await visible('测试项目522')
+  await visible('待关联 1 项')
+  await remove.click()
+  await confirm('移除')
+  await visible('已解除关联')
+  await visible('测试项目502')
+  assert.equal(await drawer.locator('.el-pager').count(), 0, '移除末页唯一一项后回到上一页')
+  assert.deepEqual(deletes().map(({ api, req }) => [api, req.postData()]), Array(2).fill(['projects/522/news/8', null]))
+  await visible('待关联 1 项')
+  await picker.click()
+  await lastPage.click()
+  await option(522).waitFor()
+  await drawer.getByRole('combobox').press('Escape')
+  await tab('可关联项目').click()
+  assert.ok(await drawer.getByRole('checkbox', { name: '选择 测试项目1', exact: true }).isChecked())
+  await page.close()
+  console.log('新闻移除关联的取消、失败重试、末页回退、候选刷新与待选保留通过')
 }
 
 async function checkNoAccess() {
@@ -732,6 +788,7 @@ try {
   await checkHomepage()
   await checkStatusActions()
   await checkNewsProjects()
+  await checkNewsProjectRemoval()
   await checkUnpublish()
   await checkNoAccess()
   await checkReadOnly()
